@@ -8,7 +8,7 @@ import { getSymbolXirr } from "@/api/performance";
 import type { Position } from "@/api/types";
 // 计算口径单独成模块，由 __tests__/productPositionMetrics.spec.ts 钉住：
 // 尤其「盈亏率必须是百分数」这条——旧实现给了比值却拼上 "%"，小了 100 倍
-import { sumUp } from "./productPositionMetrics";
+import { sumUp, xirrPercent } from "./productPositionMetrics";
 import { groupByLedger } from "./positionSection/positionGrouping";
 import PositionChannelTable from "./positionSection/PositionChannelTable.vue";
 import PositionMetricGrid from "./positionSection/PositionMetricGrid.vue";
@@ -87,6 +87,12 @@ const loading = ref(false);
 const rows = ref<Position[]>([]);
 /** 产品级持有年化（XIRR，小数）；`null` = 无数据 / 拉取失败，模板显示 `—` */
 const xirr = ref<number | null>(null);
+/**
+ * 绘制值 = **百分数**（#3625）：`RiseFallText` 的 `value` 是百分数语义，直接喂
+ * 小数会显示成 `+0.10%`（真值 9.51%）。换算收口在 `xirrPercent`，与「高级洞察」
+ * 同一函数——两处各自换算过一次，就是这次 95 倍差的成因。
+ */
+const xirrPct = computed(() => xirrPercent(xirr.value));
 
 const groups = computed<ChannelGroup[]>(() => groupByLedger(rows.value));
 
@@ -167,8 +173,8 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
           <p class="product-position__xirr">
             <span class="product-position__xirr-label">持有年化</span>
             <RiseFallText
-              v-if="xirr !== null"
-              :value="xirr"
+              v-if="xirrPct !== null"
+              :value="xirrPct"
               size="sm"
               :precision="2"
             />

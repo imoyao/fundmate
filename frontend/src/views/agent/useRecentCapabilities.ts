@@ -1,5 +1,5 @@
 /**
- * 「常用能力」的记忆：按最近点击排序，不足时用默认项补齐。
+ * 「常用 / 最近使用」能力的记忆：按最近点击排序，不足时用默认项补齐。
  *
  * 为什么值得单独一个文件：这是本页唯一的跨会话本地状态（写 localStorage），
  * 混在 AgentHero 里会把「怎么呈现」和「记住什么」缠在一起——后者要处理
@@ -12,6 +12,10 @@
  * - 存储不可用（隐私模式 / 禁用 cookie）时**不抛错、不降级成空**：本次会话内
  *   仍然按记录顺序排，只是下次进来回到默认。记录本身是一次排序偏好，
  *   丢失的代价远小于让页面崩掉。
+ *
+ * 2026-12-19：状态提到**模块级**。空态 Hero 与能力抽屉都要读同一份「最近使用」，
+ * 各自 `ref(readStored())` 会各存一份内存副本——在抽屉里点过的能力，Hero 要等
+ * 重挂载才看得见。共享一个 ref 后写入即时可见，也少一次读 localStorage。
  */
 
 import { computed, ref } from "vue";
@@ -35,9 +39,12 @@ function readStored(): string[] {
   }
 }
 
-export function useRecentCapabilities(defaultKeys: readonly string[]) {
-  const recent = ref<string[]>(readStored());
+/** 模块级共享状态（跨组件实例同一份，见文件头 2026-12-19 说明） */
+const recent = ref<string[]>(readStored());
 
+export function useRecentCapabilities(
+  defaultKeys: () => readonly string[] = () => []
+) {
   /** 记一次点击：置顶去重，超出上限截断 */
   function record(key: string): void {
     const next = [key, ...recent.value.filter(k => k !== key)].slice(
@@ -58,12 +65,12 @@ export function useRecentCapabilities(defaultKeys: readonly string[]) {
    */
   const pinned = computed<string[]>(() => {
     const out = [...recent.value];
-    for (const key of defaultKeys) {
+    for (const key of defaultKeys()) {
       if (out.length >= MAX_RECENT) break;
       if (!out.includes(key)) out.push(key);
     }
     return out.slice(0, MAX_RECENT);
   });
 
-  return { pinned, record };
+  return { pinned, recent, record };
 }

@@ -5,53 +5,78 @@
 // 改一个字号只改这里，不会出现「改了两处漏一处」的局部漂移。
 // 引用写 `@use "./mgr-base";`（带下划线的 partial，引用时不写下划线、不写扩展名）。
 .mgr-section {
+  /* 身份行：姓名由页头给出，卡内只有公司（消歧）+ 问这个。
+     与紧随其后的风格标签属同一信息组，组距用 --space-2（8px），
+     不再用 --space-6(28px) 把同组内容劈成两截（design.md Spacing）。 */
   &__identity {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    align-items: baseline;
-    margin-bottom: var(--space-6);
-  }
-
-  &__name {
-    font-size: var(--text-num-strong);
-    font-weight: 600;
-    color: var(--text-primary);
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+    margin-bottom: var(--space-2);
   }
 
   &__company {
-    font-size: var(--text-label);
-    color: var(--text-tertiary-ink);
-  }
-
-  &__metrics {
-    margin-bottom: var(--space-3);
-  }
-
-  /* 涨跌语义：数据不带色，视觉在前端决定（涨红跌绿，见 design.md） */
-  &__best-return {
-    margin: 0 0 var(--space-3);
-    font-size: var(--text-label);
+    font-size: var(--text-small);
+    font-weight: 500;
     color: var(--text-secondary);
+  }
 
-    &.is-rise {
-      color: var(--color-rise-ink);
+  /* 指标区与身份/标签组之间拉开一档：--space-5（20px，段落间距） */
+  &__metrics {
+    margin-top: var(--space-5);
+  }
+
+  /* 行内「问这个」（2026-12-17）：头部小按钮，跳精灵页并预填经理语义问题。
+     用文字级品牌色 --brand-ink（AA 达标），键盘焦点可见（#1838）。 */
+  &__ask {
+    padding: 0 var(--space-2);
+    font-size: var(--text-label);
+    line-height: 22px;
+    color: var(--brand-ink);
+    cursor: pointer;
+    background: var(--brand-100);
+    border: 0;
+    border-radius: var(--radius-pill);
+
+    &:hover {
+      background: var(--brand-200, var(--brand-100));
     }
 
-    &.is-fall {
-      color: var(--color-fall-ink);
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
     }
   }
 
   &__hint {
     margin: 0;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
+  }
+
+  /* 履历原文（FOF back_ground）：可追溯的定性文字，副文本层级。
+     左侧细线建立「来源文本」层级，不靠加大字号/变色抢指标位的注意力。 */
+  &__bio {
+    padding: var(--space-1) 0 var(--space-1) var(--space-3);
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.75;
+    color: var(--text-secondary);
+    border-left: 2px solid var(--border-subtle);
+  }
+
+  /* FOF 出处行：工具契约 display_required，品牌名原样保留、页脚低调呈现 */
+  &__source {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-tertiary-ink);
   }
 
   &__note {
     padding: var(--space-2) var(--space-3);
-    margin: var(--space-3) 0 0;
+    margin: var(--space-compact) 0 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-secondary);
@@ -59,9 +84,51 @@
     border-radius: var(--radius-sm);
   }
 
+  /* 代表作（#1864）：一格「在管代表作 + 任期年化」，与任职基金列表同区块节奏。
+     口径不进正文——标题旁那枚问号（.mgr-section__rep-tip）悬停才给。 */
+  &__representative {
+    margin-top: var(--space-loose);
+  }
+
+  &__reptitle {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  &__rep-tip {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-label);
+
+    /* 同 SectionHeader.__info 的问号基线（--text-tertiary-ink） */
+    color: var(--text-tertiary-ink);
+    cursor: help;
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+      border-radius: 50%;
+    }
+  }
+
+  &__rep-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    font-size: var(--text-label);
+  }
+
+  &__rep-meta {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  /* 任职基金 / 重仓是与画像不同的信息块，按 design.md「大块 32px」分隔 */
   &__funds,
   &__holdings {
-    margin-top: var(--space-5);
+    margin-top: var(--space-loose);
   }
 
   &__subtitle {
@@ -113,7 +180,7 @@
 
     /* 数字用等宽，避免日期/百分比在列内跳动 */
     font-variant-numeric: tabular-nums;
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 
   &__fund-tenure-length {
@@ -130,7 +197,7 @@
     border-radius: var(--radius-pill);
 
     &--muted {
-      color: var(--text-tertiary);
+      color: var(--text-tertiary-ink);
       background: var(--bg-muted);
     }
   }
@@ -143,17 +210,49 @@
     justify-content: space-between;
   }
 
+  /* 风格标签块：对齐 HTML 原型 s-style（标题 + 来源徽标 + 胶囊组）。
+     浅底内嵌块让它成为独立信息组，而非「散落在卡片里的几个灰药丸」——
+     底色 --bg-subtle 是 design.md 指定的卡片内条目底纹。 */
   &__styles {
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+  }
+
+  &__styles-title {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
     align-items: center;
-    margin-top: var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-small);
+    font-weight: 600;
+    color: var(--text-primary);
   }
 
-  &__styles-label {
+  /* 来源徽标：HTML 原型 .src 的 pill 形态（品牌小圆点 + 灰底细边）。
+     口径说明是「这块数据从哪来」，不是标题的一部分，故弱一档且自带形状。 */
+  &__styles-src {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-2);
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    font-weight: 400;
+    line-height: 20px;
+    color: var(--text-tertiary-ink);
+    background: var(--bg-card);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-pill);
+
+    &::before {
+      width: 4px;
+      height: 4px;
+      margin-right: var(--space-1);
+      content: "";
+      background: var(--brand-400);
+      border-radius: 50%;
+    }
   }
 
   &__styles-list {
@@ -171,26 +270,38 @@
   &__style-badge {
     display: inline-flex;
     align-items: center;
-    padding: 1px 8px;
+    padding: 2px 10px;
     font-size: var(--text-label);
-    line-height: 1.6;
+    line-height: 20px;
     color: var(--text-secondary);
     cursor: help;
     border: 1px solid transparent;
     border-radius: var(--radius-pill);
 
     &.is-low {
-      border-color: var(--border-subtle);
+      background: var(--bg-card);
+      border-color: var(--border-default);
     }
 
     &.is-mid {
       background: var(--bg-soft);
+      border-color: var(--border-light);
     }
 
     &.is-high {
       font-weight: 600;
       color: var(--text-primary);
       background: var(--bg-soft);
+      border-color: var(--border-default);
+    }
+
+    /* 主标签（信号最强档）：对齐 HTML 原型 .tag.key 品牌色。
+       写在 is-high 之后以覆盖；暗色令牌 dark.scss 已定义，对比度随主题。 */
+    &.is-key {
+      font-weight: 500;
+      color: var(--brand-800);
+      background: var(--brand-100);
+      border-color: var(--brand-300);
     }
 
     /* 依据（basis）经 tooltip 展示，键盘 focus 也必须可见（#1838 可访问性） */
@@ -200,11 +311,6 @@
     }
   }
 
-  &__holdings-fund {
-    font-size: var(--text-label);
-    color: var(--text-tertiary);
-  }
-
   &__stock {
     color: var(--text-primary);
   }
@@ -212,5 +318,64 @@
   &__ratio {
     /* 表格数字必须等宽（design.md 表格规范） */
     font-variant-numeric: tabular-nums;
+  }
+}
+
+// ── 「经理透视」区块的整块兜底（.mgr-score__gate*）─────────────────────────
+// 2026-12-23 从 ManagerScore.vue 挪到这里：那个文件顶着 400 行硬上限，而这几条规则
+// 与单栏占位（MgrSectionGate.vue）是同一套视觉口径（文案居中、高度按内容收），
+// 放在本 partial 里离「同一套口径」更近，也便于与单栏占位对照着改。
+.mgr-score {
+  &__hint {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-tertiary-ink);
+  }
+
+  &__gate {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    padding: var(--space-4);
+    text-align: center;
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+  }
+
+  &__gate-text {
+    margin: 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  &__gate-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: center;
+  }
+
+  &__gate-link {
+    padding: 0 var(--space-2);
+    font-size: var(--text-label);
+    line-height: 22px;
+    color: var(--brand-ink);
+    text-decoration: none;
+    background: var(--brand-100);
+    border-radius: var(--radius-pill);
+
+    &:hover {
+      background: var(--brand-200, var(--brand-100));
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+    }
   }
 }

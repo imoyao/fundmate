@@ -2,6 +2,8 @@ import { nextTick, type ComputedRef, type Ref } from "vue";
 import type { FormInstance } from "element-plus";
 import type { Position } from "@/api/types";
 import { defaultSellForm, type SellFormModel } from "../sellFormModel";
+import { useInjectedErrorPrefill } from "@/views/asset/investment/manual/manualView/useErrorPrefillFlow";
+import { applyErrorPrefillToSell } from "./useErrorPrefillApply";
 
 /**
  * 卖出表单的「账户切换 / 选持仓」动作（#980 从 SellForm 拆出）。
@@ -89,7 +91,17 @@ export function useSellFormActions(deps: {
    * 调用方在 `fetchPositionsByAccount()` 之后调一次即可；`accountPositions` 为空时
    * 直接返回、不消耗 id——「拿不到输入」不算应用过，下次列表到了还能补上。
    */
+  /** 错误行补录快照（凭空补一笔，无需持仓 id）——与持仓预填互斥，优先前者 */
+  const errorPrefill = useInjectedErrorPrefill();
+  let errorApplied = false;
+
   function applyPrefill(): void {
+    const injected = errorPrefill?.value;
+    if (injected && !errorApplied) {
+      errorApplied = true;
+      applyErrorPrefillToSell(form, injected);
+      return;
+    }
     const id = deps.prefillPositionId?.() ?? null;
     if (!id || id === appliedPrefill) return;
     if (!deps.accountPositions.value.some(p => p.id === id)) return;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { LEGEND } from "./allocModel";
+import BasisTip from "@/components/BasisTip/index.vue";
 
 /**
  * 相关性档位图例（#980 拆分）。
@@ -18,7 +19,13 @@ import { LEGEND } from "./allocModel";
       />
       {{ item.text }}
     </li>
-    <li class="pro-alloc__legend-note">虚线 = 0 轴 · 轨道全程 ρ ∈ [−1, +1]</li>
+    <!-- 「虚线 = 0 轴 · 轨道全程 ρ ∈ [−1, +1]」是公式说明，收进图例末尾的问号（#1864）。 -->
+    <li class="pro-alloc__legend-note">
+      <BasisTip
+        text="虚线 = 0 轴；相关系数 ρ 的取值区间是 [−1, +1]。"
+        aria-label="相关性图例说明"
+      />
+    </li>
   </ul>
 </template>
 

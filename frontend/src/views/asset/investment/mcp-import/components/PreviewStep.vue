@@ -51,18 +51,25 @@
           <h2 class="preview-main__title">待导入流水</h2>
           <p class="preview-main__hint">
             默认只勾新增行；「本地已有」需你自己确认，取消勾选不会丢数据。
+            <template v-if="counts.error"
+              >点表格里的「无法导入」可查看具体原因。</template
+            >
           </p>
         </div>
         <div class="preview-main__tools">
-          <el-button
+          <el-radio-group
+            :model-value="viewFilter"
             size="small"
-            plain
-            :type="onlyImportable ? 'primary' : 'default'"
-            :aria-pressed="onlyImportable"
-            @click="emit('update:only-importable', !onlyImportable)"
+            @update:model-value="onFilterChange"
           >
-            只看导入数据（{{ checkedCount }}）
-          </el-button>
+            <el-radio-button value="all">全部</el-radio-button>
+            <el-radio-button value="selected"
+              >只看导入数据（{{ checkedCount }}）</el-radio-button
+            >
+            <el-radio-button v-if="counts.error" value="error"
+              >只看无法导入（{{ counts.error }}）</el-radio-button
+            >
+          </el-radio-group>
           <span class="preview-main__page"
             >第 {{ page }} / {{ pageCount }} 页</span
           >
@@ -72,8 +79,11 @@
       <FlowPreviewTable
         :rows="pageRows"
         :checked="checked"
+        :refreshing-key="refreshingKey"
+        :refreshed-key="refreshedKey"
         @toggle="onToggle"
         @toggle-page="onTogglePage"
+        @refresh-detail="onRefreshDetail"
       />
 
       <el-pagination
@@ -93,7 +103,7 @@
         多记一笔会带偏持仓与成本；漏勾只需再导一次。
       </p>
       <div class="preview-actions__buttons">
-        <el-button @click="emit('back')">重新选范围</el-button>
+        <el-button size="large" @click="emit('back')">重新选范围</el-button>
         <el-button
           type="primary"
           size="large"
@@ -127,16 +137,22 @@ defineProps<{
   visibleTotal: number;
   checkedCount: number;
   committing: boolean;
-  onlyImportable: boolean;
+  /** 表格筛选：全部 / 只看已选 / 只看无法导入 */
+  viewFilter: "all" | "selected" | "error";
+  /** 正在手动重拉详情的行 key（透传给表格按钮显示 loading） */
+  refreshingKey: string;
+  /** 最近一次重拉成功的行 key（表格据此关闭详情抽屉） */
+  refreshedKey: string;
 }>();
 
 const emit = defineEmits<{
   toggle: [row: KeyedFlowRow];
   "toggle-page": [value: boolean];
   "update:page": [value: number];
-  "update:only-importable": [value: boolean];
+  "update:view-filter": [value: "all" | "selected" | "error"];
   back: [];
   commit: [];
+  "refresh-detail": [row: KeyedFlowRow];
 }>();
 
 // 用具名函数而不是模板内联箭头：内联写法的 row 参数在 vue-tsc 里拿不到
@@ -149,8 +165,19 @@ function onTogglePage(value: boolean): void {
   emit("toggle-page", value);
 }
 
+function onRefreshDetail(row: KeyedFlowRow): void {
+  emit("refresh-detail", row);
+}
+
 function onPageChange(value: number): void {
   emit("update:page", value);
+}
+
+/** el-radio-group 回调是宽泛的 string|number|boolean，收窄到本组件的三态。 */
+function onFilterChange(value: string | number | boolean): void {
+  if (value === "all" || value === "selected" || value === "error") {
+    emit("update:view-filter", value);
+  }
 }
 </script>
 

@@ -76,6 +76,20 @@ test('解析：closing 关键字（Closes / Fixes / Resolves）', () => {
   assert.ok(issues.includes(100));
 });
 
+test('解析：完整链接形态的 Closes 也要认领（源 https://github.com/imoyao/fundmate/issues/3801）', () => {
+  // 2026-12-20 实测：PR 正文按跨仓引用规则写完整链接，parseLinkedIssues 之前没把 repo
+  // 传给 parseClosingKeywords ⇒ 本仓链接被判成「跨仓」丢掉，认领标签挂不上。
+  assert.deepEqual(
+    parseLinkedIssues('Closes https://github.com/imoyao/fundmate/issues/3801', 'imoyao/fundmate'),
+    [3801],
+  );
+  assert.deepEqual(
+    parseLinkedIssues('Closes https://github.com/other/repo/issues/3801', 'imoyao/fundmate'),
+    [],
+    '别仓链接不认领',
+  );
+});
+
 test('解析：GitHub 限定形态（GitHub #N）', () => {
   assert.ok(
     parseLinkedIssues('关联 `GitHub #2406`').includes(2406),

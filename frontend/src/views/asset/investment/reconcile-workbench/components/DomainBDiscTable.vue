@@ -100,13 +100,15 @@
                 >
                   {{ DISC_ACTION_LABELS.recompute }}
                 </el-button>
-                <el-button
+                <!-- #3932：忽略有本期/永久两种语义，表格与抽屉共用同一个下拉 -->
+                <ReconIgnoreAction
                   size="small"
                   text
-                  @click="emit('ignore', row as DiscrepancyItem)"
-                >
-                  忽略
-                </el-button>
+                  @ignore="
+                    (permanent: boolean) =>
+                      emit('ignore', row as DiscrepancyItem, permanent)
+                  "
+                />
               </template>
               <span v-else class="disc-muted">已处理</span>
             </template>
@@ -133,6 +135,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { DiscrepancyItem } from "@/api/reconciliation";
+import ReconIgnoreAction from "./ReconIgnoreAction.vue";
 import { statusLabel, diffClass } from "../utils/discFormat";
 import {
   reconGroupTitle,
@@ -170,7 +173,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   supplement: [row: DiscrepancyItem];
   recompute: [row: DiscrepancyItem];
-  ignore: [row: DiscrepancyItem];
+  /** #3932：第二个参数 = 是否「以后都不提醒」（永久忽略） */
+  ignore: [row: DiscrepancyItem, permanent?: boolean];
 }>();
 
 /** 主动作按判据分发：重算有独立事件（写路径不同：只改持仓、不建流水），其余仍进补录弹窗 */

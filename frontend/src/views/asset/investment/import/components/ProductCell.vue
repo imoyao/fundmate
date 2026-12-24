@@ -98,6 +98,15 @@ const srcOp = computed(() => visibleSourceOp(props.row));
       <span class="product-name">{{
         row.display_name || row.name || row.symbol || "--"
       }}</span>
+      <!-- #3643 后续：代码由名称记忆自动补上。成功态 tag（success 绿）表明这是系统
+           自动匹配的结果，不是用户手填；hover 说明可去抽屉改码 -->
+      <span
+        v-if="row.alias_matched"
+        class="alias-tag"
+        title="系统按上次确认过的产品名称自动匹配了代码（无需手动填写）；可在匹配抽屉里改码，改完下次导入自动生效"
+      >
+        自动匹配
+      </span>
       <span
         v-if="srcOp"
         class="product-notes"
@@ -165,6 +174,19 @@ const srcOp = computed(() => visibleSourceOp(props.row));
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+/* #3643 后续「自动匹配」tag：成功色小徽标（系统已匹配好，不是用户输入），与产品名同行基线对齐 */
+.alias-tag {
+  flex: none;
+  padding: 0 4px;
+  font-size: var(--text-label);
+  line-height: 16px;
+  color: var(--color-success-ink);
+  cursor: help;
+  background: var(--color-success-20);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
 }
 
 .product-code-row {

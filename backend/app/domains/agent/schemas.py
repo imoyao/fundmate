@@ -4,12 +4,20 @@
 # File : schemas.py
 """账本精灵对话请求 schema（#1121 S1；S2 演进为服务端权威会话）."""
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
 # turn_id 只需短且唯一：前端生成 UUIDv4，这里只挡住畸形 / 超长入参（它是注册表的键）
 _TURN_ID_MAX_LEN = 64
+
+# 单轮提问字符上限（2026-12-22 用户反馈「上千字照发，有成本问题」）。
+# 为什么必须有：本字段此前零约束——实测前端填 3000 字发送按钮照常可点，
+# 这一整段会连同账本上下文一起进上游模型，输入越长单轮 token 成本越高，
+# 而账本问答的实际提问（「哪只基金最近回撤大」）长不到两位数。
+# 口径：Python len()（Unicode 码点），与前端 utils/textLength 一致（D73）；
+# 值必须与前端 AgentComposer 的 COMPOSER_MAX_CHARS 同值，否则前端放行、后端 422。
+_MESSAGE_MAX_LEN = 2000
 
 # 深度思考档位（D145）。三档而非开关两态：auto=保持服务端默认（今天的默认行为），
 # fast=显式关（实测首字 27.7s→1.5s），deep=显式开（不依赖服务端默认——它随模型档变化）。
@@ -41,7 +49,11 @@ class AgentChatRequest(BaseModel):
     / 子问覆盖 / 幻觉率均无退化（详见 docs/spec/decisions.md 的 D145）。
     """
 
-    message: str = Field(..., description='本轮用户输入')
+    message: str = Field(
+        default='',
+        max_length=_MESSAGE_MAX_LEN,
+        description='本轮用户输入（重新生成时可留空，服务端取原提问）',
+    )
     session_id: Optional[str] = Field(default=None, description='会话 id（服务端生成；首轮不传，之后回带响应值）')
     goal: Optional[str] = Field(default=None, description='分析目标（仅新建会话时生效），缺省用默认目标')
     turn_id: Optional[str] = Field(
@@ -53,6 +65,22 @@ class AgentChatRequest(BaseModel):
         default=None,
         description='本轮深度思考档位：auto（缺省，保持服务端默认）/ fast（关思考，首字更快）/ deep（开思考）',
     )
+    regenerate_id: Optional[str] = Field(
+        default=None,
+        max_length=_TURN_ID_MAX_LEN,
+        description='重新生成的目标消息 id（#3760）：给出即按该消息的用户原话重跑一轮，旧回答进历史分支',
+    )
+
+    @model_validator(mode='after')
+    def _check_regenerate(self):
+        """重新生成必须有 session_id（会话是唯一能取到原提问的地方），且此时 message 可留空."""
+        if self.regenerate_id is None:
+            if not (self.message or '').strip():
+                raise ValueError('message 不能为空')
+            return self
+        if not (self.session_id or '').strip():
+            raise ValueError('重新生成必须带 session_id')
+        return self
 
     @model_validator(mode='after')
     def _check_thinking(self):
@@ -86,3 +114,36 @@ class AgentCancelRequest(BaseModel):
         if not (self.session_id or '').strip() and not (self.turn_id or '').strip():
             raise ValueError('session_id 与 turn_id 至少要给一个')
         return self
+
+
+class AgentFeedbackRequest(BaseModel):
+    """POST /api/agent/feedback/ 请求体（#3758 P1：二元赞踩，不收文字原因）.
+
+    ``session_id`` 必有且必须归属当前用户（越权 / 不存在一律 404，与 chat 同口径）；
+    ``message_id`` 是前端 ChatMessage.id（#3757 起稳定，流式替换与历史回放都不换）。
+    ``rating`` 只认 like / dislike —— 二元即用户拍板的全部范围，量表与文字原因都不做。
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=36, description='所属会话 id')
+    message_id: str = Field(..., min_length=1, max_length=64, description='消息稳定 id（前端分配）')
+    rating: Literal['like', 'dislike'] = Field(..., description='二元评价：like / dislike')
+
+
+class AgentFeedbackListQuery(BaseModel):
+    """GET /api/agent/feedback/ 查询参数（读回，2026-12-19 用户「加上」）.
+
+    一次性按**会话**取回本人在该会话里已表态的 `{message_id: rating}`，而不是
+    每个按钮各查一次（一屏几十条消息就是几十个请求）。归属校验与写入同口径。
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=36, description='要读回反馈的会话 id')
+
+
+class AgentFeedbackWithdrawQuery(BaseModel):
+    """DELETE /api/agent/feedback/ 查询参数（撤销赞踩，用户 2026-12-19 要求）.
+
+    撤销只需要 `message_id`：唯一键是 `(user_id, message_id)`，`user_id` 取当前登录者
+    ⇒ 他人的行匹配不上，归属天然收口（不必再带 session_id 做第二道校验）。
+    """
+
+    message_id: str = Field(..., min_length=1, max_length=64, description='要撤销反馈的消息稳定 id')

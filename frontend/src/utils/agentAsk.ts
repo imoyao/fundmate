@@ -7,7 +7,7 @@
  */
 
 /** 行来源标识（query.from）：区分入口页面，供提示文案与后续排查使用 */
-export type AgentAskFrom = "watchlist" | "inventory";
+export type AgentAskFrom = "watchlist" | "inventory" | "manager";
 
 export interface AgentAskContext {
   /** 标的代码（必填：缺了就没有「问这个」语义） */
@@ -40,7 +40,11 @@ export function parseAgentAskQuery(
   if (!symbol) return null;
   const rawFrom = firstString(query.from);
   const from: AgentAskFrom =
-    rawFrom === "inventory" ? "inventory" : "watchlist";
+    rawFrom === "inventory"
+      ? "inventory"
+      : rawFrom === "manager"
+        ? "manager"
+        : "watchlist";
   return { symbol, name: firstString(query.name) || symbol, from };
 }
 
@@ -49,10 +53,18 @@ export function parseAgentAskQuery(
  * 用户可改再发。
  */
 export function agentAskPrefill(ctx: AgentAskContext): string {
+  // 经理入口预填经理语义的问题：问「他管得怎么样」而不是「这只最近的收益」。
+  // symbol 是 MGR_ 编码，对用户无意义，故经理分支不带出来。
+  if (ctx.from === "manager") {
+    return `${ctx.name}管理的基金，任职回报和最大回撤怎么样？`;
+  }
   return `${ctx.name}（${ctx.symbol}）最近的收益情况怎么样？`;
 }
 
 /** 进入后的轻提示（#1764 要做的事 4）：让用户知道输入框里这句话从哪来 */
 export function agentAskHint(ctx: AgentAskContext): string {
+  if (ctx.from === "manager") {
+    return `已带上基金经理 ${ctx.name} 上下文`;
+  }
   return `已带上 ${ctx.name}（${ctx.symbol}）上下文`;
 }

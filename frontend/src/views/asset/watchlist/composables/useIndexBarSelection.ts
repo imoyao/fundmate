@@ -4,7 +4,11 @@
  * 模块级单例：IndexMarketBar（按选中渲染）与 IndexPersonalizationDialog（编辑）共享同一份，
  * 弹窗保存后顶栏即时重算，无需事件回传。
  *
- * 持久化：本机 localforage（key `watchlist-index-bar-selection`），不上云（纯视图偏好）。
+ * 持久化：双层（2026-12-15 方案 B 上云）——本机 localforage（IndexedDB 优先，
+ * 降级 localStorage）作缓存层 + 云端 user_preferences（key
+ * `watchlist-index-bar-selection`，见 api/preferenceKeys.ts 登记表）作真相层。
+ * 纯本地的旧方案在磁盘紧张时会被 Chromium 整站驱逐，用户配置「过几天蒸发」；
+ * 上云后换设备 / 本地被清都能从服务端恢复。
  *
  * ## 为什么写盘放在 mutator 里，而不是 `watch(selected)`
  *
@@ -21,72 +25,71 @@
  *
  * 读盘失败（IndexedDB 被清 / 被拦截 / 驱动降级）时只回落默认列表**用于显示**，
  * **不写盘**——把默认值落盘会把用户真实设置永久覆盖掉，且下一次读取再也拿不回来。
+ * （云端同步骨架 useSyncedPreference 内建同样的语义：读不到只 apply 默认值，
+ * 只有用户显式动作才触发三写。）
  */
-import { ref, watch, type Ref } from "vue";
-import { localForage } from "@/utils/localforage";
+import { computed, ref, watch, type Ref } from "vue";
+import { PREFERENCE_KEYS } from "@/api/preferenceKeys";
+import { useSyncedPreference } from "@/composables/useSyncedPreference";
 import { MAX_INDEX_COUNT } from "@/views/asset/watchlist/composables/indexBarModel";
 import {
   DEFAULT_INDEX_KEYS,
-  filterValidKeys,
-  INDEX_CATALOG_BY_KEY,
   type IndexCatalogEntry
 } from "@/views/asset/watchlist/composables/indexCatalog";
+import {
+  filterValidKeys,
+  indexCatalogByKey
+} from "@/views/asset/watchlist/composables/indexCatalogRemote";
 
+/** 本地缓存键（与云端键同名；历史数据是裸数组，信封兼容读取） */
 const STORAGE_KEY = "watchlist-index-bar-selection";
 
-/** 截到上限（去脏 key 后）：既挡住新选择，也收敛历史数据 */
-function normalize(keys: string[]): string[] {
-  return filterValidKeys(keys).slice(0, MAX_INDEX_COUNT);
+/**
+ * 偏好值形态：user_preferences 通道契约要求 JSON 对象（数组会被 422 拒收），
+ * 故选中集包一层 `{ keys }` 而不是裸数组；顺序即展示顺序。
+ * 校验/归一化：非法或截完为空 → null（视为没存过，回落默认用于显示、不写盘）；
+ * 旧本地裸数组（上云前格式）兼容读取。
+ */
+interface IndexBarPref {
+  keys: string[];
 }
 
-const selected = ref<string[]>([]);
+function normalizeSelection(raw: unknown): IndexBarPref | null {
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as IndexBarPref | null)?.keys)
+      ? (raw as IndexBarPref).keys
+      : null;
+  if (!Array.isArray(list)) return null;
+  const keys = filterValidKeys(list).slice(0, MAX_INDEX_COUNT);
+  return keys.length ? { keys } : null;
+}
+
+/**
+ * 双层同步（本地 localforage + 云端 user_preferences，合并策略与竞态守卫
+ * 全部收口在共享骨架里）。
+ * ⚠️ 骨架返回的 `value` 是 Ref：解构后用 `.value` 读 T（普通对象返回不自动解包）。
+ */
+const {
+  value: syncedSelection,
+  load: loadSynced,
+  save: saveSynced
+} = useSyncedPreference<IndexBarPref>({
+  cloudKey: PREFERENCE_KEYS.WATCHLIST_INDEX_BAR_SELECTION,
+  localKey: STORAGE_KEY,
+  normalize: normalizeSelection,
+  defaultValue: { keys: [...DEFAULT_INDEX_KEYS] }
+});
+
+/** 首次 use 才启动同步（旧实现的懒加载语义：加载晚于模块导入的测试/调用方也能命中） */
 let loadStarted = false;
-/**
- * 用户是否已在本会话内改过选中。
- *
- * 读盘是异步的：若它回来得比用户第一次改动晚，**不得**用旧值覆盖用户刚做的选择
- * （那一笔已经在 commit 里落盘了）。
- */
-let userTouched = false;
 
-/**
- * 落盘。失败必须可见——旧版这里是空 catch，导致「保存成功但没落盘」完全无声，
- * 排查时既无日志也无从复现。
- */
-function persist(next: string[]): void {
-  localForage()
-    .setItem(STORAGE_KEY, next)
-    .catch((err: unknown) => {
-      console.warn("[index-bar] 指数条选择落盘失败", err);
-    });
-}
+/** 当前选中指数 key（按展示顺序）；load 前为默认列表 */
+const selected = computed(() => syncedSelection.value.keys);
 
-/** 用户动作的唯一写入口：改内存 + 落盘（与组件是否挂载、是否重挂载无关） */
+/** 用户动作的唯一写入口：改内存 + 本地落盘 + 云端 PUT（与组件是否挂载无关） */
 function commit(next: string[]): void {
-  userTouched = true;
-  selected.value = next;
-  persist(next);
-}
-
-function load(): void {
-  if (loadStarted) return;
-  loadStarted = true;
-  localForage()
-    .getItem<string[]>(STORAGE_KEY)
-    .then(v => {
-      if (userTouched) return;
-      // 空 / 非数组 = 没存过：只回落显示，不写盘（写盘会固化成「用户选择」）
-      selected.value =
-        Array.isArray(v) && v.length ? normalize(v) : [...DEFAULT_INDEX_KEYS];
-    })
-    .catch((err: unknown) => {
-      if (userTouched) return;
-      selected.value = [...DEFAULT_INDEX_KEYS];
-      console.warn(
-        "[index-bar] 指数条选择读取失败，本次回落默认列表（不落盘）",
-        err
-      );
-    });
+  saveSynced({ keys: next });
 }
 
 export interface IndexBarSelection {
@@ -104,17 +107,23 @@ export interface IndexBarSelection {
 }
 
 export function useIndexBarSelection(): IndexBarSelection {
-  load();
+  if (!loadStarted) {
+    loadStarted = true;
+    void loadSynced();
+  }
 
   const selectedEntries = ref<IndexCatalogEntry[]>([]);
   // selected → 目录条目（按序，剔除脏 key），供渲染与弹窗共用。
   // 这个 watcher 只做**派生显示**（脏了顶多渲染少一项），
   // 与写盘无关，故随组件卸载一并消失也无副作用。
+  // 依赖里带上 indexCatalogByKey：#3854 起候选池可以远端追加，远端到货要重算一次，
+  // 否则用户选了远端指数后顶栏不会出现（key 存在、条目还没注册）。
   watch(
-    selected,
-    val => {
+    [selected, indexCatalogByKey],
+    ([val]) => {
+      const byKey = indexCatalogByKey.value;
       selectedEntries.value = val
-        .map(k => INDEX_CATALOG_BY_KEY[k])
+        .map(k => byKey[k])
         .filter((e): e is IndexCatalogEntry => Boolean(e));
     },
     { immediate: true }
@@ -122,7 +131,7 @@ export function useIndexBarSelection(): IndexBarSelection {
 
   function addIndex(key: string): void {
     if (selected.value.length >= MAX_INDEX_COUNT) return;
-    if (INDEX_CATALOG_BY_KEY[key] && !selected.value.includes(key)) {
+    if (indexCatalogByKey.value[key] && !selected.value.includes(key)) {
       commit([...selected.value, key]);
     }
   }
@@ -142,7 +151,9 @@ export function useIndexBarSelection(): IndexBarSelection {
   }
 
   function setSelection(keys: string[]): void {
-    commit(normalize(keys));
+    const next = normalizeSelection(keys);
+    // normalizeSelection 返回 { keys } 形态，commit 收裸数组统一包一层，防双重包装
+    if (next) commit(next.keys);
   }
 
   function resetToDefault(): void {

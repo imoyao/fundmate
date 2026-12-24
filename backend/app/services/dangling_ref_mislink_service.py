@@ -60,14 +60,16 @@
 
 import json
 from collections import defaultdict
+from datetime import date, datetime
 
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
-from app.domains.positions.state import derive_state_from_txns
+from app.domains.positions.state import derive_state_from_txns, mark_position_cleared
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import order_by_effective_day
 from app.domains.transactions.models import Transaction
@@ -80,7 +82,7 @@ from app.services.dangling_ref_service import (
     _shares,
     _txn_brief,
 )
-from app.services.position_recompute import rebuild_position_from_txns
+from app.services.position_recompute import rebuild_position_from_txns, recompute_from_transactions
 
 ACTION_MISLINK = 'dangling_ref_mislink'
 ACTION_MISLINK_UNDO = 'dangling_ref_mislink_undo'
@@ -124,11 +126,28 @@ def _mislinked_pairs(db: Session, family_id: int) -> list[tuple[Transaction, Pos
         .order_by(Transaction.created_at, Transaction.id)
         .all()
     )
-    return [(t, p) for t, p in rows if (t.symbol or '').strip() and code_of(t.symbol) != code_of(p.symbol)]
+    return [
+        (t, p)
+        for t, p in rows
+        if (t.symbol or '').strip() and (code_of(t.symbol) != code_of(p.symbol) or _cross_venue_wrong(t, p))
+    ]
+
+
+def _cross_venue_wrong(t: Transaction, p: Position) -> bool:
+    """同码跨场所的**卖出**被挂到场外/场内另一条持仓上（LOF 场外买入→场内卖出）。"""
+    if (t.txn_type or '') not in ('sell', 'withdraw'):
+        return False
+    if not (getattr(t, 'symbol_norm', None) and getattr(p, 'symbol_norm', None)):
+        return False
+    return t.symbol_norm != p.symbol_norm and code_of(t.symbol) == code_of(p.symbol)
 
 
 def _target_of(
-    db: Session, family_id: int, txns: list[Transaction], ledger_id
+    db: Session,
+    family_id: int,
+    txns: list[Transaction],
+    ledger_id,
+    exclude_ids=(),
 ) -> tuple[Position | None, Position | None]:
     """组内流水的**正确**目标持仓：同账本、同代码。
 
@@ -145,8 +164,9 @@ def _target_of(
         .filter(Position.family_id == family_id, Position.ledger_id == ledger_id)
         .order_by(Position.id)
     )
+    excluded = set(exclude_ids)
     for pos in rows:
-        if code_of(pos.symbol) != code:
+        if pos.id in excluded or code_of(pos.symbol) != code:
             continue
         if pos.symbol_norm and pos.symbol_norm == txns[0].symbol_norm:
             exact = exact or pos
@@ -159,11 +179,17 @@ def _group_pairs(pairs) -> dict:
     """按 (ledger_id, symbol or '') 分组；pairs 已按 created_at 升序，组内顺序稳定。"""
     grouped = defaultdict(list)
     for txn, pos in pairs:
-        grouped[(txn.ledger_id, txn.symbol or '')].append((txn, pos))
+        # 身份键分组（D193）：同一标的两种写法必须进同一组，否则 exact/near 判定被打散。
+        grouped[(txn.ledger_id, transaction_identity(txn) or '')].append((txn, pos))
     return grouped
 
 
-def _block_reason(txns: list[Transaction], exact: Position | None, near: Position | None) -> str | None:
+def _block_reason(
+    txns: list[Transaction],
+    exact: Position | None,
+    near: Position | None,
+    cross_venue: bool = False,
+) -> str | None:
     """不可改挂的可执行原因。判据与「按流水重建持仓」同源（缺代码 / 缺价 / 净额 ≤ 0）。"""
     if near is not None and exact is None:
         return (
@@ -175,26 +201,34 @@ def _block_reason(txns: list[Transaction], exact: Position | None, near: Positio
     if any(t.price is None or t.quantity is None for t in txns if t.txn_type in ('buy', 'deposit')):
         return '组内有买入流水缺成交价或份额，派生不出成本，重建会得到 0 成本持仓'
     if _net_min_units(txns) < MIN_NET_MIN_UNITS:
+        if cross_venue and all(t.txn_type in ('sell', 'withdraw') for t in txns):
+            return None
         return '这批流水买卖已对冲（净额 ≤ 0），重建不出有效持仓；如这些流水是历史残留，走「删除」'
     return None
 
 
-def _mislink_flags(exact: Position | None, near: Position | None, fixable: bool) -> list[str]:
+def _mislink_flags(
+    exact: Position | None, near: Position | None, fixable: bool, cross_venue: bool = False
+) -> list[str]:
     """组标签。``mislinked`` 是阶段判据（前端据此归到「挂错标的」），其余是展示提示。"""
     flags = ['mislinked']
     flags.append('has_candidate' if exact is not None else 'no_target')
     if near is not None and exact is None:
         flags.append('venue_conflict')
+    if cross_venue:
+        flags.append('cross_venue')
     if not fixable:
         flags.append('blocked')
     return flags
 
 
-def _build_group(ledger_id, symbol: str, items, exact: Position | None, near: Position | None) -> dict:
+def _build_group(
+    ledger_id, symbol: str, items, exact: Position | None, near: Position | None, cross_venue: bool = False
+) -> dict:
     """组装单个错挂分组；形状与``dangling_ref_service`` 的组**结构兼容**（前端复用同一张卡）。"""
     txns = [t for t, _ in items]
     wrong = [p for _, p in items]
-    reason = _block_reason(txns, exact, near)
+    reason = _block_reason(txns, exact, near, cross_venue=cross_venue)
     name_pool = [
         *(p.name for p in [exact] if p is not None),
         *(t.position_name for t in txns),
@@ -212,7 +246,7 @@ def _build_group(ledger_id, symbol: str, items, exact: Position | None, near: Po
         'candidates': [_pos_brief(exact)] if exact is not None else [],
         'batch_id': None,
         'batch_label': '',
-        'flags': _mislink_flags(exact, near, reason is None),
+        'flags': _mislink_flags(exact, near, reason is None, cross_venue),
         'fixable': reason is None,
         'block_reason': reason,
         'mislinked': True,
@@ -242,10 +276,15 @@ def scan_mislinked_refs(db: Session, family_id: int) -> dict:
     """
     pairs = _mislinked_pairs(db, family_id)
     groups = []
-    for (ledger_id, symbol), items in _group_pairs(pairs).items():
+    for (ledger_id, _identity), items in _group_pairs(pairs).items():
         txns = [t for t, _ in items]
-        exact, near = _target_of(db, family_id, txns, ledger_id)
-        groups.append(_build_group(ledger_id, symbol, items, exact, near))
+        # 展示 / 组 key 仍用流水字面量（前端按 key 去重、用户按它认标的）；
+        # 分组本身走身份键（D193），两者分工不同，别把它们混成一条。
+        symbol = txns[0].symbol or ''
+        wrong_ids = {p.id for _, p in items}
+        cross_venue = any(_cross_venue_wrong(t, p) for t, p in items)
+        exact, near = _target_of(db, family_id, txns, ledger_id, exclude_ids=wrong_ids)
+        groups.append(_build_group(ledger_id, symbol, items, exact, near, cross_venue=cross_venue))
     return {
         'total': len(pairs),
         'group_count': len(groups),
@@ -291,9 +330,14 @@ def plan_mislink_fix(db: Session, family_id: int, transaction_ids) -> dict:
     ledger_ids = {t.ledger_id for t in ordered}
     ledger_id = next(iter(ledger_ids)) if len(ledger_ids) == 1 else None
     symbol, reason = _identity_block(ordered, ledger_id)
-    exact, near = _target_of(db, family_id, ordered, ledger_id) if symbol is not None else (None, None)
+    wrong_ids = sorted({t.position_id for t in ordered if t.position_id is not None})
+    cross_venue = any(_cross_venue_wrong(t, p) for t, p in loaded)
+    if symbol is not None:
+        exact, near = _target_of(db, family_id, ordered, ledger_id, exclude_ids=wrong_ids)
+    else:
+        exact, near = None, None
     if reason is None:
-        reason = _block_reason(ordered, exact, near)
+        reason = _block_reason(ordered, exact, near, cross_venue=cross_venue)
 
     plan = {
         'txns': ordered,
@@ -305,7 +349,8 @@ def plan_mislink_fix(db: Session, family_id: int, transaction_ids) -> dict:
         'mode': MODE_REMOUNT if exact is not None else MODE_REBUILD,
         'net_min_units': 0,
         'avg_price_units': 0,
-        'wrong_position_ids': sorted({t.position_id for t in ordered if t.position_id is not None}),
+        'wrong_position_ids': wrong_ids,
+        'cross_venue': cross_venue,
         'fixable': reason is None,
         'block_reason': reason,
         'warnings': [],
@@ -313,7 +358,7 @@ def plan_mislink_fix(db: Session, family_id: int, transaction_ids) -> dict:
     }
     if reason is not None:
         return plan
-    plan['warnings'] = _fix_warnings(db, family_id, ordered, ledger_id, exact)
+    plan['warnings'] = _fix_warnings(db, family_id, ordered, ledger_id, exact, cross_venue)
     if exact is None:
         net_qty, avg_price_units = derive_state_from_txns(ordered, 0, 0)
         plan['net_min_units'] = net_qty
@@ -322,15 +367,27 @@ def plan_mislink_fix(db: Session, family_id: int, transaction_ids) -> dict:
 
 
 def _fix_warnings(
-    db: Session, family_id: int, ordered: list[Transaction], ledger_id, exact: Position | None
+    db: Session,
+    family_id: int,
+    ordered: list[Transaction],
+    ledger_id,
+    exact: Position | None,
+    cross_venue: bool = False,
 ) -> list[str]:
     """如实说明本动作改了什么、没改什么（尤其「错误持仓份额不会自动重算」）。"""
-    warnings = [
-        '本次只改这几笔流水指向的持仓，**不会**重算任何持仓的份额与成本。'
-        '错误的那条持仓份额会与「按流水派生」不一致，下一次对账会报成数量差异，需你决定是否手动重算。',
-        '改挂后这几笔流水不再计入原持仓的推演；原持仓的现存份额列一字未动。',
-        '每次改挂都写审计日志，可凭日志编号撤销（撤销会把流水放回原来的持仓）。',
-    ]
+    if cross_venue:
+        warnings = [
+            '这几笔是场内卖出却挂在场外持仓上。改挂后会按剩余流水重算原持仓，'
+            '错误的清仓状态会被纠正（场外买入份额恢复），新场所按卖出流水记一笔已清仓记录。',
+            '每次改挂都写审计日志，可凭日志编号撤销（撤销会把流水与持仓状态一起恢复）。',
+        ]
+    else:
+        warnings = [
+            '本次只改这几笔流水指向的持仓，**不会**重算任何持仓的份额与成本。'
+            '错误的那条持仓份额会与「按流水派生」不一致，下一次对账会报成数量差异，需你决定是否手动重算。',
+            '改挂后这几笔流水不再计入原持仓的推演；原持仓的现存份额列一字未动。',
+            '每次改挂都写审计日志，可凭日志编号撤销（撤销会把流水放回原来的持仓）。',
+        ]
     if exact is None:
         warnings.append(
             '同账本没有同标的的持仓行，本次会按这几笔流水新建一条（份额与成本由流水派生，'
@@ -395,7 +452,65 @@ def preview_mislink_fix(db: Session, family_id: int, transaction_ids) -> dict:
 
 def _create_target(db: Session, plan: dict) -> Position:
     """重建模式：以这组流水为真相源建一行正确标的的持仓（份额/成本口径与重算引擎同源）。"""
-    return rebuild_position_from_txns(db, plan['txns'], plan['net_min_units'], plan['avg_price_units'])
+    net_units = plan['net_min_units']
+    target = rebuild_position_from_txns(db, plan['txns'], max(net_units, 0), plan['avg_price_units'])
+    if net_units < MIN_NET_MIN_UNITS:
+        days = [t.confirm_date for t in plan['txns'] if t.confirm_date]
+        mark_position_cleared(target, max(days) if days else None)
+        db.flush()
+    return target
+
+
+def _pos_snapshot(pos: Position) -> dict:
+    """改挂前的持仓状态快照（跨场所修复会重算原持仓，撤销要能原样放回）。"""
+    return {
+        'id': pos.id,
+        'quantity': pos.quantity,
+        'avg_price': pos.avg_price,
+        'current_price': pos.current_price,
+        'ownership_status': pos.ownership_status,
+        'cleared_at': pos.cleared_at.isoformat() if pos.cleared_at else None,
+        'snapshot_quantity': pos.snapshot_quantity,
+        'snapshot_avg_price': pos.snapshot_avg_price,
+        'snapshot_date': pos.snapshot_date.isoformat() if pos.snapshot_date else None,
+        'anchor_kind': pos.anchor_kind,
+    }
+
+
+def _restore_pos_snapshot(db: Session, family_id: int, snap: dict) -> None:
+    pos = db.query(Position).filter_by(id=snap.get('id'), family_id=family_id).first()
+    if pos is None:
+        return
+    pos.quantity = snap['quantity']
+    pos.avg_price = snap['avg_price']
+    pos.current_price = snap['current_price']
+    pos.ownership_status = snap['ownership_status']
+    pos.cleared_at = datetime.fromisoformat(snap['cleared_at']) if snap.get('cleared_at') else None
+    pos.snapshot_quantity = snap['snapshot_quantity']
+    pos.snapshot_avg_price = snap['snapshot_avg_price']
+    pos.snapshot_date = date.fromisoformat(snap['snapshot_date']) if snap.get('snapshot_date') else None
+    pos.anchor_kind = snap['anchor_kind']
+
+
+def _refresh_cross_venue_source(db: Session, family_id: int, wrong_ids: list[int], target_id: int) -> None:
+    """跨场所改挂后重算源持仓；手工清零锚点是误清仓留下的，剩余流水为正时一并改正。"""
+    for pid in wrong_ids:
+        pos = db.query(Position).filter_by(id=pid, family_id=family_id).first()
+        if pos is None:
+            continue
+        txns = order_by_effective_day(
+            db.query(Transaction).filter(Transaction.position_id == pid), descending=False
+        ).all()
+        raw_net, _ = derive_state_from_txns(txns, 0, 0)
+        bogus_zero_anchor = (
+            pos.ownership_status == 'cleared' and pos.snapshot_quantity == 0 and pos.anchor_kind == 'manual'
+        )
+        if bogus_zero_anchor and raw_net > 0:
+            pos.snapshot_quantity = None
+            pos.snapshot_avg_price = None
+            pos.snapshot_date = None
+        recompute_from_transactions(db, pid)
+    recompute_from_transactions(db, target_id)
 
 
 def fix_mislink(db: Session, family_id: int, transaction_ids, reason=None, operator=None, confirm=False) -> dict:
@@ -412,13 +527,34 @@ def fix_mislink(db: Session, family_id: int, transaction_ids, reason=None, opera
     # —— 校验全部通过，以下才开始写 ——
     txns = plan['txns']
     before = [{'id': t.id, 'position_id': t.position_id} for t in txns]
+    cross_venue = bool(plan.get('cross_venue'))
+    touched_ids = set(plan['wrong_position_ids'])
+    if plan['target_position'] is not None:
+        touched_ids.add(plan['target_position'].id)
+    before_positions = []
+    if cross_venue:
+        for pid in sorted(touched_ids):
+            pos = db.query(Position).filter_by(id=pid, family_id=family_id).first()
+            if pos is not None:
+                before_positions.append(_pos_snapshot(pos))
     created = None
     target = plan['target_position']
+    target_other_txn_ids = []
+    if target is not None and cross_venue:
+        target_other_txn_ids = [
+            row[0]
+            for row in db.query(Transaction.id)
+            .filter(Transaction.position_id == target.id, Transaction.family_id == family_id)
+            .all()
+        ]
     if target is None:
         target = created = _create_target(db, plan)
     for t in txns:
         t.position_id = target.id
     db.flush()
+    if cross_venue:
+        _refresh_cross_venue_source(db, family_id, plan['wrong_position_ids'], target.id)
+        db.refresh(target)
 
     after = {
         'mode': plan['mode'],
@@ -429,6 +565,9 @@ def fix_mislink(db: Session, family_id: int, transaction_ids, reason=None, opera
         'quantity': target.quantity,
         'avg_price': target.avg_price,
         'txn_ids': [t.id for t in txns],
+        'target_other_txn_ids': target_other_txn_ids,
+        'cross_venue': cross_venue,
+        'before_positions': before_positions,
     }
     log = AdjustmentLog(
         family_id=family_id,
@@ -464,6 +603,8 @@ def _undo_skip_reason(db: Session, family_id: int, after: dict) -> str | None:
     if position is None or position.family_id != family_id:
         return '目标持仓已不存在'
     expected = set(after.get('txn_ids') or [])
+    # 跨场所改挂到既有持仓时，目标上原本就有的流水是合法背景，不算「期间被改过」。
+    expected |= set(after.get('target_other_txn_ids') or [])
     current = {t.id for t in db.query(Transaction.id).filter(Transaction.position_id == position_id).all()}
     if current != expected:
         return '挂在这条持仓上的流水已变化，撤销会误伤后来的流水'
@@ -504,6 +645,8 @@ def undo_mislink(db: Session, family_id: int, log_id) -> dict:
             continue
         txn.position_id = before_pid
         restored += 1
+    for snap in after.get('before_positions') or []:
+        _restore_pos_snapshot(db, family_id, snap)
     if after.get('created_position_id') is not None:
         created = db.query(Position).filter(Position.id == after['created_position_id']).first()
         if created is not None:

@@ -18,6 +18,7 @@ from loguru import logger
 
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
+from app.core.markets import market_currency
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only
@@ -34,6 +35,8 @@ from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.fund_name_match import match_funds_by_names
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.missing_symbols import is_missing_symbol
+from app.services.importer.name_alias import fill_symbols_from_memory
 from app.services.importer.nav_fill import fill_missing_nav_and_shares
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
@@ -219,6 +222,8 @@ class ParsingMixin:
                     # commit 侧经 nav_source 带回 _build_import_data 落 extra
                     'nav_source': float(rec.nav_source) if rec.nav_source is not None else None,
                     'nav_warning': rec.nav_warning,
+                    # #3643 后续 记忆链①：代码由名称记忆自动补上（预览页标「自动匹配」）
+                    'alias_matched': rec.alias_matched,
                 }
             )
 
@@ -330,10 +335,14 @@ class ParsingMixin:
             if not r.account_name and frontend_account:
                 r.account_name = frontend_account
         # 批量反查：固定 3 条 SQL，与记录数无关；逐条版会撞穿 axios 10s 超时（#3611）。
-        pending = [r.name for r in records if r.asset_type == 'fund' and not r.symbol and r.name]
+        # 记忆三级链 ①→②，链序唯一实现见 importer/name_alias.py（#3643）：别名表先查，
+        # 命中行标 alias_matched；剩下的再走②账本名称反查。
+        fill_symbols_from_memory(self.db, records)
+        pending = [r.name for r in records if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name]
         matched_by_name = match_funds_by_names(self.db, pending)
         for r in records:
-            if r.asset_type == 'fund' and not r.symbol and r.name:
+            if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name:
+                # 匹配不到保留 UNKNOWN 占位，别洗成空串（两者对前端同义缺码）
                 r.symbol = matched_by_name.get(r.name) or r.symbol
 
     def _batch_query_asset_info(self, records):
@@ -421,6 +430,8 @@ class ParsingMixin:
         symbol = record.symbol
         if venue and symbol:
             symbol, _, _ = normalize_by_venue(symbol, venue)
+        # market/currency 按 symbol 推导（此前写死 CN_A/CNY，HK03690 被记成 A 股口径）
+        market, currency = market_currency(symbol)
 
         # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 被覆盖前的
         # 源列原值」写进 transactions.extra（零迁移）。只对基金类且有溯源信息的行写，
@@ -439,7 +450,7 @@ class ParsingMixin:
         return {
             'symbol': symbol,
             'name': record.name,
-            'market': 'CN_A',
+            'market': market,
             'type': record.asset_type,
             'venue': venue,
             'ledger_id': record.ledger_id,
@@ -449,7 +460,7 @@ class ParsingMixin:
             # 净值须单列：is_dividend 时 avg_price 已被改写为分红金额（见上方赋值），
             # 而红利再投资要按净值申购份额，拿不到净值就无法加仓。
             'nav': record.nav if record.nav else Decimal('0'),  # 原始净值元
-            'currency': 'CNY',
+            'currency': currency,
             'confirm_date': confirm_date,
             'trade_date': trade_date,
             'fee': fee_val,  # 原始元

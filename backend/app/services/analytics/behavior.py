@@ -6,15 +6,15 @@
 这正是「fundfof 花钱也买不到」的差异化锚点。XIRR 回答「年化多少」，本模块回答
 「你是怎样的投资者」：胜率 / 盈亏比 / 平均持仓周期。
 
-## 口径 v2（2026-10-17 真实库实测后修正，改动前先读）
+## 口径 v3（2026-12-22 补扣双边手续费；v2 为 2026-10-17 真实库实测后修正，改动前先读）
 
 1. **盈亏 = FIFO 配对自算，不读 `realized_pnl`**。
    真实库实测（主仓 invest.db 2026-10-17）：存量/导入流水的 `realized_pnl` **全为 0**
    （如 022365：买入 808373 分、卖出 698611 分，realized_pnl 仍 0）——写入侧结转
    只覆盖部分交易路径，0 与「真零盈亏」无法区分。故本模块自己配对：
-   **配对盈亏 = 卖出回款 × (配对份额/卖出份额) − 配对买入成本份额摊销**
-   （`amount` 列，分；买入 amount 为含费总投入、卖出为回款，费用差异不再单独摊，
-   属可复核的近似口径，见 caveats）。
+   **配对盈亏 = (卖出回款 − 卖出费) × 配对份额占比 − (配对买入成本 + 摊入买入费)**
+   （`amount` 是成交金额**毛额**、`fee` 单列，全库 1194/1202 条买卖行实测两者从不混；
+   v2 曾把 amount 当「含费总投入」那是错的——买入费从头到尾没被扣过；摊销与清仓轮次同源，见 D192）。
 2. **观察单位 = 卖出笔**：一笔 sell 的配对盈亏合计 > 0 记胜。
    - **全额配对**（卖出份额全部找到买入批次）才进胜率/盈亏比样本——部分配对的
      未配对部分成本未知，摊进样本会偏；
@@ -57,11 +57,11 @@ from typing import Any, Dict, List, Optional, Sequence
 from loguru import logger
 
 from app.domains.transactions.dates import txn_day
-from app.services.analytics.behavior_events import BehaviorAccumulator
+from app.services.analytics.behavior_events import BehaviorAccumulator, holding_period_days
 
 _CAVEATS = [
-    '盈亏按 买入→卖出 FIFO 配对自算（卖出回款−配对买入成本），不依赖流水结转字段',
-    '手续费不单独摊销（买入 amount 为含费总投入、卖出为回款，费用已内含于近似口径）',
+    '盈亏按 买入→卖出 FIFO 配对自算（卖出回款−卖出费−配对成本−摊入买入费），不依赖流水结转字段',
+    '盈亏已扣买卖双边手续费（买入费按份额摊入；流水 amount 是毛额、fee 单列），与清仓轮次同源',
     '平均持仓周期按份额加权；导入前已有的持仓无买入流水，不参与',
 ]
 
@@ -80,6 +80,9 @@ def _empty_stats() -> Dict[str, Any]:
         'avg_loss': None,
         'profit_loss_ratio': None,
         'avg_holding_days': None,
+        # 持仓周期（#013883）：首笔买入 → 末笔卖出（未清仓用今天）的自然日跨度，
+        # 对齐支付宝「持有天数」；与份额加权的 avg_holding_days 是两个正交口径。
+        'holding_period_days': None,
         # #2619 持有期分位数：样本 = 每笔卖出（份额加权天数），与 avg_holding_days
         # 的「全局份额加权」口径不同——一个答「平均拿多久」，一个答「拿得久的有多久」。
         'holding_days_p25': None,
@@ -141,6 +144,7 @@ def compute_behavior_stats(
         out['cash_dividend_total'] = round(acc.dividend_total / 100, 2)
     _write_pnl_stats(out, acc.closed_pnls)
     _write_holding_stats(out, acc)
+    out['holding_period_days'] = holding_period_days(acc.first_buy_day, acc.last_sell_day)
     out['consecutive_add_count'] = acc.consecutive_add_count
     out['rebuy_after_loss_count'] = acc.rebuy_after_loss_count
 

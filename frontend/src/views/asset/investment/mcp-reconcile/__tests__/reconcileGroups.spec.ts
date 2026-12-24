@@ -25,20 +25,30 @@ function row(
 }
 
 describe("buildReconcileGroups", () => {
-  it("按「该先处理」的顺序返回，而不是状态枚举顺序", () => {
+  it("按「该先处理」的顺序返回：数量差第一、成本差倒数第二、一致末位", () => {
     const groups = buildReconcileGroups([
       row("match", "A"),
       row("cost_diff", "B"),
       row("only_local", "C"),
       row("only_upstream", "D"),
+      row("market_value_diff", "F"),
       row("quantity_diff", "E")
     ]);
     expect(groups.map(group => group.status)).toEqual([
+      "quantity_diff",
       "only_upstream",
       "only_local",
-      "quantity_diff",
+      "market_value_diff",
       "cost_diff",
       "match"
+    ]);
+    expect(groups.map(group => group.priority)).toEqual([
+      "first",
+      "check",
+      "check",
+      "check",
+      "low",
+      "none"
     ]);
   });
 

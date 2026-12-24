@@ -149,10 +149,14 @@ export interface HoldingOverlapData {
  * 2. `fund_count < 2` —— 可比基金不足 2 只，**算不出**；
  * 3. `fund_count >= 2` 且 pairs 为空 —— 算出来了，结论就是**确实不重叠**。
  */
-export function getHoldingOverlap() {
+export function getHoldingOverlap(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
   return http.request<ApiResponse<HoldingOverlapData>>(
     "get",
-    "/api/funds/overlap/"
+    "/api/funds/overlap/",
+    { params }
   );
 }
 
@@ -230,9 +234,222 @@ export interface HoldingCorrelationData {
  * 与重叠度矩阵**同源**：成员来自同一份持仓聚合，截断规则同一个实现。相关性本身
  * 不需要持仓明细，但成员一致更重要——否则切换视图会「少了几只」。
  */
-export function getHoldingCorrelation() {
+export function getHoldingCorrelation(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
   return http.request<ApiResponse<HoldingCorrelationData>>(
     "get",
-    "/api/funds/overlap/correlation/"
+    "/api/funds/overlap/correlation/",
+    { params }
+  );
+}
+
+/** ===== 配置重复 1:1 对比（#3702 一期） ===== */
+
+export interface FundCompareXirr {
+  xirr: number | null;
+  xirr_reason: string | null;
+  cashflow_count: number;
+  net_invested?: number | null;
+  current_value?: number | null;
+  total_return?: number | null;
+}
+
+export interface FundCompareRisk {
+  as_of: string;
+  fund_type_id: number | null;
+  window_label: string;
+  sample_points: number;
+  basis: string;
+  metrics: Record<string, number | null>;
+}
+
+export interface FundCompareFund {
+  fund_code: string;
+  /** 口径不符 / 未跑过快照 → null，不是全 0 空壳 */
+  risk: FundCompareRisk | null;
+  /** 同类分位（越大越好），样本不足时该指标缺席 */
+  peer_percentiles: Record<string, number>;
+  xirr: FundCompareXirr;
+}
+
+/** 与 `views/asset/portfolio/holdingOverlapModel.ts` 的同名类型保持一致 */
+export interface FundCompareData {
+  scope: string;
+  fund_type_ids: (number | null)[];
+  same_type: boolean;
+  /** absolute=同类可直比绝对值；percentile=跨类，只能比同类分位 */
+  comparison_basis: "absolute" | "percentile";
+  /** 每指标「数值越大是否越好」，后端读权威方向表下发 */
+  metric_directions: Record<string, boolean>;
+  funds: FundCompareFund[];
+  caveats: string[];
+  /** XIRR 是个人持有收益，单列一行 */
+  xirr_note: string;
+}
+
+/**
+ * 两只基金的 1:1 结构化对比。
+ * 只取客观指标，不出「卖 A 留 B」强结论；XIRR 算不出时后端下发 null + 原因码。
+ */
+export function getFundCompare(params: {
+  fund_code_a: string;
+  fund_code_b: string;
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
+  return http.request<ApiResponse<FundCompareData>>(
+    "get",
+    "/api/funds/compare/",
+    { params }
+  );
+}
+
+/** 组合同源集中（#1943 P0）：同一基金经理 / 同一管理人合计权重。 */
+export interface SourceConcentrationFund {
+  fund_code: string;
+  fund_name: string | null;
+  weight_pct: number | null;
+}
+
+export type SourceConcentrationLevel = "red" | "yellow" | "ok" | "unknown";
+
+export interface SourceConcentrationGroup {
+  group_id: string;
+  name: string;
+  exposure_pct: number;
+  market_value_cents: number;
+  fund_count: number;
+  funds: SourceConcentrationFund[];
+  level: SourceConcentrationLevel;
+  label: string;
+}
+
+export interface SourceConcentrationBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  thresholds: { red_pct: number; yellow_pct: number; min_funds: number };
+  groups: SourceConcentrationGroup[];
+  warnings: SourceConcentrationGroup[];
+  max_exposure_pct: number | null;
+  group_count: number;
+  coverage_pct: number | null;
+}
+
+/** 基金权重集中度（#1943 P1）：HHI / 有效基金数 / Top1·Top3（阈值复用再平衡客观参考的档位） */
+export interface FundWeightConcentrationBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  hhi: number | null;
+  effective_fund_count: number | null;
+  top1_pct: number | null;
+  top3_pct: number | null;
+  fund_count: number | null;
+  level: "info" | "watch" | "caution" | null;
+  level_label: string | null;
+  thresholds: { watch_pct: number; caution_pct: number } | null;
+}
+
+/** 穿透股票仓位 vs 风险偏好目标区间（#1943 P1 / D202）：档位唯一出处是后端 */
+export interface EquityRiskBand {
+  available: boolean;
+  level: "alert" | "watch" | "ok" | "unknown";
+  level_label: string;
+  /** 到最近区间边界的偏离（百分点）；区间内为 0，无偏好 / 无仓位为 null */
+  deviation_pp: number | null;
+  band: [number, number] | null;
+  band_text: string | null;
+  profile: "conservative" | "balanced" | "aggressive" | null;
+  profile_label: string | null;
+  reason: string | null;
+}
+
+/** 穿透股票仓位（#1943 P1）：组合加权 equity_position + 覆盖率（不归一化到 100%） */
+export interface PortfolioEquityExposureBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  equity_pct: number | null;
+  coverage_pct: number | null;
+  missing: Array<{
+    fund_code: string;
+    fund_name: string | null;
+    weight_pct: number | null;
+  }>;
+  missing_count: number;
+  /** D202：有风险偏好才有值；未设 ⇒ level=unknown（不冒充合格） */
+  risk_band?: EquityRiskBand | null;
+}
+
+/** 结构清单单行（#1943 P1）：四块事实汇总后的红黄绿阈值诊断 */
+export interface PortfolioStructureChecklistItem {
+  key:
+    | "manager_concentration"
+    | "company_concentration"
+    | "fund_weight"
+    | "equity_exposure";
+  title: string;
+  level: "alert" | "watch" | "ok" | "unknown";
+  level_label: string;
+  value_pct: number | null;
+  subject: string | null;
+  threshold_text: string | null;
+  note: string | null;
+  detail: string | null;
+}
+
+/** 结构清单（`/api/funds/source-concentration/` 同一响应下发，不另开接口） */
+export interface PortfolioStructureChecklist {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  items: PortfolioStructureChecklistItem[];
+  counts: { alert: number; watch: number; ok: number; unknown: number };
+  caveats: string[];
+  disclaimer: string;
+}
+
+export interface PortfolioSourceConcentrationData {
+  as_of: string;
+  disclaimer: string;
+  degraded: boolean;
+  total_market_value_cents: number;
+  fund_count: number;
+  coverage: {
+    with_market_meta?: number;
+    with_manager?: number;
+    with_company?: number;
+    manager_weight_pct?: number | null;
+    company_weight_pct?: number | null;
+  };
+  manager_concentration: SourceConcentrationBlock;
+  company_concentration: SourceConcentrationBlock;
+  fund_weight_concentration: FundWeightConcentrationBlock;
+  equity_exposure: PortfolioEquityExposureBlock;
+  structure_checklist: PortfolioStructureChecklist;
+  /** 作用域解析到的风险偏好（组合档 / 账户档有值，家庭档恒 null） */
+  risk_profile?: "conservative" | "balanced" | "aggressive" | null;
+  caveats: string[];
+}
+
+export function getPortfolioSourceConcentration(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
+  return http.request<ApiResponse<PortfolioSourceConcentrationData>>(
+    "get",
+    "/api/funds/source-concentration/",
+    { params }
   );
 }

@@ -1,0 +1,248 @@
+.fund-compare {
+  padding: var(--space-standard);
+}
+
+.fund-compare__head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fund-compare__title {
+  margin: 0;
+  font-size: var(--text-title);
+  color: var(--text-primary);
+}
+
+.fund-compare__versus {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  margin-top: 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-button);
+}
+
+.fund-compare__side {
+  min-width: 0;
+}
+
+.fund-compare__side--right {
+  text-align: right;
+}
+
+.fund-compare__side-name {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.fund-compare__side-wins {
+  margin: 6px 0 0;
+  font-size: var(--text-small);
+}
+
+.fund-compare__win-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  color: var(--color-success-ink);
+  background: var(--bg-subtle);
+  border: 1px solid var(--color-success-ink);
+  border-radius: var(--radius-sm);
+}
+
+.fund-compare__muted {
+  color: var(--text-tertiary-ink);
+}
+
+.fund-compare__vs {
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+}
+
+.fund-compare__amount {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin: 12px 0 0;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-button);
+}
+
+.fund-compare__amount-label {
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.fund-compare__amount-value {
+  font-size: var(--text-num-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.fund-compare__hint,
+.fund-compare__error {
+  padding: 12px 0;
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.fund-compare__error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fund-compare__basis {
+  padding: 7px 10px;
+  margin: 14px 0 0;
+  font-size: var(--text-small);
+  color: var(--color-info-ink);
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--color-info-ink);
+  border-radius: var(--radius-button);
+}
+
+.fund-compare__basis--percentile {
+  color: var(--color-warning-ink);
+  border-left-color: var(--color-warning-ink);
+}
+
+.fund-compare__group {
+  margin-top: 16px;
+}
+
+.fund-compare__group-title {
+  margin: 0 0 8px;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.fund-compare__group-hint {
+  font-size: var(--text-small);
+  font-weight: 400;
+  color: var(--text-tertiary-ink);
+}
+
+.fund-compare__row {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--divider-default);
+}
+
+.fund-compare__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-small);
+  color: var(--text-primary);
+}
+
+.fund-compare__direction {
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+}
+
+.fund-compare__duel {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.fund-compare__value {
+  flex-shrink: 0;
+  width: 56px;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.fund-compare__value--a {
+  text-align: right;
+}
+
+.fund-compare__value.is-win {
+  font-weight: 500;
+  color: var(--color-success-ink);
+}
+
+.fund-compare__value.is-lose {
+  color: var(--text-secondary);
+}
+
+.fund-compare__value.is-muted,
+.fund-compare__value.is-close {
+  color: var(--text-tertiary-ink);
+}
+
+.fund-compare__bar-side {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+.fund-compare__bar-side--a {
+  justify-content: flex-end;
+}
+
+.fund-compare__bar {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.fund-compare__bar.is-win {
+  background: var(--brand-ink);
+}
+
+.fund-compare__bar.is-lose {
+  background: var(--divider-default);
+}
+
+.fund-compare__bar.is-muted {
+  background: var(--bg-subtle);
+}
+
+.fund-compare__bar.is-close {
+  background: var(--border-default);
+}
+
+.fund-compare__axis {
+  flex-shrink: 0;
+  width: 1px;
+  height: 16px;
+  background: var(--divider-default);
+}
+
+.fund-compare__verdict {
+  flex-shrink: 0;
+  min-width: 28px;
+  padding: 1px 6px;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+  text-align: center;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.fund-compare__footnote {
+  margin-top: 14px;
+}
+
+.fund-compare__footnote p {
+  margin: 4px 0;
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+}

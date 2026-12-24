@@ -52,16 +52,21 @@
     - name: 增量建卡
       script: |
         # ⚠️ 必须回声退出码：建卡在 GitHub 匿名限额（60 次/时/IP）被同流水线前序作业耗尽时
-        # 返回 1（「拉不到 ≠ 没有」，源 CNB #179 / #171）。裸跑的话失败只体现在「stage 红了」，
-        # 日志里没有一句人话，而它又与后一步的健康绿混在一起，很容易被读成「同步过了」。
-        # 故显式打印一行「结论不可信」。
+        # 返回 1（「拉不到 ≠ 没有」，源 CNB #179 / #171）；判重读不全（CNB 429）同样返回 1
+        # （源 CNB #1685）。裸跑的话失败只体现在「stage 红了」，日志里没有一句人话，
+        # 而它又与后一步的健康绿混在一起，很容易被读成「同步过了」。故显式打印一行「结论不可信」。
+        #
+        # ⚠️ **退出码不得被 `exit 0` 吞掉**（源 CNB #1685）：这里原先最后一句是 `exit 0`，
+        # 于是「GitHub 限额 / CNB 429」那种**没干活**的轮次照样报绿 —— 52 天里每轮都在
+        # 重复建卡，构建却是绿的，没有人发现。判据把「读不全 ⇒ 退非 0」钉住，
+        # 但外层吞掉它，判据等于白写（同 #171 / #517 的假绿形态）。
         set +e
         python scripts/bridge/github_cnb_issues.py --apply
         rc=$?
         if [ $rc -ne 0 ]; then
-          echo "⚠️ 增量建卡返回 $rc（多为 GitHub 数据不完整 / 限额）——本轮结论不可信"
+          echo "⚠️ 增量建卡返回 $rc（多为 GitHub 数据不完整 / 限额 / CNB 限流导致判重读不全）——本轮结论不可信"
         fi
-        exit 0
+        exit $rc
   # 状态回流（#117 硬要求 ②，2026-10-13 起改为 B 口径）：GitHub 已关闭、CNB 镜像卡
     # 还开着 ⇒ 评论 + 挂 `GitHub 已关闭` 标签 + **关闭卡片**。
     # 幂等键写进评论正文（评论只发一次）；**关卡与评论分开判**——D48 时代发过评论
@@ -173,15 +178,23 @@
           echo "❌ 容器无 git 且安装失败 —— 分叉自检**本轮没跑**，结论不可信"
           exit 0
         fi
+        # 自检比较 `origin/main` ↔ `origin/dev`，单分支 checkout 下只有当前分支的远端引用。
+        # 不 fetch 会 rc=2（拿不到输入），被下面的「rc != 0 建卡」误判成断链（CNB #1938）。
+        git fetch --quiet origin \
+          '+refs/heads/main:refs/remotes/origin/main' \
+          '+refs/heads/dev:refs/remotes/origin/dev'
         set +e
         python scripts/bridge/check_branch_divergence.py --report --explain --out report-divergence.md
         rc=$?
-        if [ $rc -ne 0 ]; then
-          # 分叉 / 判据不可用都要让人知道：crontab 红了没人盯，只进日志等于静默停摆。
+        if [ $rc -eq 1 ]; then
+          # 真分叉（有新形态）：crontab 红了没人盯，建卡提醒人工救援。
           # 建卡脚本幂等（标题即幂等键），已有未关闭同题卡只追加评论。
           python scripts/bridge/notify_mirror_divergence.py --report report-divergence.md || true
+        elif [ $rc -ne 0 ]; then
+          # 拿不到输入（rc=2）：只打警示，不建「需人工救援」的断链卡 —— 避免误报（CNB #1938）。
+          echo "⚠️ 分叉自检拿不到输入（rc=$rc）——本轮结论不可信，不建断链卡"
         fi
-        # 退出码不吞（#171）：拿不到输入 ≠ 输入为空
+        # 退出码不吞（#171）：拿不到输入 ≠ 输入为空，但要与真分叉区别对待
         exit 0
 
     # 重复镜像卡自检（源 CNB #450，2026-10-14）：同一张 GitHub 卡在 CNB 侧有几张镜像卡。  # cross-repo-ref-allow
@@ -585,8 +598,11 @@ dev:
             # 这就是被删掉的那条 git-sync 直推 job 的替代——直推是「我比你新」，
             # 而 GitHub 侧每笔合入都推进 `dev` ⇒ 非快进必然被拒且**永不自愈**；
             # 合并结果是「你有的我都有」⇒ 快进必然成立，且**仍然绝不开 force**。
-            python scripts/bridge/machine_branch.py --apply --push --merge-sync --github-url "$GH_URL"
+            # 输出落到临时文件：rc=1（有冲突）时要从中取 `CONFLICTS=` 清单交给派活器
+            # （源 CNB #1774）——冲突清单只有脚本自己知道，在 shell 里再抄一份就是两处真相。
+            python scripts/bridge/machine_branch.py --apply --push --merge-sync --github-url "$GH_URL" > /tmp/merge-sync.out 2>&1
             rc=$?
+            cat /tmp/merge-sync.out
             if [ $rc -eq 3 ]; then
               # 退出码 3 = **合并成功、但直推被分支保护拒绝**（源 CNB #586，2026-10-19）。
               # 实测原文（构建 `cnb-68p-1k58q97a8`）：
@@ -620,8 +636,22 @@ dev:
               echo "⚠️ 两侧 dev 有冲突 —— 本轮**什么都没写**（脚本刻意不自动解冲突）"
               echo "   冲突面是**业务文件**（#582 实测：ConversionForm.vue / stylelint.config.js），"
               echo "   不是凭据问题、也不是 bridge/github-dev 的问题 —— 上列文件即冲突清单。"
-              echo "   解冲突是人工动作：跑 \`python scripts/bridge/dev_converge.py --apply\` 看清单，"
-              echo "   或按 docs/dev/github-cnb-mirror.md §26.4 手工合一次（merge 不自愈，见 CNB #582）。"  # cross-repo-ref-allow
+              # 派活（源 CNB #1774 用户 2026-12-20 拍板）：不自动解、也不停在这里等人——
+              # 建一张卡 + `@` NPC（工作模式），由智能体**逐个冲突块**看两侧内容判断该留哪边
+              # 或把两份合起来，再开 PR 合并。不能「以谁的为准」整份取一侧（会悄悄丢另一侧改动）。
+              # ⚠️ 清单从脚本输出里读（`CONFLICTS=`），不在 shell 里再抄一份。
+              conflicts=$(sed -n 's/^CONFLICTS=//p' /tmp/merge-sync.out | tail -1)
+              if [ -n "$conflicts" ]; then
+                python scripts/bridge/ai_resolve_conflicts.py \
+                  --conflicts "$conflicts" \
+                  --build-url "${CNB_BUILD_WEB_URL:-}" --apply
+                drc=$?
+                if [ $drc -ne 0 ]; then
+                  echo "⚠️ 冲突派活返回 $drc —— 冲突清单仍在构建日志里，请人工开卡 @ 智能体（#1774）"
+                fi
+              else
+                echo "⚠️ 未从脚本输出里取到 CONFLICTS= 清单 —— 未派活，冲突清单见上方报告"
+              fi
             elif [ $rc -eq 2 ]; then
               # ⚠️ 退出码 2 覆盖三种**完全不同**的事，别合并叙述（源 CNB #567，2026-10-18）：
               # ① 拿不到输入（fetch / ref 缺失）——「结论不可信」；
@@ -1087,14 +1117,15 @@ $:
         - name: 增量建卡（幂等，任何分支）
           script: |
             # 与 `main` 的 cron 同一套命令（改一处必须改两处），故同一条边界也在这里：
-            # 建卡返回 1（GitHub 数据不完整 / 限额）必须**回声**，不得被静默成「绿」。
+            # 建卡返回 1（GitHub 数据不完整 / 限额 / CNB 限流导致判重读不全）必须**回声**，
+            # 不得被静默成「绿」——`exit 0` 吞掉它等于判据白写（源 CNB #1685）。
             set +e
             python scripts/bridge/github_cnb_issues.py --apply
             rc=$?
             if [ $rc -ne 0 ]; then
               echo "⚠️ 增量建卡返回 $rc（多为 GitHub 数据不完整 / 限额）——本轮结论不可信"
             fi
-            exit 0
+            exit $rc
         # 与 `main` 的 cron 同一条边界：`|| true` 只遮「已回流过的幂等跳过」，
         # 「数据不完整」必须可见（#171）——故回声退出码，不吞掉失败态。
         - name: 状态回流（GitHub 已关闭 → CNB 标记并关闭）

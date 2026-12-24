@@ -45,22 +45,44 @@
 
       <!-- 单价/净值：基金净值只读(4位)，股票价格可编辑(2位) -->
       <el-form-item :label="isFund ? '净值(元)' : '单价(元)'">
-        <!-- 基金：净值不可编辑，只读展示 -->
-        <el-input
-          v-if="isFund"
-          :model-value="
-            navLoading
-              ? '加载中...'
-              : form.price != null
-                ? Number(form.price).toFixed(4)
-                : ''
-          "
-          readonly
-          disabled
-          :placeholder="navLoading ? '加载中...' : '--'"
-        >
-          <template #append>元/份</template>
-        </el-input>
+        <!-- 基金：净值不可编辑（系统派生量），只读展示 + 显式的「重新获取」纠正入口 -->
+        <div v-if="isFund" class="w-full min-w-0">
+          <div class="flex items-center gap-2">
+            <el-input
+              :model-value="
+                navLoading
+                  ? '加载中...'
+                  : form.price != null
+                    ? Number(form.price).toFixed(4)
+                    : ''
+              "
+              readonly
+              disabled
+              class="flex-1 min-w-0"
+              :placeholder="navLoading ? '加载中...' : '--'"
+            >
+              <template #append>元/份</template>
+            </el-input>
+            <!-- 只读净值的唯一补救：取不到 / 取错了都能自己纠一次（历史 1.0 兜底产物） -->
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :loading="navRefreshing"
+              :disabled="navRefreshing"
+              @click="refreshNav()"
+            >
+              重新获取净值
+            </el-button>
+          </div>
+          <div
+            v-if="navHint"
+            class="text-xs mt-1"
+            style="color: var(--text-tertiary-ink)"
+          >
+            {{ navHint }}
+          </div>
+        </div>
         <!-- 证券：单价可编辑，位数按品种最小报价单位（股票 2 位 / 可转债·ETF 3 位）。
              写死 2 位时 el-input-number 边输边四舍五入，可转债 116.036 会变成
              116.04、金额跟着错，且没有提示（issue #3120）。 -->
@@ -84,7 +106,7 @@
           style="width: 100%"
           class="w-full"
           :controls="false"
-          :min="0"
+          :min="amountMin"
           :precision="2"
           :step="0.01"
           placeholder="0.00"
@@ -213,6 +235,9 @@ const {
   form,
   isAfter15,
   confirmDateHint,
+  navRefreshing,
+  navHint,
+  refreshNav,
   navLoading,
   isManual,
   isFund,
@@ -220,6 +245,7 @@ const {
   quantityPrecision,
   quantityStep,
   priceInput,
+  amountMin,
   disabledDate,
   rules,
   initForm,

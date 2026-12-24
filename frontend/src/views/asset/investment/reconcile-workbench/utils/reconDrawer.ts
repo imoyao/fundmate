@@ -49,6 +49,10 @@ export function reconItemAsset(
     }
     case "tax":
       return { symbol: payload.row.symbol, name: payload.row.name || null };
+    case "dividend":
+      return { symbol: payload.row.symbol, name: payload.row.name || null };
+    case "share":
+      return { symbol: payload.row.symbol, name: payload.row.name || null };
     case "ghost":
       return {
         symbol: payload.row.symbol,
@@ -76,6 +80,18 @@ export function reconTrailQuery(
       return { symbol: payload.row.symbol, ledgerId: payload.row.ledger_id };
     case "tax":
       // 红利税待办带分红流水的真实账本，按账本 + 代码查轨迹
+      return {
+        symbol: payload.row.symbol,
+        ledgerId: payload.row.ledger_id ?? null
+      };
+    case "dividend":
+      // 分红证据缺口：同一持仓既看分红又看买入流水，按账本 + 代码查轨迹
+      return {
+        symbol: payload.row.symbol,
+        ledgerId: payload.row.ledger_id ?? null
+      };
+    case "share":
+      // 份额被流水反证：按持仓所属账本 + 代码查轨迹，看流水到底缺哪条腿
       return {
         symbol: payload.row.symbol,
         ledgerId: payload.row.ledger_id ?? null

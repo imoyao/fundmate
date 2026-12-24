@@ -88,6 +88,18 @@ export function isStockAssetType(assetType: string): boolean {
   return STOCK_ASSET_TYPES.includes(assetType);
 }
 
+/**
+ * 金额是否允许为负（目前只有红利税：库里存负值，表格按展示口径取正）。
+ *
+ * `el-input-number` 传 `min=0` 时会把负的 `modelValue` **夹成 0 并回写**，
+ * 于是打开弹窗就把 −3.80 改写为 0，点保存后数据真的被抹掉（2026-12-16 实测）。
+ * 这里按「类型或原值」识别，避免只认类型时漏掉历史脏数据。
+ */
+export function allowsNegativeAmount(record: TxnRecordLike): boolean {
+  const type = (record?.txn_type || record?.type || "").toLowerCase();
+  return type === "dividend_tax" || Number(record?.amount) < 0;
+}
+
 /** 份额 / 数量的步进与精度：基金 4 位小数，股票 1 股 */
 export function quantityMeta(assetType: string): {
   precision: number;
@@ -122,6 +134,31 @@ export function recalcShares(
 }
 
 /**
+ * 基金：由份额正算金额 `份额 × 净值 + 手续费`，保留 2 位小数。
+ *
+ * 与 {@link recalcShares} 互为逆运算，供 Last-write-wins 的「份额权威」方向使用：
+ * 用户最后改的是份额时，金额必须跟着份额走（而不是反过来把份额盖掉）。
+ * 条件不满足返回 `null` 表示不该写回。
+ */
+export function recalcAmountFromShares(
+  quantity: number | null | undefined,
+  price: number | null | undefined,
+  fee: number | null | undefined
+): number | null {
+  if (
+    quantity == null ||
+    price == null ||
+    Number(price) <= 0 ||
+    Number(quantity) < 0
+  )
+    return null;
+  return (
+    Math.round((Number(quantity) * Number(price) + Number(fee || 0)) * 100) /
+    100
+  );
+}
+
+/**
  * 股票 / 可转债：由数量正算金额 `qty × price`（**毛额**），保留 2 位小数。
  *
  * 为什么**不把手续费加进去**（阶段 0 口径修正）：交易流水的 `amount` 全场统一是
@@ -150,6 +187,27 @@ export function recalcAmount(
   )
     return null;
   return Math.round(Number(quantity) * Number(price) * 100) / 100;
+}
+
+/**
+ * 提交前核对：按金额侧反算出的份额，与表单里份额的相对偏差。
+ *
+ * 返回 `null` 表示「这一对无法用金额/净值口径判定」（净值缺失、金额或份额非正），
+ * 此时调用方应跳过校验而不是拦截。Last-write-wins 下两侧通常已经自洽（偏差≈0），
+ * 这个函数只兜住异步净值回填等边界导致的最终不一致。
+ */
+export function shareMismatchRatio(
+  amount: number | null | undefined,
+  quantity: number | null | undefined,
+  price: number | null | undefined,
+  fee: number | null | undefined
+): number | null {
+  if (amount == null || quantity == null || price == null) return null;
+  if (Number(amount) <= 0 || Number(quantity) <= 0 || Number(price) <= 0)
+    return null;
+  const expected = recalcShares(amount, price, fee);
+  if (expected == null || expected <= 0) return null;
+  return Math.abs(Number(quantity) - expected) / expected;
 }
 
 /**

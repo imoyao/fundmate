@@ -53,6 +53,7 @@ async function stubProductApis(page: Page) {
           display_name: NAME,
           in_watchlist: true,
           has_position: true,
+          has_history: true,
           source: "position"
         },
         message: "ok"
@@ -328,11 +329,15 @@ test.describe("基金资料区块确实挂载（#2029）", () => {
     const section = page.locator(".fund-section");
     await expect(section).toBeVisible({ timeout: 60_000 });
 
-    // 区块标题 + 首屏净值与资料字段（打桩里有值，故不该出现降级文案）
+    // 区块标题 + 资料字段（打桩里有值，故不该出现降级文案）
     await expect(
       section.getByRole("heading", { name: "基金资料" })
     ).toBeVisible();
-    await expect(section.getByText("0.8234")).toBeVisible();
+    // #1734：单位净值上移到首屏识别卡 hero 锚点，全页只出现一处——
+    // 本卡不再复述净值，改为断言它出现在 hero 里、且本卡不再出现。
+    await expect(section).not.toContainText("0.8234");
+    const hero = page.locator(".product-detail__hero");
+    await expect(hero.locator(".hero-quote__value")).toHaveText("0.8234");
     await expect(section.getByText("永赢基金管理有限公司")).toBeVisible();
     await expect(section.getByText("指数型-股票")).toBeVisible();
 

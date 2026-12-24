@@ -11,7 +11,7 @@ import type { ProStatusResult } from "@/api/products";
 /** 一期只对基金家族开放（模块全是基金向分析）；扩品类改这里，勿改挂载点 */
 export const PRO_ASSET_TYPES = ["fund", "etf"];
 
-/** 四模块展示元数据——纯呈现层；可用性 / 落地 Phase 以后端状态位为唯一真相 */
+/** 模块展示元数据——纯呈现层；可用性 / 落地 Phase 以后端状态位为唯一真相 */
 export const MODULE_META = [
   {
     key: "performance",
@@ -22,6 +22,11 @@ export const MODULE_META = [
     key: "risk",
     title: "偏离与风险控制",
     desc: "净值乖离率、波动率、VaR——你的持仓成本与基金风险指标并示，偏离过高时克制提示。"
+  },
+  {
+    key: "diagnosis",
+    title: "基金体检与证据卡",
+    desc: "红旗信号、基准偏离三层拆解、持有成本账与情景分布——把已发生的数字组织成可核对的证据卡（客观参考，非投资建议）。"
   },
   {
     key: "allocation",
@@ -37,7 +42,7 @@ export const MODULE_META = [
 
 export type ProModuleKey = (typeof MODULE_META)[number]["key"];
 
-/** 品类门控：四模块都是基金向分析，其余品类接入是 Phase 2+ 的品类扩展决策 */
+/** 品类门控：五个模块都是基金向分析，其余品类接入是 Phase 2+ 的品类扩展决策 */
 export function isProEnabled(assetType: string | null | undefined): boolean {
   return PRO_ASSET_TYPES.includes(assetType ?? "");
 }

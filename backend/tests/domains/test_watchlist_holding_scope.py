@@ -127,3 +127,14 @@ class TestWatchlistHoldingStatsScope:
 
         with get_db() as db:
             assert _compute_position_market_value(SYMBOL, db, seeded) == pytest.approx(EXPECT_VALUE, abs=0.02)
+
+    def test_batch_context_resolves_hk_name_from_contract_security(self, db):
+        """批量展示名预取：HK00700 要命中 securities 契约形态 00700.HK。"""
+        from app.domains.securities.models import Security
+
+        db.add(Security(symbol='00700.HK', name='腾讯控股', market='CN_HK', type='stock', currency='HKD'))
+        db.commit()
+
+        ctx = BatchContext(db, 1, ['HK00700'], need_display_fields=True)
+
+        assert ctx.resolve_display_name('HK00700') == '腾讯控股'

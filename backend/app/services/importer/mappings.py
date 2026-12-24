@@ -50,6 +50,30 @@ OP_TYPE_LABEL = {bt.code: bt.label for bt in BusinessType}
 # 所有有效的操作类型编码
 VALID_OP_TYPES = set(OP_TYPE_LABEL.keys())
 
+
+# ── 判重键归一（#142 派息重复）──
+# 库内同一语义两代写法并存（2026-12-15 真库实测：dividend 459 / dividend_cash 39 /
+# dividend_tax 205 / tax 20）：流水同步预览行用 BusinessType 细分码，历史/AI 导入
+# 落库用旧粗口径。判重键若不归一，「现金分红 vs 分红」「扣税 vs 红利税」永远对不上，
+# 近重复判据整体失效 ⇒ 同一笔派息导入两遍。
+_DUP_TYPE_ALIASES = {
+    'dividend_cash': 'dividend',  # 现金分红（细分）与分红（旧口径）是同一笔
+    'tax': 'dividend_tax',  # 扣税（旧口径）与红利税（细分）是同一笔
+}
+
+
+def dup_type_key(value: object) -> str:
+    """判重用的**操作类型归一键**：两代写法收敛到同一键，其余原样（小写化）。
+
+    只做「同形合并」，不做语义合并：``dividend_reinvest`` 不归到 ``dividend``——
+    再投会加份额，与现金分红不是同一笔，拦了等于替用户删账（#3448 定调）。
+    flow_dedup（流水同步，账本级）与 near_duplicate（文件/AI 导入，家庭级）
+    两套判据共用本函数，各写一份就会分叉。
+    """
+    text = str(value or '').strip().lower()
+    return _DUP_TYPE_ALIASES.get(text, text)
+
+
 # ── 标准模板别名映射 ──
 # 用户在标准模板 CSV 中填写的中文 → 内部编码
 

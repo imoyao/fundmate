@@ -25,6 +25,7 @@ import type { SummaryCategory } from "../composables/useImportWizard";
 const {
   showAllocationGroupPanel,
   summaryCounts,
+  aliasMatchedCount,
   fixBreakdown,
   completeTransferCount,
   selectedLedgerLinkedCash,
@@ -158,13 +159,24 @@ const cardCheckStates = computed(() => ({
           :class="{ 'ov-note--warn': transferNote.warn }"
           >{{ transferNote.text }}</span
         >
+
+        <!-- #3643 后续：本批有行由名称记忆自动补码。成功态（success 绿）表示「系统已替你匹配好」，
+             不是用户手动输入，也不与需要修正的警示色混用 -->
+        <span
+          v-if="aliasMatchedCount > 0"
+          class="ov-note ov-note--alias"
+          title="这些行由系统按上次确认过的产品名称自动匹配补上代码（无需手动填写）；可在匹配抽屉里换码或撤回，改完下次导入自动生效"
+        >
+          已自动匹配
+          <strong>{{ aliasMatchedCount }}</strong>
+          行
+        </span>
         <!-- #2838：一行「含 131 条银证转账」却要逐条点勾，等于把活推回给用户。
              未关联现金账户时（warn 态）不出按钮——那些行本就不可勾。
              作用域与左边这个数字同源（见 toggleAllTransferRows）。 -->
         <el-button
           v-if="transferNote && !transferNote.warn"
           class="ov-note-action"
-          size="small"
           link
           type="primary"
           @click="toggleAllTransferRows"
@@ -291,6 +303,12 @@ const cardCheckStates = computed(() => ({
 .ov-note--warn {
   color: var(--color-warning-ink);
   background: var(--color-warning-20);
+}
+
+/* #3643 后续「已自动匹配 N 行」：成功色（系统已匹配好 = success 语义，不是警示也不是用户输入） */
+.ov-note--alias {
+  color: var(--color-success-ink);
+  background: var(--color-success-20);
 }
 
 /* 转账行批量勾选：跟在提示胶囊后面，做成同一条句子的一部分（不留独立按钮的边框感） */

@@ -15,7 +15,7 @@ import { fundProfileFixture } from "./fixtures/productDetail";
  * 2. **URL 只动遮罩，不动权益事实**（#2523 不变式的延伸）：介绍卡两态的判据
  *    永远是后端 `paywall_required`，挂 URL 也不行——
  *    - entitled + `?pro_paywall=1` → 遮罩在、介绍卡仍旧整组隐藏；
- *    - 未开通 + `?pro_paywall=0` → 遮罩不在、介绍卡仍旧四张在；
+ *    - 未开通 + `?pro_paywall=0` → 遮罩不在、介绍卡仍旧五张在；
  * 3. **不认识的取值不猜**：`?pro_paywall=yes` 按没给处理，逐层落到 env（false）。
  *
  * 反向验证：
@@ -62,6 +62,7 @@ async function stubApis(
           display_name: NAME,
           in_watchlist: true,
           has_position: false,
+          has_history: false,
           source: "position"
         },
         message: "ok"
@@ -99,12 +100,14 @@ async function stubApis(
                 performance: { available: true, phase: 2 },
                 risk: { available: true, phase: 2 },
                 allocation: { available: true, phase: 3 },
+                diagnosis: { available: true, phase: 3 },
                 report: { available: false, phase: 4 }
               }
             : {
                 performance: { available: false, phase: 2 },
                 risk: { available: false, phase: 2 },
                 allocation: { available: false, phase: 3 },
+                diagnosis: { available: false, phase: 3 },
                 report: { available: false, phase: 4 }
               }
         },
@@ -139,7 +142,7 @@ test.describe("付费墙遮罩 URL 运行时覆盖（#2527）", () => {
     await expect(pro.locator(".pro-module")).toHaveCount(0);
   });
 
-  test('未开通 + URL "0"：遮罩不在，介绍卡四张仍旧在', async ({ page }) => {
+  test('未开通 + URL "0"：遮罩不在，介绍卡五张仍旧在', async ({ page }) => {
     await stubApis(page, { paywallRequired: true });
     await page.goto(`/#/fund/${SYMBOL}?pro_paywall=0`);
     const pro = page.locator(".pro-section");
@@ -149,7 +152,7 @@ test.describe("付费墙遮罩 URL 运行时覆盖（#2527）", () => {
     await expect(pro.locator(".pro-paywall")).toHaveCount(0);
 
     // 两态不变式：未开通家庭的介绍卡仍在——URL "0" 没有把权益事实翻掉
-    await expect(pro.locator(".pro-module")).toHaveCount(4);
+    await expect(pro.locator(".pro-module")).toHaveCount(5);
     await expect(pro.locator(".pro-section__intro-name")).toBeVisible();
   });
 

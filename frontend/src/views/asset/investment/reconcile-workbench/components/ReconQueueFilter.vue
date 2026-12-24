@@ -2,7 +2,7 @@
   <!--
     队列筛选：展示分段走 SegmentedControl（design.md「多选一、选项少一律走此组件」）；
     关键词与导入批次是二级筛选，平铺在同一行，不放左侧栏、不做横向滚动。
-    批量选择栏已删除：一键处理是全量动作，不再勾选子集。
+    批量选择栏已删除：确认处理是全量动作，不再勾选子集。
   -->
   <div class="recon-filter">
     <div class="recon-filter__row">
@@ -21,11 +21,13 @@
         aria-label="搜索待办"
         @update:model-value="emit('update:keyword', String($event))"
       />
+      <!-- 批次筛选只在真有批次可选时出现：没有选项时禁用一个空壳下拉，
+           用户点不动却占着控件位（2026-12-21 评审稿 §3.4）。 -->
       <el-select
+        v-if="batchOptions.length > 0"
         :model-value="batchId"
         class="recon-filter__batch"
         size="small"
-        :disabled="batchOptions.length === 0"
         @update:model-value="emit('update:batchId', $event)"
       >
         <el-option label="来自全部导入" value="all" />

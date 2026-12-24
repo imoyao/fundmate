@@ -9,6 +9,7 @@ import { computed, ref, watch, type Ref } from "vue";
 import {
   getProductTrend,
   getTradeTimeline,
+  type CostLinePoint,
   type ProductTrendResult,
   type TradeTimelineResult,
   type TrendRange
@@ -35,6 +36,9 @@ import {
   maxAmountOf
 } from "../components/trendMarkerMetrics";
 import { useThemeTick } from "@/composables/echarts/theme";
+
+/** 区间取值：固定档位 + 「建仓」（口径见 `useProductTrend` 内注释）；子组件 props 复用同一类型 */
+export type TrendRangeValue = TrendRange | "HOLDING";
 
 export interface UseProductTrendOptions {
   symbol: Ref<string>;
@@ -66,7 +70,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
    * 复用同一张图与口径脚注，不为同一条曲线新开一张卡。仅在有流水时出现
    * （没买过就没有「建仓期」可言）。
    */
-  type RangeValue = TrendRange | "HOLDING";
+  type RangeValue = TrendRangeValue;
 
   const range = ref<RangeValue>("3M");
   /**
@@ -118,6 +122,14 @@ export function useProductTrend(options: UseProductTrendOptions) {
    * 它们都是「元/份」「元/股」的日序列，只能与折线同轴（见 `trendViewMetrics` 头注释）。
    */
   const candleView = ref<TrendView>("candle");
+
+  /**
+   * 「买卖点被 K 线挡住」提示语的一键切换：只改视图，不动口径 / 区间 / 勾选态。
+   * 放在这里而不是组件内联赋值，是为了能脱离 DOM 单测「点完确实能看见买卖点」。
+   */
+  function switchToLineView() {
+    candleView.value = "line";
+  }
 
   /**
    * 口径（#2454）：`nav` = 净值/收盘价绝对值；`return` = 区间累计收益率。
@@ -298,6 +310,11 @@ export function useProductTrend(options: UseProductTrendOptions) {
    * → 空心三角。买在成本线下=低吸、卖在成本线下=割肉，都是买方要一眼看到的「这笔
    * 划不划算」（吸收自评估期砍掉的「越跌越买评分」）。首笔前无持仓（参照为 null）
    * 不判——没有参照就不下结论。
+   *
+   * **判据走累计净值口径**（#3625）：点画在累计净值空间（与成本线同轴），判据若留在
+   * 单位净值空间，「图上看在成本线上方、编码却说低于成本」（或反之）——编码与图形
+   * 打架比没有编码更糟。`deviation` 仍按单位口径给数：那是「我花的钱 vs 当时成本」，
+   * 用户能用手算复核；两个口径的百分比不可互换（分母差一个累积分红）。
    */
   const markerData = computed(() => {
     const nav = plotValueByDate.value;
@@ -313,6 +330,10 @@ export function useProductTrend(options: UseProductTrendOptions) {
       account: string | null;
       /** 当日最后一笔之前的持仓均价（元/份）；无参照为 null */
       costRef: number | null;
+      /** 同一参照的累计净值口径（#3625，与画点位置同空间） */
+      costRefAcc: number | null;
+      /** 成交价累计口径的加权和（× 份额）：聚合后除以份额得均价 */
+      accPriceSum: number;
     };
     const agg = new Map<string, MarkerMeta>();
     for (const p of visiblePoints.value) {
@@ -331,20 +352,30 @@ export function useProductTrend(options: UseProductTrendOptions) {
           closed: false,
           confirm: p.confirm_date,
           account: p.account_name,
-          costRef: null
+          costRef: null,
+          costRefAcc: null,
+          accPriceSum: 0
         } as MarkerMeta);
       cur.amount += p.amount_yuan;
       cur.quantity += p.quantity;
+      // 老后端无 `price_acc_yuan` 时回退成交价（无分红标的两者相等）
+      cur.accPriceSum += (p.price_acc_yuan ?? p.price_yuan) * p.quantity;
       cur.count += 1;
       cur.closed = cur.closed || p.closed;
       // 取当日最后一笔的参照均价（聚合后与当日均价比较）
       if (p.cost_before_avg_yuan !== null) cur.costRef = p.cost_before_avg_yuan;
+      if (p.cost_before_acc_yuan != null)
+        cur.costRefAcc = p.cost_before_acc_yuan;
       agg.set(key, cur);
     }
     const decorate = (meta: MarkerMeta) => {
       const avgPrice = meta.quantity > 0 ? meta.amount / meta.quantity : null;
+      const avgAccPrice =
+        meta.quantity > 0 ? meta.accPriceSum / meta.quantity : null;
       const below =
-        avgPrice !== null && meta.costRef !== null && avgPrice < meta.costRef;
+        avgAccPrice !== null &&
+        meta.costRefAcc !== null &&
+        avgAccPrice < meta.costRefAcc;
       const deviation =
         avgPrice !== null && meta.costRef && meta.costRef > 0
           ? +(((avgPrice - meta.costRef) / meta.costRef) * 100).toFixed(2)
@@ -353,6 +384,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
         value: [meta.date, meta.y] as [string, number],
         ...meta,
         avgPrice,
+        avgAccPrice,
         below,
         deviation
       };
@@ -400,21 +432,34 @@ export function useProductTrend(options: UseProductTrendOptions) {
   /**
    * 成本线：`cost_line` 前向填充到区间每一天（非交易日延续前值；首笔交易前为 null 不画）。
    *
-   * **取 `avg_cost_yuan`（元/份），不是 `cost_yuan`（总成本，元）** ——本图与净值共用一根
-   * y 轴，只有「元/份」才可比。首版取了后者：真机一条 10,000 元的成本线把 y 轴拉到万元级，
-   * 净值曲线（~1.x）被压成贴着 0 的直线，用户看到的正是「勾选买卖点后走势变成一条为 0 的
-   * 直线」。#2171 反馈修正。
+   * **绘制值取 `avg_cost_acc_yuan`（累计净值口径）**，不是 `avg_cost_yuan`（#3625）：
+   * 主曲线画的是累计净值（含累积分红），单位成本叠上去量纲差一个复权因子——
+   * 160222 实测成本 0.82 对净值 2.42~2.52，y 轴被撑开 3.4 倍、净值曲线只剩 5.5%
+   * 高度，正是用户报的「勾选买卖点后走势变成一条平的线」。
+   *
+   * 老后端没有该字段时回退 `avg_cost_yuan`（无分红标的本来就是同一个值）；
+   * 真实单位成本另走 `costUnitSeriesData` 供 tooltip 双显——换算不能把
+   * 「我花多少钱买的」这个数藏掉，否则用户对不上持仓页的成本。
    */
-  const costSeriesData = computed(() => {
-    const m = new Map(
-      visibleCostLine.value.map(c => [c.date, c.avg_cost_yuan])
-    );
+  function fillCostByDate(
+    pick: (c: CostLinePoint) => number
+  ): (number | null)[] {
+    const m = new Map(visibleCostLine.value.map(c => [c.date, pick(c)]));
     let last: number | null = null;
     return (trend.value?.dates ?? []).map(d => {
       if (m.has(d)) last = m.get(d) ?? null;
       return last;
     });
-  });
+  }
+
+  const costSeriesData = computed(() =>
+    fillCostByDate(c => c.avg_cost_acc_yuan ?? c.avg_cost_yuan)
+  );
+
+  /** 成本线的**真实单位成本**（元/份）：tooltip 双显用，不参与绘图 */
+  const costUnitSeriesData = computed(() =>
+    fillCostByDate(c => c.avg_cost_yuan)
+  );
 
   /**
    * 成本线的**绘制值**（#2454）：业绩口径下按同一基准（窗口首日）换算成收益率。
@@ -454,6 +499,20 @@ export function useProductTrend(options: UseProductTrendOptions) {
 
   /** 叠加层是否真的要画：开关开着 + 有交易点 + 当前视图能叠 */
   const markersActive = computed(() => showMarkers.value && hasMarkers.value);
+
+  /**
+   * 这个标的有过买卖吗（全量流水，**不看区间 / 视图 / 历轮开关**）。
+   *
+   * 它是工具栏里「买卖点」一族控件的**渲染判据**，所以必须与用户的可切换态无关——
+   * 用 `hasMarkers`（含「当前视图能叠」「本区间落得下点」）当渲染判据，用户一切视图
+   * 控件就整排左移（#2171 后续：工具栏位置稳定化）。「当前叠不上」的解释交给
+   * `tradesHiddenByView` / `markersHint` 两句话，那两段文字**不要**拿去装卸控件。
+   */
+  const hasDecisionPoints = computed(() =>
+    (timeline.value?.points ?? []).some(
+      p => p.side === "buy" || p.side === "sell"
+    )
+  );
 
   /**
    * 有交易点但被当前视图挡住（场内 K 线视图）：给一句明话。
@@ -590,6 +649,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
     hasData,
     isCandle,
     candleView,
+    switchToLineView,
     basis,
     basisOptions,
     canToggleView,
@@ -599,6 +659,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
     hasHistoryRounds,
     hasMarkers,
     markersActive,
+    hasDecisionPoints,
     tradesHiddenByView,
     markersHint,
     hasTrades,
@@ -614,6 +675,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
     clearingMarksList,
     costPlotSeries,
     costSeriesData,
+    costUnitSeriesData,
     sizedMarkers
   };
 }

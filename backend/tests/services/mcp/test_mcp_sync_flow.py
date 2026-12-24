@@ -18,6 +18,7 @@
 """
 
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -294,6 +295,38 @@ def test_reconcile_empty_ledger_says_first_time_not_wrong_binding(fake_upstream,
     joined = ' '.join(result['reasons'])
     assert '还没有持仓' in joined
     assert '绑错' not in joined
+
+
+def test_reconcile_history_only_ledger_is_not_empty(fake_upstream, tzzb_key):
+    """全清仓但有历史流水的账本不是空账本：不能当首次对账、更不能期初建仓。
+
+    旧判据按「当前持仓 quantity>0」判空，会把清仓账本误报成「还没有持仓」。
+    """
+    from app.domains.transactions.models import Transaction
+
+    _call_stock(fake_upstream)
+    with user_session() as session:
+        session.add(
+            Transaction(
+                ledger_id=11,
+                family_id=1,
+                symbol='SZ159316',
+                asset_type='etf',
+                txn_type='buy',
+                trade_date=None,
+                confirm_date=date(2026, 11, 20),
+                quantity=35000000,
+                price=9600,
+                amount=336000,
+            )
+        )
+        session.commit()
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert result['ledger_state'] == 'ok'
+    joined = ' '.join(result['reasons'])
+    assert '还没有持仓' not in joined
 
 
 def test_reconcile_many_missing_rows_is_suspect(fake_upstream, tzzb_key, make_position):

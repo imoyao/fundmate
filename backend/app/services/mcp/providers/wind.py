@@ -11,15 +11,16 @@
    请求体本身仍是标准 JSON-RPC ``tools/call``；
 3. 鉴权头是 ``Authorization: Bearer <token>``，且 **服务地址没有内置默认值**。
 
-地址为什么不做默认值
---------------------
-设计文档 §4.3 的形状是 ``os.getenv('WIND_MCP_URL') or WIND_DEFAULT_URL``，但本仓库
-（含 issue / 文档 / 历史代码）**没有可确认的 Wind 网关地址常量**。此时硬写一个「看起来像」
-的默认值，失效形态是 **DNS / WAF 报错** —— 现场会去查网络与鉴权，而真正的原因是
-「地址没配」。这与 #171 同族（拿不到输入却输出一个看起来正常的结论），故：
+地址：2026-12-18 起有默认值（#1679）
+------------------------------------
+S3 当时不给默认值是对的（那时没人确认过网关地址）。但 2026-10-30 的直连域实测已把
+根地址钉死（``wind_direct.WIND_DEFAULT_BASE``），本域（``/vserver_wind_tools/mcp/``）
+2026-10-23 即采样对象（``docs/dev/mcp-integration.md`` §9）。
 
-``WIND_MCP_URL`` 未设置 ⇒ :class:`WindEndpointMissing` **当场抛出**，文案直接点名该变量。
-配好地址后本模块的行为与 §4.3 完全一致（env 覆盖点仍在 §8 的预留里）。
+更直接的后果是**用户连接**（#1679）：万得要上架成「用户自带 Token」的服务卡，
+缺地址 ⇒ 用户填了 Token 也校验不了 ⇒ 上架就是一张点不动的卡。取值顺序：
+
+1. ``WIND_MCP_URL``（部署级覆盖 / 本地 mock）；2. 内置默认 :data:`WIND_DEFAULT_URL`。
 
 实测坑（2026-10-23 真机采样，#2516）
 -----------------------------------
@@ -53,8 +54,10 @@ from app.services.mcp.credentials import DataScope
 from app.services.mcp.errors import McpBadResponse, classify_payload
 from app.services.mcp.registry import register_provider
 
-#: 服务地址所在环境变量（**没有默认值**，理由见模块 docstring）
+#: 服务地址所在环境变量（未设置走内置默认 :data:`WIND_DEFAULT_URL`）
 WIND_MCP_URL_ENV = 'WIND_MCP_URL'
+#: **已实测**的聚合网关地址（2026-10-23 采样对象，见模块 docstring）
+WIND_DEFAULT_URL = 'https://mcp.wind.com.cn/vserver_wind_tools/mcp/'
 #: 握手协议版本（Wind 网关按新版本协商）
 WIND_PROTOCOL_VERSION = '2025-06-18'
 #: 握手时上报的客户端信息（不含凭据）
@@ -146,10 +149,7 @@ class WindProvider(McpProvider):
     client_info = WIND_CLIENT_INFO
 
     def base_url(self) -> str:
-        url = (os.getenv(WIND_MCP_URL_ENV) or '').strip()
-        if not url:
-            raise WindEndpointMissing(f'未设置环境变量 {WIND_MCP_URL_ENV}', provider=self.name)
-        return url
+        return (os.getenv(WIND_MCP_URL_ENV) or '').strip() or WIND_DEFAULT_URL
 
     def auth_headers(self, token: str) -> Dict[str, str]:
         """空 token 不发 ``Authorization`` 头（不许把「没配凭据」伪装成「凭据错误」）。"""

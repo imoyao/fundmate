@@ -46,7 +46,11 @@ from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscr
 from app.services.position_service import PositionService
 from app.services.position_write_support import _find_existing_position
 from app.services.reconciliation_adjustment import recompute_linked_discrepancy
-from app.services.reconciliation_anchor import anchor_after_payload, write_anchor_from_position
+from app.services.reconciliation_anchor import (
+    anchor_after_payload,
+    upsert_anchor_preserving_identity,
+    write_anchor_from_position,
+)
 from app.services.reconciliation_integrity import assert_supplement_is_new
 from app.services.reconciliation_recompute import recompute_discrepancy_shares
 
@@ -108,7 +112,8 @@ def _apply_set(db: Session, family_id: int, data: dict):
     # - snapshot_date 缺省取今天：用户是「以此刻的事实」校准，而非补历史快照。
     data.setdefault('anchor_kind', AnchorKind.MANUAL.value)
     data.setdefault('snapshot_date', date.today())
-    position = PositionService.upsert_from_holding(db, data, allow_anchor_rewind=True)
+    # 走保留身份字段的统一写入口（`confirm_date` / `current_price` 不被锚点值覆盖）。
+    position = upsert_anchor_preserving_identity(db, data, allow_anchor_rewind=True)
     return position, {
         'position_id': position.id,
         'symbol': position.symbol,

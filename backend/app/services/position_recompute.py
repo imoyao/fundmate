@@ -41,6 +41,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.constants import OwnershipStatus
+from app.core.markets import market_currency
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.positions.state import derive_state_from_txns, mark_position_cleared
@@ -175,17 +176,23 @@ def rebuild_position_from_txns(
     真正带场所的是持仓行本身，而它已经不在了。
     """
     # 函数内导入：同上，避免与主模块成环。
+    from app.services.dangling_identity import canonical_symbol  # noqa: PLC0415
     from app.services.position_service import _silent_reconcile_watchlist  # noqa: PLC0415
 
     first = txns[0]
+    # 组内可能混了同一标的的两种写法（场外裸码 ``011341`` / 旧导入 ``SZ011341``）：
+    # 落库统一取身份键的规范写法，别把哪条排在最前就复制哪条脏写法。
+    symbol = canonical_symbol(first.symbol, first.asset_type, getattr(first, 'symbol_norm', None))
+    # market/currency 按流水 symbol 推导（此前写死 CN_A/CNY，HK 持仓重建即错口径）
+    market, currency = market_currency(symbol or '')
     new_pos = Position(
         ledger_id=first.ledger_id,
         family_id=first.family_id,
-        symbol=first.symbol or '',
-        name=first.position_name or first.symbol or '',
+        symbol=symbol,
+        name=first.position_name or symbol,
         asset_type=first.asset_type,
-        market='CN_A',
-        currency='CNY',
+        market=market,
+        currency=currency,
         quantity=net_qty,
         avg_price=avg_price_units,
         current_price=avg_price_units,

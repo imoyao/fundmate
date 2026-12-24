@@ -9,13 +9,40 @@ import { http } from "@/utils/http";
 // （见 send() 的 isTimeout 分支：超时同样补一次取消）。
 const CHAT_TIMEOUT = 200000;
 
+/** 单轮 token 用量（#3759）：`cached` 是其中命中的前缀缓存数（不做金额换算） */
+export type AgentTurnUsage = {
+  tokens: number;
+  cached: number;
+};
+
+/**
+ * turn 信封上的用量元数据（#3759）：本轮 token / 会话累计 / 模型名 / 上游耗时。
+ *
+ * 全部可选：**只有真发生过模型调用的轮次才有**（输入侧护栏拦截的轮次零调用、
+ * 不写这些字段）。前端无数据时留空、不显示 0。
+ */
+export type AgentTurnMeta = {
+  /** 本轮用量（决策 + 叙事各次调用之和） */
+  usage?: AgentTurnUsage;
+  /** 本轮实际使用的 agent 档模型名 */
+  model?: string;
+  /** 本轮上游耗时合计 ms */
+  latency_ms?: number;
+  /** 当前会话累计 token（服务端按 agent_trace 求和，含本轮） */
+  session_tokens?: number;
+};
+
 /** 澄清态：模型信息不足，content 即追问文本 */
-export type AgentClarifyTurn = {
+export type AgentClarifyTurn = AgentTurnMeta & {
   type: "clarify";
   content: string;
   missing_params: string[];
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址（取消轮不带） */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 表格列语义 kind（#1712）：'pnl' 列前端按正负染涨跌色（行级语义），'plain' 不染 */
@@ -53,7 +80,7 @@ export type AgentBlock =
     };
 
 /** 结果态：content 为自然语言总结，data 为工具返回的标量指标 */
-export type AgentResultTurn = {
+export type AgentResultTurn = AgentTurnMeta & {
   type: "result";
   content: string;
   data: Record<string, unknown>;
@@ -61,19 +88,28 @@ export type AgentResultTurn = {
   blocks?: AgentBlock[] | null;
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 错误态：工具两轮失败等，content 为可读错误说明 */
-export type AgentErrorTurn = {
+export type AgentErrorTurn = AgentTurnMeta & {
   type: "error";
   content: string;
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前） */
+  variants?: string[];
 };
 
 /** 取消态（#1714 L2）：服务端在检查点提前收尾，该轮不落库（从未发生语义） */
-export type AgentCancelledTurn = {
+export type AgentCancelledTurn = AgentTurnMeta & {
   type: "cancelled";
   content: string;
+  /** 取消轮不挂 message_id：那一轮从未发生（见后端 turn_messages.attach_message_id） */
   session_id: string;
 };
 
@@ -109,6 +145,8 @@ export type AgentChatRequest = {
   turn_id?: string;
   /** 本轮思考档位（缺省 auto = 服务端默认，与本字段引入前完全一致） */
   thinking?: AgentThinkingMode;
+  /** 重新生成的目标消息 id（#3760）：给出后 message 可留空，服务端按该条用户原话重跑 */
+  regenerate_id?: string;
 };
 
 /** 单轮对话（尾斜杠端点，需登录；限流/熔断/预算/轮次四道闸都在服务端）。
@@ -166,7 +204,20 @@ export type AgentSessionListResponse = {
   message: string;
 };
 
-/** 单会话详情：messages 为原文轮次 [{user, assistant}]，供历史栏点击后回放 */
+/**
+ * 单会话详情里的一轮（#1719 回放；#3760 起带稳定 id 与历史分支）。
+ *
+ * `id` 是服务端生成的消息 id（存量行已由启动期迁移补齐）——它让「回放后的历史回答」
+ * 也能被重新生成 / 反馈寻址；`variants` 是被重新生成替换掉的旧回答（最旧在前）。
+ */
+export type AgentSessionMessage = {
+  id?: string;
+  user: string;
+  assistant: string;
+  variants?: string[];
+};
+
+/** 单会话详情：messages 为原文轮次（#3760 起为带 id 的可寻址列表），供历史栏点击后回放 */
 export type AgentSessionDetail = {
   session_id: string;
   title: string;
@@ -174,13 +225,86 @@ export type AgentSessionDetail = {
   turn_count: number;
   created_at: string | null;
   updated_at: string | null;
-  messages: Array<{ user: string; assistant: string }>;
+  messages: AgentSessionMessage[];
 };
 
 export type AgentSessionDetailResponse = {
   data: AgentSessionDetail;
   message: string;
 };
+
+/** 消息赞踩反馈的二元取值（#3758 P1）：只做二元，不做量表、不收文字原因 */
+export type AgentFeedbackRating = "like" | "dislike";
+
+/** POST /api/agent/feedback/ 成功信封（服务端幂等 upsert：同一消息只一行，重复提交改这一行） */
+export type AgentFeedbackResponse = {
+  data: { session_id: string; message_id: string; rating: AgentFeedbackRating };
+  message: string;
+};
+
+/**
+ * 提交消息赞踩反馈（#3758 P1）。
+ *
+ * `message_id` 取**服务端**消息 id（`ChatMessage.serverId`，即 turn 信封的
+ * `message_id`）——前端本地 id 每次回放都会重新发一个，拿它当键就永远对不上
+ * 「刷新后回填」，故 2026-12-19 起改口径（读回见 `listAgentFeedback`）。
+ * 唯一键是 (user_id, message_id)，重复提交 / 换赞踩都只影响同一行；
+ * 会话归属由服务端校验（他人 / 不存在的 session_id 一律 404）。
+ */
+export function submitAgentFeedback(payload: {
+  session_id: string;
+  message_id: string;
+  rating: AgentFeedbackRating;
+}) {
+  return http.request<AgentFeedbackResponse>("post", "/api/agent/feedback/", {
+    data: payload
+  });
+}
+
+/** DELETE /api/agent/feedback/ 成功信封：`withdrawn: false` = 本来就未表态（幂等，不报 404） */
+export type AgentFeedbackWithdrawResponse = {
+  data: { message_id: string; withdrawn: boolean };
+  message: string;
+};
+
+/**
+ * 撤销本人对某条消息的赞踩（用户 2026-12-19：误点一次也要能撤销）。
+ *
+ * 幂等：本来就未表态时服务端返回 `withdrawn: false` 且 2xx，调用方按「已回到未表态」
+ * 处理即可。归属由服务端按当前登录者过滤（他人的行删不了）。
+ */
+export function withdrawAgentFeedback(messageId: string) {
+  return http.request<AgentFeedbackWithdrawResponse>(
+    "delete",
+    "/api/agent/feedback/",
+    { params: { message_id: messageId } }
+  );
+}
+
+/** GET /api/agent/feedback/?session_id=… 成功信封：{message_id: rating} */
+export type AgentFeedbackListResponse = {
+  data: {
+    session_id: string;
+    ratings: Record<string, AgentFeedbackRating>;
+  };
+  message: string;
+};
+
+/**
+ * 读回本人在某会话里已表态的赞踩（2026-12-19 用户「加上」：刷新 / 回放后按钮照旧亮着）。
+ *
+ * 一次按**会话**取回整张 map（不是每个按钮各查一次）；归属由服务端校验
+ * （他人 / 不存在的 session_id 404）。
+ */
+export function listAgentFeedback(sessionId: string) {
+  return http.request<AgentFeedbackListResponse>(
+    "get",
+    "/api/agent/feedback/",
+    {
+      params: { session_id: sessionId }
+    }
+  );
+}
 
 /** 本人历史会话列表（按更新时间倒序；他人会话在服务端即不可见）。
  * q 为标题关键词（服务端只匹配 title，空串等于不过滤；转义与长度上限在服务端收口） */
@@ -250,4 +374,73 @@ export function clearAgentMemories() {
     data: { deleted: number };
     message: string;
   }>("delete", "/api/agent/memories/");
+}
+
+/**
+ * 就地填参的槽位种类（2026-12-20）：由后端按参数名派生。
+ * `text` = 自由文本（question/query…），其余是标的：用户说名称、后端换代码。
+ * `opaque` = 上游内部编号（本地无从推断），输入框只做提示。
+ */
+export type AgentArgKind =
+  "fund" | "manager" | "index" | "stock" | "advisor" | "opaque" | "text";
+
+export type AgentArgParam = {
+  name: string;
+  kind: AgentArgKind;
+  required?: boolean;
+  /** 后端给的参数说明（`text` 模式直接拿它当占位符）。 */
+  description?: string;
+};
+
+/**
+ * Agent 能力条目（#3743）：后端单一真源 GET /api/agent/capabilities/ 的 DTO。
+ * key 即真实可调用名（工具名 / Skill 名），展示名与触发词全部由后端派生。
+ */
+export type AgentCapability = {
+  key: string;
+  label: string;
+  hint: string;
+  group: string;
+  /**
+   * none=零参数点即发 / inline=就地填标的（名称或代码） /
+   * text=就地填自由文本（输入原文即问句）/ context=当前页带参
+   */
+  arg_mode: "none" | "inline" | "text" | "context";
+  /** `symbol` 保留一个版本做兼容（= 首个待填参数名）；`params` 是新形状。 */
+  arg_schema: { symbol?: string; params?: AgentArgParam[] };
+  triggers: string[];
+  source: "tool" | "skill";
+  boundary: string;
+  is_new: boolean;
+  icon_key: string;
+  requires_flag: string | null;
+  /**
+   * 需先连接第三方服务才能用（#1679）：卡片 key，`null` = 平台凭据的能力，不用连。
+   * 平台自带 Token 的服务不会挂这个字段（挂了会诱导用户去连一个不用连的服务）。
+   */
+  requires_connection: string | null;
+  /** 该服务的展示名（「需连接 万得」）；平台能力为 `null`。 */
+  connection_name: string | null;
+  /** 该用户是否已连接（后端按当前登录用户读，未连接**不隐藏条目**，只标状态）。 */
+  connected: boolean;
+  /** 能力提供商中文名（低调展示，如「且慢」「万得」）；自有工具/Skill 为 `null`。 */
+  provider_name?: string | null;
+};
+
+/** GET /api/agent/capabilities/ 信封（只读、鉴权；与用户无关但沿用全站鉴权）。 */
+export type AgentCapabilitiesResponse = {
+  data: {
+    capabilities: AgentCapability[];
+    group_labels: Record<string, string>;
+    summary: { count: number; by_group: Record<string, number> };
+  };
+  message: string;
+};
+
+/** 能力清单：前端所有展示端（空态目录 / 抽屉 / 对话中浮现）共用这一份真源。 */
+export function getAgentCapabilities() {
+  return http.request<AgentCapabilitiesResponse>(
+    "get",
+    "/api/agent/capabilities/"
+  );
 }

@@ -212,6 +212,9 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
 
     await expect(rows(page)).toHaveCount(2);
     await expect(overview(page)).toContainText("+23.23 个百分点");
+    await expect(
+      rows(page).filter({ hasText: "000300" }).locator(".diagnosis-card__link")
+    ).toHaveAttribute("href", "#/fund/000300");
     expect(stub.diagnosisCalls).toBe(1);
     expect(stub.strategyParams[0], "默认全选不得传 strategy").toEqual([]);
   });
@@ -324,7 +327,7 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
     await expect(card(page)).not.toContainText("波段交易");
   });
 
-  test("行为画像失败只降级横条：诊断信号仍渲染（2026-12-10）", async ({
+  test("行为画像失败只降级自身卡：诊断信号仍渲染（2026-12-10）", async ({
     page
   }) => {
     test.setTimeout(240_000);
@@ -341,9 +344,12 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
 
     await expect(rows(page)).toHaveCount(2);
     await expect(card(page)).not.toContainText("诊断信号加载失败");
-    await expect(card(page)).toContainText(
-      "行为画像暂不可用，诊断信号不受影响。"
+    // 2026-12-21 行为画像从诊断卡拆成独立看板卡：失败提示落在自己的卡里，
+    // 不得再跑到诊断卡的文案中，也不阻断逐标的信号。
+    await expect(page.locator(".behavior-profile-card")).toContainText(
+      "行为画像暂不可用"
     );
+    await expect(card(page)).not.toContainText("行为画像暂不可用");
     await expect(overview(page)).toHaveCount(0);
   });
 

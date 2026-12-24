@@ -18,7 +18,8 @@ const read = (rel: string): string =>
 
 const apiSource = read("../../../../../../api/reconciliation.ts");
 const tableSource = read("../DomainEDividendTaxTable.vue");
-const actionSource = read("../ReconItemAction.vue");
+// 确认逻辑 2026-12-21 从 ReconItemAction 抽到 composable（过 400 行门禁），判据跟着走
+const actionSource = read("../../composables/useReconTaxAck.ts");
 
 describe("红利税确认：身份字段与端点形态（#541）", () => {
   it("api 层用 POST 打 /ack/revoke/，不依赖 http.delete", () => {

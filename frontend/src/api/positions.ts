@@ -142,7 +142,7 @@ export interface PositionAdvisorContext {
   /** 组合平台原生码（`advisor_portfolios.code`） */
   code: string;
   name: string | null;
-  /** QIEMAN / DANJUAN / TIANTIAN / YINGMI */
+  /** QIEMAN / DANJUAN / QIANGUNGUN / TIANTIAN / YINGMI */
   platform: string | null;
   /** 按调仓日倒序 */
   adjusts: AdvisorAdjustGroup[];

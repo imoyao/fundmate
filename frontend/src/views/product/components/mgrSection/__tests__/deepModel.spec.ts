@@ -1,0 +1,210 @@
+/**
+ * 深度分析展示判定（`deepModel`）。
+ *
+ * 钉的是**口径方向**，不是格式细节。三条最贵的：
+ *
+ * 1. α 的「显著」是后端算好的，前端只做三态映射——`t=1.9 且 α=+15%` 不许显示成显著；
+ * 2. β 条从 **0 中线**向两侧延伸，不是从最小值归一（否则 −0.05 看起来像半格暴露）；
+ * 3. 相关性是**强度不是好坏**，分档阈值决定用户读到「买一只就够」还是「挂名」。
+ */
+import { describe, expect, it } from "vitest";
+import type {
+  ManagerAttributionBlock,
+  ManagerQuadrantCell
+} from "@/api/products";
+import {
+  MIN_QUADRANT_MONTHS,
+  alphaTone,
+  alphaToneText,
+  betaBarPercent,
+  betaMaxAbs,
+  corrCellText,
+  corrTone,
+  corrToneLabel,
+  excessColorVar,
+  pctText,
+  quadrantSparse,
+  scaleTrendGeometry,
+  suggestionText,
+  tierLabel,
+  tierSourceLabel
+} from "../deepModel";
+
+const _attr = (
+  over: Partial<ManagerAttributionBlock> = {}
+): ManagerAttributionBlock => ({
+  available: true,
+  alpha_annual: 10,
+  alpha_t: 3,
+  significant: true,
+  ...over
+});
+
+describe("tier", () => {
+  it("maps keys to Chinese labels and keeps unknown as-is", () => {
+    expect(tierLabel("large")).toBe("大盘");
+    expect(tierLabel("micro")).toBe("微盘");
+    expect(tierLabel(null)).toBe("—");
+  });
+
+  it("distinguishes user-specified from data-inferred", () => {
+    // 这条是产品底线：用户看到「小盘」必须知道是算的还是他指定的
+    expect(tierSourceLabel("user")).toBe("你指定");
+    expect(tierSourceLabel("data")).toBe("数据判定");
+    expect(tierSourceLabel(undefined)).toBe("未判定");
+  });
+
+  it("suggestion text carries confidence only when evidence is weak", () => {
+    expect(suggestionText(59.48, false)).toBe("证据偏弱（59.48%）");
+    expect(suggestionText(72, true)).toBe("证据充分");
+    expect(suggestionText(null, false, "A 股仓位不足")).toBe("A 股仓位不足");
+  });
+});
+
+describe("alpha tone", () => {
+  it("requires both significance and positive alpha", () => {
+    expect(alphaTone(_attr())).toBe("positive");
+    // 显著为负：α 与 t 必须同号（α=-8 配 t=+3 是自相矛盾的夹具，不是真实形态）
+    expect(alphaTone(_attr({ alpha_annual: -8, alpha_t: -3 }))).toBe(
+      "negative"
+    );
+    // 高 α 但 t 不显著 → flat（这就是黄飙的真实形态：+10.49% 但 t=0.94）
+    expect(alphaTone(_attr({ alpha_annual: 10.49, alpha_t: 0.94 }))).toBe(
+      "flat"
+    );
+    expect(alphaToneText(_attr({ alpha_annual: 10.49, alpha_t: 0.94 }))).toBe(
+      "超额不显著"
+    );
+  });
+
+  it("unavailable block is flat, never positive", () => {
+    expect(alphaTone({ available: false })).toBe("flat");
+    expect(alphaTone(null)).toBe("flat");
+  });
+});
+
+describe("beta bar", () => {
+  it("extends from the zero midline, not from maxAbs offset", () => {
+    const maxAbs = 1;
+    expect(betaBarPercent(0.5, maxAbs)).toBe(25); // 半格 = 50% 的一半
+    expect(betaBarPercent(-0.5, maxAbs)).toBe(25);
+    expect(betaBarPercent(0, maxAbs)).toBe(0);
+  });
+
+  it("clamps to half width so a bar can never cross the midline", () => {
+    expect(betaBarPercent(2, 1)).toBe(50);
+  });
+
+  it("maxAbs ignores non-finite values", () => {
+    expect(betaMaxAbs({ a: 0.3, b: -0.9, c: Number.NaN })).toBe(0.9);
+    expect(betaMaxAbs(null)).toBe(0);
+  });
+});
+
+describe("quadrant", () => {
+  const cell = (months: number): ManagerQuadrantCell => ({
+    key: "growth_small",
+    label: "成长 + 小盘",
+    months,
+    mean_excess: 4.24,
+    win_rate: 77.8
+  });
+
+  it("marks sparse cells instead of drawing them like normal ones", () => {
+    expect(quadrantSparse(cell(MIN_QUADRANT_MONTHS - 1))).toBe(true);
+    expect(quadrantSparse(cell(MIN_QUADRANT_MONTHS))).toBe(false);
+    expect(quadrantSparse(null)).toBe(true);
+  });
+
+  it("excess colour follows rise/fall and treats zero as rise", () => {
+    expect(excessColorVar(1)).toBe("var(--color-rise-ink)");
+    expect(excessColorVar(-1)).toBe("var(--color-fall-ink)");
+    expect(excessColorVar(0)).toBe("var(--color-rise-ink)");
+    expect(excessColorVar(null)).toBeUndefined();
+  });
+});
+
+describe("correlation", () => {
+  it("bands by strength, not by good/bad", () => {
+    expect(corrTone(0.95)).toBe("high");
+    expect(corrTone(0.75)).toBe("mid");
+    expect(corrTone(0.4)).toBe("low");
+    expect(corrTone(null)).toBeNull();
+  });
+
+  it("labels say what the number means for the holder", () => {
+    expect(corrToneLabel(0.95)).toBe("高度同质");
+    expect(corrToneLabel(0.4)).toBe("差异明显");
+    expect(corrToneLabel(null)).toBe("样本不足");
+  });
+
+  it("keeps the number but flags short samples", () => {
+    // 数值照给、标注照加：「算出来不显示是浪费，显示了不标注是误导」
+    expect(
+      corrCellText({
+        a: "A",
+        b: "B",
+        corr: 0.8123,
+        days: 30,
+        sample_short: true
+      })
+    ).toBe("0.81（样本不足）");
+    expect(
+      corrCellText({
+        a: "A",
+        b: "B",
+        corr: 0.8123,
+        days: 300,
+        sample_short: false
+      })
+    ).toBe("0.81");
+    expect(corrCellText(null)).toBe("—");
+  });
+});
+
+describe("pctText", () => {
+  it("treats input as percent already (后端给百分数)", () => {
+    // 若前端再 ×100，10.49 会变成 1049%——这条就是防那件事
+    expect(pctText(10.49)).toBe("10.49%");
+    expect(pctText(10.49, 2, true)).toBe("+10.49%");
+    expect(pctText(-5.76)).toBe("-5.76%");
+    expect(pctText(null)).toBe("—");
+  });
+});
+
+describe("scaleTrendGeometry", () => {
+  it("bars start from zero baseline, not from the minimum", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 2, rolling_alpha_annual: 0 },
+      { net_assets: 8, rolling_alpha_annual: 0 }
+    ]);
+    expect(g.maxAssets).toBe(8);
+    expect(g.assets[0].height).toBeCloseTo(g.assets[1].height / 4, 5);
+    expect(g.assets[0].y + g.assets[0].height).toBeCloseTo(
+      g.assets[1].y + g.assets[1].height,
+      5
+    );
+  });
+
+  it("alpha polyline is symmetric around the zero midline", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 1, rolling_alpha_annual: -5 },
+      { net_assets: 1, rolling_alpha_annual: 5 }
+    ]);
+    expect(g.alphaSegments).toHaveLength(1);
+    const ys =
+      g.alphaSegments[0].match(/,(\d+\.\d+)/g)?.map(s => Number(s.slice(1))) ??
+      [];
+    expect(ys).toHaveLength(2);
+    expect((ys[0] + ys[1]) / 2).toBeCloseTo(g.zeroY, 1);
+  });
+
+  it("breaks the polyline across missing alpha points instead of interpolating", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 1, rolling_alpha_annual: 2 },
+      { net_assets: 2, rolling_alpha_annual: null },
+      { net_assets: 3, rolling_alpha_annual: 3 }
+    ]);
+    expect(g.alphaSegments).toHaveLength(0); // 每段只有一个点，不成线
+  });
+});

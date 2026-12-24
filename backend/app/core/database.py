@@ -35,6 +35,7 @@ from app.core.migrations import (
     migrate_advisor_portfolio_provenance,
     migrate_allocation_source_columns,
     migrate_asset_major_category_current_to_cash,
+    migrate_blackhorse_health_columns,
     migrate_channel_link_indexes,
     migrate_conversion_in_leg_snapshot,
     migrate_convertible_bond_enhanced_columns,
@@ -46,6 +47,7 @@ from app.core.migrations import (
     migrate_fund_risk_metrics_period_returns,
     migrate_fund_style_columns,
     migrate_fund_valuation_official_columns,
+    migrate_index_valuation_htbr_columns,
     migrate_pnl_snapshot_net_worth_nullable,
     migrate_portfolios_unique_name,
     migrate_positions_cleared_at,
@@ -62,7 +64,7 @@ from app.core.migrations import (
     migrate_transactions_symbol_norm,
     migrate_users_username_unique_lower,
 )
-from app.core.migrations_agent import migrate_agent_session_title
+from app.core.migrations_agent_messages import migrate_agent_session_schema
 from app.core.migrations_ledgers import migrate_ledger_visibility
 from app.core.migrations_mcp import (
     migrate_mcp_provider_tool_input_schema,
@@ -76,6 +78,8 @@ from app.core.migrations_mcp_ledger_sync import (
 )
 from app.core.migrations_mcp_oauth_registry import migrate_mcp_oauth_client_redirect_uris
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
+from app.core.migrations_portfolios import migrate_portfolio_risk_profile
+from app.core.migrations_positions_market import migrate_positions_market_currency
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
@@ -87,6 +91,7 @@ from app.core.migrations_watchlist import (
     migrate_watchlist_user_domain_columns,
     migrate_watchlist_venue_not_null,
 )
+from app.core.migrations_watchlist_sync import migrate_watchlist_sync_provenance
 
 # 历史符号：指向引擎实际连接的库；不再自行读环境变量，避免与引擎解析漂移（#2344）。
 SQLALCHEMY_DATABASE_URL = app_database_url()
@@ -597,6 +602,9 @@ def _migrate_market_schema(app_eng) -> None:
     # fund_risk_metrics 区间收益三列（#2284）：同上，create_all 不替存量表加列；
     # 迁移只加列不回填，值由 job 按 bump 后的口径（v2）重算写入。
     migrate_fund_risk_metrics_period_returns(app_eng)
+    # index_valuations 华泰估值增强十列（2026-12-18）：create_all 不替存量表加列，
+    # 同上须先于结构校验；十列全可空，存量行留 NULL，由 job 逐日补齐。
+    migrate_index_valuation_htbr_columns(app_eng)
     # fund_managers 拆分任期表（#2239）：本表属 **market** 域，故挂 market 引擎、
     # 且必须早于下面这行结构校验 —— 校验只查「模型有列、库没列」，而本次是
     # 「库多两列 + 缺唯一约束」，漏挂在库上不会报错，表会带着重复行一直跑下去。
@@ -612,6 +620,8 @@ def _migrate_market_schema(app_eng) -> None:
     # create_all 不替存量表加列，同上须先于结构校验；两列都是当期快照值、不回填
     # （回填等于用今天的数贴到历史行），存量行留 NULL 由下次调度补齐。
     migrate_convertible_bond_enhanced_columns(app_eng)
+    # blackhorse_candidates 样本透明度/健康度列：只由季度预计算 job 写入，不回填伪值。
+    migrate_blackhorse_health_columns(app_eng)
 
 
 def _migrate_user_schema(user_eng) -> None:
@@ -624,17 +634,16 @@ def _migrate_user_schema(user_eng) -> None:
     # 存量 'current' 行否则仍是隐形行（钱在库里、页面读不到）。只改数据不改结构、幂等。
     migrate_asset_major_category_current_to_cash(user_eng)
     migrate_sales_institution_pinyin_full(user_eng)
-    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
-    migrate_agent_session_title(user_eng)
-    # ledgers 可见性两列（#3246 / D125）：存量回填 shared（默认 private 会让 4 个同家庭
-    # 账号升级后彼此看不见账户）；同上须先于结构校验，否则模型有列、库没列会拒绝启动
+    # agent_session 行级存量：title 列（#1719）+ 稳定消息 id（#3760），同上须先于结构校验
+    migrate_agent_session_schema(user_eng)
+    # ledgers 可见性两列（#3246 / D125）：存量回填 shared，须先于结构校验
     migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：create_all 不替存量表加列，
     # 须先于下面 _validate_schema，否则「模型有列、库没列」直接拒绝启动。
     migrate_allocation_source_columns(user_eng)
-    # watchlist.name 名称快照列（#1508）：create_all 不替存量表加列，迁移须先于结构校验，
-    # 否则 _validate_schema 会因模型列多于库表而报错阻断启动（与下方投顾列同因）。
+    # watchlist.name 快照列（#1508）+ 自选同步 provenance（S1）：create_all 不替存量表加列
     migrate_watchlist_name_snapshot(user_eng)
+    migrate_watchlist_sync_provenance(user_eng)
     # mcp_provider_tools.input_schema（agent MCP 工具桥）：缺列挡结构校验，同上先于校验
     migrate_mcp_provider_tool_input_schema(user_eng)
     # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
@@ -655,6 +664,9 @@ def _migrate_user_schema(user_eng) -> None:
     # positions.is_money_fund 存量重算（#1661 收尾）：读写路径已修，历史标记不会自己变；
     # 与 symbol_norm 同处 user 域、同样须先于结构校验（幂等，名录不可达时保持原值）
     migrate_positions_money_fund_flag(user_eng)
+    # positions 港股口径收敛（2026-12-15）：HK 前缀持仓 → CN_HK/HKD，写入侧已按
+    # symbol 推导（此前写死 CN_A/CNY，HK03690 市值汇率失真）；幂等，先于结构校验
+    migrate_positions_market_currency(user_eng)
     # positions.prev_close / price_date（#2007）：当日盈亏的基准列，同上须先于结构校验
     migrate_positions_price_columns(user_eng)
     # positions 快照锚点四列：quantity 从「真相源」降级为「派生值」的前置列。
@@ -709,6 +721,9 @@ def _migrate_user_schema(user_eng) -> None:
     migrate_asset_snapshots_portfolio_scope(user_eng)
     # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表 DROP，详见 cleanup 模块）
     migrate_strategy_domain_schema(user_eng)
+    # portfolios.risk_profile（#1943 穿透股债暴露目标区间）：create_all 不替存量表加列，
+    # 须先于结构校验；只加列不回填（风险偏好是用户自述项，NULL = 未设 → 数据不足）。
+    migrate_portfolio_risk_profile(user_eng)
     # 组合名唯一（2026-10-30）：portfolios 建表以来无唯一约束，同家庭可有同名组合，
     # 而列表卡片标题就是组合名。建**部分**唯一索引（只约束未删除行，软删除后可复用名字），
     # 存量重名按「保留最早一条、其余加（2）（3）」去冲突并打 WARNING 留痕。
@@ -730,19 +745,23 @@ def _migrate_user_schema_split(user_eng) -> None:
     # assets.major_category 归一 current→cash（#2136）：只改数据、幂等，同上须先于结构校验
     migrate_asset_major_category_current_to_cash(user_eng)
     migrate_sales_institution_pinyin_full(user_eng)
-    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
-    migrate_agent_session_title(user_eng)
+    # agent_session 行级存量：title 列（#1719）+ 稳定消息 id（#3760），同上须先于结构校验
+    migrate_agent_session_schema(user_eng)
     # ledgers 可见性两列（#3246 / D125）：同上，须先于结构校验
     migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
     migrate_allocation_source_columns(user_eng)
+    # portfolios.risk_profile（#1943）：与单库模式同口径，双库模式也必须补
+    migrate_portfolio_risk_profile(user_eng)
     # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
     migrate_watchlist_name_snapshot(user_eng)
-    # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：create_all 不替存量表加列，
-    # 迁移须先于结构校验（否则「模型有列、库没列」直接拒绝启动）
+    migrate_watchlist_sync_provenance(user_eng)
+    # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：须先于结构校验
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：同上，先于结构校验、幂等
     migrate_positions_money_fund_flag(user_eng)
+    # positions 港股口径收敛：与单库模式同口径（见上方注释），双库模式也必须跑
+    migrate_positions_market_currency(user_eng)
     # positions.prev_close / price_date（#2007）：当日盈亏基准列，同上须先于结构校验
     migrate_positions_price_columns(user_eng)
     # positions 快照锚点四列：只加列 + 回填 snapshot_date，份额列留空（见迁移 docstring）

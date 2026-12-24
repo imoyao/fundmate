@@ -5,7 +5,7 @@
 """
 
 from app.domains.funds.models import AdvisorPortfolio, Fund, FundCompany, Manager
-from app.domains.indices.models import IndexCatalog
+from app.domains.indices.models import IndexAlias, IndexCatalog
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
 
@@ -54,6 +54,28 @@ class TestSearchAssets:
         hit = next(i for i in resp.get_json()['data'] if i['code'] == 'SH000300')
         assert hit['asset_type'] == 'index'
         assert hit['extra']['exchange'] == 'SH'
+
+    def test_index_alias_hit_keeps_envelope(self, client, db):
+        """#3802：别名（正式名 + 指数后缀）也应命中，且返回项与名称命中同形。"""
+        _seed(db)
+        db.add(IndexCatalog(index_code='931151', name='光伏产业', exchange='CSI', source='csindex'))
+        db.add(
+            IndexAlias(
+                index_code='931151',
+                alias='光伏产业指数',
+                normalized_alias='光伏产业指数',
+                alias_kind='derived',
+            )
+        )
+        db.commit()
+        resp = client.get('/api/search/assets/', query_string={'q': '光伏产业指数'})
+        body = resp.get_json()
+        assert {'data', 'message', 'error_code'} <= set(body)
+        hit = next(i for i in body['data'] if i['code'] == 'CSI931151')
+        assert hit['name'] == '光伏产业'
+        assert hit['asset_type'] == 'index'
+        assert hit['market'] == 'CSI'
+        assert hit['venue'] == ''
 
     def test_index_csi_prefix(self, client, db):
         """中证专属代码（三源合并 #1365）：code 带 CSI 命名空间前缀。"""
@@ -168,6 +190,160 @@ class TestSearchAssets:
             assert any(i['code'] == '110011' for i in resp.get_json()['data'])
         finally:
             mod.SEARCH_PROVIDERS[0] = original
+
+
+class TestIndexSearchRelevance:
+    """指数结果相关性定档（#3817）。
+
+    背景：名录 ~4.2k 条、同名前缀高度重复（「银行」75 条、「医药」76 条），
+    原先 `ORDER BY is_core, core_rank, index_code` + LIMIT 10 等于「按代码序取前 10」——
+    用户真正想找的那只经常排在第 11 位之后，界面上**永远看不到**。
+    """
+
+    @staticmethod
+    def _index_hits(client, q: str, page=None):
+        params = {'q': q} if page is None else {'q': q, 'page': page}
+        data = client.get('/api/search/assets/', query_string=params).get_json()['data']
+        return [i for i in data if i['asset_type'] == 'index']
+
+    def test_exact_name_ranks_before_code_order(self, client, db):
+        """名称完全相等优先于「代码更小」：搜「银行」先给名字就叫「银行」的那只。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code='000001', name='银行ETF联接', exchange='SH', source='sina'),
+                IndexCatalog(index_code='999999', name='银行', exchange='CSI', source='csindex'),
+            ]
+        )
+        db.commit()
+        assert [i['code'] for i in self._index_hits(client, '银行')][:2] == ['CSI999999', 'SH000001']
+
+    def test_prefix_ranks_before_contains(self, client, db):
+        """名称前缀优先于名称包含：同一档内才轮到核心白名单与代码序。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code='000002', name='中证银行主题指数', exchange='SH', source='sina'),
+                IndexCatalog(index_code='999998', name='银行优选', exchange='CSI', source='csindex'),
+            ]
+        )
+        db.commit()
+        assert [i['code'] for i in self._index_hits(client, '银行')][:2] == ['CSI999998', 'SH000002']
+
+    def test_exact_code_ranks_above_contains(self, client, db):
+        """粘贴代码应命中第一档，不被「名字里带同样片段」的标的挤下去。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code='999996', name='000300 增强', exchange='CSI', source='csindex'),
+                IndexCatalog(index_code='000300', name='沪深300', exchange='SH', source='sina'),
+            ]
+        )
+        db.commit()
+        codes = [i['code'] for i in self._index_hits(client, '000300')]
+        # 裸码 000300 完全相等 → 第 1 档；'000300 增强' 只是名称包含 → 第 4 档
+        assert codes[0] == 'SH000300'
+        assert 'CSI999996' in codes and codes.index('SH000300') < codes.index('CSI999996')
+
+    def test_core_whitelist_only_breaks_ties_within_same_rank(self, client, db):
+        """核心白名单只做同档加权：不能让「包含」的核心指数压过「前缀」命中的普通指数。"""
+        db.add_all(
+            [
+                IndexCatalog(
+                    index_code='000004', name='中证银行主题', exchange='SH', source='sina', is_core=True, core_rank=1
+                ),
+                IndexCatalog(index_code='999997', name='银行精选', exchange='CSI', source='csindex'),
+            ]
+        )
+        db.commit()
+        assert [i['code'] for i in self._index_hits(client, '银行')][:2] == ['CSI999997', 'SH000004']
+
+    def test_index_provider_limit_is_not_ten(self, client, db):
+        """指数源上限高于其它品种的 10 条（#3817）：40 条同前缀指数应回满 30 条。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code=f'93{i:04d}', name=f'测试行业{i}指数', exchange='CSI', source='csindex')
+                for i in range(40)
+            ]
+        )
+        db.commit()
+        hits = self._index_hits(client, '测试行业')
+        assert len(hits) == 30
+        # 其它品种仍是 10 条：同名证券只回 10 条（防止「只改指数」被顺手改成全局放开）
+        db.add_all(
+            [Security(symbol=f'SH60{i:04d}', name=f'测试行业{i}股份', market='CN_A', type='stock') for i in range(40)]
+        )
+        db.commit()
+        stock_hits = [
+            i
+            for i in client.get('/api/search/assets/', query_string={'q': '测试行业'}).get_json()['data']
+            if i['asset_type'] == 'stock'
+        ]
+        assert len(stock_hits) == 10
+
+    def test_overseas_index_namespace(self, client, db):
+        """境外指数（#3851）：名录 `exchange='HK'` → 返回码 `HKHSI`、market='HK'、venue 空串。
+
+        三者必须与 `index_quote.index_daily_candidates`（`HKHSI` → `HSI.HK`）和
+        `index_daily` 的后缀同口径，否则「搜得到却加不进/没行情」。
+        """
+        db.add_all(
+            [
+                IndexCatalog(index_code='HSI', name='恒生指数', exchange='HK', source='overseas'),
+                IndexCatalog(index_code='N225', name='日经225', exchange='JP', source='overseas'),
+            ]
+        )
+        db.commit()
+
+        hits = {i['code']: i for i in self._index_hits(client, '恒生')}
+        assert hits['HKHSI']['market'] == 'HK'
+        assert hits['HKHSI']['venue'] == ''
+        # 直接粘贴带前缀的码也要命中（前缀码拼接口径）
+        assert [i['code'] for i in self._index_hits(client, 'JPN225')] == ['JPN225']
+
+    def test_whitespace_compact_match_still_ranks(self, client, db):
+        """带空格查询（「万得全 A」）与库内名（「万得全A」）去空白后等同，仍落在第一档。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code='000005', name='万得全A增强', exchange='SH', source='sina'),
+                IndexCatalog(index_code='881001', name='万得全A', exchange=None, source='wind', publisher='WIND'),
+            ]
+        )
+        db.commit()
+        hits = self._index_hits(client, '万得全 A')
+        assert [i['code'] for i in hits][:2] == ['881001', 'SH000005']
+
+    def test_page_two_reaches_items_after_thirty(self, client, db):
+        """第 31 条起不可达（#3817 原文）已修：`page=2` 拿到的是第 31~40 条，不重复不遗漏。"""
+        db.add_all(
+            [
+                IndexCatalog(index_code=f'93{i:04d}', name=f'测试行业{i}指数', exchange='CSI', source='csindex')
+                for i in range(45)
+            ]
+        )
+        db.commit()
+        p1 = [i['code'] for i in self._index_hits(client, '测试行业')]
+        p2 = [i['code'] for i in self._index_hits(client, '测试行业', page=2)]
+        assert len(p1) == 30 and len(p2) == 15
+        assert not (set(p1) & set(p2)), '翻页不得重复（候选全量取回再切片，名次不随页变）'
+        assert len(set(p1) | set(p2)) == 45
+
+    def test_page_beyond_end_is_empty_not_error(self, client, db):
+        db.add(IndexCatalog(index_code='939999', name='测试行业唯一', exchange='CSI', source='csindex'))
+        db.commit()
+        assert self._index_hits(client, '测试行业', page=9) == []
+
+    def test_bad_page_value_falls_back_to_first_page(self, client, db):
+        db.add(IndexCatalog(index_code='939998', name='测试行业唯一', exchange='CSI', source='csindex'))
+        db.commit()
+        assert len(self._index_hits(client, '测试行业', page='abc')) == 1
+        assert len(self._index_hits(client, '测试行业', page=0)) == 1
+
+    def test_page_does_not_leak_into_other_providers(self, client, db):
+        """`page=2` 只切指数：同名证券第 2 页仍只回 10 条（不为了分页改 8 个 Provider 签名）。"""
+        db.add_all(
+            [Security(symbol=f'SH60{i:04d}', name=f'测试行业{i}股份', market='CN_A', type='stock') for i in range(25)]
+        )
+        db.commit()
+        data = client.get('/api/search/assets/', query_string={'q': '测试行业', 'page': 2}).get_json()['data']
+        assert len([i for i in data if i['asset_type'] == 'stock']) == 10
 
 
 class TestBankWealthSearch:

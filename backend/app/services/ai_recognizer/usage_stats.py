@@ -45,7 +45,7 @@ def cached_tokens(usage: Dict[str, Any]) -> int:
     return 0
 
 
-def record(usage: Dict[str, Any], sink: Optional[Dict[str, int]] = None) -> tuple:
+def record(usage: Dict[str, Any], sink: Optional[Dict[str, int]] = None, *, charge: str = 'system') -> tuple:
     """归一化一条 usage，并同步「日额度计数」与调用方汇总；返回 ``(total, cached)``。
 
     收在一处是为了让**两条调用路径不会漂移**：非流式（``llm``）与流式（``llm_stream``）
@@ -54,7 +54,8 @@ def record(usage: Dict[str, Any], sink: Optional[Dict[str, int]] = None) -> tupl
     """
     total = int((usage or {}).get('total_tokens') or 0)
     cached = cached_tokens(usage)
-    _record_tokens(total)
+    if charge == 'system':
+        _record_tokens(total)
     if sink is not None:
         sink['tokens'] = sink.get('tokens', 0) + total
         sink['cached'] = sink.get('cached', 0) + cached

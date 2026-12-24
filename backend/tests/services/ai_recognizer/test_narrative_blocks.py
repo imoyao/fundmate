@@ -50,8 +50,10 @@ def test_compliant_with_row_data_builds_table_after_detail():
     assert types == ['summary', 'text', 'table', 'risk']
     table = blocks[2]
     keys = [c['key'] for c in table['columns']]
-    # 列序走契约优先级，嵌套字段（nested）被剥掉；count 是外层键不进行
-    assert 'symbol' in keys and 'name' in keys and 'pnl' in keys and 'pnl_rate' in keys
+    # 名称+代码合成单列「标的」（asset），不再分 name/symbol 两列；
+    # 嵌套字段（nested）被剥掉；count 是外层键不进列。
+    assert 'asset' in keys and 'pnl' in keys and 'pnl_rate' in keys
+    assert 'symbol' not in keys and 'name' not in keys
     assert 'nested' not in keys and 'count' not in keys
     kind_by_key = {c['key']: c['kind'] for c in table['columns']}
     assert kind_by_key['pnl'] == 'pnl' and kind_by_key['pnl_rate'] == 'pnl'
@@ -61,7 +63,7 @@ def test_compliant_with_row_data_builds_table_after_detail():
 
 
 def test_table_column_cap_drops_low_priority():
-    """列数上限：契约尾部低优先列（cost/type/account_name）先被截掉。"""
+    """列数上限：契约尾部低优先列先被截掉（含合成列后的新优先级）。"""
     row = {
         'symbol': '110011',
         'name': '基金',
@@ -79,7 +81,9 @@ def test_table_column_cap_drops_low_priority():
     table = next(b for b in blocks if b['type'] == 'table')
     assert len(table['columns']) == MAX_TABLE_COLS
     keys = [c['key'] for c in table['columns']]
-    assert 'cost' not in keys and 'type' not in keys and 'account_name' not in keys
+    # asset 合成列置顶，尾部低优先列（type/account_name）被截掉
+    assert keys[0] == 'asset'
+    assert 'type' not in keys and 'account_name' not in keys
 
 
 def test_table_row_cap_marks_truncated():
@@ -148,3 +152,98 @@ def test_emoji_stripped_from_block_text_and_table_cells():
     assert all('😀' not in b.get('text', '') for b in blocks if b['type'] != 'table')
     table = next(b for b in blocks if b['type'] == 'table')
     assert all('🚀' not in str(v) for row in table['rows'] for v in row.values())
+
+
+# ── 展示标签（agent 表格英文表头/枚举值根治） ──
+def _table_of(items):
+    blocks = parse_narrative_blocks('【结论】ok\n【明细】如下\n【风险提示】暂无', tool_data={'items': items})
+    return next(b for b in blocks if b['type'] == 'table')
+
+
+def test_contract_keys_outside_old_contract_get_chinese_headers():
+    """收益归因的 asset_type/ledger_id/positions_count/contribution_pct 不再裸奔英文表头。"""
+    table = _table_of(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰食品饮料',
+                'pnl': 18058.96,
+                'asset_type': 'fund',
+                'ledger_id': 12,
+                'positions_count': 1,
+                'contribution_pct': 4.56,
+            }
+        ]
+    )
+    labels = {c['key']: c['label'] for c in table['columns']}
+    assert labels.get('asset') == '标的'
+    assert labels.get('asset_type') == '资产类型'
+    assert labels.get('positions_count') == '持仓数'
+    assert labels.get('contribution_pct') == '贡献占比(%)'
+    # 无纯 ASCII 英文表头（中文里「账户ID」含 ID 属专有缩写，允许）
+    assert all(not c['label'].isascii() for c in table['columns'])
+
+
+def test_asset_type_and_enum_values_translated_to_chinese():
+    """单元格里的英文枚举（asset_type/type/status）转成中文，用户读得懂。"""
+    table = _table_of(
+        [
+            {'symbol': 'sh688388', 'name': '嘉元科技', 'pnl': 1.0, 'asset_type': 'stock'},
+            {
+                'symbol': '160222',
+                'name': '食品饮料',
+                'pnl': 2.0,
+                'asset_type': 'fund',
+                'type': 'buy',
+                'status': 'success',
+            },
+        ]
+    )
+    assert table['rows'][0]['asset_type'] == '股票'
+    assert table['rows'][1]['asset_type'] == '基金'
+    assert table['rows'][1]['type'] == '买入'
+    assert table['rows'][1]['status'] == '成功'
+
+
+def test_name_and_symbol_merge_into_single_asset_column():
+    """名称+代码合成「名称（代码）」单列，不再占满屏宽。"""
+    table = _table_of([{'symbol': '110011', 'name': '易方达中小盘', 'pnl': 10.0}])
+    keys = [c['key'] for c in table['columns']]
+    assert 'asset' in keys and 'symbol' not in keys and 'name' not in keys
+    assert table['rows'][0]['asset'] == '易方达中小盘（110011）'
+
+
+def test_ledger_id_replaced_by_account_name_when_available():
+    """账户 ID 对用户无意义：有账户名时展示层只显示账户名。"""
+    table = _table_of(
+        [
+            {
+                'symbol': '110011',
+                'name': '某基金',
+                'pnl': 10.0,
+                'ledger_id': 26,
+                'account_name': '我的券商账户',
+            }
+        ]
+    )
+    keys = [c['key'] for c in table['columns']]
+    assert 'account_name' in keys
+    assert 'ledger_id' not in keys
+
+
+def test_raw_tool_items_untouched_by_display_transform():
+    """展示层变换不改工具原始 items——评估集断言的原始 key（如 contribution_pct）仍在。"""
+    items = [
+        {
+            'symbol': '110011',
+            'name': '某基金',
+            'pnl': 10.0,
+            'asset_type': 'fund',
+            'contribution_pct': 3.2,
+        }
+    ]
+    parse_narrative_blocks('【结论】ok\n【明细】如下\n【风险提示】暂无', tool_data={'items': items})
+    # 原始 items 未被就地改写（展示层在副本上做变换）
+    assert items[0]['symbol'] == '110011'
+    assert items[0]['asset_type'] == 'fund'
+    assert items[0]['contribution_pct'] == 3.2

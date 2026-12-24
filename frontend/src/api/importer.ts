@@ -46,6 +46,10 @@ export interface ImportPreviewRow {
   error: string | null;
   import_hash: string;
   is_duplicate: boolean;
+  /** 重复原因：hash=精确指纹命中 / near=跨来源近似命中（手动刷新判重时下发） */
+  duplicate_reason?: string;
+  /** 命中的本地流水摘要（id / 确认日 / 金额），供结果页说明「和哪一笔重复」 */
+  duplicate_of?: { id: number; confirm_date: string; amount: number };
   /** 配置目标（现金类默认 liquid，其余 null） */
   allocation: string | null;
   /** 关联交易组 id（同一笔交易的配对行共享） */
@@ -57,6 +61,9 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
+  /** #3643 后续 记忆链①：本行代码由名称记忆自动补上（预览页显示「自动匹配」成功态
+   *  tag，汇总条报「已自动匹配 N 行」）。只是来源标记，回传 confirm 不影响落库。 */
+  alias_matched?: boolean;
   /**
    * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
    * 与 `is_duplicate` 严格分开：后者在 commit 里等于「跳过不落库」，而这条
@@ -170,6 +177,22 @@ export interface ImportCommitResult {
   kept_duplicates: number;
   /** 勾选保留但被去重规则拦截数（此前已保留过，幂等跳过，#1882） */
   kept_duplicates_blocked: number;
+  /**
+   * 落库前复核拦截的近似重复条数：预览判重后字段又变 / 草稿过期所致。
+   * 前端在预览可交互阶段已调 refresh-duplicates 尽力前移判重，这里是最后一道防线——
+   * 非 0 必须在结果页如实呈现，不能静默塞进 skipped（2026-12-14 导入 0 条事故）。
+   */
+  dup_blocked: number;
+}
+
+/** 预览行判重刷新响应（POST /api/importers/refresh-duplicates/） */
+export interface RefreshDuplicatesResponse {
+  data: {
+    /** 已就地更新 is_duplicate / duplicate_reason / duplicate_of / import_hash 的预览行 */
+    rows: ImportPreviewRow[];
+    duplicate_count: number;
+  };
+  message: string;
 }
 
 /** 确认导入响应 */
@@ -207,7 +230,21 @@ export function parseFile(
     {
       data: formData,
       headers: { "Content-Type": "multipart/form-data" },
-      timeout: 10000
+      // 全局 10s 对文件解析不够（#3910）：pdfplumber 逐页抽表，一份 14 页支付宝对账单
+      // 实测 11.8 秒，10 页以上的对账单必然先被前端判超时——而服务端仍在解析、结果丢弃，
+      // 用户只能反复重试。这里单独放宽到 60s，与「单次上传最大页数」的量级对齐。
+      timeout: 60000
+    }
+  );
+}
+
+/** 预览行判重刷新（补码 / 改关键字段后调用，把重复判定前移到用户可见阶段） */
+export function refreshDuplicates(rows: ImportPreviewRow[]) {
+  return http.request<RefreshDuplicatesResponse>(
+    "post",
+    "/api/importers/refresh-duplicates/",
+    {
+      data: { rows }
     }
   );
 }
@@ -227,6 +264,72 @@ export function confirmHoldingImport(rows: OcrHoldingRow[]) {
     {
       data: rows
     }
+  );
+}
+
+/** #3643 后续 补码抽屉「确认即记忆」的单项（名称 → 代码 + 落库品类） */
+export interface ProductAliasItem {
+  name: string;
+  symbol: string;
+  asset_type?: string;
+  source?: string;
+}
+
+/**
+ * #3643 后续 补码抽屉确认匹配后把「名称 → 代码」写进名称记忆表。
+ *
+ * 调用方**不 await**（fire-and-forget）：记忆是加速器，写不进去只损失下次解析的
+ * 自动命中，不能阻塞本次补码的成功态或导入。
+ */
+export function rememberProductAliases(items: ProductAliasItem[]) {
+  return http.request<ApiResponse<{ written: number }>>(
+    "post",
+    "/api/importers/aliases/",
+    {
+      data: { items }
+    }
+  );
+}
+
+/**
+ * 按名称猜测基金代码（`POST /api/importers/guess-codes/`，**只读、不写库**）。
+ *
+ * 补码抽屉在「普通搜索没有满意结果」时按需调用。候选来自两路：
+ * 本地基金索引（`source='local'`）与东财联想兜底（`source='eastmoney'`），
+ * 两路过的是同一套闸门，故 `score` 可比。
+ *
+ * **`confident` 只表示「建议可信度够高」，不代表可以直接落库**：所有候选都要
+ * 用户点选确认（默认不勾选、可改），写码仍走抽屉既有的 `applyMatch`。
+ */
+export interface FundCodeGuess {
+  code: string;
+  name: string;
+  /** 相似度 0~1 */
+  score: number;
+  /** 与次优候选的分差；`confident` 由它决定 */
+  gap: number;
+  /** 榜首且与次优拉开足够差距 → 前端画「建议」chip */
+  confident: boolean;
+  /** 候选来源：本地索引 / 东财联想 */
+  source: "local" | "eastmoney";
+}
+
+/** 猜测响应的 `data`：键是**原始产品名**（与入参逐字一致），无候选的名称不出现 */
+export interface FundCodeGuessData {
+  guesses: Record<string, FundCodeGuess[]>;
+}
+
+/**
+ * 按名称批量猜代码。
+ *
+ * 调用方**必须**把它当可选增强：后端对上游异常已全部降级为空候选，但网络本身
+ * 仍可能失败——失败时保持「普通搜索结果」即可，不得因此打断补码流程。
+ */
+export function guessFundCodes(names: string[]) {
+  return http.request<ApiResponse<FundCodeGuessData>>(
+    "post",
+    "/api/importers/guess-codes/",
+    { data: { names } }
   );
 }
 

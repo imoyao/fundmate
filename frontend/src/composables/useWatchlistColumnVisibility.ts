@@ -2,8 +2,12 @@
  * 自选表格列显隐 + 顺序偏好（issue #993 / #992；跨设备同步 #1337 方案 B）
  *
  * 职责：维护「哪些列被用户隐藏」与「可拖拽列的自定义顺序」。
- * 双层持久化（#1337）：本机 localforage（IndexedDB 优先，降级 localStorage）
+ * 双层持久化：本机 localforage（IndexedDB 优先，降级 localStorage）
  * + 云端 user_preferences（按 user_id 私有，换设备/换浏览器不丢）。
+ *
+ * 2026-12-15：本地 ↔ 云端同步流水线收口进共享骨架 `useSyncedPreference`
+ * （时序契约：本地先行 + pickNewer 择新 + 单向收敛 + 用户动作才写盘），
+ * 与快捷筛选 / 探市 banner / 指数条共用同一条通道，删除本文件内的手写副本。
  *
  * 设计要点：
  * - 模块级单例状态：自选页 index.vue 与 SettingsDrawer 共享同一份，
@@ -12,19 +16,12 @@
  *   新增列默认可见且落在默认位置，避免老用户升级后新列被旧缓存吃掉；
  * - 顺序只记录 draggable=true 的中段列：固定列（marker/product 左固定、
  *   actions 右固定）不参与拖拽，重建时按默认定义归位；
- * - 合并策略「最近修改时间取胜」（pickNewer，可单测纯函数）：
- *   首屏先应用本地缓存不等网络，云端拉取后按 updated_at 择新单向收敛；
- *   云端不可达/未登录一律静默回退本地（本地缓存永远兜底）。
+ * - 云端不可达/未登录一律静默回退本地（本地缓存永远兜底）。
  */
-import { computed, ref, type ComputedRef, type Ref } from "vue";
-import { localForage } from "@/utils/localforage";
-import { getUserPreference, putUserPreference } from "@/api/userPreference";
-import {
-  pickNewer,
-  stripStamp,
-  type ColumnSettings,
-  type PrefStamp
-} from "@/composables/watchlistColumnPrefs";
+import { computed, type ComputedRef, type Ref } from "vue";
+import { PREFERENCE_KEYS } from "@/api/preferenceKeys";
+import { useSyncedPreference } from "@/composables/useSyncedPreference";
+import type { ColumnSettings } from "@/composables/watchlistColumnPrefs";
 import {
   watchlistColumnDefs,
   type ColumnDef,
@@ -32,111 +29,72 @@ import {
 } from "@/views/asset/watchlist/columnDefs";
 // 列序重建算法（纯函数，含「部分顺序不可当全量用」的推导与回归判据）
 import { rebuildColumnOrder } from "@/views/asset/watchlist/columnOrder";
+// 品类视图统一表模板（#4022）：默认列集 / 列序 / 预留卡槽（只登记不渲染）
+import {
+  applyCategoryTemplateOrder,
+  getCategoryTemplate,
+  isInCategoryTemplate
+} from "@/views/asset/watchlist/categoryViews";
 // 分组口径（通用组按 group 归属收列，与 scope 无关）与判据都在该纯模块内
 import { buildColumnGroups } from "@/views/asset/watchlist/columnGroups";
 
+/** 本地缓存键（历史键原样保留；云端键见 api/preferenceKeys.ts 登记表） */
 const STORAGE_KEY = "watchlist-column-settings";
 
-/** 模块级单例：页面与抽屉共享同一份状态 */
-const hiddenKeys = ref<Set<string>>(new Set());
-/** 默认隐藏、但被用户显式开启过的列（#993 新增列的默认关闭语义） */
-const shownKeys = ref<Set<string>>(new Set());
-const customOrder = ref<string[]>([]);
-let loadStarted = false;
-
-/** 把一份设置应用到内存状态（本地缓存与云端拉取共用） */
-function applySettings(saved: ColumnSettings): void {
-  if (Array.isArray(saved.hidden)) {
-    hiddenKeys.value = new Set(saved.hidden);
+/** 校验/归一化：hidden 非数组即整份视为无效（与旧 readLocal 的判据一致）；
+ *  shown / order 缺省补空数组（旧缓存兼容），order 里的幽灵 key 由
+ *  customOrder 计算属性收敛（定义删列后不产生幽灵顺序）。 */
+function normalizeSettings(raw: unknown): ColumnSettings | null {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    !Array.isArray((raw as ColumnSettings).hidden)
+  ) {
+    return null;
   }
-  if (Array.isArray(saved.shown)) {
-    shownKeys.value = new Set(saved.shown);
-  }
-  if (Array.isArray(saved.order)) {
-    // 只保留仍存在于当前定义中的 key（定义删列后旧缓存不产生幽灵顺序）
-    const known = new Set(
-      watchlistColumnDefs.filter(d => d.draggable).map(d => d.key)
-    );
-    customOrder.value = saved.order.filter(k => known.has(k));
-  }
-}
-
-/** 本地时钟打点（ms）：updated_at 是本地合并策略的比较依据 */
-function stampLocal(settings: ColumnSettings): ColumnSettings {
-  return { ...settings, updated_at: Date.now() };
-}
-
-/** 读本地缓存（不应用，供合并比较）；无值/损坏返回 null */
-async function readLocal(): Promise<PrefStamp | null> {
-  try {
-    const saved = await localForage().getItem<ColumnSettings>(STORAGE_KEY);
-    if (saved && Array.isArray(saved.hidden)) {
-      return { settings: saved, ts: saved.updated_at ?? 0 };
-    }
-  } catch {
-    /* 读取失败按无偏好处理 */
-  }
-  return null;
-}
-
-/** 上云（fire-and-forget）：剥离本地时钟字段，服务端维护 updated_at */
-function pushCloud(settings: ColumnSettings): void {
-  putUserPreference(STORAGE_KEY, stripStamp(settings)).catch(() => {
-    /* 云端不可达/未登录不影响会话内生效（本地已写） */
-  });
-}
-
-/** 启动时恢复本地偏好并拉云端合并；失败静默回退默认（缓存损坏不应锁死表格） */
-async function loadSettings(): Promise<void> {
-  const local = await readLocal();
-  if (local) applySettings(local.settings);
-  try {
-    const res = await getUserPreference<ColumnSettings>(STORAGE_KEY);
-    const cloud = res?.data;
-    if (!cloud) {
-      // 云端无值：本地有则回传一次（首访上云）；没有则维持默认
-      if (local) pushCloud(local.settings);
-      return;
-    }
-    const cloudStamp: PrefStamp = {
-      settings: cloud.value,
-      ts: cloud.updated_at ? Date.parse(cloud.updated_at) : 0
-    };
-    const winner = pickNewer(local, cloudStamp);
-    if (!winner) return;
-    applySettings(winner.settings);
-    if (winner === cloudStamp) {
-      // 云端更新：落到本地（带上云端时间戳，保证下次合并可比）
-      localForage()
-        .setItem<ColumnSettings>(STORAGE_KEY, {
-          ...winner.settings,
-          updated_at: cloudStamp.ts
-        })
-        .catch(() => {
-          /* 本地写失败不阻塞 */
-        });
-    } else if (local && cloudStamp.ts !== local.ts) {
-      // 本地更新：回传云端（单向收敛一次，不做同步环）
-      pushCloud(local.settings);
-    }
-  } catch {
-    /* 未登录（401）/网络失败：本地配置照常生效 */
-  }
-}
-
-function persistSettings(): void {
-  const settings: ColumnSettings = {
-    hidden: [...hiddenKeys.value],
-    shown: [...shownKeys.value],
-    order: [...customOrder.value]
+  const r = raw as ColumnSettings;
+  return {
+    hidden: r.hidden,
+    shown: Array.isArray(r.shown) ? r.shown : [],
+    order: Array.isArray(r.order) ? r.order : []
   };
-  const stamped = stampLocal(settings);
-  localForage()
-    .setItem<ColumnSettings>(STORAGE_KEY, stamped)
-    .catch(() => {
-      /* 持久化失败不影响会话内生效（IndexedDB 不可用时降级由库内部处理） */
-    });
-  pushCloud(stamped);
+}
+
+/**
+ * 双层同步骨架（本地 localforage + 云端 user_preferences）：模块级单例，
+ * 页面与抽屉共享同一份持久化状态。用户显式动作（勾选 / 拖拽 / 重置）才 save。
+ * ⚠️ 骨架返回的 `value` 是 Ref：解构后用 `.value` 读 T（普通对象返回不自动解包）。
+ */
+const {
+  value: syncedSettings,
+  load: loadSynced,
+  save: saveSynced
+} = useSyncedPreference<ColumnSettings>({
+  cloudKey: PREFERENCE_KEYS.WATCHLIST_COLUMN_SETTINGS,
+  localKey: STORAGE_KEY,
+  normalize: normalizeSettings,
+  defaultValue: { hidden: [], shown: [], order: [] }
+});
+
+/** 用户显式隐藏的列 key 集合（派生自持久化状态，只读） */
+const hiddenKeys = computed(() => new Set(syncedSettings.value.hidden));
+/** 默认隐藏、但被用户显式开启过的列（#993 新增列的默认关闭语义） */
+const shownKeys = computed(() => new Set(syncedSettings.value.shown));
+/** 可拖拽列的自定义顺序：只保留仍存在于当前定义中的 key（幽灵顺序自愈） */
+const customOrder = computed(() => {
+  const known = new Set(
+    watchlistColumnDefs.filter(d => d.draggable).map(d => d.key)
+  );
+  return syncedSettings.value.order.filter(k => known.has(k));
+});
+
+/** 用户动作的唯一写入口：基于当前持久化状态合成下一份设置并三写 */
+function persistSettings(patch: Partial<ColumnSettings>): void {
+  saveSynced({
+    hidden: patch.hidden ?? syncedSettings.value.hidden,
+    shown: patch.shown ?? syncedSettings.value.shown,
+    order: patch.order ?? syncedSettings.value.order
+  });
 }
 
 export interface WatchlistColumnVisibility {
@@ -161,10 +119,8 @@ export interface WatchlistColumnVisibility {
 export function useWatchlistColumnVisibility(
   activeCategory?: Ref<string | null> | ComputedRef<string | null>
 ): WatchlistColumnVisibility {
-  if (!loadStarted) {
-    loadStarted = true;
-    void loadSettings();
-  }
+  // 首次 use 才启动同步（与旧实现的 loadStarted 懒加载语义一致，单例 load 幂等）
+  void loadSynced();
 
   /** 当前「品类」：类型筛选命中单一品类时为其 asset_type；否则 null＝混合视图（#1285） */
   const activeCat = computed(() => activeCategory?.value ?? null);
@@ -184,8 +140,28 @@ export function useWatchlistColumnVisibility(
    */
   function isVisibleInView(def: ColumnDef): boolean {
     const cat = activeCat.value;
-    if (cat) return !def.appliesTo || def.appliesTo.includes(cat);
-    return def.scope === "mixed";
+    if (!cat) return def.scope === "mixed";
+    // 品类视图：先过 appliesTo，再过品类模板（#4022）——模板存在时只有模板列为默认可见；
+    // 未知品类没有模板，回退到旧的 appliesTo 口径。
+    if (def.appliesTo && !def.appliesTo.includes(cat)) return false;
+    if (!getCategoryTemplate(cat)) return true;
+    return isInCategoryTemplate(cat, def.key);
+  }
+
+  /**
+   * 「无用户显隐偏好时」当前视图是否默认可见（#4022）。
+   *
+   * 与旧逻辑的唯一差异：品类模板中的列**不受 `defaultHidden` 束缚**——投顾组合的
+   * `return_*` 等列在混合视图仍默认隐藏，但在 `portfolio` 品类模板中默认可见。
+   * `toggleColumn` 据此判断是否需要写入 `shown`（避免把默认可见列误记成显式开启）。
+   */
+  function isVisibleByDefault(def: ColumnDef): boolean {
+    if (!isVisibleInView(def)) return false;
+    const cat = activeCat.value;
+    if (def.defaultHidden && !(cat && isInCategoryTemplate(cat, def.key))) {
+      return false;
+    }
+    return true;
   }
 
   const hideableColumns = computed(() =>
@@ -216,7 +192,10 @@ export function useWatchlistColumnVisibility(
    * 表头整段重复（走势/持有数量/持仓市值/持仓收益 各两遍）。详见 columnOrder.ts。
    */
   const orderedColumns = computed(() =>
-    rebuildColumnOrder(watchlistColumnDefs, customOrder.value)
+    rebuildColumnOrder(
+      applyCategoryTemplateOrder(watchlistColumnDefs, activeCat.value),
+      customOrder.value
+    )
   );
 
   /**
@@ -233,8 +212,7 @@ export function useWatchlistColumnVisibility(
       if (!d.hideable) return true;
       if (hiddenKeys.value.has(d.key)) return false;
       if (shownKeys.value.has(d.key)) return true;
-      if (d.defaultHidden) return false;
-      return isVisibleInView(d);
+      return isVisibleByDefault(d);
     })
   );
 
@@ -262,28 +240,22 @@ export function useWatchlistColumnVisibility(
       nextHidden.delete(key);
       // 显式开启：仅当「无用户偏好时该列仍不可见」（默认隐藏 / 当前视图不含它）才记入 shown，
       // 否则记入只是污染持久化数据。shown 语义 = 任何视图都显示。
-      if (def.defaultHidden || !isVisibleInView(def)) nextShown.add(key);
+      if (!isVisibleByDefault(def)) nextShown.add(key);
       else nextShown.delete(key);
     } else {
       nextHidden.add(key);
       nextShown.delete(key);
     }
-    hiddenKeys.value = nextHidden;
-    shownKeys.value = nextShown;
-    persistSettings();
+    persistSettings({ hidden: [...nextHidden], shown: [...nextShown] });
   }
 
   function resetColumns(): void {
-    hiddenKeys.value = new Set();
-    // 恢复默认：默认隐藏列回到隐藏态（清空「显式开启」记录）
-    shownKeys.value = new Set();
-    customOrder.value = [];
-    persistSettings();
+    // 恢复默认：清空显隐与顺序记录（默认隐藏列回到隐藏态，顺序回默认定义）
+    persistSettings({ hidden: [], shown: [], order: [] });
   }
 
   function applyOrder(orderedKeys: string[]): void {
-    customOrder.value = orderedKeys;
-    persistSettings();
+    persistSettings({ order: [...orderedKeys] });
   }
 
   return {

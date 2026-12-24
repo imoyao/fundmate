@@ -426,12 +426,15 @@ def test_otc_flow_never_attaches_to_exchange_position_of_same_code(db):
 # ── 挂回后必须重算派生份额（017074 幽灵持仓回归）──
 
 
-def test_oversell_orphan_attach_refused_by_gate(db):
-    """超卖孤儿挂回：重算被清仓闸门拒绝，份额一字不动（2026-11-16 用户定调）。
+def test_oversell_orphan_sell_attach_clears_position(db):
+    """超卖**卖出**孤儿挂回：按账单事实清仓（2026-12-14 收窄了 2026-11-16 的「一律拒绝」）。
 
-    旧行为会把账上 2857.31 份的持仓按「净额 -6.9 份」钳 0 并标记 cleared；
-    与手动路径（reattach / 差异卡）同一闸门后，流水缺腿不再被夜间静默清仓，
-    计入 errors 由值班排查——挂回本身（补链接）仍然生效。
+    旧行为：账上 2857.31 份、按流水净额 -6.9 份 ⇒ 闸门拒绝重算、份额一字不动。可这笔是
+    全仓赎回（差额 6.9 份 ≈ 0.24%，纯舍入），持仓停在卖前份额 = 页面显示「卖光了还持有」
+    ——正是用户报的那个 bug（账本 15 的 23 笔孤儿卖出同源）。
+
+    新口径：**本次挂回的流水里就有这笔卖出** ⇒ 净额 ≤ 0 是「卖光了」而不是「漏记买入」
+    的猜测，按事实清仓；挂回与重算都生效。闸门对「挂回的是买入」仍原样生效，见下一条。
     """
     pos = _position(db, '017074', asset_type='fund', quantity=28573100)
     _flow(db, pos.id, '017074', txn_type='buy', asset_type='fund', quantity=28573100)
@@ -440,6 +443,26 @@ def test_oversell_orphan_attach_refused_by_gate(db):
     result = _job(db).run()
 
     assert result['status'] == 'success'
+    assert result['stats']['recomputed'] == 1
+    assert result['stats']['errors'] == []
+    db.refresh(txn)
+    assert txn.position_id == pos.id, '闸门只挡重算，不挡挂回'
+    db.refresh(pos)
+    assert pos.quantity == 0, '卖光了份额就该是 0（否则就是幽灵持仓）'
+    assert pos.ownership_status == 'cleared'
+
+
+def test_oversell_gate_still_blocks_when_attached_flow_is_buy(db):
+    """挂回的是**买入**、净额却 ≤ 0 ⇒ 闸门照旧拒绝（2026-11-16 的口径没有被顺手拆掉）。
+
+    差额只能由「漏记买入」解释，此时按流水清仓就是拿猜测改正确数据。
+    """
+    pos = _position(db, '017074', asset_type='fund', quantity=28573100)
+    _flow(db, pos.id, '017074', txn_type='sell', asset_type='fund', quantity=28580000)
+    txn = _orphan(db, '017074', txn_type='buy', asset_type='fund', quantity=100)
+
+    result = _job(db).run()
+
     assert result['stats']['recomputed'] == 0
     assert len(result['stats']['errors']) == 1
     db.refresh(txn)
@@ -501,10 +524,10 @@ def test_recompute_failure_does_not_rollback_attach(db, monkeypatch):
     不该让整批挂回的事务回滚——那会让本来能修好的链接也修不上。
     """
 
-    def _boom(db, position_id):
+    def _boom(db, position_id, attached_ids=None):
         raise RuntimeError('boom')
 
-    monkeypatch.setattr('app.services.sync.jobs.orphan_backfill_job.recompute_if_safe', _boom)
+    monkeypatch.setattr('app.services.sync.jobs.orphan_backfill_job.recompute_after_attach', _boom)
     pos = _position(db, '159915', quantity=10000000)
     _flow(db, pos.id, '159915', txn_type='buy', quantity=10000000)
     txn = _orphan(db, '159915', txn_type='sell', quantity=4000000)

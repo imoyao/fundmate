@@ -38,11 +38,14 @@
       class="section-header__title-group"
     >
       <h2 v-if="title" class="section-header__title">{{ title }}</h2>
+      <!-- `:trigger` 显式带 focus：EP 的 trigger 默认只有 hover，问号可 Tab 到却
+           弹不出口径（#1869 评审 P2 的同一判据）。 -->
       <el-tooltip
         v-if="hasInfo"
         :content="useRichTip ? undefined : info"
         placement="top"
         :popper-class="tipClass"
+        :trigger="['hover', 'focus']"
       >
         <span
           class="section-header__info"

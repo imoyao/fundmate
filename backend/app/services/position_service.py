@@ -46,7 +46,7 @@ from app.domains.transactions.models import Transaction
 # #2873 第三抽：孤儿流水簇已下沉到 position_orphan_flows，此处 re-export 保 facade ——
 # 内部调用点（买入的现金转移、建仓/卖出的孤儿挂回）与外部导入
 # （scripts/fix_orphan_money_fund_reattach、sync/jobs/orphan_backfill_job、测试）一行不改。
-from app.services import position_orphan_flows
+from app.services import position_orphan_flows, watchlist_auto_join
 from app.services.fund_utils import is_money_fund_symbol
 
 # #2873 第五抽：快照导入命令已下沉到 position_snapshot_command，类方法只留 facade。
@@ -116,10 +116,9 @@ from app.services.watchlist_service import (
 
 
 def _silent_ensure_watchlist(db: Session, family_id: int, symbol: str) -> None:
-    """买入/持仓快照后：静默补齐 HOLDING 自选记录（#1458 后续：持仓即自选）。
-
-    后台静默失败——绝不影响主交易链路，也不向用户暴露错误。
-    """
+    """买入/持仓快照后静默补齐 HOLDING 自选（默认关闭，见 `watchlist_auto_join`）。"""
+    if not watchlist_auto_join.auto_join_enabled():
+        return
     try:
         ensure_watchlist_for_positions(db, family_id, [symbol])
     except Exception:
@@ -128,10 +127,9 @@ def _silent_ensure_watchlist(db: Session, family_id: int, symbol: str) -> None:
 
 
 def _silent_reconcile_watchlist(db: Session, family_id: int, symbol: str) -> None:
-    """卖出/重算后：静默对齐自选状态（有持仓→HOLDING，无持仓→WATCHING）。
-
-    后台静默失败——绝不影响主交易链路，也不向用户暴露错误。
-    """
+    """卖出/重算后静默对齐自选状态（默认关闭，见 `watchlist_auto_join`）。"""
+    if not watchlist_auto_join.auto_join_enabled():
+        return
     try:
         reconcile_watchlist_status(db, family_id, [symbol])
     except Exception:
@@ -176,6 +174,7 @@ def _create_dividend_cash_txn(
     """
     base_hash = data.get('import_hash')
     dividend_amount = data.get('dividend_amount', data.get('avg_price', 0))
+    # 品种以持仓兜底（#3627，同 #2773 卖出路径）；用 fallback 而非硬覆盖，显式具体品种仍优先
     TransactionService.create(
         db=db,
         position_id=position.id if position else None,
@@ -183,7 +182,7 @@ def _create_dividend_cash_txn(
         symbol=position.symbol if position else data.get('symbol'),
         trade_date=data.get('trade_date'),
         confirm_date=data.get('confirm_date'),
-        asset_type=_get_asset_type(data),
+        asset_type=_get_asset_type(data, fallback=position.asset_type if position else None),
         link_group_id=link_group_id,
         quantity=0,
         price=0,
@@ -215,11 +214,9 @@ def _build_reinvest_buy_data(data: dict, position: Optional[Position], link_grou
     # 申购流水使用独立幂等键，避免与分红流水撞 UNIQUE(ledger_id, import_hash)；
     # 分红流水保留原始 import_hash 承担记录级去重（导入路径同键重导整体跳过）。
     buy_hash = None if not base_hash else f'{base_hash}#reinvest'
-    # 资产类型 / 场所**必须取自目标持仓**（#1662 修正）：本笔是「对既有持仓的红利再投资」，
-    # 品种与场所由持仓决定。原实现取 _get_asset_type(data)，而再投资请求体里没有 symbol /
-    # type，推断结果恒为默认 'stock' —— 于是这笔申购被当场内标的归一到 EXCHANGE，
-    # 与持仓（场外基金，OTC）场所不符 → _find_existing_position 查不到既有持仓 →
-    # 另建一条重复持仓，份额也不再增加。
+    # 资产类型 / 场所必须取自目标持仓（#1662）：再投资请求体无 symbol/type，原实现取
+    # _get_asset_type(data) 恒得默认 'stock'，被归一到 EXCHANGE 与持仓（场外 OTC）不符 →
+    # 查不到既有持仓 → 另建重复持仓、份额不再增加。
     asset_type = position.asset_type if position and position.asset_type else _get_asset_type(data)
     return {
         'symbol': position.symbol if position else data.get('symbol'),
@@ -244,6 +241,8 @@ def _build_reinvest_buy_data(data: dict, position: Optional[Position], link_grou
         # #1232 决策 11：红利再投资申购流水来源透传（走 process_buy_or_deposit 落库）。
         # 缺失时兜底 manual——Position.source 非空校验拒绝 None，而流水 source 缺省可空。
         'source': data.get('source') or PositionSource.MANUAL.value,
+        # 整手豁免透传：货基再投碎股（真机 001821 每日 0.14~0.42 份）漏带会被一手起买拒收。
+        'skip_lot_check': data.get('skip_lot_check', False),
     }
 
 
@@ -493,7 +492,8 @@ class PositionService:
                 symbol=data.get('symbol') or existing.symbol,
                 trade_date=data.get('trade_date'),
                 confirm_date=data.get('confirm_date'),
-                asset_type=_get_asset_type(data),
+                # 品种同理以持仓兜底（#3627）：这是「对既有持仓的分红」，品种不是本笔的独立信息
+                asset_type=_get_asset_type(data, fallback=existing.asset_type or None),
                 link_group_id=data.get('link_group_id'),
                 quantity=0,
                 price=0,

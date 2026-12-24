@@ -247,14 +247,23 @@ export function stateNote(state: PnlCalendarState): string {
 export function stateDescription(
   name: string,
   state: PnlCalendarState,
-  pnl: number | null
+  pnl: number | null,
+  estimatedPnl: number | null = null
 ): string {
   const label = readableName(name);
   const note = stateNote(state);
   const value = pnl == null ? "" : `盈亏 ${pnl} 元；`;
-  return note
+  // #1752：估值 vs 实际对照（有估值行才读得到）——与悬浮卡片同一措辞
+  const est =
+    estimatedPnl == null
+      ? ""
+      : pnl == null
+        ? `估值 ${estimatedPnl} 元；`
+        : `估值 ${estimatedPnl} 元；实际 ${pnl} 元；`;
+  const base = note
     ? `${label}：${value}${note}`
     : `${label}：${value}盈亏 ${pnl ?? 0} 元`;
+  return est ? `${base} ${est}` : base;
 }
 
 /** 星期几（`周三`）——日粒度的悬浮卡片用；非日期键回空串 */

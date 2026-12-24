@@ -24,7 +24,10 @@ from app.core.database import init_db, teardown_request_session  # noqa: E402
 from app.core.db_factory import validate_supabase_project_alignment  # noqa: E402
 from app.core.exceptions import ErrorCode, SBException  # noqa: E402
 from app.core.instance_guard import enforce_web_instance_or_exit  # noqa: E402
+from app.domains.agent.llm_config_views import llm_config_bp  # noqa: E402
 from app.domains.agent.views import agent_bp  # noqa: E402
+from app.domains.asset_metadata.models import AssetMetadata  # noqa: F401, E402  # 资产元数据（#3855）随 init_db 建表
+from app.domains.asset_metadata.views import bp as asset_metadata_bp  # noqa: E402
 from app.domains.assets.views import bp as assets_bp  # noqa: E402
 from app.domains.auth.views import auth_bp  # noqa: E402
 from app.domains.dividends.views import dividends_bp  # noqa: E402
@@ -34,10 +37,16 @@ from app.domains.feedlog.views import feedlog_bp  # noqa: E402
 from app.domains.financial_plan.views import financial_plan_bp  # noqa: E402
 from app.domains.funds.advisor_comparison_views import advisor_comparison_bp  # noqa: E402
 from app.domains.funds.advisor_style_views import advisor_style_bp  # noqa: E402
+from app.domains.funds.fund_compare_views import fund_compare_bp  # noqa: E402
 from app.domains.funds.overlap_views import overlap_bp  # noqa: E402
+from app.domains.funds.portfolio_checks_views import portfolio_checks_bp  # noqa: E402
+from app.domains.funds.source_concentration_views import source_concentration_bp  # noqa: E402
 from app.domains.funds.views import bp as funds_bp  # noqa: E402
 from app.domains.health import bp as health_bp  # noqa: E402
+from app.domains.importers.alias_views import bp as importers_alias_bp  # noqa: E402
+from app.domains.importers.duplicate_check_views import bp as importers_duplicate_check_bp  # noqa: E402
 from app.domains.importers.e_account_views import e_account_bp  # noqa: E402
+from app.domains.importers.guess_views import bp as importers_guess_bp  # noqa: E402
 from app.domains.importers.sell_gap_views import bp as importers_sell_gap_bp  # noqa: E402
 from app.domains.importers.views import importers_bp  # noqa: E402
 from app.domains.indices import models  # noqa: F401, E402  # 确保 index_constituents 表随 init_db 建表
@@ -45,7 +54,11 @@ from app.domains.insight.views import insight_bp  # noqa: E402
 from app.domains.ledgers.views import ledgers_bp  # noqa: E402
 from app.domains.market.views import market_bp  # noqa: E402
 from app.domains.mcp.catalog_views import mcp_catalog_bp  # noqa: E402
+from app.domains.mcp.connector_views import mcp_connector_bp  # noqa: E402
+from app.domains.mcp.flow_views import mcp_flow_bp  # noqa: E402
 from app.domains.mcp.views import mcp_bp  # noqa: E402
+from app.domains.national_team.models import NtSignalSubscription  # noqa: F401, E402  # 订阅表随 init_db 建表
+from app.domains.national_team.signal_views import nt_signal_bp  # noqa: E402
 from app.domains.notification.views import notification_bp  # noqa: E402
 from app.domains.ocr.views import ocr_bp  # noqa: E402
 from app.domains.performance.views import bp as performance_bp  # noqa: E402
@@ -53,7 +66,14 @@ from app.domains.portfolios.views import portfolios_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
+from app.domains.products.bond_profile_views import bp as products_bond_profile_bp  # noqa: E402
+from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
+from app.domains.products.fund_diagnosis_views import fund_diagnosis_bp  # noqa: E402
+from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
+from app.domains.products.index_signals_views import index_signals_bp  # noqa: E402
+from app.domains.products.manager_compare_views import manager_compare_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
+from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
@@ -74,9 +94,13 @@ from app.domains.users.identity import UserIdentity  # noqa: E402
 from app.domains.users.seed import seed_default_identity  # noqa: E402
 from app.domains.users.views import users_bp  # noqa: E402
 from app.domains.utils.views import utils_bp  # noqa: E402
-from app.domains.watchlist.alert_views import watchlist_alert_bp  # noqa: E402
+from app.domains.watchlist.alert_views import family_alert_bp, watchlist_alert_bp  # noqa: E402
+from app.domains.watchlist.import_views import watchlist_import_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
+from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
+from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
+from app.models.mcp_flow_preview_task import McpFlowPreviewTask  # noqa: F401, E402  # 异步流水预览任务随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
 from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
 from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
@@ -146,6 +170,13 @@ def create_app() -> APIFlask:
     # 2026-12-04 转托管：同样单独蓝图，不把手动入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_transfer_bp)
     app.register_blueprint(products_bp)
+    app.register_blueprint(products_index_catalog_bp)
+    app.register_blueprint(products_bond_profile_bp)
+    app.register_blueprint(fund_checkup_bp)
+    app.register_blueprint(fund_diagnosis_bp)
+    app.register_blueprint(manager_compare_bp)
+    # #1944 指数衍生信号 / ETF 跟踪偏离：同样单独蓝图（views.py 顶在基线）
+    app.register_blueprint(index_signals_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)
     app.register_blueprint(transactions_bp)
@@ -157,13 +188,24 @@ def create_app() -> APIFlask:
     app.register_blueprint(search_bp)
     app.register_blueprint(funds_bp)
     app.register_blueprint(overlap_bp)
+    app.register_blueprint(source_concentration_bp)
+    app.register_blueprint(portfolio_checks_bp)
+    app.register_blueprint(fund_compare_bp)
     app.register_blueprint(advisor_comparison_bp)
     app.register_blueprint(advisor_style_bp)
     app.register_blueprint(watchlist_bp)
+    app.register_blueprint(watchlist_import_bp)
     app.register_blueprint(watchlist_alert_bp)
+    # 提醒规则的业务键资源（#3854）：不再挂在 /api/watchlist 下（规则不依赖自选条目）
+    app.register_blueprint(family_alert_bp)
+    # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓无自选行也能读写
+    app.register_blueprint(asset_metadata_bp)
     app.register_blueprint(ocr_bp)
     app.register_blueprint(importers_bp)
+    app.register_blueprint(importers_alias_bp)
+    app.register_blueprint(importers_guess_bp)
     app.register_blueprint(importers_sell_gap_bp)
+    app.register_blueprint(importers_duplicate_check_bp)
     app.register_blueprint(e_account_bp)
     app.register_blueprint(ledgers_bp)
     app.register_blueprint(market_bp)
@@ -181,13 +223,18 @@ def create_app() -> APIFlask:
     app.register_blueprint(member_bp)
     app.register_blueprint(feedlog_bp)
     app.register_blueprint(reconciliation_bp)
+    app.register_blueprint(reconciliation_bond_conversion_bp)
     app.register_blueprint(reconciliation_freshness_bp)
     app.register_blueprint(reconciliation_integrity_bp)
     app.register_blueprint(recurring_bp)
     app.register_blueprint(agent_bp)
+    app.register_blueprint(llm_config_bp)
     app.register_blueprint(usage_bp)
     app.register_blueprint(mcp_bp)
     app.register_blueprint(mcp_catalog_bp)
+    app.register_blueprint(mcp_connector_bp)
+    app.register_blueprint(mcp_flow_bp)
+    app.register_blueprint(nt_signal_bp)
 
     # 依赖注入（#1607）：core 不 import 领域层，用户身份读写（查用户 / JIT 建号 / 邮箱回写）
     # 实现在 domains.users.identity，由本组合根注入；漏注入时鉴权中间件会显式报错而非静默放行。

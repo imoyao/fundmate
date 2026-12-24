@@ -27,8 +27,19 @@ const NAV_LABELS: Record<string, string> = {
   "nav-similar": "相似基金",
   // 投资风格（#2478）：韭圈儿月度风格箱，晨星式 8 分类 + 漂移信号，需可点击跳转
   "nav-style": "投资风格",
+  // 市场背景（400f3eef 起基金 / 指数也渲染完整卡）：区块真实渲染却没登记标签，
+  // scan() 会跳过它 + DEV 告警 ⇒ 目录少一项（与页面上真实区块数对不上）。
+  // 标签与 SectionHeader 标题「市场背景」逐字一致。
+  "nav-market-context": "市场背景",
   "nav-index": "指数资料",
-  "nav-manager": "基金经理",
+  // ETF 跟踪偏离（#1944）：仅 ETF 品类渲染，标题与 SectionHeader 逐字一致
+  "nav-etf-tracking": "跟踪偏离",
+  // 财报红旗（#1946）：仅股票品类渲染，标题与 SectionHeader 逐字一致
+  "nav-financials": "财报红旗",
+  // 基金经理详情：卡标题已改「投资档案」（与页头副标「基金经理」去重，#1734）
+  "nav-manager": "投资档案",
+  // 经理横向对比（#1945）：两位以上经理并排，标签与 SectionHeader 标题逐字一致
+  "nav-manager-compare": "经理横向对比",
   // 投顾组合（2026-11 重设计）：从「一张卡」拆成六块，各自可跳。
   // 标签与各区块 SectionHeader 标题**逐字一致**（读屏与视觉同一套词汇）。
   "nav-advisor": "概览",
@@ -37,10 +48,15 @@ const NAV_LABELS: Record<string, string> = {
   "nav-advisor-adjusts": "主理人调仓",
   "nav-advisor-compare": "与我账户的对照",
   "nav-advisor-archive": "组合档案",
+  // 可转债「条款与强赎」卡 + 「下修历史」表（#1875）：本地条款数据是这只债的本体，
+  // 排在「深度分析」（集思录外链）之前；标签与容器区块语义一致。
+  "nav-bond-clause": "条款与下修",
   "nav-bond": "深度分析",
   "nav-related": "关联标的",
   "nav-external": "更多数据",
-  "nav-pro": "高级洞察 Pro"
+  "nav-pro": "高级洞察 Pro",
+  // 策略信号（2026-12-18）：紧邻 Pro 区块的信息型区块，标题与 SectionHeader 逐字一致
+  "nav-signal": "策略信号"
 };
 
 /** 股票 / ETF 的区块标题是动态的，导航标签随之 */
@@ -61,6 +77,7 @@ export function useProductPageNav(
   return usePageNav(container, {
     labels: NAV_LABELS,
     resolveLabel: id => labelFor(id, product.value?.asset_type),
-    rescanOn: () => product.value
+    rescanOn: () => product.value,
+    sectionQuery: "section"
   });
 }

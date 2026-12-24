@@ -32,6 +32,7 @@ from typing import Callable, List, Optional
 from loguru import logger
 
 from app.services.ai_recognizer import (
+    agent_prose_labels,
     continuity,
     llm,
     llm_stream,
@@ -43,6 +44,11 @@ from app.services.ai_recognizer import (
     thinking_stream,
 )
 from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
+
+#: 散文口径的**唯一出口**（确定性兜底，见 ``agent_prose_labels`` 模块头）。
+#: 叙事正文在两条路径（非流式 / 流式块）都要过它：只在一个出口过滤，另一条就会
+#: 先把脏文本推给用户、再被最终 result 覆盖（用户已经看见了）。
+humanize_prose = agent_prose_labels.humanize
 
 # 叙事轮的 system prompt 前缀（写数字的地方，L1 铁律由调用方拼进来）
 _ROLE = '你是多多贝账本精灵，负责把指标转成通俗总结，不编造数据。\n'
@@ -73,13 +79,16 @@ def build_prompt(
     data_json: str,
     thinking_param: Optional[str],
     thread: str = '',
+    skill_context: str = '',
 ) -> str:
-    """拼叙事 prompt（用户提问 + 上文 + 工具语义 + 数据来源 + 输出契约 + 尾部约束）。
+    """拼叙事 prompt（用户提问 + 上文 + Skill 上下文 + 工具语义 + 数据来源 + 输出契约 + 尾部约束）。
 
     ``user_input`` 由调用方**先做单侧截断**（agent_loop 侧的 TURN_SIDE_CAP）——
     截断口径属记忆层，与本模块的 prompt 职责分开，两边各管各的。
     ``thread`` 是 ``continuity.thread_block`` 生成的上文块（可空）：只用于承接与
     指代，**不是数据源**——块内已写明「不要复述其中的数字，本轮数字必须来自工具数据」。
+    ``skill_context`` 是本轮加载的 Skill L1 流程参考（#3731，可空）：带固定优先级声明，
+    只影响「怎么分析」，不提供任何数值。
     """
     # #1718 第二处根因：叙事 prompt 此前**不含用户提问**，模型不知道要回答什么，
     # 只会产出「市场温度总结」式的通用转述——用户问的三个子问题一个都没覆盖。
@@ -92,6 +101,7 @@ def build_prompt(
         narrative_prompt_mod.today_clause()
         + f'用户本轮提问：{user_input}\n'
         + (thread or '')
+        + (f'{skill_context}\n' if skill_context else '')
         + (f'该工具的语义说明（用于理解字段含义，不得超出数据本身发挥）：{tool_desc}\n' if tool_desc else '')
         + plan_executor.source_line(result, tool_name, data_json)
         + narrative_prompt_mod.OUTPUT_CONTRACT
@@ -112,6 +122,7 @@ def run_narrative(
     usage: dict,
     cancel_check,
     messages: Optional[List[dict]] = None,
+    skill_context: str = '',
 ) -> str:
     """跑一轮叙事，返回**完整正文**（两条路径同一契约）。
 
@@ -139,14 +150,17 @@ def run_narrative(
         data_json=_data_json(narrative_projection.project(result.get('data'), tool_name), tool_name),
         thinking_param=getattr(llm_call, 'thinking_param', None),
         thread=continuity.thread_block(messages or []),
+        skill_context=skill_context,
     )
     if on_block is None:
-        return llm_call(
-            content=[{'type': 'text', 'text': prompt}],
-            system_prompt=system_prompt,
-            usage_sink=usage,
-            model=llm.ARK_MODEL_AGENT,
-            should_abort=cancel_check,
+        return humanize_prose(
+            llm_call(
+                content=[{'type': 'text', 'text': prompt}],
+                system_prompt=system_prompt,
+                usage_sink=usage,
+                model=llm.ARK_MODEL_AGENT,
+                should_abort=cancel_check,
+            )
         )
     return _stream_narrative(
         llm_call,
@@ -176,6 +190,9 @@ def _stream_narrative(
     def _push(marker, text: str) -> None:
         if not text.strip():
             return
+        # 先过散文口径再推：流式是**用户第一眼看到的东西**，只在最终 result 上过滤
+        # 等于「先给用户看字段名、再偷偷换掉」。
+        text = humanize_prose(text)
         filtered = safety.filter_output(text, used_tools=True)
         if filtered.blocked:
             logger.warning('[agent.safety] 流式块命中规则 {}，已替换对应句', filtered.hit_rules)

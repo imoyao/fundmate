@@ -51,18 +51,24 @@ from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import (
     agent_decision,
     agent_memory,
+    agent_prose_labels,
     cancellation,
+    fallback_replies,
     guards,
     llm,
     loop_guard,
+    loop_guard_recovery,
     narrative_runner,
     plan_executor,
     registry,
     safety,
     session_store,
+    skills_bridge,
     thinking,
     tool_budget,
     tool_errors,
+    turn_messages,
+    turn_usage,
 )
 from app.services.ai_recognizer.key_facts import maintain_key_facts, merge_key_facts, normalize_key_facts
 from app.services.ai_recognizer.narrative_blocks import parse_narrative_blocks
@@ -230,7 +236,7 @@ def _maybe_compress(session: AgentSession, llm_call=None, force: bool = False) -
     if force or (turns > COMPRESS_MIN_TURNS and len(msgs) > COMPRESS_WINDOW):
         old, recent = msgs[:-RECENT_KEEP], msgs[-RECENT_KEEP:]
         try:
-            digest, facts = _summarize(old, session.goal, llm_call)
+            digest, facts = _summarize(turn_messages.for_prompt(old), session.goal, llm_call)
         except Exception as exc:  # noqa: BLE001 — 压缩属旁路优化，任何异常都不得中断对话
             logger.warning('[agent.memory] 压缩失败，降级硬截断保留最近 {} 条：{}', HARD_RAW_CAP, exc)
             session.messages = msgs[-HARD_RAW_CAP:]
@@ -336,9 +342,7 @@ def _record_blocked_turn(
     S4（#1736）：同步落 trace（status=blocked, blocked=True）——评估报告
     「被拦截数」与重放时间轴由此可查。
     """
-    session.messages = list(session.messages or []) + [
-        {'user': _truncate(user_input, TURN_SIDE_CAP), 'assistant': _truncate(reply, TURN_SIDE_CAP)}
-    ]
+    session.messages = turn_messages.append_turn(session.messages, user_input, reply, TURN_SIDE_CAP)
     session.state = dict(state)
     _write_trace(session, intent='blocked', status='blocked', blocked=True, guard_hits=guard_hits)
     return {'type': 'result', 'content': reply, 'data': {}, 'session_id': session.session_id}
@@ -358,7 +362,7 @@ AGENT_SYSTEM_PROMPT = """你是多多贝账本精灵（投顾助手）。
 - 最新提问含多个子问题时：优先输出 plan 数组按下方编排说明逐步取证，不要只挑一个工具；
   单一核心问题才直接给 tool_name。禁止因为「无法一次全部覆盖」而整体追问。
 - 只有缺少执行所需的关键参数（如基金代码、时间范围）时才 ask_clarification，
-  missing_params 必须是真实缺失的参数名；没有工具能回答时在 content 里直说不支持该类问题。
+  missing_params 必须是真实缺失的参数名；没有工具能回答时在 content 说明不在可查范围，并给出能查的范围与问法示例。
 """
 
 # ── L1 数据真实性铁律（#1121 G7，设计文档 §4）────────────────────────────
@@ -411,7 +415,7 @@ def parse_agent_action(response_str: str) -> dict:
     if not isinstance(obj, dict):
         return {'action': 'ask_clarification', 'error': 'not_object'}
     action = obj.get('action')
-    if action not in ('ask_clarification', 'execute_tool'):
+    if action not in ('ask_clarification', 'execute_tool', 'use_skill'):
         # 模型没给合法 action：视为需澄清，避免误执行工具
         obj['action'] = 'ask_clarification'
         obj['error'] = 'invalid_action'
@@ -482,7 +486,7 @@ def run_agent(
         cancellation.bind_turn(turn_id, session.session_id)
     try:
         llm_call = thinking.bind(thinking_mode)
-        return _run_agent_impl(
+        out = _run_agent_impl(
             user_input,
             session,
             server_ctx,
@@ -491,6 +495,7 @@ def run_agent(
             on_block=on_block,
             checkpoint=checkpoint,
         )
+        return turn_messages.attach_message_id(session, out)
     finally:
         # 回收本轮消费的标志，防残留误伤后续轮
         if turn_id:
@@ -537,6 +542,8 @@ class _TurnContext:
         self.llm_ms = 0.0
         self.result: dict = {}
         self.merged_params: dict = {}
+        self.skill = None  # 本轮加载的 Skill（LoadedSkill，同轮最多 1 个；#3731）
+        self.skill_reject: Optional[str] = None  # 最近一次 use_skill 被拒原因（trace 留痕）
 
     def cancel_now(self) -> dict:
         """强制收尾（取消信号已置位）：落一行 cancelled trace + 还原快照 + 返回信封.
@@ -622,7 +629,7 @@ def _precheck_turn(session, state, user_input: str) -> tuple:
 
 def _build_agent_prompt(goal: str, session, state: SessionState, memory_rows: list) -> str:
     """分层组装（S2）：goal → 关键卡 → 摘要 → 最近原文 → 工作参数 → 指令。"""
-    recent = (session.messages or [])[-RECENT_KEEP:]
+    recent = turn_messages.for_prompt(session.messages)[-RECENT_KEEP:]
     # goal 缺省（用户没设过）时**不虚构目标**——写「无」并明示以最新提问为准（#1718）
     lines = [
         f'当前分析目标：{goal}（仅作背景，仍以用户最新一轮提问为准）'
@@ -639,7 +646,7 @@ def _build_agent_prompt(goal: str, session, state: SessionState, memory_rows: li
     lines.append(
         '判断顺序：'
         '① 用户最新一轮提问能由某个工具回答 → action=execute_tool，tool_name 必须直接回答该提问；'
-        '② 仅当缺执行所需的关键参数（基金代码 / 时间范围等）→ action=ask_clarification 并列出 missing_params；'
+        '② 缺关键参数（标的/时间）：给了名称就先 resolve_target 换代码、不要索要编码；确实没说是哪只才 ask_clarification 并列 missing_params；'
         '③ 没有工具能回答 → action=ask_clarification，missing_params 留空，并在 content 说明当前不支持该类问题。'
     )
     return '\n'.join(lines)
@@ -654,24 +661,74 @@ def _persist_reply(session, state: SessionState, reply: str) -> None:
     session.state = dict(state)
 
 
+def _apply_skill_action(ctx: _TurnContext, action: dict, base_prompt: str) -> str:
+    """校验 use_skill 并返回下一轮决策 prompt（带 L1 上下文或拒绝提示，注入 user 侧）。
+
+    同轮最多 1 个 Skill；未知 / 禁用 / 依赖未注册工具一律拒绝，绝不执行。
+    """
+    decision = skills_bridge.validate_skill_action(action, already_used=ctx.skill is not None)
+    if decision.ok:
+        ctx.skill = decision.skill
+        return f'{base_prompt}\n\n{skills_bridge.compose_skill_prompt(decision.skill)}'
+    ctx.skill_reject = decision.reject_reason
+    logger.info('[agent.skills] 拒绝 use_skill skill={} reason={}', action.get('skill_name'), decision.reject_reason)
+    return f'{base_prompt}\n\n{decision.reject_hint}'
+
+
+def _clarify_outcome(ctx: _TurnContext, action: dict) -> dict:
+    """追问收尾：输出侧兜底 → persist → trace → clarify 信封。"""
+    session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
+    missing = action.get('missing_params') or []
+    state['missing_params'] = missing
+    # 空正文兜底沿用 dev 的 fallback_replies（#3830 同源），不另起第二份话术；
+    # 散文口径统一过 humanize：追问正文里也不许漏 XIRR / net_invested 这类内部标识。
+    content = agent_prose_labels.humanize(fallback_replies.clarify_content(action))
+    # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
+    # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
+    filtered = safety.filter_output(content, used_tools=False)
+    if filtered.blocked:
+        logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
+        content = filtered.sanitized
+    if risk_notice:
+        content = f'{content}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
+    _persist_reply(session, state, content)
+    _write_trace(
+        session,
+        intent='ask_clarification',
+        status='clarify',
+        latency_ms=ctx.llm_ms,
+        tokens=ctx.usage['tokens'],
+        tool_params=skills_bridge.record_skill_trace(None, ctx.skill, reject_reason=ctx.skill_reject),
+        guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
+    )
+    return {
+        'type': 'clarify',
+        'content': content,
+        'missing_params': missing,
+        'session_id': session.session_id,
+    }
+
+
 def _decide_and_execute(
     ctx: _TurnContext,
     *,
     llm_call,
     user_input: str,
-    prompt: str,
     build_prompt: Callable[[], str],
     server_ctx,
     cancel_check: Callable[[], bool],
 ) -> Optional[dict]:
-    """决策最多 2 次 + 工具执行（含 1 次带错误反馈重试）。
+    """决策最多 3 次（含 1 次 use_skill 加载）+ 工具执行（含 1 次带错误反馈重试）。
 
-    返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result /
-    tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
+    返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result / tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
     """
-    session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
-    # 决策最多 2 次：首次 + 工具失败后带错误反馈重试 1 次（叙事轮在循环外，不计入这 2 次）
-    for attempt in range(2):
+    session, state = ctx.session, ctx.state
+    attempts = 0
+    tool_retries = 0
+    skill_pending = False
+    prompt = build_prompt()
+    while attempts < 3:
+        attempts += 1
         # 检查点①：循环开头（对首次迭代无意义但无害；重试迭代是真实取消窗口）
         cancelled = ctx.cancel_checkpoint(cancel_check)
         if cancelled:
@@ -683,7 +740,7 @@ def _decide_and_execute(
                 prompt_for=_decision_system_prompt,
                 user_input=user_input,
                 content=prompt,
-                history=session.messages[:-1],
+                history=turn_messages.for_prompt(session.messages[:-1]),
                 usage_sink=ctx.usage,
                 should_abort=cancel_check,
                 model=llm.ARK_MODEL_AGENT,
@@ -693,36 +750,18 @@ def _decide_and_execute(
             return ctx.cancel_now()
         ctx.llm_ms += decision_ms
 
-        # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
-        loop_guard.enforce(state, action, session.session_id, is_retry=attempt == 1)
+        # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮（含 blocked trace）
+        loop_guard.enforce(state, action, session, is_retry=attempts > 1, question=user_input)
+
+        if action['action'] == 'use_skill':
+            # Skill 加载（#3731）：L1 注入 user 侧上下文后重问；不消耗工具失败重试预算
+            prompt = _apply_skill_action(ctx, action, build_prompt())
+            skill_pending = True
+            continue
+        skill_pending = False
 
         if action['action'] == 'ask_clarification':
-            missing = action.get('missing_params') or []
-            state['missing_params'] = missing
-            content = action.get('content', '')
-            # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
-            # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
-            filtered = safety.filter_output(content, used_tools=False)
-            if filtered.blocked:
-                logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
-                content = filtered.sanitized
-            if risk_notice:
-                content = f'{safety.RISK_NOTICE}\n{content}'
-            _persist_reply(session, state, content)
-            _write_trace(
-                session,
-                intent='ask_clarification',
-                status='clarify',
-                latency_ms=ctx.llm_ms,
-                tokens=ctx.usage['tokens'],
-                guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
-            )
-            return {
-                'type': 'clarify',
-                'content': content,
-                'missing_params': missing,
-                'session_id': session.session_id,
-            }
+            return _clarify_outcome(ctx, action)
 
         # execute_tool：校验 + 执行工具
         ctx.tool_name = plan_executor.primary_tool(action)
@@ -737,18 +776,32 @@ def _decide_and_execute(
             state['missing_params'] = []
             return None
         # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
-        logger.warning('工具执行失败（第 {} 次），name={}：{}', attempt + 1, ctx.tool_name, ctx.result.get('msg'))
-        if attempt < 1:
-            prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(ctx.result)}'
+        tool_retries += 1
+        logger.warning('工具执行失败（第 {} 次），name={}：{}', tool_retries, ctx.tool_name, ctx.result.get('msg'))
+        if tool_retries >= 2:
+            break
+        prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(ctx.result)}'
+    if skill_pending:
+        # 连续 use_skill（含被拒后仍 use_skill）且预算用尽：按澄清收尾，不执行任何 Skill / 工具
+        return _clarify_outcome(
+            ctx,
+            {'missing_params': [], 'content': '当前无法按该分析框架作答，请换一种问法，或直接描述你想分析的内容。'},
+        )
     # 两次都失败（循环内没有 return）
     logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
-    # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
-    # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
-    err = tool_errors.user_text(ctx.result.get('err_kind', tool_errors.INTERNAL))
+    # 用户可见文案由 fallback_replies 统一维护：原始异常只进日志，不进会话历史（2026-12-03 实测）
+    err = fallback_replies.tool_failure(ctx.result, ctx.tool_name)
     _persist_reply(session, state, err)
-    # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
     plan_executor.write_failure_traces(
-        _write_trace, session, ctx.result, ctx.tool_name, ctx.merged_params, ctx.llm_ms, ctx.usage['tokens']
+        _write_trace,
+        session,
+        ctx.result,
+        ctx.tool_name,
+        skills_bridge.record_skill_trace(
+            ctx.merged_params, ctx.skill, reject_reason=ctx.skill_reject, plan_skills=ctx.result.get('_skills')
+        ),
+        ctx.llm_ms,
+        ctx.usage['tokens'],
     )
     return {'type': 'error', 'content': err, 'session_id': session.session_id}
 
@@ -771,13 +824,14 @@ def _narrative_tail(
         narrative = narrative_runner.run_narrative(
             llm_call,
             user_input=_truncate(user_input, TURN_SIDE_CAP),
-            messages=session.messages[:-1],
+            messages=turn_messages.for_prompt(session.messages[:-1]),
             tool_name=ctx.tool_name,
             result=ctx.result,
             system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
             on_block=on_block,
             usage=ctx.usage,
             cancel_check=cancel_check,
+            skill_context=skills_bridge.skill_context_for(ctx.skill, ctx.result),
         )
     except llm.LLMAborted:
         # 叙事重试窗口里被取消：这一段本来要发的请求不再发，本轮按取消收尾
@@ -791,12 +845,13 @@ def _narrative_tail(
         return cancelled
     # S3 输出侧兜底（设计 §7，最后一道防线）：逐句扫描，命中句替换为免责声明，
     # 其余合规内容保留（§7.3 不整篇拒答）——即便 L1 prompt 失效仍能兜住。
+    narrative = fallback_replies.ensure_narrative(narrative)
     filtered = safety.filter_output(narrative, used_tools=True)
     if filtered.blocked:
         logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
         narrative = filtered.sanitized
     if ctx.risk_notice:
-        narrative = f'{safety.RISK_NOTICE}\n{narrative}'
+        narrative = f'{narrative}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
     _persist_reply(session, state, narrative)
     # 契约分块（#1712）：按小节解析 + 行级数据成表；解析失败 blocks=None，前端回退纯文本
     blocks = parse_narrative_blocks(narrative, data)
@@ -807,7 +862,9 @@ def _narrative_tail(
         session,
         ctx.result,
         tool_name=ctx.tool_name,
-        tool_params=ctx.merged_params,
+        tool_params=skills_bridge.record_skill_trace(
+            ctx.merged_params, ctx.skill, reject_reason=ctx.skill_reject, plan_skills=ctx.result.get('_skills')
+        ),
         latency_ms=ctx.llm_ms,
         tokens=ctx.usage['tokens'],
         guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
@@ -861,14 +918,14 @@ def _run_agent_impl(
     # 本轮编号（取消会把 turn_count 还原，故 trace 要显式记「第几轮被取消」）
     attempt_turn = (session.turn_count or 0) + 1
     # S4（#1736）：本轮 LLM token / 上游耗时汇总（决策 + 叙事，含重试）
-    usage = {'tokens': 0}
+    usage = {'tokens': 0, 'cached': 0}
 
     # G4 轮次闸（软化，2026-12-02）：超限不再封死会话——轮次照常 +1（观测指标），本轮压缩强制执行；防打转由 loop_guard 兜底
     turns = session.turn_count or 0
     session.turn_count = turns + 1
 
     # 记忆写入：本轮原文先占位（assistant 收尾时回填），两侧硬截断
-    session.messages = list(session.messages or []) + [{'user': _truncate(user_input, TURN_SIDE_CAP), 'assistant': ''}]
+    session.messages = turn_messages.append_turn(session.messages, user_input, cap=TURN_SIDE_CAP)
 
     # 分层记忆：焦点卡每轮维护；过阈压缩；超限轮强制压缩（不要求双条件）
     maintain_key_facts(session)
@@ -887,29 +944,23 @@ def _run_agent_impl(
         """重试轮要按最新 state 重建 prompt，故保留闭包而不是传字符串。"""
         return _build_agent_prompt(goal, session, state, memory_rows)
 
-    prompt = build_prompt()
     agent_memory.touch(memory_rows)  # 命中计数（空列表内部直接返回，失败只告警）
-    early = _decide_and_execute(
-        ctx,
-        llm_call=llm_call,
-        user_input=user_input,
-        prompt=prompt,
-        build_prompt=build_prompt,
-        server_ctx=server_ctx,
-        cancel_check=cancel_check,
-    )
+    with loop_guard_recovery.ghost_turn_guard(ctx):
+        early = _decide_and_execute(
+            ctx,
+            llm_call=llm_call,
+            user_input=user_input,
+            build_prompt=build_prompt,
+            server_ctx=server_ctx,
+            cancel_check=cancel_check,
+        )
     if early is not None:
-        return early
+        return turn_usage.attach(early, ctx)
 
     # 检查点②：工具执行完成后、叙事 LLM 前——工具可能耗时数秒到数十秒，这是主取消窗口
     cancelled = ctx.cancel_checkpoint(cancel_check)
     if cancelled:
-        return cancelled
+        return turn_usage.attach(cancelled, ctx)
 
-    return _narrative_tail(
-        ctx,
-        llm_call=llm_call,
-        user_input=user_input,
-        on_block=on_block,
-        cancel_check=cancel_check,
-    )
+    out = _narrative_tail(ctx, llm_call=llm_call, user_input=user_input, on_block=on_block, cancel_check=cancel_check)
+    return turn_usage.attach(out, ctx)

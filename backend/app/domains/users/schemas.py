@@ -58,8 +58,16 @@ class PreferenceUpsert(BaseModel):
 
 
 class PreferenceOut(BaseModel):
-    """偏好读出（key + 结构化 value + updated_at，供前端合并策略比较新旧）。"""
+    """偏好读出（key + 结构化 value + updated_at，供前端合并策略比较新旧）。
+
+    updated_at 是 **ISO8601 字符串（显式 +08:00 偏移）**，不是 datetime 对象：
+    apiflask/Flask 的 JSON provider 会把 datetime 序列化成 RFC 1123 GMT 字符串，
+    而 TimestampMixin 存进 SQLite 的墙钟是东八区裸时间——裸时间被贴上 GMT 标签后，
+    前端 Date.parse 会把云端时间戳虚增 8 小时，「最近修改时间取胜」合并恒偏向云端
+    （2026-12-15 探市偏好上云实测定位）。改为带偏移的 ISO 字符串后，前端
+    Date.parse 解析出的才是真实时刻；对既有前端（一律 Date.parse）无破坏。
+    """
 
     key: str
     value: dict
-    updated_at: Optional[datetime] = None
+    updated_at: Optional[str] = None

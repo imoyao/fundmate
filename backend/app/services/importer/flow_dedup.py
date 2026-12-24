@@ -35,6 +35,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from app.services.importer.mappings import dup_type_key
+
 #: 近似重复的金额容差（相对值）：金额有汇率/费用尾差时仍要认得出同一笔。
 NEAR_DUP_PCT = Decimal('0.01')
 
@@ -101,7 +103,7 @@ def near_local_index(db: Session, ledger_id: int) -> Index:
         Transaction.id,
     )
     for symbol, day_value, txn_type, amount, quantity, txn_id in query.filter(Transaction.ledger_id == ledger_id).all():
-        key = (str(symbol or ''), str(day_value or '')[:10], str(txn_type or ''))
+        key = (str(symbol or ''), str(day_value or '')[:10], dup_type_key(txn_type))
         index.setdefault(key, []).append(
             (
                 Decimal(int(amount or 0)) / _CENTS,
@@ -114,7 +116,7 @@ def near_local_index(db: Session, ledger_id: int) -> Index:
 
 def _row_candidates(index: Index, row: Dict[str, Any]) -> List[Candidate]:
     """行 → 该键下的本地候选。键的构造**只有这一处**：两侧各拼一次就会分叉。"""
-    key = (str(row.get('symbol') or ''), row_day(row), str(row.get('op_type') or ''))
+    key = (str(row.get('symbol') or ''), row_day(row), dup_type_key(row.get('op_type')))
     return index.get(key) or []
 
 

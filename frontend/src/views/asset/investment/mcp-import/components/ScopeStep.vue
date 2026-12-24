@@ -2,40 +2,22 @@
   同步导入 · 第 1 步：选范围（#3328，2026-11-30 重设计 + 同日晚二次收口）。
 
   三步控件：导入方式 → 日期区间 → 操作条；勾选规则是解释，退到卡片外。账户与账本
-  由入口带来，不再让用户选（页头已确认）。
+  由入口带来，不再让用户选（页头已确认）。导入方式不再让用户盲选：按账本策略
+  渲染（空账本默认期初建仓、可选历史流水；非空账本只给历史流水）。
 -->
 <template>
   <div class="scope">
     <section class="scope-card">
-      <div class="scope-section">
-        <h2 class="scope-section__title">导入方式</h2>
+      <ScopeModeSection
+        :mode="mode"
+        :policy="policy"
+        :loading="policyLoading"
+        :error="policyError"
+        @update:mode="onMode"
+        @retry="emit('retry-policy')"
+      />
 
-        <el-radio-group
-          :model-value="mode"
-          class="scope-modes"
-          @update:model-value="onMode"
-        >
-          <el-radio
-            v-for="option in modeOptions"
-            :key="option.value"
-            :value="option.value"
-            class="scope-mode"
-            :class="{ 'is-active': mode === option.value }"
-          >
-            <span class="scope-mode__body">
-              <strong>{{ option.title }}</strong>
-              <small>{{ option.desc }}</small>
-            </span>
-            <IconifyIconOffline
-              v-if="mode === option.value"
-              icon="ep:success-filled"
-              class="scope-mode__mark"
-            />
-          </el-radio>
-        </el-radio-group>
-      </div>
-
-      <div v-if="mode === 'history'" class="scope-section">
+      <div v-if="mode === 'history'" class="scope-section scope-range-section">
         <div class="scope-section__head">
           <h2 class="scope-section__title">日期区间</h2>
           <div class="scope-presets" role="group" aria-label="常用区间">
@@ -64,23 +46,43 @@
             @update:model-value="onRange"
           />
           <p class="scope-hint">
-            默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。
+            {{
+              policy?.opening_date
+                ? `开始日期需晚于建仓日 ${policy.opening_date}；该日及以前的成交已包含在期初持仓里。`
+                : "默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。"
+            }}
           </p>
         </div>
       </div>
 
-      <p v-else class="scope-hint">{{ openingHint }}</p>
+      <p v-else-if="policy" class="scope-hint scope-opening-hint">
+        {{ openingHint }}
+      </p>
 
       <footer class="scope-actions">
-        <p class="scope-actions__note">
-          <IconifyIconOffline icon="ep:view" />
-          这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
-        </p>
+        <div class="scope-actions__left">
+          <p class="scope-actions__note">
+            <IconifyIconOffline icon="ep:view" />
+            这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
+          </p>
+          <div
+            v-if="loading && previewTotal > 0"
+            class="scope-actions__progress"
+          >
+            <el-progress
+              :percentage="previewPercent"
+              :stroke-width="10"
+              :format="progressLabel"
+            />
+            <p class="scope-actions__progress-note">可放心等待，不会丢失进度</p>
+          </div>
+        </div>
         <el-button
           type="primary"
           size="large"
           class="scope-actions__submit"
           :loading="loading"
+          :disabled="!policy"
           @click="emit('load')"
         >
           {{ mode === "history" ? "拉取流水" : "拉取期初持仓" }}
@@ -97,38 +99,48 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import type { McpFlowPolicy } from "@/api/mcp";
 import { rangePresets, type RangePreset } from "../flowRange";
 import type { FlowMode } from "../composables/useFlowImport";
+import ScopeModeSection from "./ScopeModeSection.vue";
+
+defineOptions({ name: "McpScopeStep" });
 
 const props = defineProps<{
   mode: FlowMode;
   range: [string, string] | null;
   loading: boolean;
+  /** 异步预览进度（详情条数）；total>0 且 loading 时显示进度文案 */
+  previewDone: number;
+  previewTotal: number;
+  policy: McpFlowPolicy | null;
+  policyLoading: boolean;
+  policyError: string;
 }>();
 
 const emit = defineEmits<{
   "update:mode": [value: FlowMode];
   "update:range": [value: [string, string] | null];
   load: [];
+  "retry-policy": [];
 }>();
 
-const modeOptions = [
-  {
-    value: "history" as const,
-    title: "历史流水",
-    desc: "按成交流水逐笔导入，适合已有流水的账本"
-  },
-  {
-    value: "opening" as const,
-    title: "期初建仓",
-    desc: "按上游持仓一次性建仓，仅用于空账本"
-  }
-];
-
-const openingHint =
-  "按期初建仓写入：份额与成本取上游持仓、日期取今天。已有流水的账本请用历史流水，否则会重复建仓。";
+const openingHint = "份额与成本取上游持仓，日期取今天；不会生成历史买卖流水。";
 
 const presets = rangePresets();
+
+/** 详情拉取进度：整数百分比、封顶 100，避免上游多返回时越界。 */
+const previewPercent = computed(() =>
+  props.previewTotal > 0
+    ? Math.min(100, Math.round((props.previewDone / props.previewTotal) * 100))
+    : 0
+);
+
+/** 进度条内显示「已拉 N / 共 M 条」，比裸百分比更能说明在做什么。 */
+function progressLabel(): string {
+  return `正在拉取交易明细 ${props.previewDone} / ${props.previewTotal} 条`;
+}
 
 /** 快捷项高亮跟着当前区间走：手改日期后不再「假装还选中今年」 */
 function isPresetActive(preset: RangePreset): boolean {
@@ -138,8 +150,8 @@ function isPresetActive(preset: RangePreset): boolean {
   );
 }
 
-function onMode(value: string | number | boolean | undefined): void {
-  emit("update:mode", value === "opening" ? "opening" : "history");
+function onMode(value: FlowMode): void {
+  emit("update:mode", value);
 }
 
 function onRange(value: unknown): void {
@@ -168,7 +180,7 @@ function onRange(value: unknown): void {
   border-radius: var(--radius-lg);
 }
 
-.scope-section + .scope-section {
+.scope-range-section {
   padding-top: var(--space-standard);
   margin-top: var(--space-standard);
   border-top: 1px solid var(--divider-default);
@@ -192,78 +204,6 @@ function onRange(value: unknown): void {
 
 .scope-section__head .scope-section__title {
   margin-bottom: 0;
-}
-
-/* ── 导入方式：两张等分可选卡 ── */
-.scope-modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-  align-items: stretch;
-  width: 100%;
-}
-
-.scope-mode {
-  position: relative;
-  height: auto;
-  padding: var(--space-3) var(--space-4);
-  margin-right: 0;
-  border: 1.5px solid var(--border-default);
-  border-radius: var(--radius-md);
-  transition:
-    border-color 150ms ease,
-    background-color 150ms ease;
-
-  &:deep(.el-radio__input) {
-    display: none;
-  }
-
-  &:deep(.el-radio__label) {
-    display: block;
-    padding-left: 0;
-    white-space: normal;
-  }
-
-  &:hover {
-    border-color: var(--brand-400);
-  }
-
-  &:focus-within {
-    box-shadow: var(--focus-ring);
-  }
-
-  &.is-active {
-    background-color: var(--brand-100);
-    border-color: var(--brand-700);
-  }
-}
-
-.scope-mode__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-right: var(--space-4);
-  line-height: 1.5;
-
-  strong {
-    font-size: var(--text-small);
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  small {
-    font-size: var(--text-label);
-    line-height: 1.5;
-    color: var(--text-secondary);
-  }
-}
-
-.scope-mode__mark {
-  position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
-  font-size: var(--text-small);
-  color: var(--brand-700);
 }
 
 /* ── 日期区间 ── */
@@ -341,6 +281,12 @@ function onRange(value: unknown): void {
   color: var(--text-tertiary-ink);
 }
 
+.scope-opening-hint {
+  padding-top: var(--space-standard);
+  margin: var(--space-standard) 0 0;
+  border-top: 1px solid var(--divider-default);
+}
+
 /* ── 底部操作条 ── */
 .scope-actions {
   display: flex;
@@ -353,11 +299,28 @@ function onRange(value: unknown): void {
   border-top: 1px solid var(--divider-default);
 }
 
-.scope-actions__note {
+.scope-actions__left {
   display: flex;
   flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.scope-actions__note {
+  display: flex;
   gap: var(--space-1);
   align-items: center;
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.scope-actions__progress {
+  width: 100%;
+  max-width: 360px;
+}
+
+.scope-actions__progress-note {
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
@@ -386,12 +349,8 @@ function onRange(value: unknown): void {
   }
 }
 
-/* 窄屏：两张方式卡竖排，避免每张只剩半行字 */
+/* 窄屏：操作按钮铺满 */
 @include bp.below("sm") {
-  .scope-modes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .scope-actions__submit {
     width: 100%;
   }

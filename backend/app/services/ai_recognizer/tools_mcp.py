@@ -38,10 +38,11 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from loguru import logger
 
 from app.models.mcp_provider_tool import McpProviderTool
+from app.services.ai_recognizer.tool_visibility import ToolVisibility
+from app.services.ai_recognizer.tools_mcp_support import credential_possible, strip_internal_ctx, user_guidance
+from app.services.ai_recognizer.tools_mcp_tzzb import TZZB_TOOLS
 from app.services.mcp.credentials import DataScope, resolve_token
-from app.services.mcp.errors import McpError
-from app.services.mcp.registry import get_provider
-from app.services.mcp.transport import McpTransport
+from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
 
 #: MCP 工具结果的字符上限。净值历史一次 2250 行（实测），不截断会撑爆叙事轮上下文。
 RESULT_CAP = 8000
@@ -65,6 +66,7 @@ class McpToolSpec(NamedTuple):
     scope: DataScope
     summary: str
     upstream: str = ''
+    visibility: ToolVisibility = ToolVisibility.PUBLIC  # 默认 public；敏感的就近标注，判定见 tool_visibility
 
 
 #: 白名单（准入真源）。增删条目只改这里：域表（tool_domains.DOMAIN_TOOLS['mcp']）、
@@ -249,17 +251,17 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
         'wind_index', '指数技术指标', DataScope.PUBLIC_MARKET, '查指数区间涨跌幅/均线等派生指标'
     ),
     'get_index_fundamentals': McpToolSpec(
-        'wind_index', '指数估值', DataScope.PUBLIC_MARKET, '查指数成份股加权 PE/PB/股息率与历史分位'
+        'wind_index',
+        '指数估值',
+        DataScope.PUBLIC_MARKET,
+        '查指数PE/PB/股息率与分位；question 必带指数代码(如 931151.CSI)，模糊行业名会被上游误解析，不确定代码先向用户确认',
     ),
     'get_index_basicinfo': McpToolSpec(
         'wind_index', '指数档案', DataScope.PUBLIC_MARKET, '查指数基本档案（名称/发布机构/基日基点/成份股）'
     ),
 }
 
-#: 传输实例缓存：provider → (构造时 token, transport)。token 变了必须重建
-#: （post 闭包把 token 织进了请求头）；token 没变则复用（会话缓存在 transport 实例上）。
-_transports: Dict[str, Tuple[str, McpTransport]] = {}
-_transport_lock = threading.Lock()
+MCP_TOOLS.update({n: McpToolSpec('tzzb', lb, DataScope.USER_PRIVATE, sm, visibility=v) for n, lb, sm, v in TZZB_TOOLS})
 
 #: 工具面缓存（None = 尚未装载过；[] = 装载过但为零个，同样是有效状态）。
 _surface: Optional[List[dict]] = None
@@ -341,10 +343,8 @@ def _build_surface() -> List[dict]:
         if params is None:
             logger.warning('[agent.mcp] 工具 {} 的 inputSchema 缺失或不可解析，不暴露', name)
             continue
-        try:
-            resolve_token(spec.provider, spec.scope)
-        except McpError as exc:
-            logger.warning('[agent.mcp] 工具 {} 凭据不可用，不暴露: {}', name, exc.user_message)
+        if not credential_possible(spec.provider):
+            logger.warning('[agent.mcp] 工具 {} 无可解析凭据，不暴露（平台未配且用户不可连接）', name)
             continue
         metas.append(
             {
@@ -377,10 +377,9 @@ def _sync_registry(metas: List[dict]) -> None:
 
 
 def ensure_mcp_tools() -> List[dict]:
-    """取当前 MCP 工具元数据（懒加载 + TTL）。首次成功装载时同步注册表。
+    """取当前 MCP 工具元数据（懒加载 + TTL）；首次成功装载时同步注册表。
 
-    副作用（只发生在 TTL 过期后的刷新）：TOOLS_METADATA / _FUNCTION_MAP 原地增删。
-    线程安全：决策轮可能并发（多用户同时提问），双检锁兜住。
+    副作用：TOOLS_METADATA / _FUNCTION_MAP 原地增删（双检锁兜并发，决策轮可并发）。
     """
     global _surface, _surface_at
     if _surface is not None and time.monotonic() - _surface_at < SURFACE_TTL:
@@ -398,16 +397,21 @@ def ensure_mcp_tools() -> List[dict]:
 
 
 def _make_executor(name: str) -> Callable[[dict], str]:
-    """生成该工具的执行闭包（签名与自有工具一致：merged → data）。"""
+    """生成该工具的执行闭包（签名与自有工具一致：merged → data）。
+
+    取谁的 Token（#1679）：有 ``user_id``（服务端权威注入）就用用户自己的。"""
 
     def run(merged: dict) -> str:
         spec = MCP_TOOLS[name]
-        token = resolve_token(spec.provider, spec.scope)
-        transport = _transport_for(spec.provider, token)
+        try:
+            token = resolve_token(spec.provider, spec.scope, user_id=merged.get('user_id'))
+        except (McpUserTokenMissing, McpAuthError):
+            return user_guidance(spec.provider)  # 未连接 / 授权失效：成功信封给引导
+        transport = _transport_for(spec.provider, token, merged.get('user_id'))
         upstream = spec.upstream or name  # 表面名 ≠ 上游真名时翻译（见 McpToolSpec.upstream）
         text = transport.call_tool(
             upstream,
-            dict(merged),
+            strip_internal_ctx(merged),
             token=token,
             capability=upstream,  # 传了才落 mcp_call_logs 审计（现成机制）
             scope=spec.scope,
@@ -419,26 +423,14 @@ def _make_executor(name: str) -> Callable[[dict], str]:
     return run
 
 
-def _transport_for(provider_name: str, token: str) -> McpTransport:
-    """按 provider 取传输实例（token 变化才重建；不变则复用会话缓存）。"""
-    with _transport_lock:
-        cached = _transports.get(provider_name)
-        if cached and cached[0] == token:
-            return cached[1]
-        from app.services.mcp.connection_check import _post_factory
+def _transport_for(provider_name: str, token: str, user_id=None):
+    from app.services.ai_recognizer.tools_mcp_support import build_agent_transport
 
-        transport = get_provider(provider_name).build_transport(_post_factory(get_provider(provider_name), token, None))
-        _transports[provider_name] = (token, transport)
-        return transport
+    return build_agent_transport(provider_name, token, user_id)
 
 
 def install_mcp_tools(register: Callable[[str, Callable], None], metadata: List[dict]) -> None:
-    """装配入口（tools_domain 域装配器调用）。
-
-    采样表是运行时数据，**不在 import 期读库**——这里只把「首决策轮装载」的钩子
-    挂上：真正注册发生在 ``ensure_mcp_tools`` 首次被 tool_budget 调用时。
-    ``register`` / ``metadata`` 参数仅为与其它域装配器同形，此处不使用。
-    """
+    """装配入口（同形占位）：采样表是运行时数据，不在 import 期读库；真正注册在 ensure 时。"""
     del register, metadata  # 同形占位：见 docstring
 
 

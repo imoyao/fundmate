@@ -23,6 +23,7 @@ from sqlalchemy.orm import relationship
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 from app.core.db_utils import SafeNumeric
+from app.core.time_utils import now_shanghai
 
 
 class FundCompany(Base, PrimaryKeyMixin, TimestampMixin):
@@ -421,7 +422,11 @@ class FeeRatio(Base, PrimaryKeyMixin, TimestampMixin):
     __tablename__ = 'fee_ratios'
 
     fund_code = Column(String(6), ForeignKey('funds.fund_code'), nullable=False, comment='基金代码')
-    fee_type = Column(String(20), nullable=False, comment='费率类型: subscribe/purchase/redeem/management')
+    fee_type = Column(
+        String(20),
+        nullable=False,
+        comment='费率类型: subscribe/purchase/redeem/management/custody/sales_service',
+    )
     rate = Column(SafeNumeric(10, 6), comment='费率(如0.015000=1.5%)')
     fee_amount = Column(Integer, comment='固定金额(分)，与rate互斥')
     currency = Column(String(10), nullable=False, default='CNY', comment='计费币种(ISO 4217)，默认CNY')
@@ -487,8 +492,9 @@ class MoneyFundDailyWorth(Base, PrimaryKeyMixin, TimestampMixin):
 class AdvisorPortfolio(Base, PrimaryKeyMixin, TimestampMixin):
     """投顾/基金组合公开参照（market 域，Turso）。
 
-    覆盖且慢/蛋卷/天天基金等平台的「投顾组合 / 实盘组合 / 基金组合」实体
-    （如且慢「远足」「成长五剑」、蛋卷策略组合）。属公开、读多写少的参照数据，
+    覆盖且慢/蛋卷/中欧财富/天天基金等平台的「投顾组合 / 实盘组合 / 基金组合」实体
+    （如且慢「远足」「成长五剑」、蛋卷策略组合、中欧财富 qiangungun 组合）。
+    属公开、读多写少的参照数据，
     与用户私有 portfolios（组合归属）无关，落 market 域。
 
     用户侧「自选投顾」只存 platform+code 业务键（见 watchlist 设计），
@@ -497,8 +503,13 @@ class AdvisorPortfolio(Base, PrimaryKeyMixin, TimestampMixin):
 
     __tablename__ = 'advisor_portfolios'
 
-    code = Column(String(30), unique=True, nullable=False, comment='平台组合代码(且慢ZHxxxx/蛋卷CSIxxxx/天天基金combo)')
-    platform = Column(String(20), nullable=False, comment='来源平台: QIEMAN/DANJUAN/TIANTIAN/YINGMI')
+    code = Column(
+        String(30),
+        unique=True,
+        nullable=False,
+        comment='平台组合代码(且慢ZHxxxx/蛋卷CSIxxxx/中欧财富81000000xx/天天基金combo)',
+    )
+    platform = Column(String(20), nullable=False, comment='来源平台: QIEMAN/DANJUAN/QIANGUNGUN/TIANTIAN/YINGMI')
     name = Column(String(100), nullable=False, comment='组合名称')
     host = Column(String(60), comment='主理人')
     org_name = Column(String(100), comment='主理人所属机构/平台方')
@@ -884,4 +895,400 @@ class FundRiskMetrics(Base, PrimaryKeyMixin, TimestampMixin):
         Index('ix_fund_risk_metrics_basis_sharpe', 'basis', 'sharpe'),
         Index('ix_fund_risk_metrics_type', 'fund_type_id'),
         Index('ix_fund_risk_metrics_caliber', 'caliber_version'),
+    )
+
+
+class FundLeaderboardSnapshot(Base, PrimaryKeyMixin):
+    """基金池优选：第三方榜单的**每日快照**（探市页，2026-12 产品决策）。
+
+    数据来源（谁的数据）
+    --------------------
+    `GET https://www.fundfof.com/api/fund-rankings/all`（免鉴权，实测 200、约 24KB）。
+    返回 13 个榜单：recovery / aggressive / excess / defensive / sentiment / newhigh /
+    rebalance / highfall / upi / hk_stock / overseas_qdii / rolling_upi / stepwise_rising。
+    这是**第三方算好的榜单结果**，不是我们的净值计算结果。
+
+    为什么只存快照、不抓全市场历史净值（为什么借数据）
+    --------------------------------------------------
+    产品决策：抓全市场历史净值再自行复现 13 套榜单口径，成本过高（请求量/存储/口径对齐
+    都是另一张卡的量级）；探市页要的只是「今天第三方怎么看」的结果快照。因此本表只落
+    「榜单 × 基金 × 日期」一行，不复制上游的净值历史，也不重算任何指标。
+
+    `payload` 的语义边界（严禁跨榜混算 / 统一染色）
+    ------------------------------------------------
+    `yield_value` 在不同榜含义完全不同：收益（aggressive / highfall）、新高天数（newhigh）、
+    情绪值（sentiment）、UPI（upi / rolling_upi）……所以整行原样存 JSON，**不抽数值列、
+    不跨榜排序、不按统一色阶染色**，由前端按 board_key 自行解释。只冗余 `fund_name` /
+    `rank` 两个通用展示列（且 rank 也只是名次，不是可比的业绩数值）。
+
+    降级与换源自实现条件
+    --------------------
+    - 上游失败 / 关停开关：job 不写库，读侧按 `as_of` 判 `stale`，无快照返回空榜（绝不造数）；
+    - 换源自实现触发条件：上游加鉴权 / 改结构 / 限流封禁，或我们要自定义榜单口径（自有净值
+      覆盖足够）时，按 `fund_leaderboard_provider.fetch_from_eastmoney_fallback` 的 TODO 口径
+      切到东财开放式基金排行（偏收益维度），或切自研计算；切换时保留 (board_key, fund_code,
+      as_of) 幂等键与 payload 原样语义，避免读侧契约跟着改。
+
+    字段读者（AGENTS.md 数据策略硬约束 §1）
+    ---------------------------------------
+    `board_key` / `fund_code` / `as_of` → 唯一约束 + 读侧分组；`fund_name` / `rank` → 榜单行
+    通用展示；`payload` → 前端按榜解释全部原始字段；`fetched_at` → 抓取审计 / 排障。
+    """
+
+    __tablename__ = 'fund_leaderboard_snapshots'
+
+    board_key = Column(String(40), nullable=False, comment='榜单 key（源端 board_key，13 个固定值）')
+    fund_code = Column(String(24), nullable=False, comment='基金代码，保留源端后缀（如 000001.OF / 513000.SH）')
+    fund_name = Column(
+        String(120), nullable=False, default='', comment='基金名称（冗余展示列，来自 payload 同名行字段）'
+    )
+    rank = Column(Integer, nullable=True, comment='源端名次（1 起；缺失为 NULL；仅榜内有序，跨榜不可比）')
+    # 源端绝大多数榜不带净值日期（实测仅 overseas_qdii 逐行有 nav_end）。优先取行内 nav_end，
+    # 缺失时取抓取日（上海时区）——那是**快照日**而非净值日，前端不得把它当净值日解读。
+    as_of = Column(Date, nullable=False, comment='榜单日期：优先行内 nav_end，缺失为抓取日（上海）')
+    payload = Column(JSON, nullable=False, comment='源端整行原样 JSON；yield_value 各榜口径不同，禁止跨榜混算/染色')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（东八区，审计用）')
+
+    __table_args__ = (
+        UniqueConstraint('board_key', 'fund_code', 'as_of', name='uq_fund_leaderboard_board_code_asof'),
+        # 读路径：先取 MAX(as_of)，再按 (as_of, board_key) 整批取回当前快照
+        Index('ix_fund_leaderboard_asof_board', 'as_of', 'board_key'),
+        Index('ix_fund_leaderboard_code', 'fund_code'),
+    )
+
+
+class BlackhorseCandidate(Base, PrimaryKeyMixin):
+    """黑马基金经理候选池（#3718，预计算快照，**请求时只读本表**）。
+
+    谁在用 / 什么场景
+    -----------------
+    探市「黑马候选」面板：按任期年化回报排序展示候选经理、规模、代表作。
+    请求路径只读 ``MAX(as_of)`` 那一批快照，**不直连 fundfof**：
+    全市场 4309 位逐个实时调 API 要数小时，与 owner 约束冲突。
+
+    口径
+    ----
+    - ``median_annualized_return`` 是**主信号**：源端每段任期的
+      ``(1+RETURN_IN_OFFICE)^(365/DAYS_IN_OFFICE)-1`` 取中位数（实测于洋 ~11.3%、
+      张坤 ~4.1%）。**不用 managers.best_return**——那是累计值、口径不可比；
+    - 代表作取「在任（``END_DATE IS NULL``）且任期满一年」中年化最高的一只，
+      选择逻辑只在 ``services/manager/representative_fund.py`` 一份；
+    - ``as_of`` 是抓取日快照，季度刷新；无候选时表里没有该日行，前端显示「暂无候选」，
+      不写 0、不造数。
+
+    字段读者（数据策略硬约束 §1）
+    ------------------------------
+    ``mgr_id`` / ``as_of`` → 唯一键 + 读侧筛选；``manager_name`` / ``company_name`` /
+    ``sum_scale`` → 列表展示与规模门槛审计；``median_annualized_return`` /
+    ``tenure_count`` → 排序与「可比样本数」提示；``representative_*`` → 代表作展示；
+    ``fetched_at`` → 抓取审计。
+    """
+
+    __tablename__ = 'blackhorse_candidates'
+
+    mgr_id = Column(Integer, nullable=False, comment='managers.id（本地经理主键）')
+    manager_name = Column(String(60), nullable=False, default='', comment='经理姓名（快照冗余，避免展示时再联表）')
+    company_name = Column(String(80), nullable=False, default='', comment='公司名（fundfof 口径，只读展示）')
+    sum_scale = Column(Float, nullable=True, comment='管理规模(亿)，来自 managers.sum_scale；缺失为 NULL')
+    median_annualized_return = Column(Float, nullable=False, comment='主信号：全任期年化回报中位数（小数，0.08 = 8%）')
+    tenure_count = Column(Integer, nullable=False, default=0, comment='参与中位数计算的任期段数（样本量提示）')
+    passed_tenure_ratio = Column(Float, nullable=True, comment='可比任期中年化>=8%的占比（样本透明度）')
+    representative_fund_code = Column(
+        String(12), nullable=True, comment='代表作基金裸码（在管、满一年、年化最高且为正）'
+    )
+    representative_fund_name = Column(String(120), nullable=True, comment='代表作基金简称')
+    representative_annualized_return = Column(Float, nullable=True, comment='代表作任期年化回报（小数）')
+    representative_days = Column(Integer, nullable=True, comment='代表作任期天数（口径透明）')
+    representative_max_drawdown_1y = Column(Float, nullable=True, comment='代表作近一年最大回撤绝对值；缺失为 NULL')
+    representative_latest_scale = Column(Float, nullable=True, comment='代表作最新披露规模(亿)；缺失为 NULL')
+    representative_scale_change = Column(Float, nullable=True, comment='代表作最新规模环比变化率；缺失为 NULL')
+    representative_health_flags = Column(
+        String(200), nullable=True, default='', comment='代表作健康度关注标签（JSON 数组字符串）'
+    )
+    as_of = Column(Date, nullable=False, comment='候选池快照日（抓取日，东八区）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（审计用）')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_id', 'as_of', name='uq_blackhorse_mgr_asof'),
+        # 读路径：先取 MAX(as_of)，再按 as_of + 年化倒序整批取回
+        Index('ix_blackhorse_asof_return', 'as_of', 'median_annualized_return'),
+    )
+
+
+class ManagerProfileCache(Base, PrimaryKeyMixin):
+    """基金经理画像快照（经理详情页按需懒加载，**请求路径只读本表**）。
+
+    谁在用 / 什么场景
+    -----------------
+    基金经理详情页（``/manager/MGR_xxx``）：首访某经理时若本表无快照或对应块过期，
+    才经 ``manager_profile_on_demand`` 单只调一次见基行事 MCP（``sfg_manager``），
+    把画像标量 + 分年度业绩 + 换手序列整块落这里。二次访问与长尾经理零外部请求。
+
+    ## 为什么不写进 managers 实体表 / connector_trade_cache
+
+    - ``managers`` 是实体主表，``sum_scale``/``best_return`` 把外部标量塞进实体列、
+      又无 ``source``/``fetched_at``，是反面教材；FOF 的大块 JSON（分年度+换手）
+      更不能撑宽主表。
+    - ``connector_trade_cache`` 是 ``user_id + trade_id`` 用户交易维度，经理画像是
+      全局共享、与用户无关，硬塞要伪造 user_id、语义崩坏。
+    故单独建本表，只照搬「unique key + payload + fetched_at」范式。
+
+    ## 数据生命周期（v5 分频，用户 2026-12-17 拍板）
+
+    ``payload_json`` 整块存，但每块自带 ``as_of`` / ``source``；读侧按块判 stale：
+    ``profile``(月) / ``annual``(月) / ``turnover``(季)。``upstream_updated_at`` 取上游
+    ``HUPDATETIME`` 做变更检测——未变则只更 ``fetched_at``、不重写 payload（省 token）。
+
+    字段读者：``mgr_code`` → 唯一键 + 读侧检索；``payload_json`` → 出参装配；
+    ``fetched_at`` / ``upstream_updated_at`` → stale 判定与变更检测；``status`` →
+    错误快照不覆盖好数据（``error`` 行不作快照）。
+    """
+
+    __tablename__ = 'manager_profile_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（业务唯一键，大小写敏感归一后）')
+    #: JSON：{"profile": {...}, "annual": [...], "turnover": [...], "source": "...", "as_of": {...}}
+    payload_json = Column(JSON, nullable=False)
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（审计 + stale 判定）')
+    upstream_updated_at = Column(String(40), nullable=True, comment='上游 HUPDATETIME（变更检测：未变只更 fetched_at）')
+    source = Column(String(30), nullable=False, default='seefundgo', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不作为快照展示')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', name='uq_manager_profile_cache_mgr'),
+        Index('ix_manager_profile_cache_fetched', 'mgr_code', 'fetched_at'),
+    )
+
+
+class ManagerScore(Base, PrimaryKeyMixin):
+    """基金经理评分 / 画像当前快照（经理详情页「经理评分」区块，**不过期**）。
+
+    ## 为什么单独建表（不塞进 manager_profile_cache）
+
+    ``manager_profile_cache`` 是见基行事 FOF 画像（平台系统 Token，按块 TTL 30/90 天
+    判 stale）；本表是**用户通道**能力（华泰经理评分 / 天天基金画像），两家的数据形态
+    完全不同（7 维百分位 vs 业绩风险指标），且用户 2026-12-22 明确要求：**持久化、
+    不要过期、旧数据不删**。按 ``(mgr_code, provider)`` 存当前值，上游内容变化时由
+    :class:`ManagerScoreHistory` 追加一行历史（可观察指标）。
+
+    ## 数据生命周期
+
+    - 写入只在「用户已连接对应 provider 且详情页触发查询」时发生（懒加载，不跑全量）；
+    - **不设 TTL、不因过期删除**：用户再次访问直接读本表，不重复烧用户额度；
+    - 显式 ``refresh=1`` 才重拉；拉取失败保留旧行（好数据不被错误覆盖）；
+    - ``payload_json`` 为归一化后的统一结构（见 ``services/manager/manager_score_sources``）。
+
+    字段读者：``mgr_code`` + ``provider`` → 唯一键；``payload_json`` → 出参装配；
+    ``as_of`` → 上游数据截止日（界面标注时效）；``fetched_at`` → 实际抓取时刻。
+    """
+
+    __tablename__ = 'manager_score'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    provider = Column(String(20), nullable=False, comment='数据源：htbr 华泰经理评分 / ttfund 天天基金画像')
+    #: JSON：归一化后的统一结构（htbr: dimensions[]；ttfund: profile/performance/risk_metrics）
+    payload_json = Column(JSON, nullable=False)
+    as_of = Column(String(10), nullable=True, comment='上游数据截止日 YYYY-MM-DD（可空）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'provider', name='uq_manager_score_mgr_provider'),
+        Index('ix_manager_score_provider_fetched', 'provider', 'fetched_at'),
+    )
+
+
+class ManagerScoreHistory(Base, PrimaryKeyMixin):
+    """经理评分 / 画像历史快照（**只在成功获取且内容变化时追加**）。
+
+    用户要求把已算出的结果作为「可观察指标」留在系统里：同一经理同一 provider
+    的 payload 与当前行不同（如华泰重新打分、天天基金风险指标滚动）时追加一行，
+    内容未变只更新 :class:`ManagerScore` 的 ``fetched_at``，不产生重复历史。
+    """
+
+    __tablename__ = 'manager_score_history'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code')
+    provider = Column(String(20), nullable=False, comment='数据源标识')
+    payload_json = Column(JSON, nullable=False, comment='当次归一化后的完整结构')
+    as_of = Column(String(10), nullable=True, comment='上游数据截止日 YYYY-MM-DD')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻')
+
+    __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
+
+
+class FundScaleHistory(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金**季频规模与份额变动**（P1，2026-12-23）。
+
+    ## 谁的什么问题
+
+    深度分析有两条判据要靠它，而库里此前**一条历史规模都没有**：
+    `funds.scale` / `recent_shares` 只是"最近一次快照"（`fund_scale_open_sina`），
+    既算不出规模时序，也算不出申赎——于是「规模未过载」「无赎回负反馈」两条恒为
+    「数据未接入」。
+
+    ## 为什么一张表装两件事
+
+    同一个上游（天天基金 F10 `FundArchivesDatas.aspx?type=gmbd`，一次请求给全史）
+    同一报告期、同一行里就带着「期末净资产 + 期间申购 + 期间赎回」。
+    拆两张表等于把一次抓取的结果劈成两半、还要靠 `(fund_code, report_date)` 再拼回去
+    ——多一份时序表要维护，换不来任何东西。
+
+    ## 口径（**别和 `funds.scale` 混**）
+
+    - `net_assets` 是**季报披露的期末净资产**（含各类份额合计），可跨期比较；
+    - `funds.scale` 是「最近总份额 × 单位净值」的**当前估算**（单一快照、来源不同）；
+    - 两者数值接近但不等价，**不可互相替代**。判「容量过载」必须用本表（需要时序
+      与同风格池横向比较），判「现在多大」用 `funds.scale` 即可。
+
+    ## 按需存
+
+    逐只抓取（每只 1 次请求），故只按**目标池**回填
+    （持仓 ∪ 自选 ∪ 分析热集），不做全市场 —— `data-strategy.md` §4.3 第 3 条。
+
+    字段读者：`(fund_code, report_date)` → 唯一键/时序查询；`net_assets` → 规模分位；
+    `subscribe_shares` / `redeem_shares` / `total_shares` → 净赎回占比。
+    """
+
+    __tablename__ = 'fund_scale_history'
+
+    fund_code = Column(String(6), nullable=False, comment='基金代码')
+    report_date = Column(Date, nullable=False, comment='报告期截止日（季末）')
+    #: 以下四个单位为**亿份 / 亿元**，与上游 F10 页面一致（不换算成元，避免大数精度问题）
+    subscribe_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期间申购（亿份）')
+    redeem_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期间赎回（亿份）')
+    total_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期末总份额（亿份）')
+    net_assets = Column(SafeNumeric(18, 4), nullable=True, comment='期末净资产（亿元）')
+    nav_change_rate = Column(SafeNumeric(12, 4), nullable=True, comment='净资产变动率（%，上游原文）')
+    source = Column(String(30), nullable=False, default='em_f10_gmbd', comment='来源标识')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'report_date', name='uq_fund_scale_history_code_date'),
+        Index('ix_fund_scale_history_report', 'report_date'),
+    )
+
+
+class ManagerAnalysisCache(Base, PrimaryKeyMixin, TimestampMixin):
+    """经理深度分析的**派生结果**缓存（S3，2026-12-23）。
+
+    ## 为什么存派生结果、不存原始序列
+
+    一次分析的输入是日频净值 + 指数日线（一个窗口几百到几千个点），输出是几个标量
+    （α / β / 象限均值 / 相关矩阵 / 回撤）。两者量级差三个数量级，故只存结论
+    （`data-strategy.md` §1「数据策略由产品场景驱动」、§5「对 L3/L4 不存是默认选项」）。
+    原始净值仍只在 `daily_worth`（热集）里，不因本功能另存一份。
+
+    ## 为什么唯一键必须含 `fingerprint`（与 `manager_score` 的关键差别）
+
+    `manager_score` 是「不过期、不删除」的当前快照——它的 payload 来自用户通道、口径
+    固定，旧值只是「旧」。本表的值是**由输入算出来的**：算法版本一改、窗口一换、
+    指数腿一替、上游多了一个交易日，旧值就不是「旧」而是**错**，且会静默冒充新值。
+
+    故唯一键是 `(mgr_code, fingerprint)`，`fingerprint` 由「算法版本 + 标的 + 窗口 +
+    各数据源最新日期」哈希得出；四要素任一变化即 miss、从头重算。
+    **不要**为了省一次重算就把 fingerprint 里的数据截止日去掉——那正是它存在的理由。
+
+    字段读者：`mgr_code` → 详情页查询入口；`fingerprint` → 命中判定；
+    `payload_json` → 出参装配；`as_of` → 界面标注数据时效；
+    `computed_at` → LRU 淘汰与「上次计算时间」。
+    """
+
+    __tablename__ = 'manager_analysis_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    fingerprint = Column(String(64), nullable=False, comment='输入指纹（算法版本+标的+窗口+各源数据截止日）')
+    algo_version = Column(String(16), nullable=False, comment='算法版本；改口径必须 bump，否则旧值冒充新值')
+    as_of = Column(String(10), nullable=True, comment='数据截止日 YYYY-MM-DD（界面标注时效）')
+    payload_json = Column(JSON, nullable=False, comment='四块派生结果（市值档/归因/象限/相关/回撤）')
+    computed_at = Column(DateTime, nullable=False, default=now_shanghai, comment='计算时刻（LRU 淘汰依据）')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'fingerprint', name='uq_manager_analysis_cache_key'),
+        Index('ix_manager_analysis_cache_mgr_time', 'mgr_code', 'computed_at'),
+    )
+
+
+class ExternalIdMapping(Base, PrimaryKeyMixin):
+    """跨平台外部 ID 解析缓存（2026-12-19，华泰经理内码等）。
+
+    ## 解决谁的什么问题
+
+    各 ETF/数据平台各有自己的实体编码体系，互不相通：华泰经理 ``personalCode``
+    （恒生聚源内码，如张坤 ``101001615``）、天天基金 ``manager_id``、聚源 ``innerCode``…
+    用户只知道「经理姓名 / 基金名」，不知道任何一家的内码。此前能力卡把华泰经理评分
+    直接暴露给用户，模型被迫自己猜 ID，把天天基金的 ``30189744`` 填进华泰参数 → 400。
+
+    本表缓存「平台 + 实体类型 + 名称(+公司) → 该平台内码」，让 Agent 先用**姓名**查
+    缓存/解析、再拿真实内码调业务接口。**这是解析结果的投影缓存，不是第二套真源**：
+    写入只来自各平台真实 resolve 接口的返回（``source='resolve'``）；唯一例外是原有
+    ``INNER_CODE_BY_FUND`` 策展映射迁移过来的种子（``source='seed'``），绝不人工猜值。
+
+    ## 为什么唯一键含 company
+
+    姓名不唯一（本地 ``managers`` 实测 119 组重名，最多「吴昊」6 位）。华泰
+    ``fund-manager-resolve`` 返回的候选自带 ``companyAbbrName``，故用
+    ``(platform, entity_type, name, company)`` 四元组消歧；同公司同名仍冲突时由
+    调用方按候选列表让用户选（不落库，避免覆盖错行）。
+
+    ## 生命周期
+
+    同 ``manager_profile_cache`` 范式：``fetched_at`` 判 stale（默认 30 天），
+    命中未 stale 即返回；``status='error'`` 的行不覆盖既有好数据。
+    """
+
+    __tablename__ = 'external_id_mapping'
+
+    platform = Column(String(30), nullable=False, comment='平台标识（英文）：htbr/ttfund/efund/fsfund/etfirst')
+    entity_type = Column(String(20), nullable=False, default='manager', comment='实体类型：manager/fund/index')
+    name = Column(String(120), nullable=False, comment='查询名（经理姓名/基金名，归一后）')
+    company = Column(String(80), nullable=False, default='', comment='公司简称（消歧用，空串表示不区分）')
+    external_id = Column(String(64), nullable=False, comment='该平台内码（如华泰 personalCode）')
+    payload_json = Column(JSON, nullable=True, comment='解析候选快照（含公司/性别等，供展示复用）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='解析时刻（审计 + stale 判定）')
+    source = Column(String(30), nullable=False, default='resolve', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不覆盖好数据')
+
+    __table_args__ = (
+        UniqueConstraint('platform', 'entity_type', 'name', 'company', name='uq_ext_id_platform_type_name_co'),
+        Index('ix_ext_id_lookup', 'platform', 'entity_type', 'name'),
+    )
+
+
+class EtfPcfDaily(Base, PrimaryKeyMixin, TimestampMixin):
+    """ETF 申赎成份清单（华泰 ``etf-pcf-data`` 实测 17 字段，公开市场参考数据）。
+
+    与 ``fund_holdings`` 的区别：后者是基金**季报**披露持仓（滞后、口径由基金公司
+    决定），本表是 ETF 做市商每日公布的**申赎清单**——含现金替代标志/比例、申购
+    溢价/赎回折价、申万一级行业直出与清单日收盘价，是主动 ETF 穿透的「明牌」。
+
+    非用户账本事实：这里的 ``stock_amount`` 是申赎单位下的成份股数量，**不是**
+    用户持仓份额，绝不可与 ``positions`` 混用。写链路
+    ``services/sync/jobs/etf_pcf_daily_job.py`` 按 (fund_code, trading_day, secu_code)
+    覆盖式 upsert，``source`` 记来源。
+    """
+
+    __tablename__ = 'etf_pcf_daily'
+
+    fund_code = Column(String(10), nullable=False, comment='ETF 基金代码（如 581090）')
+    trading_day = Column(Date, nullable=False, comment='清单交易日')
+    inner_code = Column(Integer, comment='ETF 上游内码')
+    secu_code = Column(String(10), nullable=False, comment='成份股代码')
+    secu_abbr = Column(String(40), comment='成份股简称')
+    secu_inner_code = Column(Integer, comment='成份股上游内码')
+    stock_amount = Column(SafeNumeric(16, 4), comment='申赎单位下的成份股数量（非用户持仓）')
+    cash_substitute_sign = Column(Integer, comment='现金替代标志（上游 sign 原值）')
+    cash_substitute_sign_descrip = Column(String(20), comment='现金替代标志说明（如「允许」）')
+    cash_substitute_proportion = Column(SafeNumeric(10, 4), comment='现金替代比例')
+    apply_cash_premium_rate = Column(SafeNumeric(10, 4), comment='申购现金溢价率')
+    redeem_cash_discount_rate = Column(SafeNumeric(10, 4), comment='赎回现金折价率')
+    fixed_substitute_sum = Column(SafeNumeric(16, 4), comment='固定替代金额')
+    apply_substitute_sum = Column(SafeNumeric(16, 4), comment='申购替代金额')
+    redeem_substitute_sum = Column(SafeNumeric(16, 4), comment='赎回替代金额')
+    first_industry_name = Column(String(40), comment='申万一级行业（上游直出）')
+    close_price = Column(SafeNumeric(12, 4), comment='清单日成份股收盘价')
+    update_time = Column(String(30), comment='上游清单更新时间')
+    source = Column(String(20), default='htbr', comment='数据来源')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'trading_day', 'secu_code', name='uq_etf_pcf_daily'),
+        Index('ix_etf_pcf_daily_day', 'trading_day', 'fund_code'),
     )

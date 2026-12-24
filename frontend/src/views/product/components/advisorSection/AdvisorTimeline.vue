@@ -22,7 +22,7 @@ import AdvisorAdjustEntry from "./AdvisorAdjustEntry.vue";
  *
  * ## 本文件只管「批次」，单节交子件
  *
- * 取数、折叠批次（`TL_INITIAL`）、空态解释、底部口径声明在这里；
+ * 取数、分批展开（`TL_INITIAL` 首屏 / `TL_PAGE` 每批）、空态解释、底部口径声明在这里；
  * 每一节的日期轴点 / 加减轻仓 / 明细 / 「调仓理由」按钮在 `AdvisorAdjustEntry`。
  * 拆开的直接收益是**逐条状态消失**：原先宿主为了「谁的理由被裁掉了」要维护
  * 三份按日期索引的状态（`openReasons` / `clampedDates` / `reasonEls`），
@@ -41,16 +41,26 @@ const props = defineProps<{
   platform: string;
 }>();
 
-/** 首屏展示的调仓组数；其余折叠（10 组上限下通常只剩 6 组，长度刚好） */
+/**
+ * 首屏展示的调仓组数。
+ *
+ * 取数已放宽到后端上限 50（`ADJUST_LIMIT`），一次把成立以来的调仓全取回来，
+ * 但首屏只铺 4 组——否则二十个调仓日会把页面又拉回七千像素（改版前的旧病）。
+ */
 const TL_INITIAL = 4;
+/** 每次点击「查看更早」再展开的组数（按批展开，而不是一次性全部展开） */
+const TL_PAGE = 4;
 
 const loading = ref(false);
 const failed = ref(false);
 const groups = ref<AdvisorAdjustGroup[]>([]);
-const showAll = ref(false);
+/** 当前已展开的组数；切换组合 / 重新取数时重置回首屏数量 */
+const visibleCount = ref(TL_INITIAL);
 
-const visible = computed(() =>
-  showAll.value ? groups.value : groups.value.slice(0, TL_INITIAL)
+const visible = computed(() => groups.value.slice(0, visibleCount.value));
+/** 还有多少组未展开（0 表示已全部展开，按钮隐藏） */
+const remaining = computed(() =>
+  Math.max(groups.value.length - visibleCount.value, 0)
 );
 
 const derived = computed(() => derivedFromSnapshots(groups.value));
@@ -66,7 +76,7 @@ async function load(): Promise<void> {
   loading.value = true;
   failed.value = false;
   groups.value = [];
-  showAll.value = false;
+  visibleCount.value = TL_INITIAL;
   try {
     const res = await getAdvisorAdjusts(props.code, ADJUST_LIMIT);
     // 后端已按调仓日倒序；前端**不重排**（两处各排一次必然不一致）
@@ -109,18 +119,14 @@ watch(() => props.code, load, { immediate: true });
         />
       </div>
 
+      <!-- 按批展开：每次点击再显示 TL_PAGE 组，全部展开后按钮消失（不再支持收起） -->
       <button
-        v-if="groups.length > TL_INITIAL"
+        v-if="remaining > 0"
         type="button"
         class="link-more link-more--all"
-        :aria-expanded="showAll"
-        @click="showAll = !showAll"
+        @click="visibleCount += TL_PAGE"
       >
-        {{
-          showAll
-            ? "收起更早的调仓"
-            : `查看更早的调仓（${groups.length - TL_INITIAL} 次）`
-        }}
+        {{ `查看更早的调仓（还剩 ${remaining} 次）` }}
         <span class="link-more__chev" aria-hidden="true">›</span>
       </button>
 

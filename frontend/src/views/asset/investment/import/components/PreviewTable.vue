@@ -154,7 +154,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-if="missingField(row)"
                 link
                 type="primary"
-                size="small"
                 @click="handleStartEdit(row)"
                 >补全</el-button
               >
@@ -162,7 +161,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-if="!row._ignored"
                 link
                 type="danger"
-                size="small"
                 @click="handleToggleIgnore(row)"
                 >忽略</el-button
               >
@@ -170,7 +168,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-else
                 link
                 type="primary"
-                size="small"
                 @click="handleToggleIgnore(row)"
                 >恢复</el-button
               >
@@ -239,6 +236,15 @@ function handleToggleIgnore(row: unknown): void {
    这里统一交给 gap 管 */
 .row-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+/* 命中区补到 24×24（WCAG 2.5.8 / #3622 实测原为 18px）：行操作是 link 按钮，
+   视觉就是文字本身、没有底色——补内边距只是扩大透明可点区，字号/字距/位置都不变。
+   不改 height 是刻意的：link 按钮若被当成「有框的按钮」撑高，表格行高会跟着跳。 */
+.row-actions :deep(.el-button) {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
 }
 
 .el-table__row:hover .row-actions,

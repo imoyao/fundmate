@@ -389,7 +389,7 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
     await expect(drawer.getByRole("button", { name: "查看详情" })).toHaveCount(
       1
     );
-    await expect(footer).toContainText("查看完整业绩、持仓与历史记录");
+    await expect(footer).toContainText("看历史曲线与交易记录");
     await detailBtn.click();
     await page.waitForURL(/#\/fund\/023887/, { timeout: 30_000 });
     await expect(drawerOf(page)).toBeHidden({ timeout: 30_000 });
@@ -532,5 +532,114 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
     ).toHaveCount(0);
     // 抽屉本身仍在（骨架不依赖锚点）
     await expect(noQuoteDrawer.locator(".pd-name")).toBeVisible();
+  });
+
+  test("提醒默认收起：折叠态无输入控件，点「调整」展开可输入，切换器不关抽屉", async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await stubBackend(context, page, baseURL!, [FUND_ROW, INDEX_ROW]);
+    // 单标的提醒接口：默认桩返回空数组，fillForm 会读 rules 失败；这里给完整口径
+    await page.route("**/api/watchlist/items/*/alerts/", route =>
+      route.fulfill({
+        json: {
+          data: {
+            item: { id: 1, symbol: "023887", name: "某某混合A" },
+            rules: [],
+            effective: {
+              CHANGE_PCT: {
+                is_enabled: false,
+                threshold_value: 5,
+                window_days: null,
+                source: "family"
+              },
+              DRAWDOWN: {
+                is_enabled: false,
+                threshold_value: 10,
+                window_days: 60,
+                source: "family"
+              }
+            },
+            quote: {
+              latest: 0.95,
+              prev: 0.94,
+              window_high: 1.12,
+              as_of: "2026-09-18"
+            },
+            defaults: {
+              CHANGE_PCT: {
+                threshold_value: 5,
+                window_days: null,
+                level: "info"
+              },
+              DRAWDOWN: { threshold_value: 10, window_days: 60, level: "info" }
+            }
+          },
+          message: "ok"
+        }
+      })
+    );
+    await gotoWatchlist(page);
+    const drawer = await openQuickView(page, "023887");
+
+    // 折叠态：摘要在、输入控件不在
+    await expect(drawer.locator(".wqa-summary")).toHaveText("未开启提醒");
+    await expect(drawer.locator(".wqa-body")).toHaveCount(0);
+    const toggle = drawer.locator(".pd-sec__action .el-button").first();
+    // 按钮有 aria-label，accessible name 是「展开提醒设置」；文案另验
+    await expect(toggle).toHaveText("调整");
+    await expect(
+      drawer.getByRole("button", { name: "展开提醒设置" })
+    ).toHaveCount(1);
+
+    // 展开态：4 行 switch + 保存按钮出现
+    await toggle.click();
+    await expect(drawer.locator(".wqa-body")).toBeVisible();
+    await expect(drawer.locator(".wqa-body .el-switch")).toHaveCount(4);
+    await expect(drawer.getByRole("button", { name: "保存提醒" })).toHaveCount(
+      1
+    );
+
+    // 收起
+    await expect(toggle).toHaveText("收起");
+    await toggle.click();
+    await expect(drawer.locator(".wqa-body")).toHaveCount(0);
+
+    // 切换器：换标的但抽屉不关闭
+    await expect(drawer.locator(".pd-switch__num")).toHaveText("1 / 2");
+    await drawer.getByRole("button", { name: "下一条" }).click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator(".pd-name")).toHaveText("沪深300");
+    await expect(drawer.locator(".pd-switch__num")).toHaveText("2 / 2");
+  });
+
+  test("操作列「设置提醒」：打开速览抽屉并直接展开提醒区（不另造第二个抽屉）", async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await stubBackend(context, page, baseURL!, [FUND_ROW]);
+    await gotoWatchlist(page);
+    await expect(page.getByText("023887").first()).toBeVisible({
+      timeout: 120_000
+    });
+
+    // 走操作列 ··· 菜单的「设置提醒」入口：此前只能点行进抽屉再找提醒区
+    const more = page.locator('button[aria-label="更多操作"]:visible').first();
+    await more.click();
+    await page
+      .locator(".el-dropdown-menu__item")
+      .filter({ hasText: "设置提醒" })
+      .first()
+      .click();
+
+    const drawer = drawerOf(page);
+    await expect(drawer).toBeVisible({ timeout: 30_000 });
+    // 提醒表单直接展开（普通点行进来的默认仍是收起）
+    await expect(drawer.locator(".wqa-body")).toBeVisible({ timeout: 30_000 });
+    await expect(drawer.getByRole("button", { name: "保存提醒" })).toHaveCount(
+      1
+    );
   });
 });

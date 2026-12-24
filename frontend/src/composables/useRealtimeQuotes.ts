@@ -18,6 +18,7 @@ import {
   msUntilTradingOpen,
   shouldFetchRealtimeQuotes
 } from "@/utils/marketHours";
+import { closingSnapshotGate } from "@/utils/closingSnapshot";
 
 const STORAGE_KEY = "duoduobei_realtime_quotes_enabled";
 const REFRESH_INTERVAL_KEY = "duoduobei_realtime_quotes_interval";
@@ -385,12 +386,18 @@ export function useRealtimeQuotes(
   const fetchClosingSnapshot = async (token: number) => {
     if (!options?.fetchClosingSnapshot) return;
     const today = localDateStr(new Date());
-    if (closingSnapshotFetchedFor === today) return; // 当天只取一次
-    if (!(await isTradingDay())) return;
-    if (!isAfterTradingClose(new Date())) return; // 仅盘后；开盘前不取（上一交易日数据同源）
-    closingSnapshotFetchedFor = today;
     const holdings = getHoldings();
-    if (holdings.length === 0) return;
+    const gate = closingSnapshotGate({
+      now: new Date(),
+      today,
+      fetchedFor: closingSnapshotFetchedFor,
+      isTradingDay: await isTradingDay(),
+      afterClose: isAfterTradingClose(new Date()),
+      holdingsCount: holdings.length
+    });
+    // 判据与「何时消耗名额」的单一出口见 utils/closingSnapshot.ts（#1864 的根因就在那）
+    if (!gate.proceed) return;
+    closingSnapshotFetchedFor = today;
     const result = await calculateHoldingsValuation(holdings, getStaticPrice);
     if (token !== startToken) return; // 期间已 stop()/失活：丢弃过期结果
     items.value = result.items;
@@ -449,6 +456,10 @@ export function useRealtimeQuotes(
     // #2338：手动刷新也要受休市闸门管制，避免休市日手动点击仍发请求
     if (!(await canFetch())) {
       status.value = "closed";
+      // 盘后：holdings 就绪后仍要补一次收盘快照。首次 start() 时页面数据常未到齐，
+      // 只在那里触发会让整天的快照名额被空集合吃掉（#1864）。fetchClosingSnapshot
+      // 自带「当天只取一次 / 交易日 / 盘后」三重闸门，重复调用无副作用。
+      void fetchClosingSnapshot(startToken);
       return;
     }
     await fetchAndUpdate();

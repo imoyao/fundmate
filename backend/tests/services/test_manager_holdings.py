@@ -212,7 +212,11 @@ def test_prefers_is_classic_over_longer_tenure():
 
 
 def test_falls_back_to_longest_tenure_without_classic_flag():
-    """无 is_classic 标记 → 取任期最长的那只。"""
+    """无 is_classic 标记、且无净值可算年化时 → 按任期更长者定序（同值按基金码）。
+
+    #1864：年化是主排序，但这两只都没有 `daily_worth` 行 ⇒ 年化算不出（None），
+    落回「任期更长者优先」这一档；这正是「数据缺口不淘汰候选」的边界用例。
+    """
     cid = _seed_company()
     _seed_manager('mh004', '无标记经理', cid)
     _seed_fund('6A0004', '任期短')
@@ -312,12 +316,15 @@ def test_uses_latest_report_period_only():
 # ── 行内容与排序 ──────────────────────────────────────────────
 
 
-def test_all_missing_start_dates_falls_back_deterministically():
-    """**全部**无任期时稳定取第一只（而非因空值比较而随机选中）。
+def test_all_missing_tenure_yields_no_representative():
+    """**一条任期都没回填**时不硬凑代表作——诚实空态，且两次调用结果一致。
 
-    库内任期只对目标池回填，一个经理的所有关联基金都可能没回填。此时「任期最长」
-    无从比较，返回任一只都是任意的 —— 但**必须可复现**（同一请求两次结果不同
-    会让前端渲染跳动）。该行为由「取 rows[0]」这条明确规则锁住。
+    #1864 口径变更（owner 2026-12-21 拍板）：代表作判据是「在任满 1 年 + 任期年化」，
+    无任期行时判据拿不到输入。旧实现退回「关联行第一只」是任意值（稳定但无意义），
+    会在界面上冒充一个「代表作」。现改为不选 —— 由前端不渲染该格表达「暂无」。
+
+    为什么不能退回「第一只」：库内任期只对目标池回填（稀疏），退回任意一只会让
+    「未回填」与「真代表作」在同一位置长得一样，用户无从分辨。
     """
     cid = _seed_company()
     _seed_manager('mh012', '全部无任期经理', cid)
@@ -333,8 +340,9 @@ def test_all_missing_start_dates_falls_back_deterministically():
     with closing(market_session_factory()()) as db:
         second = build_manager_holdings(db, 'mh012')
 
-    assert first['fund_code'] == second['fund_code']  # 可复现
-    assert first['fund_code'] in ('6A0014', '6A0015')
+    assert first == second  # 可复现
+    assert first['fund_code'] is None  # 不硬凑：无合格候选即空态
+    assert first['empty_reason']
 
 
 def test_rows_sorted_by_rank_and_capped_at_top_n():
@@ -548,3 +556,88 @@ def test_empty_contract_carries_style_labels_key():
     with closing(market_session_factory()()) as db:
         data = build_manager_holdings(db, 'mh204')
     assert data['style_labels'] == []
+
+
+# ── 环比（增持 / 减持 / 新进）与持股数（2026-12-23）────────────────
+
+
+def test_delta_add_reduce_hold_for_stocks_present_in_both_periods():
+    """两期都出现的股票按 ratio 差判增持/减持/持平（阈值 ±0.1 个百分点）。"""
+    cid = _seed_company()
+    _seed_manager('mh020', '环比经理', cid)
+    _seed_fund('6A0021', '环比基金')
+    _link('mh020', '6A0021', is_classic=True)
+    # 上期 full
+    _seed_holding('6A0021', '600101', '加仓股', 2.0, 1, period='2026Q2', basis='full')
+    _seed_holding('6A0021', '600102', '减仓股', 5.0, 2, period='2026Q2', basis='full')
+    _seed_holding('6A0021', '600103', '持平股', 3.0, 3, period='2026Q2', basis='full')
+    # 本期 top10
+    _seed_holding('6A0021', '600101', '加仓股', 2.8, 1, period='2026Q3', basis='top10')
+    _seed_holding('6A0021', '600102', '减仓股', 4.2, 2, period='2026Q3', basis='top10')
+    _seed_holding('6A0021', '600103', '持平股', 3.05, 3, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh020')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600101']['delta_key'] == 'add'
+    assert round(by_code['600101']['ratio_delta'], 2) == 0.8
+    assert by_code['600102']['delta_key'] == 'reduce'
+    assert round(by_code['600102']['ratio_delta'], 2) == -0.8
+    assert by_code['600103']['delta_key'] == 'hold'
+
+
+def test_new_only_when_previous_period_was_full_disclosure():
+    """「新进」只在上一期是**全量披露**时才可判。
+
+    季报只披露前十大：上期 top10 里没有这只，本期出现 —— 也可能只是「上期掉出前十、
+    本期又回来」。把它标成「新进」是把不确定说成事实，故必须留 ``None``。
+    """
+    cid = _seed_company()
+    _seed_manager('mh021', '新进经理', cid)
+    _seed_fund('6A0022', '新进基金A')
+    _link('mh021', '6A0022', is_classic=True)
+    _seed_holding('6A0022', '600201', '老股', 4.0, 1, period='2026Q2', basis='full')
+    _seed_holding('6A0022', '600201', '老股', 4.0, 1, period='2026Q3', basis='top10')
+    _seed_holding('6A0022', '600202', '真新进', 2.0, 2, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh021')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600202']['delta_key'] == 'new'
+    assert by_code['600202']['ratio_delta'] == 2.0
+
+
+def test_no_new_label_when_previous_period_was_top10_only():
+    """上期只有 top10 时，本期冒出来的股票一律不可判（``delta_key`` 为 None）。"""
+    cid = _seed_company()
+    _seed_manager('mh022', '不可判经理', cid)
+    _seed_fund('6A0023', '不可判基金')
+    _link('mh022', '6A0023', is_classic=True)
+    _seed_holding('6A0023', '600301', '老股', 4.0, 1, period='2026Q1', basis='top10')
+    _seed_holding('6A0023', '600301', '老股', 4.0, 1, period='2026Q2', basis='top10')
+    _seed_holding('6A0023', '600302', '可能只是回到前十', 2.0, 2, period='2026Q2', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh022')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600302']['delta_key'] is None
+    assert by_code['600302']['ratio_delta'] is None
+
+
+def test_delta_is_none_when_no_previous_period():
+    """只有一个报告期时，三个环比键都给 None（不是 0）。"""
+    cid = _seed_company()
+    _seed_manager('mh023', '单期经理', cid)
+    _seed_fund('6A0024', '单期基金')
+    _link('mh023', '6A0024', is_classic=True)
+    _seed_holding('6A0024', '600401', '唯一期股票', 3.3, 1, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh023')
+
+    row = data['rows'][0]
+    assert row['ratio_delta'] is None
+    assert row['delta_key'] is None

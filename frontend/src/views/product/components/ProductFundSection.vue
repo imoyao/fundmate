@@ -2,9 +2,10 @@
 import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { getFundProfile, type FundProfileResult } from "@/api/products";
+import type { FundProfileResult } from "@/api/products";
+import { fetchFundProfile } from "./productProfileCache";
+import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
 import {
   purchaseFeeText,
@@ -12,12 +13,17 @@ import {
   redeemFeeText
 } from "./fundFeeFormat";
 import { formatRatingDeltaText, formatRatingText } from "./fundRatingFormat";
+import { formatEquityPositionText } from "./fundPositionFormat";
 
 /**
  * 详情页「基金资料」区块（#1968 · 设计 §5 C 区块）。
  *
  * 取数一次到位：`GET /api/products/fund-profile/` 把净值、日涨跌、费率、经理、类型、
  * 规模打包返回——这些原先要么没有端点（经理）、要么要串行两三次（净值 + 前一日净值）。
+ *
+ * 首屏三项（单位净值 / 日涨跌 / 净值日期）自 #1734 起归首屏识别卡的 hero 锚点
+ * （`heroSection/ProductHeroQuote.vue`），本卡只留「概况 / 费率」事实格，不再复述。
+ * 与 hero 共用同一次 `fund-profile` 请求（`productProfileCache`）。
  *
  * 口径与降级：
  * - **「我的成本 / 持有收益」不在这里重复渲染**——它属于持仓区块（#1966 的
@@ -68,13 +74,21 @@ const ratingDeltaText = computed(() =>
   formatRatingDeltaText(profile.value?.morningstar_rating_delta)
 );
 
+/** 股票仓位（源 GitHub imoyao/fundmate#3700）：口径与降级都在纯函数里
+ *  （`fundPositionFormat.ts`）——报告期随值一起念，缺失显示「—」而不是 0%。 */
+const equityPositionText = computed(() =>
+  formatEquityPositionText(
+    profile.value?.equity_position,
+    profile.value?.equity_position_period
+  )
+);
+
 async function load() {
   if (!props.symbol) return;
   loading.value = true;
   failed.value = false;
   try {
-    const res = await getFundProfile(props.symbol);
-    profile.value = res.data;
+    profile.value = await fetchFundProfile(props.symbol);
   } catch {
     // 非基金代码 / 未收录 / 网络异常：统一降级为空态，不影响详情页其余区块
     profile.value = null;
@@ -98,31 +112,8 @@ watch(() => props.symbol, load, { immediate: true });
     </p>
 
     <template v-else>
-      <!-- 首屏：单位净值 + 日涨跌 + 净值日期 -->
-      <dl class="fund-section__nav">
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">单位净值</dt>
-          <dd class="facts-grid__value">
-            {{ profile.unit_nav != null ? profile.unit_nav.toFixed(4) : DASH }}
-          </dd>
-        </div>
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">日涨跌</dt>
-          <dd class="facts-grid__value">
-            <RiseFallText
-              v-if="profile.change_pct != null"
-              :value="profile.change_pct"
-              size="sm"
-            />
-            <span v-else>{{ DASH }}</span>
-          </dd>
-        </div>
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">净值日期</dt>
-          <dd class="facts-grid__value">{{ profile.nav_date || DASH }}</dd>
-        </div>
-      </dl>
-
+      <!-- 单位净值 / 日涨跌 / 净值日期已上移到首屏识别卡的 hero 锚点（#1734）：
+           全页只出现一处，本卡不再复述（同「指标唯一归属」口径）。 -->
       <dl class="facts-grid">
         <div class="facts-grid__cell">
           <dt class="facts-grid__label">基金类型</dt>
@@ -137,9 +128,19 @@ watch(() => props.symbol, load, { immediate: true });
           <dd class="facts-grid__value facts-grid__value--wrap">
             <template v-if="managerList.length">
               <template v-for="(m, i) in managerList" :key="m.mgr_code">
-                <span v-if="i > 0" aria-hidden="true">、</span>{{ m.name
-                }}<span v-if="m.is_classic" class="fund-section__badge"
-                  >代表作</span
+                <span v-if="i > 0" aria-hidden="true">、</span>
+                <!-- 反向联动（2026-12-17）：基金详情 → 经理详情；经理页的任职基金
+                     列表已能跳回来，这里补上回程，消除两页孤岛。
+                     mgr_code 是库内裸码，经理页 URL 用 MGR_ 命名空间（#1286）。 -->
+                <RouterLink
+                  class="fund-section__manager-link"
+                  :to="
+                    productRoute({
+                      assetType: 'manager',
+                      symbol: `MGR_${m.mgr_code}`
+                    })
+                  "
+                  >{{ m.name }}</RouterLink
                 >
               </template>
             </template>
@@ -151,6 +152,15 @@ watch(() => props.symbol, load, { immediate: true });
           <dd class="facts-grid__value">
             <template v-if="profile.scale != null">
               {{ profile.scale.toFixed(2) }} 亿元
+            </template>
+            <template v-else>{{ DASH }}</template>
+          </dd>
+        </div>
+        <div class="facts-grid__cell">
+          <dt class="facts-grid__label">股票仓位</dt>
+          <dd class="facts-grid__value facts-grid__value--wrap">
+            <template v-if="equityPositionText">
+              {{ equityPositionText }}
             </template>
             <template v-else>{{ DASH }}</template>
           </dd>
@@ -229,19 +239,6 @@ watch(() => props.symbol, load, { immediate: true });
   gap: var(--space-3);
 }
 
-.fund-section__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-  margin: 0;
-}
-
-.fund-section__nav-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
 /* 整句型字段跨列占满整行（业绩基准）。网格是 `minmax(140px, 1fr)`，
    业绩基准那类「沪深300指数收益率*85% + 中证500指数收益率*15%」的整句描述
    挤在 140px 里只能疯狂换行——不是「必要的折行」，是被窄格逼出来的逐字断行。
@@ -253,17 +250,21 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
 }
 
-/* 代表作品徽标（#1968）：标记该经理在此基金上是代表作品，数据来自 fund_managers.is_classic。
-   #2314：对齐 design.md Badge 规范（pill + 11px），文字改 info 文字级令牌（原 --color-info
-   作文字仅 2.90:1，#1599 batch 3 已立 -ink）。 */
-.fund-section__badge {
-  padding: 0 var(--space-2);
-  margin-left: var(--space-1);
-  font-size: var(--text-label);
-  line-height: 18px;
-  color: var(--color-info-ink);
-  background: color-mix(in srgb, var(--color-info) 12%, transparent);
-  border-radius: var(--radius-pill);
+/* 经理名 → 经理详情（2026-12-17 双向联动）：与基金详情↔经理页互跳，消除页面孤岛。
+   基金页不再挂「代表作」小标（owner 2026-12-22 纠偏）：代表作只在经理详情页展示，
+   这里跟在经理名后的小标「莫名其妙」，整块去掉。 */
+.fund-section__manager-link {
+  color: var(--brand-ink);
+  text-underline-offset: 2px;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+  }
 }
 
 /* 费率科普折叠（#1015）的样式在 `FundFeeGuide.vue` 里——它是独立的可点区块，

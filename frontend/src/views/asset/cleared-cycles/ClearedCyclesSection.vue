@@ -207,7 +207,7 @@ const winRateCaptionText = computed(() => winRateCaption(summary.value));
 const sectionInfo = computed(() => {
   const s = summary.value;
   const base =
-    "按「首买→末卖」周期统计已落袋表现：盈亏由 FIFO 配对自算（不读流水 realized_pnl 列，存量库该列全 0）；默认剔除货币基金/逆回购/现金；时间范围按末卖日裁剪；清仓后涨跌幅取累计净值（缺失回落单位净值），「--」表示算不出而非 0；胜率只含已清仓周期，套牢未卖的浮亏见胜率卡说明";
+    "按「首买→末卖」周期统计已落袋表现：盈亏由 FIFO 配对自算并扣买卖双边手续费（买入费按份额摊入成本），不读流水 realized_pnl 列（存量库该列全 0）；收益率 = 盈亏 ÷ 本轮峰值净投入本金（卖后回买的本金不重复计入）；默认剔除货币基金/逆回购/现金；时间范围按末卖日裁剪；清仓后涨跌幅取累计净值（缺失回落单位净值），「--」表示算不出而非 0；胜率只含已清仓周期，套牢未卖的浮亏见胜率卡说明";
   if (s.cycle_count > s.sample_count) {
     return `${base}；${s.cycle_count - s.sample_count} 个周期因部分配对（先卖后买/无买入流水）不可算，未计入汇总`;
   }

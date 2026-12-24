@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  allowsNegativeAmount,
   blankForm,
   buildUpdatePayload,
   formSnapshotOf,
@@ -18,6 +19,29 @@ import {
   resolveAssetType,
   tradeDateOriginOf
 } from "../transactionEditModel";
+
+describe("allowsNegativeAmount", () => {
+  it("红利税按类型识别负值（表格取正展示，库里是负数）", () => {
+    expect(allowsNegativeAmount({ type: "dividend_tax", amount: -3.8 })).toBe(
+      true
+    );
+    expect(
+      allowsNegativeAmount({ txn_type: "dividend_tax", amount: -3.8 })
+    ).toBe(true);
+  });
+
+  it("历史脏数据即使用其它类型也按原值识别", () => {
+    expect(allowsNegativeAmount({ type: "sell", amount: -1 })).toBe(true);
+  });
+
+  it("正常买入与零值不给负值权限", () => {
+    expect(allowsNegativeAmount({ type: "buy", amount: 100 })).toBe(false);
+    expect(allowsNegativeAmount({ type: "dividend_tax", amount: 0 })).toBe(
+      true
+    );
+    expect(allowsNegativeAmount({})).toBe(false);
+  });
+});
 
 describe("resolveAssetType", () => {
   it("外部传入优先于记录里的任何字段", () => {

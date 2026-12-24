@@ -81,11 +81,15 @@ KEPT_ON_RESET: tuple[str, ...] = ('entitlements', 'family_members')
 # 账目重置清单 = 全部 family 表 - 上表。顺序沿用 FAMILY_TABLES（子 → 父）。
 BUSINESS_TABLES: tuple[str, ...] = tuple(name for name in FAMILY_TABLES if name not in KEPT_ON_RESET)
 
-# 自选的三张子表没有 family_id，只能按父行 id 删
+# 自选子表的删除口径：(表名, WHERE 片段)。
+# `watchlist_item_tags` / `watchlist_item_group` 没有 `family_id`，只能按父行 id 删；
+# `watchlist_alerts` 自 #3854 起自带 `family_id`（规则可只挂在持仓上、`item_id` 为 NULL），
+# 按父行 id 删会漏掉这些行，故它直接按家庭删。
+_BY_PARENT_ITEM = 'item_id IN (SELECT id FROM watchlist WHERE family_id = :f)'
 _WATCHLIST_CHILD_SQL: tuple[tuple[str, str], ...] = (
-    ('watchlist_item_tags', 'item_id'),
-    ('watchlist_alerts', 'item_id'),
-    ('watchlist_item_group', 'item_id'),
+    ('watchlist_item_tags', _BY_PARENT_ITEM),
+    ('watchlist_alerts', 'family_id = :f'),
+    ('watchlist_item_group', _BY_PARENT_ITEM),
 )
 
 
@@ -105,10 +109,14 @@ def assert_deletable(family_id: int) -> None:
 
 
 def _delete_watchlist_children(db: Session, family_id: int, deleted: Dict[str, int]) -> None:
-    """自选三张子表没有 `family_id`，只能按父行 id 删；且必须先于 watchlist 本体。"""
-    for name, column in _WATCHLIST_CHILD_SQL:
+    """删自选子表（必须先于 `watchlist` 本体）。
+
+    口径见 `_WATCHLIST_CHILD_SQL`：两张关联表按父行 id 删，`watchlist_alerts` 按 `family_id`
+    删（规则不再依赖自选行，`item_id` 可能为 NULL）。
+    """
+    for name, where in _WATCHLIST_CHILD_SQL:
         result = db.execute(
-            text(f'DELETE FROM {name} WHERE item_id IN (SELECT id FROM watchlist WHERE family_id = :f)'),
+            text(f'DELETE FROM {name} WHERE {where}'),
             {'f': family_id},
         )
         deleted[name] = result.rowcount or 0

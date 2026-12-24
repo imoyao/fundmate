@@ -60,6 +60,8 @@ export function useInventoryData(activeCategory: Ref<string>) {
   const investmentTotal = ref(0);
   const investmentPage = ref(1);
   const investmentLoading = ref(false);
+  /** 投资明细分页加载失败（#3857）：供表格渲染错误态与重试，避免被读成空态 */
+  const investmentError = ref(false);
 
   /**
    * 组合上下文（D20 二期 UI「所属组合」列的展示与改派选项）。
@@ -132,13 +134,17 @@ export function useInventoryData(activeCategory: Ref<string>) {
   /** 投资明细：后端真实分页拉取（对齐分页信封 `{ data: Position[], total, page, per_page, message }`） */
   async function loadInvestmentPage(page: number) {
     investmentLoading.value = true;
+    investmentError.value = false;
     try {
       const res = await getPositions({ page, per_page: INVESTMENT_PAGE_SIZE });
       investmentPositions.value = res?.data ?? [];
       investmentTotal.value = res?.total ?? investmentPositions.value.length;
     } catch (e) {
+      // #3857：失败不再静默清空（清空会被表格读成「本就无持仓」），置错误态由
+      // 表格渲染「加载失败 + 重试」。
       console.error("加载投资明细分页失败", e);
       investmentPositions.value = [];
+      investmentError.value = true;
     } finally {
       investmentLoading.value = false;
     }
@@ -336,6 +342,12 @@ export function useInventoryData(activeCategory: Ref<string>) {
     loadInvestmentPage(page);
   });
 
+  /** 重试投资明细（#3857）：显式按当前页重拉。错误态里 `investmentPage = 1`
+   *  在「本就在第 1 页」时不触发 watch（值未变），故给一个独立函数 */
+  function retryInvestment() {
+    void loadInvestmentPage(investmentPage.value);
+  }
+
   // 账户 / 持仓数据变更后全局自动刷新
   usePageRefresh(() => {
     fetchData();
@@ -350,6 +362,8 @@ export function useInventoryData(activeCategory: Ref<string>) {
     investmentTotal,
     investmentPage,
     investmentLoading,
+    investmentError,
+    retryInvestment,
     portfolios,
     resolvePortfolioOf,
     reassignPosition,

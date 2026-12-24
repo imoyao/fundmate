@@ -26,7 +26,13 @@
   - 输入 dock → components/AgentComposer.vue
 -->
 <template>
-  <div class="agent-page">
+  <div
+    class="agent-page"
+    :class="{
+      'agent-page--solo': isWide && railCollapsed,
+      'agent-page--wide': contentWide
+    }"
+  >
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
            v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释）;
@@ -51,7 +57,8 @@
           <SessionHistory
             :active-session-id="sessionId"
             :refresh-token="historyRefreshToken"
-            :busy="pending"
+            :busy-session-ids="busySessionIds"
+            :unread-session-ids="unreadSessionIds"
             @select="switchSession"
             @deleted="onSessionDeleted"
           />
@@ -67,7 +74,7 @@
           <PageHeaderBar
             class="agent-page__header"
             title="账本精灵"
-            subtitle="查表现、看持仓、问温度"
+            subtitle="持仓、收益与交易流水"
           >
             <template #action>
               <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
@@ -87,6 +94,15 @@
           <!-- 有对话时消息贴底（justify-content: flex-end）：只有一两轮时消息紧邻
                输入区，而不是悬在页面上半部、与输入框隔着一整屏空白。空态（能力
                目录）不贴底——空态是一屏内容，应当从标题下方开始读。 -->
+          <button
+            v-if="unreadNotice"
+            type="button"
+            class="agent-unread-notice"
+            @click="onUnreadClick(unreadNotice.sessionId)"
+          >
+            《{{ unreadNotice.title }}》有新回答，点击查看
+          </button>
+
           <div
             ref="listRef"
             class="chat-list"
@@ -95,14 +111,19 @@
             <div class="chat-stream">
               <AgentHero
                 v-if="messages.length === 0 && !pending"
-                :capabilities="AGENT_CAPABILITIES"
+                :capabilities="capabilities"
+                :group-labels="groupLabels"
                 @ask="onAsk"
               />
 
               <AgentMessageItem
-                v-for="(m, index) in messages"
-                :key="index"
+                v-for="m in messages"
+                :key="m.id"
                 :message="m"
+                :session-id="sessionId"
+                :regeneratable="m.id === lastAssistantId && !!m.serverId"
+                :busy="pending"
+                @regenerate="regenerate"
               />
 
               <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
@@ -122,8 +143,18 @@
             :pending="pending"
             :send-disabled="sendDisabled"
             :status-text="statusText"
+            :suggestions="suggestions"
+            :model-selection="modelSelection"
+            :model-label="modelLabel"
+            :model-catalog="modelCatalog"
+            :model-load-error="modelLoadError"
+            :model-saving="modelSaving"
             @submit="onSubmit"
             @stop="stopPending"
+            @open-capabilities="capabilitiesOpen = true"
+            @ask="onAsk"
+            @select-model="onModelSelect"
+            @open-model-settings="onOpenModelSettings"
           />
         </div>
       </section>
@@ -141,17 +172,26 @@
         v-if="historyOpen"
         :active-session-id="sessionId"
         :refresh-token="historyRefreshToken"
-        :busy="pending"
+        :busy-session-ids="busySessionIds"
+        :unread-session-ids="unreadSessionIds"
         @select="onDrawerSelect"
         @deleted="onSessionDeleted"
       />
     </el-drawer>
+
+    <!-- 能力目录抽屉：常驻入口，随时浏览全部能力、点选即问（#3743） -->
+    <AgentCapabilityDrawer
+      v-model:open="capabilitiesOpen"
+      :capabilities="capabilities"
+      :group-labels="groupLabels"
+      @ask="onAsk"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onActivated, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
@@ -159,9 +199,13 @@ import AgentHeaderActions from "./components/AgentHeaderActions.vue";
 import SessionHistory from "./components/SessionHistory.vue";
 import AgentComposer from "./components/AgentComposer.vue";
 import AgentHero from "./components/AgentHero.vue";
+import AgentCapabilityDrawer from "./components/AgentCapabilityDrawer.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
-import { AGENT_CAPABILITIES } from "./agentQuickActions";
+import { useCapabilities } from "./useCapabilities";
+import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
+import { useAgentModels } from "./useAgentModels";
+import type { AgentModelSelectionPayload } from "@/api/agentLlm";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import {
@@ -171,6 +215,11 @@ import {
 } from "@/utils/agentAsk";
 
 defineOptions({ name: "AgentChat" });
+
+/** 能力目录：后端单一真源（#3743），空态与抽屉共用；加载失败降级为空不白屏 */
+const { capabilities, groupLabels } = useCapabilities();
+/** 能力抽屉开合：输入框「能力」按钮打开，点选能力后关闭 */
+const capabilitiesOpen = ref(false);
 
 const {
   messages,
@@ -187,17 +236,43 @@ const {
   streaming,
   send,
   stopPending,
+  regenerate,
+  lastAssistantId,
   switchSession,
-  resetSession
+  resetSession,
+  unreadSessionIds,
+  unreadNotice,
+  busySessionIds,
+  forgetSession
 } = useAgentChat();
+
+const {
+  catalog: modelCatalog,
+  saving: modelSaving,
+  loadError: modelLoadError,
+  selection: modelSelection,
+  currentLabel: modelLabel,
+  load: loadModels,
+  select: selectModel
+} = useAgentModels();
+
+/** 输入时浮现能力（#3744）：复用真源清单，防抖+匹配+去重，点击走 onAsk */
+const { suggestions } = useCapabilitySuggestions(input, capabilities, pending);
 
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 
 /** ≥lg 才有常驻左栏（与 _breakpoints.scss 的 lg 同值 64rem） */
 const isWide = useMediaQuery("(min-width: 64rem)");
 
-/** 左栏收/展偏好（默认展开、收起即记住）：实现与理由见 useAgentRail */
-const { railCollapsed, toggle: toggleRail } = useAgentRail();
+/** ≥2xl(1536px)：宽屏档，对话列与内容岛一起放开上限（见 _layout.scss 的 --agent-col-w） */
+const contentWide = useMediaQuery("(min-width: 96rem)");
+
+/** 左栏收/展偏好（随视口自适应、用户点过即锁定）：实现与理由见 useAgentRail。
+ *  判据复用 contentWide 而不是另写一条 max-width：两个断点必须同源，否则
+ *  「默认收起」与「放开列宽」会在 1535/1536 交界处打架。 */
+const { railCollapsed, toggle: toggleRail } = useAgentRail(
+  () => !contentWide.value
+);
 
 /** 页头「新对话」：有内容可清，且左栏没有自带入口（收起 / 窄屏）时才补位 */
 const showHeaderNew = computed(
@@ -233,6 +308,12 @@ async function onDrawerSelect(id: string): Promise<void> {
   historyOpen.value = false;
 }
 
+/** 点击未读提示：切回有后台新回答的会话 */
+async function onUnreadClick(id: string): Promise<void> {
+  await switchSession(id);
+  historyOpen.value = false;
+}
+
 /**
  * 删除会话后的回落（2026-11）：删掉的正是**当前正在聊的**那一条时，必须把
  * 消息与 sessionId 一起清掉——否则输入框还挂在一条已不存在的会话上，
@@ -242,6 +323,7 @@ async function onDrawerSelect(id: string): Promise<void> {
  * 唯一要保住的是抽屉的开合——用户常常是「连删几条」，删完被弹回对话页很烦。
  */
 function onSessionDeleted(id: string): void {
+  forgetSession(id);
   if (id !== sessionId.value) return;
   const keepDrawerOpen = historyOpen.value;
   resetSession();
@@ -258,12 +340,26 @@ function onSessionDeleted(id: string): void {
  * 与仓内惯例一致（inventory 的 ?tab= 同样只读不摘）。
  */
 const route = useRoute();
+const router = useRouter();
+
+function onModelSelect(payload: AgentModelSelectionPayload): void {
+  void selectModel(payload);
+}
+
+function onOpenModelSettings(): void {
+  void router.push("/settings/ai-model");
+}
 
 onMounted(() => {
+  void loadModels();
   const ctx = parseAgentAskQuery(route.query as Record<string, unknown>);
   if (!ctx) return;
   input.value = agentAskPrefill(ctx);
   ElMessage.info(agentAskHint(ctx));
+});
+
+onActivated(() => {
+  void loadModels();
 });
 </script>
 

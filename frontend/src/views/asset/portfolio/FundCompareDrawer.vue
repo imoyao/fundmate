@@ -1,0 +1,249 @@
+<template>
+  <!--
+    配置重复基金的「重叠度分析」结构化对比抽屉（重设计 #3702）。
+    从裸数值表改成对决式：每行先按指标含义标方向，再用条长表达谁更优——
+    用户不必自己比大小，差得少的直接标「接近」，不硬选边。
+    仍不出「卖 A 留 B」强结论：这些都是客观指标，处置权在用户。
+  -->
+  <el-drawer
+    :model-value="modelValue"
+    direction="rtl"
+    size="min(680px, 92vw)"
+    :with-header="false"
+    @update:model-value="emit('update:modelValue', $event)"
+  >
+    <div class="fund-compare">
+      <div class="fund-compare__head">
+        <h2 class="fund-compare__title">重叠度分析</h2>
+        <el-button text size="small" aria-label="关闭对比" @click="close"
+          >关闭</el-button
+        >
+      </div>
+
+      <div class="fund-compare__versus">
+        <div class="fund-compare__side">
+          <p class="fund-compare__side-name">{{ pair.fund_name_a }}</p>
+          <p class="fund-compare__side-wins">
+            <span v-if="wins.a > 0" class="fund-compare__win-badge"
+              >胜出 {{ wins.a }} 项</span
+            >
+            <span v-else class="fund-compare__muted">胜出 0 项</span>
+          </p>
+        </div>
+        <span class="fund-compare__vs">VS</span>
+        <div class="fund-compare__side fund-compare__side--right">
+          <p class="fund-compare__side-name">{{ pair.fund_name_b }}</p>
+          <p class="fund-compare__side-wins">
+            <span v-if="wins.b > 0" class="fund-compare__win-badge"
+              >胜出 {{ wins.b }} 项</span
+            >
+            <span v-else class="fund-compare__muted">胜出 0 项</span>
+          </p>
+        </div>
+      </div>
+
+      <p class="fund-compare__amount">
+        <span class="fund-compare__amount-label"
+          >重复投入金额 · 处置优先级第一排序键</span
+        >
+        <span class="fund-compare__amount-value">
+          {{ formatAmountCents(pair.overlap_amount_cents) }}
+        </span>
+      </p>
+
+      <p v-if="loading" class="fund-compare__hint" role="status">
+        对比数据加载中…
+      </p>
+      <div v-else-if="error" class="fund-compare__error" role="alert">
+        <span>对比数据暂时取不到，请重试</span>
+        <el-button text size="small" @click="load">重试</el-button>
+      </div>
+
+      <template v-else-if="data">
+        <p class="fund-compare__basis" :class="basisTone">
+          {{
+            data.comparison_basis === "absolute"
+              ? "同类基金 · 可直接比绝对值；条越长＝该项越优"
+              : "跨基金类型 · 只比同类分位；条越长＝该项越优"
+          }}
+        </p>
+
+        <section
+          v-for="group in METRIC_GROUPS"
+          :key="group.title"
+          class="fund-compare__group"
+        >
+          <h3 class="fund-compare__group-title">
+            {{ group.title }}
+            <span v-if="group.hint" class="fund-compare__group-hint"
+              >· {{ group.hint }}</span
+            >
+          </h3>
+          <div
+            v-for="row in group.rows"
+            :key="row.key"
+            class="fund-compare__row"
+          >
+            <div class="fund-compare__metric">
+              <span>{{ row.label }}</span>
+              <span class="fund-compare__direction">{{
+                direction(row.key)
+              }}</span>
+            </div>
+            <div class="fund-compare__duel">
+              <span
+                class="fund-compare__value fund-compare__value--a"
+                :class="verdictClass(row.key, 'a')"
+                >{{ cellValue(0, row) }}</span
+              >
+              <span class="fund-compare__bar-side fund-compare__bar-side--a">
+                <span
+                  class="fund-compare__bar"
+                  :class="barClass(row.key, 'a')"
+                  :style="{ width: barWidth(row.key, 'a') }"
+                />
+              </span>
+              <span class="fund-compare__axis" />
+              <span class="fund-compare__bar-side fund-compare__bar-side--b">
+                <span
+                  class="fund-compare__bar"
+                  :class="barClass(row.key, 'b')"
+                  :style="{ width: barWidth(row.key, 'b') }"
+                />
+              </span>
+              <span
+                class="fund-compare__value fund-compare__value--b"
+                :class="verdictClass(row.key, 'b')"
+                >{{ cellValue(1, row) }}</span
+              >
+              <span v-if="verdictLabel(row.key)" class="fund-compare__verdict">
+                {{ verdictLabel(row.key) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- XIRR 单列：它是「你的持有收益」，取决于买入时点，不参与上面的优劣判定 -->
+        <section class="fund-compare__group">
+          <h3 class="fund-compare__group-title">
+            持有年化 XIRR
+            <span class="fund-compare__group-hint">· 不参与优劣对比</span>
+          </h3>
+          <div class="fund-compare__row">
+            <div class="fund-compare__metric">
+              <span>你的实际收益</span>
+              <span class="fund-compare__direction">取决于买入时点</span>
+            </div>
+            <div class="fund-compare__duel">
+              <span class="fund-compare__value fund-compare__value--a">
+                {{ formatCompareXirr(data.funds[0]?.xirr) }}
+              </span>
+              <span class="fund-compare__bar-side fund-compare__bar-side--a" />
+              <span class="fund-compare__axis" />
+              <span class="fund-compare__bar-side fund-compare__bar-side--b" />
+              <span class="fund-compare__value fund-compare__value--b">
+                {{ formatCompareXirr(data.funds[1]?.xirr) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <div class="fund-compare__footnote">
+          <p v-for="(text, index) in caveatList" :key="index">{{ text }}</p>
+          <p v-if="data.xirr_note">{{ data.xirr_note }}</p>
+        </div>
+      </template>
+    </div>
+  </el-drawer>
+</template>
+
+<script setup lang="ts">
+import { watch, ref } from "vue";
+import { getFundCompare } from "@/api/holdingOverlap";
+import {
+  formatAmountCents,
+  formatCompareXirr,
+  type FundCompareData,
+  type OverlapPair
+} from "./holdingOverlapModel";
+import { useFundCompareDuel } from "./useFundCompareDuel";
+
+defineOptions({ name: "FundCompareDrawer" });
+
+const props = defineProps<{
+  modelValue: boolean;
+  pair: OverlapPair;
+  ledgerId?: number;
+  portfolioId?: number;
+}>();
+
+const emit = defineEmits<{
+  "update:modelValue": [value: boolean];
+}>();
+
+const data = ref<FundCompareData | null>(null);
+const loading = ref(false);
+const error = ref(false);
+
+const {
+  METRIC_GROUPS,
+  wins,
+  basisTone,
+  caveatList,
+  cellValue,
+  direction,
+  verdictClass,
+  verdictLabel,
+  barWidth,
+  barClass
+} = useFundCompareDuel(data);
+
+const close = () => emit("update:modelValue", false);
+
+const load = async () => {
+  loading.value = true;
+  error.value = false;
+  data.value = null;
+  try {
+    const params: {
+      fund_code_a: string;
+      fund_code_b: string;
+      ledger_id?: number;
+      portfolio_id?: number;
+    } = {
+      fund_code_a: props.pair.fund_code_a,
+      fund_code_b: props.pair.fund_code_b
+    };
+    if (props.ledgerId != null) params.ledger_id = props.ledgerId;
+    if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
+    const res = await getFundCompare(params);
+    data.value = res.data;
+  } catch (e) {
+    console.error("[fund-compare] 对比数据加载失败", e);
+    error.value = true;
+  } finally {
+    loading.value = false;
+  }
+};
+
+// 抽屉由父组件 `v-if="comparePair"` 在「点开的那一刻」才挂载，挂载时 modelValue 已是 true。
+// 非 immediate 的 watch 不会对初值触发，于是首次打开永远停在 `data === null`，
+// 只剩抽屉顶部的对决骨架（标题 / VS / 重复投入金额），下面一片空——正是「只有表头」。
+// 关闭再打开能恢复正常，是因为那时组件已挂载、modelValue 经历了一次 false→true。
+// 用 immediate 让「挂载即已打开」这一次也走 load()。
+watch(
+  () => props.modelValue,
+  open => {
+    if (open) void load();
+  },
+  { immediate: true }
+);
+watch(
+  () => [props.ledgerId, props.portfolioId],
+  () => {
+    if (props.modelValue) void load();
+  }
+);
+</script>
+
+<style scoped src="./fundCompare.css"></style>

@@ -42,6 +42,7 @@ from typing import Any, Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
+from app.core.message_specs import subject_label
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
 from app.core.time_utils import today_shanghai
 from app.services.notification_service import build_dedup_key, emit_many
@@ -98,6 +99,54 @@ ACTION_EXPLAINS: dict[str, str] = {
     'watch': '净值样本不足 60 个交易日，不下结论',
 }
 
+#: 策略 × 动作 → 页面显示名 / 解释（多策略文案真正口径；上方两张表是
+#: `trend_following` 的兼容平表，单测钉死两者一致）。只登记该策略会产出的动作，
+#: 未登记的动作由调用方退回契约词 `ACTION_LABELS`（不拿趋势策略的文案张冠李戴）。
+STRATEGY_ACTION_DISPLAY: dict[str, dict[str, str]] = {
+    'trend_following': ACTION_DISPLAY,
+    'long_term_hold': {
+        'hold': '回撤未超过检查线',
+        'reduce': '回撤超过检查线',
+        'watch': '暂不判定',
+    },
+    'swing_trading': {
+        'buy': '低于区间下沿',
+        'hold': '区间中部',
+        'reduce': '高于区间上沿',
+        'watch': '暂不判定',
+    },
+    'value_investing': {
+        'buy': '估值处于低分位',
+        'hold': '估值处于中间分位',
+        'reduce': '估值处于高分位',
+        'watch': '暂无估值分位',
+    },
+}
+
+STRATEGY_ACTION_EXPLAINS: dict[str, dict[str, str]] = {
+    'trend_following': ACTION_EXPLAINS,
+    'long_term_hold': {
+        'hold': '距 250 日高点回撤未超过 30% 检查线',
+        'reduce': '距 250 日高点回撤达到 30% 检查线',
+        'watch': '净值样本不足 250 个交易日，不下结论',
+    },
+    'swing_trading': {
+        'buy': '净值处于近 120 日 20% 分位以下',
+        'hold': '净值处于近 120 日 20%～80% 分位之间',
+        'reduce': '净值处于近 120 日 80% 分位以上',
+        'watch': '净值样本不足 120 个交易日，不下结论',
+    },
+    'value_investing': {
+        'buy': '指数 PE 分位不高于 30%（低估区间）',
+        'hold': '指数 PE 分位在 30%～70% 之间',
+        'reduce': '指数 PE 分位不低于 70%（高估区间）',
+        'watch': '缺少对应指数估值分位，不下结论',
+    },
+}
+
+#: 信号事实句的计量口径：价值投资看指数估值，其余看净值。
+SIGNAL_BASIS: dict[str, str] = {'value_investing': '估值'}
+
 #: 正文里固定的合规声明（PRD 5.2 逐字）。
 #:
 #: 「不重复提醒」原来与「不是买卖建议」挤在一个分号里，读起来像同一句免责话术；
@@ -145,9 +194,19 @@ def _as_date(value: Any, fallback: date) -> date:
     return fallback
 
 
-def _display(action: str) -> str:
-    """动作 → 显示名；未收录退回契约词，再退回原值。"""
+def _display(action: str, strategy_code: str | None = None) -> str:
+    """动作 → 显示名；给了 strategy_code 就只认该策略的文案，缺失退回契约词。"""
+    if strategy_code:
+        scoped = STRATEGY_ACTION_DISPLAY.get(strategy_code) or {}
+        return scoped.get(action) or _label(action)
     return ACTION_DISPLAY.get(action) or _label(action)
+
+
+def _explain(action: str, strategy_code: str | None = None) -> str:
+    """动作 → 可复算解释；给了 strategy_code 只认该策略，缺失返回空串。"""
+    if strategy_code:
+        return (STRATEGY_ACTION_EXPLAINS.get(strategy_code) or {}).get(action) or ''
+    return ACTION_EXPLAINS.get(action) or ''
 
 
 def _nav_facts(metrics: Mapping[str, Any] | None) -> str:
@@ -185,6 +244,33 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _metric_facts(strategy_code: str, metrics: Mapping[str, Any] | None) -> str:
+    """按策略拼可复算事实句：价值投资出 PE/分位，其余沿用净值 + 均线。"""
+    if strategy_code == 'value_investing':
+        if not isinstance(metrics, Mapping):
+            return ''
+        pe, pct = metrics.get('pe'), metrics.get('pe_percentile')
+        if not (_is_number(pe) and _is_number(pct)):
+            return ''
+        return f'（PE {float(pe):.2f}，分位 {float(pct):.1f}%）'
+    return _nav_facts(metrics)
+
+
+def _metric_facts(strategy_code: str, metrics: Mapping[str, Any] | None) -> str:
+    """按策略拼可复算事实句：价值投资出 PE/分位，其余沿用净值 + 均线。"""
+    if strategy_code == 'value_investing':
+        if not isinstance(metrics, Mapping):
+            return ''
+        parts: list[str] = []
+        pe, pct = metrics.get('pe'), metrics.get('pe_percentile')
+        if _is_number(pe):
+            parts.append(f'PE {float(pe):.2f}')
+        if _is_number(pct):
+            parts.append(f'分位 {float(pct):.1f}%')
+        return f'（{"，".join(parts)}）' if parts else ''
+    return _nav_facts(metrics)
+
+
 def build_signal_message(
     *,
     name: str,
@@ -194,24 +280,26 @@ def build_signal_message(
     to_action: str,
     as_of: date,
     facts: str = '',
+    strategy_code: str | None = None,
 ) -> tuple[str, str]:
     """产出 `(title, body)`。标题 ≤120 字、正文 ≤500 字（两列列宽）。
 
     措辞只陈述「规则把这只标的从哪个区间挪到了哪个区间」，不出现任何方向性动词。
     标的名可能为空（老持仓无名称）：退回 symbol，绝不拼出「（）：」这种残句。
 
-    `facts` 是 `_nav_facts()` 的产物（「净值 + 最长均线」），由调用方从
-    `signal['metrics']` 取；不传时正文走「按 D 的净值判定」的无数字形态。
-    两个状态词都用 `ACTION_DISPLAY`（页面同一套人话），不是 `ACTION_LABELS`
-    （契约词）——用户在消息里读到「离场区间」、在页面上找不到这个词，是本卡要修的。
+    `facts` 是 `_nav_facts()` / `_metric_facts()` 的产物（「净值 + 最长均线」或估值分位），
+    由调用方从 `signal['metrics']` 取；不传时正文走「按 D 的净值判定」的无数字形态。
+    `strategy_code` 决定用哪套策略文案（显示名 / 解释 / 计量口径）；不传保持趋势策略旧口径，
+    已注册策略缺文案时退回契约词而不是借用趋势文案。
     """
-    display = name or symbol
-    title = f'{strategy_name}：{display} {_display(to_action)}'
-    head = f'按 {as_of.isoformat()} 的净值{facts}' if facts else f'按 {as_of.isoformat()} 的净值判定'
-    explain = ACTION_EXPLAINS.get(to_action) or ''
+    display = subject_label(name, symbol)
+    title = f'{strategy_name}：{display} {_display(to_action, strategy_code)}'
+    basis = SIGNAL_BASIS.get(strategy_code or '', '净值')
+    head = f'按 {as_of.isoformat()} 的{basis}{facts}' if facts else f'按 {as_of.isoformat()} 的{basis}判定'
+    explain = _explain(to_action, strategy_code)
     body = (
         f'{head}，「{display}（{symbol}）」在「{strategy_name}」规则下'
-        f'由「{_display(from_action)}」变为「{_display(to_action)}」'
+        f'由「{_display(from_action, strategy_code)}」变为「{_display(to_action, strategy_code)}」'
     )
     body += f'——{explain}。' if explain else '。'
     body += _DISCLAIMER
@@ -239,7 +327,8 @@ def _candidate_for(
         from_action=from_action,
         to_action=decision.resolved_action,
         as_of=_as_date(signal.get('as_of'), run_day),
-        facts=_nav_facts(metrics if isinstance(metrics, Mapping) else None),
+        facts=_metric_facts(code, metrics if isinstance(metrics, Mapping) else None),
+        strategy_code=code or None,
     )
     return {
         'level': REMINDER_LEVEL,

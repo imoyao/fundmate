@@ -14,10 +14,12 @@ import type {
   DanglingRefGroup,
   DanglingRefList,
   DiscrepancyItem,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   GhostDuplicateGroupItem,
   OrphanLedgerGroup,
-  OrphanLedgerList
+  OrphanLedgerList,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import {
@@ -395,7 +397,7 @@ describe("分段计数与队列同源", () => {
     ).toHaveLength(0);
   });
 
-  it("默认排序把「能一键处理」排在最前", () => {
+  it("默认排序把「待确认」排在最前", () => {
     const items = sortQueue(buildReconQueue(fullSource()));
     expect(segmentOf(items[0])).toBe("ready");
   });
@@ -959,7 +961,7 @@ describe("畸形 200 响应不能把整页冻在加载态", () => {
   });
 });
 
-describe("默认只看能一键处理：已核对记录不与待办混排", () => {
+describe("默认只看待确认：已核对记录不与待办混排", () => {
   /** E账户影子记录：verified = 份额差 ≤0.001 份，本来就没东西可做 */
   function eaccountRow(
     recordId: number,
@@ -1014,7 +1016,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     return source;
   }
 
-  it("默认分段是「能一键处理」", () => {
+  it("默认分段是「待确认」", () => {
     expect(DEFAULT_QUEUE_FILTER.segment).toBe("ready");
   });
 
@@ -1037,7 +1039,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     ).toEqual(["eacc-901"]);
   });
 
-  it("「要你判断」段收纳 judge 与 incomplete，件数与列表同源", () => {
+  it("「待核对」段收纳 judge 与 incomplete，件数与列表同源", () => {
     const items = buildReconQueue(mixedSource());
     const visible = filterQueue(items, {
       ...DEFAULT_QUEUE_FILTER,
@@ -1083,5 +1085,239 @@ describe("无归属阶段：队列文案跟随单组出口", () => {
     }
     expect(item.stateReason).toContain("唯一持仓");
     expect(item.actionLabel).toBe("核对并挂回");
+  });
+
+  // 2026-12-21 评审稿 §2.2：stateReason 按「通用指引 vs 特有原因」分层。
+  // 卡片只显示 both；judge 态的「对着X核一下」是通用指引，只在抽屉出现。
+  // 这组是回退探针：把 finish 的默认 scope 改回 both 或删掉三处 drawer 标注必红。
+  describe("stateReasonScope 分层判据（卡片密度）", () => {
+    it("域 B judge 态通用指引 = drawer，done 态「已处理」= both", () => {
+      const mkDisc = (status: string): DiscrepancyItem => ({
+        id: 1,
+        domain: "B",
+        ledger_id: 20,
+        symbol: "SH688223",
+        discrepancy_type: "quantity",
+        expected_value: 100,
+        actual_value: 140,
+        diff: 40,
+        status,
+        is_permanent: false,
+        first_detected_at: null,
+        updated_at: null
+      });
+      const judge = buildReconQueue({
+        ...emptySource(),
+        discrepancies: [mkDisc("pending")]
+      }).find(i => i.id === "disc-1");
+      expect(judge?.stateReason).toContain("交割单");
+      expect(judge?.stateReasonScope).toBe("drawer");
+
+      const done = buildReconQueue({
+        ...emptySource(),
+        discrepancies: [mkDisc("resolved")]
+      }).find(i => i.id === "disc-1");
+      expect(done?.stateReason).toBe("已处理");
+      expect(done?.stateReasonScope).toBe("both");
+    });
+
+    it("悬空组特有原因 = both（卡片仍要显示「为什么不能立刻处理」）", () => {
+      const group = danglingGroup({
+        txn_count: 2,
+        net_units: 0.27,
+        flags: ["auto_attach_after_enrich"]
+      });
+      const item = danglingStageItem("rebuild", [group]);
+      expect(item.stateReason).toBe("流水完整，缺的是它对应的持仓行");
+      expect(item.stateReasonScope).toBe("both");
+    });
+  });
+});
+
+describe("份额被流水反证并入队列（2026-12-22，用户「收到下面的队列里」）", () => {
+  function shareRow(
+    over: Partial<ShareIntegrityItem> = {}
+  ): ShareIntegrityItem {
+    return {
+      position_id: 401,
+      symbol: "SZ127033",
+      name: "中装转2",
+      ledger_id: 12,
+      account_name: "测试账户",
+      quantity_now: 0,
+      quantity_if_recomputed: -60,
+      diff: -60,
+      flow_net: -60,
+      flow_state: "oversold_cleared",
+      adjustment_txns: [],
+      remedy: { action: "verify_flows", hint: "去交易记录核对流水" },
+      ...over
+    };
+  }
+
+  it("构建成队列项：verify / judge，payload.kind=share，标题带产品名", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401");
+    expect(item).toBeTruthy();
+    expect(item!.task).toBe("verify");
+    expect(item!.state).toBe("judge");
+    expect(item!.payload.kind).toBe("share");
+    expect(item!.title).toContain("中装转2");
+  });
+
+  it("oversold_cleared 说「已清仓、流水仍欠份额」，动作为「去核对流水」", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401")!;
+    expect(item.summary).toContain("已清仓");
+    expect(item.actionLabel).toBe("去核对流水");
+  });
+
+  it("含对账补录 → facts 带计数，动作改「去核对补录流水」", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [
+        shareRow({
+          adjustment_txns: [
+            {
+              id: 1,
+              txn_type: "buy",
+              quantity: 1,
+              price: 1,
+              trade_date: "2026-01-01",
+              source: "reconciliation_adjustment"
+            }
+          ]
+        })
+      ]
+    }).find(i => i.id === "share-401")!;
+    expect(item.facts.join(" ")).toContain("笔对账补录");
+    expect(item.actionLabel).toBe("去核对补录流水");
+  });
+
+  it("三个数字诊断都在 facts（账上 / 按流水 / 差），不铺流水行", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401")!;
+    const facts = item.facts.join(" ");
+    expect(facts).toContain("账上");
+    expect(facts).toContain("按流水");
+    expect(facts).toContain("差");
+    // 列表要密度：卡片 facts 里不出现流水明细（完整流水只在抽屉）
+    expect(item.payload.kind).toBe("share");
+  });
+});
+
+describe("同产品多持仓卡片带账户/账本标识（2026-12-22 #3958）", () => {
+  function dividendRow(
+    over: Partial<DividendEvidenceItem> = {}
+  ): DividendEvidenceItem {
+    return {
+      position_id: 401,
+      symbol: "017194",
+      name: "银华瑞和混合C",
+      asset_type: "fund",
+      ledger_id: 12,
+      account_name: "天天基金",
+      quantity_now: 100,
+      dividend_count: 1,
+      first_dividend_date: "2026-01-02",
+      first_buy_date: "2026-01-10",
+      reason: "dividend_before_buy",
+      recomputable: true,
+      remedy: { action: "recompute", hint: "重新计算" },
+      ...over
+    };
+  }
+
+  function shareRow(
+    over: Partial<ShareIntegrityItem> = {}
+  ): ShareIntegrityItem {
+    return {
+      position_id: 401,
+      symbol: "017194",
+      name: "银华瑞和混合C",
+      ledger_id: 12,
+      account_name: "天天基金",
+      quantity_now: 0,
+      quantity_if_recomputed: -10,
+      diff: -10,
+      flow_net: -10,
+      flow_state: "oversold_cleared",
+      adjustment_txns: [],
+      remedy: { action: "verify_flows", hint: "去交易记录核对流水" },
+      ...over
+    };
+  }
+
+  it("同产品两个不同持仓 → 分红卡带账户且可被账本名搜索命中", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [
+        dividendRow(),
+        dividendRow({
+          position_id: 402,
+          ledger_id: 15,
+          account_name: "支付宝"
+        })
+      ]
+    });
+    expect(items).toHaveLength(2);
+    const first = items.find(i => i.id === "dividend-401")!;
+    const second = items.find(i => i.id === "dividend-402")!;
+    expect(first.facts[0]).toBe("账户 天天基金");
+    expect(second.facts[0]).toBe("账户 支付宝");
+    const byKeyword = (keyword: string) =>
+      filterQueue(items, {
+        ...DEFAULT_QUEUE_FILTER,
+        segment: "judge",
+        keyword
+      }).map(i => i.id);
+    expect(byKeyword("天天基金")).toEqual(["dividend-401"]);
+    expect(byKeyword("支付宝")).toEqual(["dividend-402"]);
+  });
+
+  it("单持仓卡不追加账户 fact，避免重复冗长", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [dividendRow()]
+    }).find(i => i.id === "dividend-401")!;
+    expect(item.facts.join(" ")).not.toContain("账户 天天基金");
+  });
+
+  it("同一持仓拆成分红卡与份额卡不算多持仓，不追加账户", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [dividendRow()],
+      shareIntegrity: [shareRow()]
+    });
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.facts.join(" ")).not.toContain("账户 天天基金");
+    }
+  });
+
+  it("份额卡同产品多持仓同样带账户；账本名缺失降级为账本编号", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [
+        shareRow(),
+        shareRow({
+          position_id: 402,
+          ledger_id: 15,
+          account_name: null
+        })
+      ]
+    });
+    expect(items.find(i => i.id === "share-401")!.facts[0]).toBe(
+      "账户 天天基金"
+    );
+    const fallback = items.find(i => i.id === "share-402")!;
+    expect(fallback.facts[0]).toBe("账本编号 15");
+    expect(fallback.searchText).toContain("账本编号 15");
   });
 });

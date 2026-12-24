@@ -4,6 +4,7 @@
    （与 WatchlistFilterBar 同模式） */
 import { computed } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import WatchlistHeadActions from "./WatchlistHeadActions.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
 import type { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import type { useWatchlistToolbar } from "@/composables/useWatchlistToolbar";
@@ -27,6 +28,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 实时估值开关点击 → 页面转发 realtime.toggle()（realtime 不注入本组件） */
   (e: "toggle-realtime"): void;
+  /** 自选体检入口 → 页面 router.push（保持本组件纯展示 + 事件转发） */
+  (e: "open-checkup"): void;
+  /** 提醒中心入口（源 CNB #1684）→ 页面 router.push */
+  (e: "open-alert-center"): void;
+  /** 记一笔：转发到页面 → emitter → layout 打开记账抽屉（#3869） */
+  (e: "open-quick-entry"): void;
+  /** 自选同步写入成功 → 页面刷新列表 */
+  (e: "sync-applied"): void;
 }>();
 
 // 状态注入模式：toolbar 内部 ref 经 computed get/set 桥接双向绑定（v-model）
@@ -109,61 +118,16 @@ const batchMoveGroupId = computed({
         />
       </div>
       <div class="head-primary__actions">
-        <!-- 快捷工具图标组（原 WatchlistFilterBar #actions，2026-09-05 上移本行）：
-             刷新 / 导出 / AI 导入 / 实时估值开关。实时开启态品牌色高亮见 .icon-tool-btn.is-active -->
-        <div v-if="!toolbar.batchMode.value" class="header-actions">
-          <el-tooltip content="刷新" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="刷新"
-              @click="data.fetchData()"
-            >
-              <IconifyIconOffline icon="ep:refresh" />
-            </el-button>
-          </el-tooltip>
-
-          <el-tooltip content="导出" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="导出"
-              @click="data.exportData"
-            >
-              <IconifyIconOffline icon="ep:download" />
-            </el-button>
-          </el-tooltip>
-
-          <el-tooltip content="AI 导入" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="AI 导入"
-              @click="toolbar.openOcrDialog"
-            >
-              <IconifyIconOffline icon="ep:magic-stick" />
-            </el-button>
-          </el-tooltip>
-
-          <!-- 实时估值开关：开启 = 品牌色高亮（tooltip「关闭实时估值」），关闭 = 中性弱化 -->
-          <el-tooltip :content="toggleBtnText" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              :aria-label="toggleBtnText"
-              :class="{ 'is-active': toggleBtnText.includes('关闭') }"
-              @click="emit('toggle-realtime')"
-            >
-              <IconifyIconOffline icon="ep:lightning" />
-            </el-button>
-          </el-tooltip>
-        </div>
-        <!-- 图标组与核心操作之间的细分隔线（design.md 卡片内分割线） -->
-        <div class="head-divider" aria-hidden="true" />
-        <el-button plain @click="toolbar.openSettingsDrawer">
-          <IconifyIconOffline icon="ep:setting" class="mr-1" />
-          管理
-        </el-button>
+        <WatchlistHeadActions
+          :toolbar="toolbar"
+          :data="data"
+          :toggle-btn-text="toggleBtnText"
+          @toggle-realtime="emit('toggle-realtime')"
+          @open-checkup="emit('open-checkup')"
+          @open-alert-center="emit('open-alert-center')"
+          @open-quick-entry="emit('open-quick-entry')"
+          @sync-applied="emit('sync-applied')"
+        />
         <el-button type="primary" @click="toolbar.openAddDialog">
           <IconifyIconOffline icon="ep:plus" class="mr-1" />
           添加自选
@@ -174,14 +138,10 @@ const batchMoveGroupId = computed({
 </template>
 
 <style scoped>
-/* ======================================
-   双行分区头部（#1281 第四轮修订，2026-09-05）
-   —— 第一行 .head-primary：搜索框 + 快捷工具图标（刷新/导出/AI导入/实时估值，
-      2026-09-05 从第二行上移）+ 核心操作（管理 / 添加自选，主 CTA 最右）；
-      第二行由 WatchlistFilterBar 承载「分组 Tab（最左）+ 标签筛选/视图/新建」。
-   两行各自 justify-between / 左紧右松，主次分离；控件同一垂直基线居中，
-   尺寸走三级梯度（主 36 / 次 32 / 纯图标 28，见下方 .head-primary__actions）。
-   ====================================== */
+/* 双行分区头部（#1281）：第一行 .head-primary = 搜索 + 图标组（刷新/导出/AI导入/体检/
+   实时估值） + 核心操作（提醒中心/记一笔/管理/添加自选，主 CTA 最右）；第二行由
+   WatchlistFilterBar 承载筛选。两行各自 justify-between，控件同一基线居中，
+   尺寸三级梯度（主 36 / 次 32 / 纯图标 28，见 .head-primary__actions）。 */
 
 /* 搜索 + 核心操作区：高度由内容撑出，与下方筛选行间距 12px（--space-3）。
    （2026-09-06 呼吸感回调：原 6px 使「搜索行 / 分组筛选行 / 表头」三带几乎贴合成
@@ -234,6 +194,13 @@ const batchMoveGroupId = computed({
   height: 36px;
 }
 
+/* 次级文字按钮显式钉 32px（design.md 工具条三级梯度：主 36 / 次 32 / 纯图标 28）。
+   不写死就会跟着 EP 的默认档走（现为 32px）——那是别人的数字，不是我们的规范；
+   「提醒中心」与「管理」同档是 owner 原话，两者共用这一条。 */
+.head-primary__actions :deep(.head-secondary-btn) {
+  height: 32px;
+}
+
 /* 快捷工具图标组（原 FilterBar #actions，2026-09-05 上移 head-primary）：等距排布 */
 .header-actions {
   display: flex;
@@ -255,7 +222,7 @@ const batchMoveGroupId = computed({
   background-color: var(--border-light);
 }
 
-/* 轻量图标操作按钮（刷新/导出/AI导入/实时估值）
+/* 轻量图标操作按钮（刷新/导出/AI导入/体检/实时估值）
    尺寸规范：纯图标按钮统一 28×28（与主按钮 36、次级按钮 32 形成三级梯度）；
    默认中性弱化线框，hover 提亮；实时开关开启态填品牌实底
 

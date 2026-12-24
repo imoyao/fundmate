@@ -75,6 +75,8 @@ CLONE_FILES = (
     # TD-034 的 done 判据是 `file present=true`（`analytics/post_clear.py` 真拆出来才算债消）。
     # 克隆里缺这份会被读成「判据未满足 ⇒ 假闭环」——假红，且方向与事实相反。
     'backend/app/services/analytics/post_clear.py',
+    # TD-035~037（提醒中心 P2/P3 deferred）的 doc_ref 指向该设计文档；缺文件 R1 判红。
+    'docs/design/notifications-ia.md',
 )
 
 

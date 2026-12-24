@@ -20,22 +20,19 @@
 `_fill_position_symbol_norm` 事件钩子强制填充）是 #1662 为「同一标的的写法变体」
 建立的**唯一身份键**：`SZ004369` / `sz004369` / ` SZ004369 ` / `SH.004369` 在 SQLite
 里是四个不同字符串却同一只基金。若按字面量匹配，同一只基金会同时产生「挂不上」
-与「挂错持仓」两类错误。所以本 job 一律先算身份键再匹配，与那个唯一约束**同源**，
-不存在两处口径漂移（这正是 #1657 复审栽过的坑：脚本按字面量相等，跨形态组合被静默漏挂）。
+与「挂错持仓」两类错误。所以本 job 一律先算身份键再匹配，与那个唯一约束**同源**
+（#1657 复审栽过的坑：脚本按字面量相等，跨形态组合被静默漏挂）。
 
 ## 三条硬约束
 
-1. **补 `position_id` + 重算派生份额**：挂回后必须对受影响持仓调
-   `recompute_position_from_transactions`（份额派生的唯一入口，与 nav_backfill /
-   删流水重算同源）。只补链接不重算是本类 bug 的根因——真实库实测（017074
-   嘉实清洁能源C）：支付宝先导卖出、后导买入，两笔卖出降级为孤儿，本 job 挂回后
-   `position_id` 补上了，份额却从未扣减 ⇒ 账面 2858.29 份 / 市值 2350 元，
-   实际早已清仓，对账 quantity 差异白记三个月没人能对平。流水的
+1. **补 `position_id` + 重算派生份额**：挂回后必须对受影响持仓重算（份额派生的唯一
+   入口，与 nav_backfill / 删流水同源）。只补链接不重算是本类 bug 的根因——真实库实测
+   （017074 嘉实清洁能源C）：先导卖出、后导买入，两笔卖出降级为孤儿，本 job 挂回后
+   `position_id` 补上了，份额却从未扣减 ⇒ 账面 2858.29 份 / 市值 2350 元，实际早已清仓。
    挂回同时清 `entry_status`（orphan 标记，与 #3384 手动路径同口径）；`amount` /
    `confirm_date` / `trade_date` 仍**一律不改写**——回填是「补链接 + 让派生份额跟上」。
 2. **幂等**：只捞 `position_id IS NULL` 的行，挂过即离开候选集，重跑不重复关联
-   （验收标准第 3 条）。不依赖任何「上次跑到哪」的记账。重算同样幂等
-   （全量流水派生，非增量加减）。
+   （验收标准第 3 条）。不依赖任何「上次跑到哪」的记账。重算同样幂等。
 3. **宁可不挂，也不挂错**：同 `(family_id, ledger_id, symbol_norm)` 命中多个持仓时
    跳过并计入 `ambiguous`。`ledger_id` 可为 NULL（未归档持仓 / 探市迁移），
    这种情况下同一身份可能对应多行，静默取第一条等于随机挂错。
@@ -44,6 +41,8 @@
 
 - 净额派生出 **0 / 负份额**（超卖）⇒ 2026-11-16 起与手动路径同一闸门：**拒绝重算**、
   份额一字不动（流水缺腿不该清掉可能正确的持仓），计入 `errors` 由值班排查。
+  **唯一例外**（2026-12-14）：持仓名下确有卖出流水时，净额 ≤ 0 是「卖光了」而不是
+  「漏记买入」的猜测，按事实清仓（见 `position_sell_oversell.recompute_after_attach`）。
 - 有快照锚点的持仓走锚点口径：归属日 `<= snapshot_date` 的流水视为已被快照
   包含，不重复扣减——重算不会把快照值减穿。
 - 单个持仓重算失败（异常）只记 `errors` 不抛出：回填是维护任务，
@@ -64,7 +63,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import venue_compatible
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
-from app.services.position_recompute_entry import recompute_if_safe
+from app.services.position_sell_oversell import recompute_after_attach
 
 # ledger_id 可为 NULL，而 `NULL == NULL` 在 SQL 里为假——索引键统一用哨兵 -1，
 # 与 `transactions` 上那个 `COALESCE(ledger_id, -1)` 函数式唯一索引同一套约定。
@@ -174,7 +173,7 @@ class OrphanBackfillJob(SyncJob):
         lit_index = self._load_literal_index(identities, families)
 
         # 第三步：逐条挂回，只写 position_id
-        attached_positions: set = set()
+        attached: Dict[int, List[int]] = {}
         for txn, identity in pending:
             key = (
                 txn.family_id,
@@ -186,7 +185,7 @@ class OrphanBackfillJob(SyncJob):
                 txn.position_id = candidates[0]
                 txn.entry_status = None
                 self.stats['attached'] += 1
-                attached_positions.add(candidates[0])
+                attached.setdefault(candidates[0], []).append(txn.id)
                 continue
             if len(candidates) > 1:
                 # 同一身份命中多个持仓：无法判断该挂哪一个，跳过而不是随机取第一条
@@ -195,31 +194,32 @@ class OrphanBackfillJob(SyncJob):
             # 身份路径未命中 → 字面量回退（见 _try_attach_by_literal）
             pos_id = self._try_attach_by_literal(txn, lit_index)
             if pos_id is not None:
-                attached_positions.add(pos_id)
+                attached.setdefault(pos_id, []).append(txn.id)
 
         # 第四步：份额重算。挂回只补链接，不重算的话被挂回的卖出永远不扣份额——「先导卖出、后建持仓」
         # 的导入会留下账面有份额、实际已清仓的幽灵持仓（017074，口径与 nav_backfill / 删流水同源）。
-        self._recompute_attached(attached_positions)
+        self._recompute_attached(attached)
 
         self.db.commit()
 
-    def _recompute_attached(self, attached_positions: set) -> None:
+    def _recompute_attached(self, attached: Dict[int, List[int]]) -> None:
         """对挂回流水涉及的持仓逐个重算份额（第四步，见模块 docstring 硬约束 1）。
 
         单个持仓失败只记 `errors` 不抛出：回填是维护任务，一个持仓算错
         （典型：锚点与流水互相矛盾的脏数据）不该让整批挂回的事务回滚。
         """
-        if not attached_positions:
+        if not attached:
             return
         # 先把挂回落库再重算：`SessionLocal` 是 autoflush=False（database.py），
         # 循环里 `txn.position_id = ...` 只是内存赋值，recompute 内部的流水查询
         # 看不到未 flush 的挂回——「挂回的卖出」会被当成不存在，份额一点不减
         # （017074 实测形态：recomputed=1 但 quantity 原样）。
         self.db.flush()
-        for pos_id in sorted(attached_positions):
+        for pos_id in sorted(attached):
             try:
-                # 闸门在 helper 里：无人值守路径也不许把有份额的持仓静默清零
-                if recompute_if_safe(self.db, pos_id):
+                # 闸门在 helper 里：无人值守路径也不许把有份额的持仓**静默**清零；
+                # 例外只有一种——本次挂回的流水里就有卖出（那正是份额没减的原因）
+                if recompute_after_attach(self.db, pos_id, attached[pos_id]):
                     self.stats['recomputed'] += 1
             except Exception as e:
                 self.logger.exception(f'挂回后份额重算失败: position_id={pos_id}, error={e}')

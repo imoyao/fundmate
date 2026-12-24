@@ -105,6 +105,7 @@ async function stubApis(
           display_name: NAME,
           in_watchlist: true,
           has_position: opts?.withTimeline ? true : false,
+          has_history: opts?.withTimeline ? true : false,
           source: "position"
         },
         message: "ok"

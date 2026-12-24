@@ -14,11 +14,7 @@ import { getAssetsSummary } from "@/api/assets";
 import type { AssetSummaryItem } from "@/api/assets";
 import { getFinancialPlan } from "@/api/financialPlan";
 import type { FinancialPlanData } from "@/api/financialPlan";
-import {
-  getNotifications,
-  markNotificationRead,
-  type NotificationItem
-} from "@/api/notification";
+import { getNotifications, type NotificationItem } from "@/api/notification";
 import { getPortfolioXirr, type XirrData } from "@/api/performance";
 import { getRecordStats } from "@/api/users";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
@@ -44,12 +40,9 @@ export type TemperatureBands = {
   long?: TempBand;
 };
 
-/** 近期动态 feed 条目（真实数据派生，避免空壳） */
-export type HomeFeedItem = { key: string; text: string; color: string };
-
 /**
  * 首页数据单体（#980 拆分）：欢迎语 / 播报 ticker / 汇总 / XIRR / 温度 /
- * 心理账户 / 近期动态的全部状态与请求。API 拉取与 ticker 启动仍由页面
+ * 心理账户的全部状态与请求。API 拉取与 ticker 启动仍由页面
  * index.vue 在 onMounted 中按原顺序编排；ticker 计时器的清理内聚在本
  * composable（onUnmounted），避免泄漏到页面级。
  */
@@ -72,10 +65,6 @@ export function useWelcomeData() {
   // ===== 首页欢迎语（见 docs/design/welcome-greeting-spec.md v1.2） =====
   const recordDays = ref(0);
   const recordLoading = ref(true);
-  // 未读站内信（#2228）：由 GET /api/notifications/unread-count/ 驱动，
-  // 此前是恒 false 的预留钩子。取值逻辑见 fetchUnreadNotifications。
-  const hasUnread = ref(false);
-  const unreadCount = ref(0);
   /**
    * 首页横栏候选：后端 `GET /api/notifications/` 的 `banner` 字段（最高优先级的 1 条
    * 未读，同级取最新）。该字段自通知底座落地时就随列表返回，注释写明「首页横栏候选」，
@@ -165,7 +154,7 @@ export function useWelcomeData() {
   // 市场温度总览：复用探市页同一单例 composable（#1776 B10），消除与 explore
   // 对同一接口 /api/temperature/overview 的重复解析（原实现另写一遍
   // composite/bands/conclusion 的提取）。三字段改为 computed 透传单例状态，
-  // 名称与类型保持不变，下游 WelcomeXirrTemperature / homeFeed / ticker 无需改动。
+  // 名称与类型保持不变，下游 WelcomeXirrTemperature / ticker 无需改动。
   const tempOverview = useTemperatureOverview();
   const compositeTemperature = computed<CompositeTemperature | null>(
     () => tempOverview.compositeTemperature.value
@@ -279,51 +268,6 @@ export function useWelcomeData() {
     healthLoading.value = false;
   };
 
-  // ===== 近期动态 feed：真实数据派生，避免空壳（后端事件日志就绪后可替换为事件流） =====
-  const homeFeed = computed<HomeFeedItem[]>(() => {
-    const items: HomeFeedItem[] = [];
-    if (summary.value) {
-      const pnl = summary.value.total_pnl_cny;
-      items.push({
-        key: "pnl",
-        text: `累计盈亏 ${pnl >= 0 ? "+" : ""}${pnl.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} 元`,
-        color: pnl >= 0 ? "var(--color-rise)" : "var(--color-fall)"
-      });
-    }
-    if (portfolioXirr.value?.xirr != null) {
-      const x = Number(portfolioXirr.value.xirr);
-      items.push({
-        key: "xirr",
-        text: `年化收益率（XIRR）${(x * 100).toFixed(2)}%`,
-        color: x >= 0 ? "var(--color-rise)" : "var(--color-fall)"
-      });
-    }
-    if (compositeTemperature.value) {
-      const value = compositeTemperature.value.value;
-      const level = compositeTemperature.value.level || "未知";
-      items.push({
-        key: "temperature",
-        text: `市场温度 ${value != null ? value.toFixed(1) : "--"}°，${level}`,
-        color: levelColorVar[level] || "var(--text-tertiary)"
-      });
-    }
-    if (recordDays.value > 0) {
-      items.push({
-        key: "record-days",
-        text: `已连续记账 ${recordDays.value} 天`,
-        color: "var(--brand-700)"
-      });
-    }
-    if (temperatureConclusion.value) {
-      items.push({
-        key: "conclusion",
-        text: temperatureConclusion.value,
-        color: "var(--text-tertiary)"
-      });
-    }
-    return items;
-  });
-
   // ===== API 请求 =====
   const fetchRecordStats = async () => {
     recordLoading.value = true;
@@ -383,46 +327,25 @@ export function useWelcomeData() {
   };
 
   /**
-   * 未读站内信（#2228）。
+   * 未读站内信（#2228；2026-12-14 改为「首页只露 banner」）。
    *
    * 失败必须静默降级：这条提示不是首屏主体，一个超时不能把欢迎语整块带崩。
-   * 降级方式是「保持 hasUnread=false（提示条不出现）」而不是「显示 0 条」——
+   * 降级方式是「banner 保持 null（状态行不出现）」而不是「显示 0 条」——
    * 「读不到」与「没有未读」是两回事，显示后者等于把前者伪装成后者。
    *
-   * #2228 当时调的是最轻的 `unread-count/`，只能拿到数字。首页要展示「是什么事」，
-   * 故改用列表端点（`unread_only=1&limit=1`）：它一次返回 `unread_count` + `banner`，
-   * 少发一次请求，也不再加一个只为首页存在的端点。多付的只是一次 COUNT 查询。
+   * 用列表端点（`unread_only=1&limit=1`）而不是 `unread-count/`：首页要展示「是什么事」，
+   * 它一次返回 `unread_count` + `banner`，少发一次请求。多付的只是一次 COUNT 查询。
+   *
+   * 首页不再有「标记已读」：状态行点进去是消息中心，已读在那里或落地页发生
+   * （docs/design/notifications-ia.md §4）。
    */
   const fetchUnreadNotifications = async () => {
     try {
       const res = await getNotifications({ unread_only: true, limit: 1 });
-      unreadCount.value = res.data?.unread_count ?? 0;
       unreadBanner.value = res.data?.banner ?? null;
-      hasUnread.value = unreadCount.value > 0;
     } catch (e) {
-      console.debug("[welcome] 未读站内信拉取失败，提示条保持隐藏", e);
+      console.debug("[welcome] 未读站内信拉取失败，状态行保持隐藏", e);
     }
-  };
-
-  /**
-   * 把当前这条横栏消息标记已读。
-   *
-   * 先本地收敛再重新拉取：本地那段是为了点击后**立刻**有反馈（计数减一、标题消失），
-   * 但只做本地减一不够——`banner` 必须换成「下一条最高优先级」，否则标题与计数对不上。
-   * 重新拉取失败时保持本地状态，下次进页面自然恢复，不额外弹窗打断。
-   */
-  const markUnreadRead = async () => {
-    const target = unreadBanner.value;
-    if (!target) return;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-    hasUnread.value = unreadCount.value > 0;
-    unreadBanner.value = null;
-    try {
-      await markNotificationRead(target.id);
-    } catch (e) {
-      console.debug("[welcome] 标记已读失败，重新拉取以恢复真实状态", e);
-    }
-    await fetchUnreadNotifications();
   };
 
   // 综合市场温度（首页概览级，复用单例，仅触发拉取并刷新播报）
@@ -444,10 +367,7 @@ export function useWelcomeData() {
     welcomeState,
     greetingText,
     userTitle,
-    hasUnread,
-    unreadCount,
     unreadBanner,
-    markUnreadRead,
     // 播报 ticker
     tickerIndex,
     currentHomeMessage,
@@ -469,7 +389,6 @@ export function useWelcomeData() {
     financialHealthView,
     healthLoading,
     healthError,
-    homeFeed,
     // 请求入口（页面 onMounted 编排，保持拆分前的调用顺序）
     fetchSummary,
     fetchXirr,

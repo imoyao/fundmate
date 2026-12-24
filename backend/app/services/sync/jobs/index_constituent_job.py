@@ -6,6 +6,7 @@
 - 其他（上证/深证等）：index_stock_cons（sina）回退
 
 成分会随指数调样变化，按指数整体覆盖式更新（先删后插）。
+#3600：adapter 的 ``[]`` = 不覆盖、异常 = 真失败；逐目标捕获记 errors，合法空记 skipped。
 """
 
 from typing import List
@@ -23,6 +24,11 @@ INDEX_TARGETS = [
     '000905',  # 中证500
     '000016',  # 上证50
     '000852',  # 中证1000
+    # 中证2000（2026-12-23 补）：没有它，市值档只能分到「中证1000 以内 / 以外」，
+    # 「小盘」与「微盘」会被并成一档，而这两档的容量上限差一个量级
+    # （微盘 30 亿即过载，小盘可容百亿级）——容量基准必须挂在分得开的档上。
+    # 判档口径见 `services/manager/manager_cap_tier.py`。
+    '932000',  # 中证2000
     '399001',  # 深证成指
     '399006',  # 创业板指
     '000001',  # 上证指数
@@ -44,9 +50,21 @@ class IndexConstituentSyncJob(SyncJob):
         codes = targets if targets else INDEX_TARGETS
         out = []
         for code in codes:
-            rows = self.adapter.fetch_index_constituents_csindex(code)
+            try:
+                rows = self.adapter.fetch_index_constituents_csindex(code)
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#3600）
+                self.stats.setdefault('errors', []).append({'target': code, 'stage': 'csindex', 'reason': str(e)})
+                continue
             if not rows:
-                rows = self.adapter.fetch_index_constituents_sina(code)
+                try:
+                    rows = self.adapter.fetch_index_constituents_sina(code)
+                except Exception as e:  # noqa: BLE001 - 同上
+                    self.stats.setdefault('errors', []).append({'target': code, 'stage': 'sina', 'reason': str(e)})
+                    continue
+            if not rows:
+                self.stats.setdefault('skipped_targets', []).append(code)
+                logger.info(f'指数 {code} 两源均无成分（合法空），跳过')
+                continue
             index_name = rows[0].get('index_name') if rows else None
             for r in rows:
                 symbol = r.get('symbol')

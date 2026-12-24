@@ -59,6 +59,9 @@ title: 核心 API 端点清单（api）
 |**POST**|**/api/ledgers/{id}/migrations/**|**批量迁移持仓到同类型目标账户**|
 |**GET**|**/api/temperature/overview**|**获取温度概览（含综合温度、单值指标、复合指标、多维列表数据如乖离率）** ✅ 已实现|
 |POST|/api/agent/chat/|账本精灵对话。请求体：`message`（本轮输入）、`session_id`（可选，首轮不传由服务端开新会话）、`goal`（可选，仅新建会话时生效）、`turn_id`（可选，本轮请求 id，取消端点按轮定向取消）、`thinking`（可选，**深度思考档位**：`auto` 缺省=服务端默认 / `fast` 显式关思考、首字更快 / `deep` 显式开思考；非法值 422）。响应四态：`clarify`（信息不足需追问）/ `result`（含 `blocks` 结构化块）/ `error` / `cancelled`（该轮从未发生）。|
+|POST|/api/agent/feedback/|消息赞踩反馈（#3758 P1）。请求体：`session_id`（必有，须归属当前用户）、`message_id`（服务端消息 id，2026-12-19 起；此前是前端本地 id，读回对不上）、`rating`（`like` / `dislike`，非法值 422）。幂等 upsert：同一用户对同一消息只一行，重复提交 / 换赞踩改这一行；他人会话 404（不泄露存在性）。|
+|GET|/api/agent/feedback/?session_id=...|读回本人在某会话里已表态的赞踩（2026-12-19 用户「加上」）：一次返回 `{session_id, ratings: {message_id: rating}}`，供刷新 / 回放历史会话时回填按钮态。`session_id` 必有（缺 / 空 422）；归属校验与写入同口径（他人 / 不存在 404）。`message_id` 是**服务端**消息 id（`agent_session.messages[].id` / turn 信封的 `message_id`）。|
+|DELETE|/api/agent/feedback/?message_id=...|撤销本人对某条消息的赞踩（用户 2026-12-19：误点一次也要能撤销）。`message_id` 必有（缺 / 空 422）。幂等：本来就未表态返回 `{message_id, withdrawn: false}`，不报 404；删除后该消息回到「未表态」，可再次 POST 重新表态。归属由 `user_id` 过滤收口（他人的行匹配不上，删不了）。|
 |GET|/api/agent/memories/|本人长期记忆列表（D149）：`[{id, key, label, value, source, hit_count, last_used_at, created_at}]`；列表键的 `value` 为数组，单用户上限 20 条。|
 |DELETE|/api/agent/memories/{id}/|删除单条长期记忆；不属于本人一律 404（不泄露存在性）。|
 |DELETE|/api/agent/memories/|清空本人全部长期记忆，返回 `{deleted}`；空表返回 0（幂等）。**无写端点**——记忆只能从对话产生（D149）。|
@@ -67,21 +70,47 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **293** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **382** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
 | 方法 | 路径 | 处理函数 |
 |---|---|---|
+| GET | `/api/agent/capabilities/` | `agent_capabilities` |
 | POST | `/api/agent/chat/` | `agent_chat` |
 | POST | `/api/agent/chat/cancel/` | `agent_chat_cancel` |
 | POST | `/api/agent/chat/stream/` | `agent_chat_stream` |
+| DELETE | `/api/agent/feedback/` | `agent_feedback_withdraw` |
+| GET | `/api/agent/feedback/` | `agent_feedback_list` |
+| POST | `/api/agent/feedback/` | `agent_feedback_submit` |
+| GET | `/api/agent/llm-configs/` | `llm_config_list` |
+| POST | `/api/agent/llm-configs/` | `llm_config_create` |
+| DELETE | `/api/agent/llm-configs/<int:config_id>/` | `llm_config_delete` |
+| PUT | `/api/agent/llm-configs/<int:config_id>/` | `llm_config_update` |
+| POST | `/api/agent/llm-configs/probe/` | `llm_config_probe` |
+| POST | `/api/agent/llm-configs/test/` | `llm_config_test` |
 | DELETE | `/api/agent/memories/` | `agent_memories_clear` |
 | GET | `/api/agent/memories/` | `agent_memories` |
 | DELETE | `/api/agent/memories/<int:memory_id>/` | `agent_memory_delete` |
+| PUT | `/api/agent/model-selection/` | `agent_model_selection_set` |
+| GET | `/api/agent/models/` | `agent_models_catalog` |
 | GET | `/api/agent/sessions/` | `agent_sessions` |
 | DELETE | `/api/agent/sessions/<session_id>/` | `agent_session_delete` |
 | GET | `/api/agent/sessions/<session_id>/` | `agent_session_detail` |
+| GET | `/api/alerts/` | `list_family_alerts` |
+| POST | `/api/alerts/` | `create_family_alert` |
+| DELETE | `/api/alerts/<int:alert_id>/` | `remove_family_alert` |
+| PATCH | `/api/alerts/<int:alert_id>/` | `patch_family_alert` |
+| POST | `/api/alerts/batch/` | `apply_family_alert_batch` |
+| GET | `/api/alerts/events/` | `get_alert_events` |
+| PUT | `/api/alerts/events/` | `update_alert_events` |
+| GET | `/api/alerts/events/target/` | `get_alert_event_target` |
+| POST | `/api/alerts/events/target/` | `save_alert_event_target` |
+| GET | `/api/alerts/overview/` | `family_alerts_overview` |
+| POST | `/api/alerts/preset-apply/` | `apply_preset` |
+| GET | `/api/alerts/target/` | `family_alert_target` |
+| GET | `/api/asset-metadata/` | `list_asset_metadata` |
+| PUT | `/api/asset-metadata/` | `upsert_asset_metadata` |
 | GET | `/api/assets/` | `list_assets` |
 | POST | `/api/assets/` | `create_asset` |
 | DELETE | `/api/assets/<int:id>/` | `delete_asset` |
@@ -111,6 +140,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/funds/<string:fund_code>/fee-rates/` | `get_fund_fee_rates` |
 | POST | `/api/funds/<string:fund_code>/fee-sync/` | `sync_fund_fees` |
 | GET | `/api/funds/<string:fund_code>/nav/` | `get_fund_nav` |
+| GET | `/api/funds/<string:fund_code>/nav/resolve/` | `resolve_fund_nav` |
 | GET | `/api/funds/<string:fund_code>/similar/` | `get_similar_funds_view` |
 | GET | `/api/funds/<string:fund_code>/style/history/` | `get_fund_style_history_view` |
 | GET | `/api/funds/<string:fund_code>/style/latest/` | `get_fund_style_latest` |
@@ -120,18 +150,26 @@ title: 核心 API 端点清单（api）
 | GET | `/api/funds/advisors/<string:code>/holdings/` | `get_advisor_holdings` |
 | GET | `/api/funds/advisors/<string:code>/industries/` | `get_advisor_industries` |
 | GET | `/api/funds/advisors/<string:code>/style-compare/` | `get_advisor_style_compare` |
+| GET | `/api/funds/compare/` | `get_fund_compare` |
 | GET | `/api/funds/managers/search/` | `search_managers` |
 | POST | `/api/funds/nav/` | `get_fund_nav_by_date` |
+| POST | `/api/funds/nav/resolve/` | `resolve_fund_nav_batch` |
 | GET | `/api/funds/overlap/` | `get_holding_overlap` |
 | GET | `/api/funds/overlap/correlation/` | `get_holding_correlation` |
+| GET | `/api/funds/portfolio-cost/` | `get_portfolio_cost` |
+| GET | `/api/funds/portfolio-risk/` | `get_portfolio_risk` |
 | POST | `/api/funds/redeem-fee/estimate/` | `estimate_redeem_fee` |
 | GET | `/api/funds/search/` | `search_funds` |
+| GET | `/api/funds/source-concentration/` | `get_portfolio_source_concentration` |
 | GET | `/api/funds/style/portfolio/` | `get_portfolio_style` |
 | GET | `/api/health` | `health_check` |
+| POST | `/api/importers/aliases/` | `remember_aliases` |
 | POST | `/api/importers/confirm/` | `confirm_import` |
+| POST | `/api/importers/guess-codes/` | `guess_codes` |
 | POST | `/api/importers/holdings/confirm/` | `confirm_holding_import` |
 | POST | `/api/importers/holdings/parse/` | `parse_holding_file` |
 | POST | `/api/importers/parse/` | `parse_file` |
+| POST | `/api/importers/refresh-duplicates/` | `refresh_duplicates` |
 | POST | `/api/importers/sell-gap/` | `check_sell_gap` |
 | GET | `/api/importers/template/<template_type>/` | `download_import_template` |
 | GET | `/api/insight/tips/` | `get_tips` |
@@ -161,29 +199,48 @@ title: 核心 API 端点清单（api）
 | GET | `/api/ledgers/sales-institutions/` | `list_sales_institutions` |
 | GET | `/api/ledgers/securities-aggregation/` | `get_securities_aggregation` |
 | GET | `/api/market/asset/<asset_key>/history/` | `get_market_asset_history` |
+| GET | `/api/market/blackhorse-candidates/` | `get_blackhorse_candidates` |
+| GET | `/api/market/fund-pool/` | `get_fund_pool` |
 | GET | `/api/market/industry-emotion/` | `get_industry_emotion` |
 | GET | `/api/market/industry-pbroe/` | `get_industry_pbroe` |
 | GET | `/api/market/overview/` | `get_market_overview` |
+| GET | `/api/market/qiangungun-industry/` | `get_qiangungun_industry` |
+| GET | `/api/market/qiangungun-signal/` | `get_qiangungun_signal` |
+| GET | `/api/market/qiangungun-stockbond/` | `get_qiangungun_stockbond` |
 | GET | `/api/mcp/connections/` | `list_mcp_connections` |
 | DELETE | `/api/mcp/connections/<provider>/` | `disconnect` |
 | POST | `/api/mcp/connections/<provider>/accounts/` | `list_sync_accounts` |
+| POST | `/api/mcp/connections/<provider>/cli-login/` | `start_cli_login` |
+| GET | `/api/mcp/connections/<provider>/cli-login/<session_id>/` | `poll_cli_login` |
 | POST | `/api/mcp/connections/<provider>/flows/commit/` | `commit_provider_flows` |
+| POST | `/api/mcp/connections/<provider>/flows/detail/refresh/` | `refresh_provider_flow_detail` |
 | POST | `/api/mcp/connections/<provider>/flows/preview/` | `preview_provider_flows` |
+| POST | `/api/mcp/connections/<provider>/flows/preview/tasks/` | `preview_provider_flows_async` |
+| GET | `/api/mcp/connections/<provider>/flows/preview/tasks/<int:task_id>/` | `flow_preview_task_status` |
 | GET | `/api/mcp/connections/<provider>/links/` | `list_provider_links` |
+| POST | `/api/mcp/connections/<provider>/links/` | `bind_provider_account` |
 | DELETE | `/api/mcp/connections/<provider>/links/<group>/<upstream_account_id>/` | `unbind_provider_account` |
 | POST | `/api/mcp/connections/<provider>/sync/` | `sync_provider_data` |
 | GET | `/api/mcp/connections/<provider>/sync/<int:task_id>/` | `sync_task_status` |
 | GET | `/api/mcp/connections/<provider>/tools/` | `list_provider_tools` |
 | POST | `/api/mcp/connections/<provider>/verify/` | `verify_connection` |
 | POST | `/api/mcp/connections/static/` | `connect_static_token` |
+| POST | `/api/mcp/connectors/cli-callback/` | `cli_login_callback` |
+| GET | `/api/mcp/ledgers/<int:ledger_id>/flow-options/` | `ledger_flow_options` |
 | GET | `/api/mcp/ledgers/<int:ledger_id>/sync/` | `ledger_sync` |
 | POST | `/api/mcp/oauth/begin/` | `begin_oauth` |
 | GET | `/api/mcp/oauth/callback/` | `oauth_callback` |
 | GET | `/api/mcp/providers/` | `list_providers` |
 | GET | `/api/notifications/` | `list_notifications` |
+| DELETE | `/api/notifications/<int:notification_id>/` | `delete_notification` |
 | PATCH | `/api/notifications/<int:notification_id>/read/` | `mark_notification_read` |
+| POST | `/api/notifications/<int:notification_id>/stop-rule/` | `stop_notification_rule` |
+| POST | `/api/notifications/clear-archive/` | `clear_archive` |
 | POST | `/api/notifications/read-all/` | `mark_all_read` |
 | GET | `/api/notifications/unread-count/` | `get_unread_count` |
+| GET | `/api/nt-signal/overview/` | `get_overview` |
+| GET | `/api/nt-signal/subscription/` | `get_subscription` |
+| PUT | `/api/nt-signal/subscription/` | `put_subscription` |
 | POST | `/api/ocr/parse/` | `ocr_parse_text` |
 | POST | `/api/ocr/recognize/` | `ocr_recognize` |
 | GET | `/api/performance/money-fund-income/` | `get_money_fund_income` |
@@ -211,18 +268,32 @@ title: 核心 API 端点清单（api）
 | GET | `/api/positions/transfer-todos/` | `list_transfer_todos` |
 | POST | `/api/positions/validate/` | `validate_trade_order` |
 | GET | `/api/products/advisor-profile/` | `advisor_profile` |
+| GET | `/api/products/bond-profile/` | `bond_profile` |
+| GET | `/api/products/etf-tracking/` | `etf_tracking` |
+| GET | `/api/products/fund-checkup/` | `fund_checkup` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
 | GET | `/api/products/fund-performance/` | `fund_performance` |
 | GET | `/api/products/fund-profile/` | `fund_profile` |
 | GET | `/api/products/fund-risk-ranking/` | `fund_risk_ranking` |
 | GET | `/api/products/fund-risk-types/` | `fund_risk_types` |
+| GET | `/api/products/index-catalog/` | `index_catalog_list` |
 | GET | `/api/products/index-etf-compare/` | `index_etf_compare` |
 | GET | `/api/products/index-profile/` | `index_profile` |
+| GET | `/api/products/index-quotes/` | `index_quotes` |
 | GET | `/api/products/index-returns/` | `index_returns` |
+| GET | `/api/products/index-signals/` | `index_signals` |
 | GET | `/api/products/index-weights/` | `index_weights` |
+| GET | `/api/products/industry-profile/` | `industry_profile` |
+| DELETE | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_clear` |
+| POST | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_set` |
+| GET | `/api/products/manager-compare/` | `manager_compare` |
+| GET | `/api/products/manager-deep-analysis/` | `manager_deep_analysis` |
 | GET | `/api/products/manager-holdings/` | `manager_holdings` |
 | GET | `/api/products/manager-profile/` | `manager_profile` |
+| GET | `/api/products/manager-score/` | `manager_score` |
+| GET | `/api/products/manager-tenures/` | `manager_tenures` |
 | GET | `/api/products/pro-allocation/` | `pro_allocation` |
+| GET | `/api/products/pro-diagnosis/` | `pro_fund_diagnosis` |
 | GET | `/api/products/pro-insight/` | `pro_insight` |
 | GET | `/api/products/pro-risk/` | `pro_risk` |
 | GET | `/api/products/pro/` | `pro_status` |
@@ -232,6 +303,11 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/trade-timeline/` | `product_trade_timeline` |
 | GET | `/api/products/trend/` | `product_trend` |
 | POST | `/api/reconciliation/adjustments/` | `apply_adjustment` |
+| GET | `/api/reconciliation/bond-conversions/` | `list_bond_conversions` |
+| POST | `/api/reconciliation/bond-conversions/<int:bond_id>/<int:stock_id>/ignore/` | `ignore_bond_conversion` |
+| POST | `/api/reconciliation/bond-conversions/apply/` | `apply_bond_conversion` |
+| GET | `/api/reconciliation/bond-conversions/ignored/` | `list_bond_conversion_ignored` |
+| DELETE | `/api/reconciliation/bond-conversions/ignored/<int:ignore_id>/` | `revoke_bond_conversion_ignore` |
 | GET | `/api/reconciliation/dangling-refs/` | `list_dangling_refs` |
 | GET | `/api/reconciliation/dangling-refs/delete-preview/` | `preview_dangling_delete` |
 | POST | `/api/reconciliation/dangling-refs/delete-undo/` | `undo_dangling_delete` |
@@ -255,11 +331,20 @@ title: 核心 API 端点清单（api）
 | GET | `/api/reconciliation/dangling-refs/unowned/` | `list_unowned_flows` |
 | GET | `/api/reconciliation/dangling-refs/unowned/preview/` | `preview_unowned_reattach` |
 | POST | `/api/reconciliation/dangling-refs/unowned/reattach/` | `reattach_unowned_flows` |
+| GET | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-preview/` | `preview_settle_cleared_batch` |
+| POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-undo/` | `undo_settle_cleared_unowned_batch` |
+| POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch/` | `settle_cleared_unowned_batch` |
 | POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared/` | `settle_cleared_unowned` |
+| GET | `/api/reconciliation/dangling-refs/unowned/settle-cleared/history/` | `list_settle_cleared_history` |
 | GET | `/api/reconciliation/dangling-refs/unowned/settle-cleared/preview/` | `preview_settle_cleared` |
 | POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared/undo/` | `undo_settle_cleared_unowned` |
 | GET | `/api/reconciliation/discrepancies/` | `list_discrepancies` |
+| DELETE | `/api/reconciliation/discrepancies/<int:discrepancy_id>/ignore/` | `undo_discrepancy_ignore` |
 | POST | `/api/reconciliation/discrepancies/<int:discrepancy_id>/ignore/` | `ignore_discrepancy` |
+| GET | `/api/reconciliation/dividend-buy-evidence/` | `list_dividend_buy_evidence` |
+| GET | `/api/reconciliation/dividend-buy-evidence/preview/` | `preview_dividend_recompute` |
+| POST | `/api/reconciliation/dividend-buy-evidence/recompute-undo/` | `undo_dividend_recompute_evidence` |
+| POST | `/api/reconciliation/dividend-buy-evidence/recompute/` | `recompute_dividend_evidence` |
 | GET | `/api/reconciliation/dividend-tax/` | `list_dividend_tax_pending` |
 | POST | `/api/reconciliation/dividend-tax/ack/` | `dividend_tax_ack` |
 | POST | `/api/reconciliation/dividend-tax/ack/revoke/` | `dividend_tax_ack` |
@@ -288,6 +373,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/search/assets/` | `search_assets` |
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
 | GET | `/api/securities/search/` | `search_securities` |
+| GET | `/api/stocks/financials/` | `get_stock_financials_view` |
 | GET | `/api/stocks/valuation/` | `get_stock_valuation` |
 | DELETE | `/api/strategy/allocation/` | `delete_allocation` |
 | GET | `/api/strategy/allocation/` | `get_allocation` |
@@ -320,6 +406,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/temperature/overview` | `get_temperature_overview` |
 | GET | `/api/thermometers/` | `list_thermometers` |
 | GET | `/api/thermometers/<key>/` | `get_thermometer` |
+| GET | `/api/thermometers/portfolio-crowding/` | `get_portfolio_crowding` |
 | GET | `/api/transactions/` | `list_transactions` |
 | DELETE | `/api/transactions/<int:transaction_id>/` | `delete_transaction` |
 | GET | `/api/transactions/<int:transaction_id>/` | `get_transaction` |
@@ -338,6 +425,8 @@ title: 核心 API 端点清单（api）
 | GET | `/api/watchlist/alerts/` | `list_alerts` |
 | DELETE | `/api/watchlist/alerts/<int:alert_id>/` | `remove_alert` |
 | PATCH | `/api/watchlist/alerts/<int:alert_id>/` | `patch_alert` |
+| GET | `/api/watchlist/alerts/history/` | `alerts_history` |
+| GET | `/api/watchlist/alerts/overview/` | `alerts_overview` |
 | GET | `/api/watchlist/alerts/settings/` | `get_alert_settings` |
 | PUT | `/api/watchlist/alerts/settings/` | `put_alert_settings` |
 | GET | `/api/watchlist/favorites/` | `list_favorites` |
@@ -347,6 +436,9 @@ title: 核心 API 端点清单（api）
 | PATCH | `/api/watchlist/groups/<int:group_id>/` | `update_group` |
 | GET | `/api/watchlist/holding-gaps/` | `holding_gaps` |
 | GET | `/api/watchlist/home-summary/` | `home_summary` |
+| POST | `/api/watchlist/import/<provider>/apply/` | `apply_import` |
+| POST | `/api/watchlist/import/<provider>/detach/` | `detach_import` |
+| POST | `/api/watchlist/import/<provider>/preview/` | `preview_import` |
 | GET | `/api/watchlist/items/` | `list_items` |
 | POST | `/api/watchlist/items/` | `create_item` |
 | DELETE | `/api/watchlist/items/<int:item_id>/` | `delete_item` |

@@ -115,6 +115,11 @@ export interface TradePoint {
   /** 该笔**之前**的持仓均价（元/份）；首笔前无持仓为 null——
       「低于当时成本线」空心编码的参照，无参照时不判 */
   cost_before_avg_yuan: number | null;
+  /** 同一参照的**累计净值口径**（元/份，#3625）：与走势图主曲线同空间，
+      空心判定与它在图上相对成本线的位置必须同口径（否则图上在线上、编码说在线下） */
+  cost_before_acc_yuan: number | null;
+  /** 成交价的**累计净值口径**（元/份，#3625）：tooltip 双显用，不隐藏真实成交价 */
+  price_acc_yuan: number;
   /** 该笔之后的成本线值（元）；清仓笔为 0 */
   cost_after_yuan: number;
   /** 该笔后清仓（成本线在此中断） */
@@ -125,17 +130,26 @@ export interface TradePoint {
  * 成本线一点（#2171）：某交易日收盘后的持仓成本。
  *
  * ⚠️ **两个字段量纲不同，别混用**：
- * - `avg_cost_yuan` 单位成本（**元/份**）——**走势图成本线画的是它**（与净值同轴可比）；
+ * - `avg_cost_yuan` 单位成本（**元/份**）——真实买入口径，tooltip 双显用；
  * - `cost_yuan` 持仓**总成本**（元，千级）——金额口径，供交易明细「当时成本」列。
  *
- * 首版只给了 `cost_yuan`，走势图把它当价格画：一条 10,000 元的成本线遇上 1.x 的净值，
- * y 轴被拉到万元级，整条净值曲线被压成贴着 0 的一条直线（用户反馈的
+ * 走势图成本线画的是 **`avg_cost_acc_yuan`**（#3625）而非 `avg_cost_yuan`：
+ * 主曲线是**累计净值**（含累积分红），单位成本叠上去会让 y 轴被撑开 3.4 倍
+ * （160222 实测 0.82 vs 2.42~2.52，净值曲线只剩 5.5% 高度）。
+ * 首版还只给了 `cost_yuan`，前端把它当价格画：一条 10,000 元的成本线遇上 1.x 的
+ * 净值，y 轴被拉到万元级，整条净值曲线被压成贴着 0 的一条直线（用户反馈的
  * 「勾选买卖点后走势变成一条为 0 的直线」）。
  */
 export interface CostLinePoint {
   date: string;
   /** 当日持仓单位成本（元/份）；当日无持仓不产出该点 */
   avg_cost_yuan: number;
+  /**
+   * 同一成本的**累计净值口径**（元/份，#3625）= 单位成本 + 按份额加权的
+   * 「买入时刻累计分红」。**走势图成本线画它**：与主曲线同空间。
+   * 无分红标的与 `avg_cost_yuan` 相等；老后端缺该字段时前端回退前者。
+   */
+  avg_cost_acc_yuan?: number;
   /** 当日持仓总成本（元）——金额口径，不要画进净值图 */
   cost_yuan: number;
 }
@@ -180,6 +194,8 @@ export interface TradeTimelineSummary {
   current_cost_yuan: number;
   /** 成本均价（元/份）；空仓为 null */
   current_avg_cost_yuan: number | null;
+  /** 同一均价的累计净值口径（#3625）；空仓为 null，老后端缺省时不读 */
+  current_avg_cost_acc_yuan?: number | null;
   /** 未参与重放的流水数（拆分 / 兑付等，不静默丢弃） */
   ignored_count: number;
   ignored_types: Record<string, number>;

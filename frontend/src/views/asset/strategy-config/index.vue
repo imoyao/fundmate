@@ -1,22 +1,7 @@
 <!--
-  策略配置页（/asset/strategies）· 定规矩 → 看有没有越线。
-
-  为什么这一页存在（2026-11-30）
-      目标配比是**写库的配置动作**，策略诊断是**规则对持仓给出的判断**——两者都不属于
-      「把已经发生的事落库」的记账页（`docs/design/navigation-ia.md` §七）。
-      它们此前被折进「全面盘点」的默认收起区块里，结果是：盘点页名实不符，
-      而唯一能改目标配比的入口几乎无人发现（收起 + 懒加载 = 发现性接近零）。
-
-  与「持仓标签」的关系（2026-12-01 已下线）
-      组合/标签都叫「分组」，但成员关系不同：组合的成员是**账户**（互斥划分，可加总），
-      标签的成员是**持仓**（多对多交叉，不可加总，且不参与收益率）。标签分组页因
-      准入四问答不出前三问（唯一消费方就是自己、有效覆盖 1/258）随表一起删除；
-      此后「分组看持仓」只保留组合这一种可加总、能算收益率的加法。
-
-  作用域
-      目标配比按「家庭 / 组合」两档读写（`target_allocations.portfolio_id` 为 NULL 即家庭默认）。
-      两个诊断卡仍是家庭级引擎口径，故放在作用域切换器**下方**并注明，避免「切到组合
-      却看到全家的信号」这种静默错口径（#2595 形态）。
+  策略配置页（/asset/strategies）：管理看板——越线概览 → 目标配比 + 行为画像 7:5 工作区 → 策略诊断信号台。
+  作用域只影响目标配比；诊断卡与行为画像是家庭级引擎口径，不随作用域切换（#2595 形态）。
+  组合/标签的「分组」辨析已下线，详见 docs/design/navigation-ia.md 与 git 历史。
 -->
 <template>
   <div
@@ -28,6 +13,22 @@
       subtitle="给持仓定目标配比，再看它有没有被守住"
     >
       <template #action>
+        <div v-if="portfolioOptions.length > 0" class="strategy-scope">
+          <span class="strategy-scope__label">配置作用域</span>
+          <el-select
+            :model-value="scopeValue"
+            class="strategy-scope__select"
+            @update:model-value="onScopeChange"
+          >
+            <el-option label="家庭（默认）" :value="0" />
+            <el-option
+              v-for="p in portfolioOptions"
+              :key="p.id"
+              :label="p.name"
+              :value="p.id"
+            />
+          </el-select>
+        </div>
         <el-button :loading="loadingAll" @click="reloadAll">
           <IconifyIconOffline icon="ep:refresh" class="mr-1" /> 刷新
         </el-button>
@@ -35,63 +36,56 @@
     </PageHeaderBar>
 
     <div class="strategy-config-shell">
-      <!-- 作用域：只影响目标配比（诊断卡是家庭级引擎口径，见下方注明）。
-           默认「家庭」档；家庭档与某个组合档各自独立落库，切档不会互相覆盖。
-           没有任何组合时整条不渲染——只留一个 「家庭（默认）」 的下拉是空控件。 -->
-      <div v-if="portfolioOptions.length > 0" class="strategy-scope">
-        <span class="strategy-scope__label">配置作用域</span>
-        <el-select
-          :model-value="scopeValue"
-          class="strategy-scope__select"
-          @update:model-value="onScopeChange"
-        >
-          <el-option label="家庭（默认）" :value="0" />
-          <el-option
-            v-for="p in portfolioOptions"
-            :key="p.id"
-            :label="p.name"
-            :value="p.id"
-          />
-        </el-select>
-        <span class="strategy-scope__hint">{{ scopeHint }}</span>
+      <!-- 越线概览：只消费作用域级目标配比；加载 / 失败 / 无持仓时不渲染 -->
+      <AllocationOverview :data="allocation" :loading="allocationLoading" />
+
+      <!-- 7:5 工作区：左目标配比（随作用域），右行为画像（家庭级全量） -->
+      <div class="strategy-config__work">
+        <AllocationTargetCard
+          :data="allocation"
+          :loading="allocationLoading"
+          :error="allocationError"
+          :saving="allocationSaving"
+          :reminder-refreshing="reminderRefreshing"
+          :scope-hint="scopeHint"
+          hide-footnote
+          @save="saveTargets"
+          @refresh-reminders="refreshReminders"
+          @retry="loadAllocation"
+        />
+        <BehaviorProfileCard
+          :behavior="behavior"
+          :loading="behaviorLoading"
+          :error="behaviorError"
+        />
       </div>
 
-      <AllocationTargetCard
-        :data="allocation"
-        :loading="allocationLoading"
-        :error="allocationError"
-        :saving="allocationSaving"
-        :reminder-refreshing="reminderRefreshing"
-        @save="saveTargets"
-        @refresh-reminders="refreshReminders"
-        @retry="loadAllocation"
-      />
+      <div class="strategy-config__signals">
+        <!-- 家庭级口径必须写在卡外：卡片自己的 ⓘ 讲的是「规则怎么跑」，
+             而不是「这份数据覆盖了谁」——后者决定用户能否拿它下判断。 -->
+        <p class="strategy-config__scope-note">
+          策略诊断与行为画像是<strong>家庭级</strong>口径：都在全部持仓上跑，
+          不随上方作用域切换。要看单个组合的结构，请进该组合详情页。
+        </p>
 
-      <!-- 诊断卡的家庭级口径必须写在卡外：卡片自己的 ⓘ 讲的是「规则怎么跑」，
-           而不是「这份数据覆盖了谁」——后者决定用户能否拿它下判断。 -->
-      <p class="strategy-config__scope-note">
-        下面的策略诊断与行为画像是<strong>家庭级</strong>口径：规则在全部持仓上跑，
-        不随上方作用域切换。要看单个组合的结构，请进该组合详情页。
-      </p>
-
-      <StrategyDiagnosisCard
-        :diagnosis="diagnosis"
-        :behavior="behavior"
-        :behavior-error="behaviorError"
-        :strategies="strategies"
-        :visible-items="visibleItems"
-        :selected-codes="selectedStrategyCodes"
-        :status="statusFilter"
-        :loading="diagnosisLoading"
-        :error="diagnosisError"
-        :focus-note="focusMessage"
-        :highlight-symbol="highlightSymbol"
-        @retry="loadDiagnosis"
-        @strategy-change="onStrategyChange"
-        @status-change="onStatusChange"
-        @reset-filters="resetFilters"
-        @clear-focus="clearFocus"
-      />
+        <StrategyDiagnosisCard
+          :diagnosis="diagnosis"
+          :behavior="behavior"
+          :strategies="strategies"
+          :visible-items="visibleItems"
+          :selected-codes="selectedStrategyCodes"
+          :status="statusFilter"
+          :loading="diagnosisLoading"
+          :error="diagnosisError"
+          :focus-note="focusMessage"
+          :highlight-symbol="highlightSymbol"
+          @retry="loadDiagnosis"
+          @strategy-change="onStrategyChange"
+          @status-change="onStatusChange"
+          @reset-filters="resetFilters"
+          @clear-focus="clearFocus"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -100,15 +94,17 @@
 /**
  * 策略配置页（原「策略分析」页的落点，2026-11-30）。
  *
- * 页面只做编排：两段区块 + 作用域选择器。取数、编辑态、失败态分别由
- * `useStrategyConfig` 与两个卡片组件自己承担（页面规模门禁 #980）。
+ * 页面只做编排：看板区块 + 页头作用域选择器。取数、编辑态、失败态分别由
+ * `useStrategyConfig` 与各区块组件自己承担（页面规模门禁 #980）。
  */
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import { getPortfolios, type PortfolioItem } from "@/api/portfolio";
+import AllocationOverview from "./components/AllocationOverview.vue";
 import AllocationTargetCard from "./components/AllocationTargetCard.vue";
+import BehaviorProfileCard from "./components/BehaviorProfileCard.vue";
 import StrategyDiagnosisCard from "./components/StrategyDiagnosisCard.vue";
 import {
   focusNote,
@@ -171,6 +167,11 @@ const {
   onStatusChange,
   resetFilters
 } = useStrategyDiagnosis(focus);
+
+/** 行为画像只在首次（还没有数据）时显示加载态；策略筛选重取诊断不切回加载态 */
+const behaviorLoading = computed(
+  () => diagnosisLoading.value && !behavior.value
+);
 
 /** 提示条里的策略名：注册表里有就用中文名，没有就原样显示 code（不猜） */
 const focusStrategyLabel = computed(() =>
@@ -266,6 +267,8 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/breakpoints" as bp;
+
 .strategy-config-page {
   padding-bottom: var(--space-section);
 }
@@ -274,7 +277,7 @@ onMounted(() => {
 .strategy-config-shell {
   display: flex;
   flex-direction: column;
-  gap: var(--space-section);
+  gap: var(--space-standard);
   max-width: var(--layout-content-width);
   padding: 0 var(--space-standard);
   margin: 0 auto;
@@ -282,23 +285,40 @@ onMounted(() => {
 
 .strategy-scope {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 
   &__label {
     font-size: var(--text-label);
     color: var(--text-tertiary-ink);
+    white-space: nowrap;
   }
 
   &__select {
     width: 200px;
-  }
 
-  &__hint {
-    font-size: var(--text-label);
-    color: var(--text-tertiary-ink);
+    @include bp.below("md") {
+      width: 140px;
+    }
   }
+}
+
+/* 主工作区 7:5：目标配比占主，行为画像陪衬；窄于 lg 折成单列 */
+.strategy-config__work {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-standard);
+  align-items: start;
+
+  @include bp.below("lg") {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.strategy-config__signals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 /* 口径注记：强调「家庭级」三个字，但不抢区块标题的层级 */

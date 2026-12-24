@@ -29,14 +29,13 @@ from typing import Any, Optional, Sequence
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core import message_specs
 from app.domains.notification.models import Notification
+from app.services.notification_presenter import validate_candidates
 
 # 单页返回上限：防止前端传超大 limit 拖垮请求（AGENTS.md「请求路径禁止全表扫描」）。
 MAX_LIMIT = 200
 DEFAULT_LIMIT = 50
-
-# 分级顺序：P0 最强。banner 取当前最高优先级的 1 条未读。
-_LEVEL_ORDER = {'P0': 0, 'P1': 1, 'P2': 2}
 
 
 def build_dedup_key(source_type: str, source_key: str, day: Optional[date] = None) -> str:
@@ -49,14 +48,14 @@ def build_dedup_key(source_type: str, source_key: str, day: Optional[date] = Non
 
 
 def emit_many(db: Session, family_id: int, candidates: Sequence[dict[str, Any]]) -> int:
-    """批量幂等写入通知，返回**新建**条数（已存在的键静默跳过）。
-
-    candidates 每项需含：level / category / title / dedup_key / source_type，
-    可选 body / source_key。
+    """批量幂等写入通知，返回**新建**条数。
+    每项需含 level / category / title / dedup_key / source_type，可选 body / source_key；
+    写库前过 `validate_candidates`：没有落地页的消息不产生未读（设计文档 §3.2）。
     """
-    if not candidates:
+    sendable, _rejected = validate_candidates(candidates)
+    if not sendable:
         return 0
-    keys = [c['dedup_key'] for c in candidates]
+    keys = [c['dedup_key'] for c in sendable]
     existing = {
         key
         for (key,) in db.query(Notification.dedup_key).filter(
@@ -64,7 +63,7 @@ def emit_many(db: Session, family_id: int, candidates: Sequence[dict[str, Any]])
             Notification.dedup_key.in_(keys),
         )
     }
-    fresh = [c for c in candidates if c['dedup_key'] not in existing]
+    fresh = [c for c in sendable if c['dedup_key'] not in existing]
     if not fresh:
         return 0
     db.add_all([Notification(family_id=family_id, **item) for item in fresh])
@@ -87,36 +86,9 @@ def list_notifications(
     return query.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(safe_limit).all()
 
 
-def unread_count(db: Session, family_id: int) -> int:
-    """未读条数。"""
-    return (
-        db.query(func.count(Notification.id))
-        .filter(Notification.family_id == family_id, Notification.is_read.is_(False))
-        .scalar()
-        or 0
-    )
-
-
 def total_count(db: Session, family_id: int) -> int:
     """本家庭通知总条数（列表分页用）。"""
     return db.query(func.count(Notification.id)).filter(Notification.family_id == family_id).scalar() or 0
-
-
-def banner_notification(db: Session, family_id: int) -> Optional[Notification]:
-    """首页横栏候选：最高优先级的 1 条未读（P0 > P1 > P2，同级取最新）。
-
-    只取 1 条是刻意的——横栏一旦堆多条就成了噪音，弱提醒一律回落到消息盒。
-    """
-    rows = (
-        db.query(Notification)
-        .filter(Notification.family_id == family_id, Notification.is_read.is_(False))
-        .order_by(Notification.created_at.desc(), Notification.id.desc())
-        .limit(MAX_LIMIT)
-        .all()
-    )
-    if not rows:
-        return None
-    return min(rows, key=lambda r: (_LEVEL_ORDER.get(r.level, 9), -r.id))
 
 
 def mark_read(db: Session, family_id: int, notification_id: int) -> bool:
@@ -135,26 +107,14 @@ def mark_read(db: Session, family_id: int, notification_id: int) -> bool:
 
 
 def mark_all_read(db: Session, family_id: int) -> int:
-    """全部标记已读，返回本次被标记条数。"""
-    count = (
-        db.query(Notification)
-        .filter(Notification.family_id == family_id, Notification.is_read.is_(False))
-        .update({'is_read': True, 'read_at': datetime.now()}, synchronize_session=False)
-    )
+    """把**提醒类**全部标记已读，返回本次被标记条数。
+
+    待办（`kind='todo'`）不在其中：它的终态是「处理完」，标已读只会让缺口从界面上消失
+    而事情仍在（设计文档 §4）。排除清单来自注册表，新增待办类型自动被排除。
+    """
+    query = db.query(Notification).filter(Notification.family_id == family_id, Notification.is_read.is_(False))
+    todos = message_specs.todo_source_types()
+    if todos:
+        query = query.filter(Notification.source_type.notin_(todos))
+    count = query.update({'is_read': True, 'read_at': datetime.now()}, synchronize_session=False)
     return int(count or 0)
-
-
-def to_dict(row: Notification) -> dict[str, Any]:
-    """序列化（时间统一转 ISO 字符串，避免前端处理 naive datetime）。"""
-    return {
-        'id': row.id,
-        'level': row.level,
-        'category': row.category,
-        'title': row.title,
-        'body': row.body,
-        'source_type': row.source_type,
-        'source_key': row.source_key,
-        'is_read': bool(row.is_read),
-        'created_at': row.created_at.isoformat() if row.created_at else None,
-        'read_at': row.read_at.isoformat() if row.read_at else None,
-    }

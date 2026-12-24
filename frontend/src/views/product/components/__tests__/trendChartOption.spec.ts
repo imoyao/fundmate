@@ -90,7 +90,10 @@ const BUY_MARKER: MarkerPoint = {
   confirm: null,
   account: null,
   costRef: 1.1,
+  costRefAcc: 1.1,
+  accPriceSum: 1200,
   avgPrice: 10,
+  avgAccPrice: 12,
   below: false,
   deviation: 9.09,
   symbolSize: 14
@@ -140,7 +143,7 @@ function makeCtx(o: CtxOverrides = {}): Ctx {
     markersActive: computed(() => o.markersActive ?? false),
     clearingMarksList: computed(() => [{ date: "2026-10-03", round: 1 }]),
     costPlotSeries: computed(() => [1.1, 1.1, 1.1]),
-    costSeriesData: computed(() => [1.1, 1.1, 1.1]),
+    costUnitSeriesData: computed(() => [1.1, 1.1, 1.1]),
     sizedMarkers: computed(() => ({
       buy: [BUY_MARKER],
       sell: [SELL_MARKER]
@@ -166,6 +169,29 @@ describe("场内 K 线视图", () => {
       "成交量"
     ]);
     expect(series[0].type).toBe("candlestick");
+    // 不用 dimensions（会破坏 ECharts 默认 OHLC tooltip），改由自定义 formatter
+    // 排版：中文行名 + 精度随品类；不再把 open/close/lowest/highest 漏给用户。
+    expect(series[0].dimensions).toBeUndefined();
+    const tooltip = (
+      opt as {
+        tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+      }
+    ).tooltip;
+    const html = tooltip.formatter([
+      { axisValue: "2026-10-01", dataIndex: 0, seriesName: "K 线" },
+      { dataIndex: 0, seriesName: "MA5", value: 10.25, marker: "●" },
+      { dataIndex: 0, seriesName: "成交量", value: 1000 }
+    ]);
+    expect(html).toContain("2026-10-01");
+    expect(html).toContain("开盘：10.00");
+    expect(html).toContain("收盘：10.20");
+    expect(html).toContain("最低：9.80");
+    expect(html).toContain("最高：10.50");
+    expect(html).toContain("成交量：1,000");
+    expect(html).toContain("MA5：10.25");
+    expect(html).not.toContain("open");
+    // 日期只出现一次（旧默认 tooltip 每个系列重复一次）
+    expect(html.match(/2026-10-01/g)).toHaveLength(1);
     // ECharts candlestick 要 [open, close, low, high]（不是 OHLC 顺序）
     expect(series[0].data).toEqual([
       [10, 10.2, 9.8, 10.5],
@@ -293,6 +319,55 @@ describe("买卖点 / 成本线叠加层", () => {
     expect(buyStyle.color).not.toBe("transparent");
     expect(sellStyle.color).toBe("transparent");
     expect(sellStyle.borderColor).toBeTruthy();
+  });
+
+  it("买卖点 tooltip 给成交均价（只有金额时用户拿不到当时的买卖价）", () => {
+    const ctx = makeCtx({ trend: ETF_TREND, markersActive: true });
+    const opt = buildTrendChartOption({
+      ...ctx,
+      assetType: "stock"
+    }) as unknown as {
+      tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+    };
+    // 卖出点：avgPrice 10 / avgAccPrice 12（分红标的两个口径不等 → 双显）
+    const html = opt.tooltip.formatter([
+      {
+        axisValue: "2026-10-03",
+        dataIndex: 2,
+        seriesName: "卖出",
+        seriesType: "scatter",
+        marker: "▼",
+        data: { ...SELL_MARKER, deviation: -9.09 }
+      }
+    ]);
+    expect(html).toContain("成交均价 10.00");
+    // 累计口径：点画在累计净值空间，不双显会让「点在这、数字却是那个」对不上
+    expect(html).toContain("累计口径 12.00");
+    // 份额与金额都在：均价×份额才是金额，缺一个就无法复核
+    expect(html).toContain("100 份");
+    expect(html).toContain("合计 ¥1000.00");
+    expect(html).toContain("当日清仓");
+    // 偏离度仍是独立一句（空心编码的文字版）
+    expect(html).toContain("低于当时成本 9.09%");
+  });
+
+  it("无分红标的两个口径相等时不重复显示累计口径", () => {
+    const ctx = makeCtx({ trend: NAV_TREND, markersActive: true });
+    const opt = buildTrendChartOption(ctx) as unknown as {
+      tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+    };
+    const html = opt.tooltip.formatter([
+      {
+        axisValue: "2026-10-02",
+        dataIndex: 1,
+        seriesName: "买入",
+        seriesType: "scatter",
+        marker: "▲",
+        data: { ...BUY_MARKER, avgAccPrice: BUY_MARKER.avgPrice }
+      }
+    ]);
+    expect(html).toContain("成交均价");
+    expect(html).not.toContain("累计口径");
   });
 
   it("关着：三个系列都不出现，但业绩口径的 0% 基准线仍在", () => {

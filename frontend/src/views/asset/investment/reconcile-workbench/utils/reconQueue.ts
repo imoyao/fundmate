@@ -13,18 +13,20 @@
  * - **payload 原样透传**：队列项只带展示字段 + 原始对象引用，点击动作由页面层分发到
  *   既有弹窗 / composable，本层绝不触发写操作。
  * - **条数口径**：`count` 是这一项涉及的**记录条数**，不是分组数；分段计数
- *   （`countBySegment`）与一键处理范围（`batchableItems`）同源，不各数一遍。
+ *   （`countBySegment`）与确认处理范围（`batchableItems`）同源，不各数一遍。
  */
 
 import type {
   DiscrepancyItem,
   DanglingRefGroup,
   DanglingRefList,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
   OrphanLedgerGroup,
-  OrphanLedgerList
+  OrphanLedgerList,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import { centsToYuan } from "@/utils/currency";
@@ -84,6 +86,8 @@ export type ReconQueuePayload =
   | { kind: "ghost"; row: GhostDuplicateGroupItem }
   | { kind: "ghostIgnored"; row: GhostDuplicateIgnore }
   | { kind: "tax"; row: DividendTaxPendingItem }
+  | { kind: "dividend"; row: DividendEvidenceItem }
+  | { kind: "share"; row: ShareIntegrityItem }
   | DanglingStagePayload
   | { kind: "orphan"; row: OrphanLedgerGroup };
 
@@ -95,12 +99,23 @@ export interface ReconQueueItem {
   state: ReconQueueState;
   /** 来源域只作小标签，不参与导航与排序 */
   sourceDomain: WorkbenchDomainKey;
+  /** 来源小标签文案；多数域取 DOMAIN_SOURCE_LABEL，个别（如分红证据）覆盖为更准的语义 */
   sourceLabel: string;
   /** 主标题：用户能认出的实体（标的代码 / 账户名 / 标的名称） */
   title: string;
+  /**
+   * 产品身份（仅产品类待办填写）：供卡片统一走 ProductDisplay 渲染。
+   * title 仍保留（searchText / 抽屉标题 / 无产品身份的域照旧），两者不冲突。
+   */
+  productName?: string;
+  productSymbol?: string;
+  /** 分红证据项：本次会话是否重算过（有 log id 可撤销）。构建时标一次，渲染层只读 */
+  undoable?: boolean;
+  /** 完整口径（仅确需展开说明的域填）：卡片只显示短句，hover 问号看这条 */
+  tip?: string;
   /** 一句话说清「这批是什么、缺什么」 */
   summary: string;
-  /** 已翻译的辅助事实，最多 4 条；不塞内部 ID、英文枚举、ISO 时间戳 */
+  /** 已翻译的辅助事实，通常 4 条以内；同产品多持仓时补账户/账本标识可多 1 条 */
   facts: string[];
   /** 涉及记录条数（不是分组数） */
   count: number;
@@ -108,6 +123,15 @@ export interface ReconQueueItem {
   actionLabel: string;
   /** 状态原因：为什么现在不能直接处理 */
   stateReason: string;
+  /**
+   * stateReason 该在哪一层显示（2026-12-21 评审稿 §2.2 收口）。
+   * - `both`：卡片底部与抽屉都显示（done/ignored 状态、各域特有的「为什么现在不能处理」）
+   * - `drawer`：只在抽屉显示——专指三处 judge 态的通用行动指引
+   *   （「对着交割单/快照/流水核一下」）。筛选条已说清这类问题是什么，
+   *   每张卡片再印一遍「对着X核一下」是零信息密度的重复。
+   * 判据只在此处标注一次，渲染层只读，不在组件里按 task 重新决策。
+   */
+  stateReasonScope: "drawer" | "both";
   /** 导入批次 id，供批次筛选；无批次概念的域为 null */
   batchId: number | null;
   /** 搜索串（标题 + 摘要 + 事实拼起来的小写文本） */
@@ -121,16 +145,32 @@ export interface ReconQueueSource {
   ghostGroups: GhostDuplicateGroupItem[];
   ghostIgnored: GhostDuplicateIgnore[];
   taxItems: DividendTaxPendingItem[];
+  /** 分红记账证据缺口（2026-12-21 并入队列）：按 remedy.action 分 supplement/repair */
+  dividendEvidence?: DividendEvidenceItem[];
+  /** 份额被流水反证（2026-12-22 由首屏折叠面板并入队列）：账上份额与流水净额不自洽 */
+  shareIntegrity?: ShareIntegrityItem[];
+  /** 本次会话已重算过、可撤销的持仓 id（会话内 log id，不进纯函数构建） */
+  dividendRecomputeLogIds?: number[];
   dangling: DanglingRefList | null;
   orphan: OrphanLedgerList | null;
 }
 
 function finish(
-  item: Omit<ReconQueueItem, "searchText" | "sourceLabel">
+  item: Omit<
+    ReconQueueItem,
+    "searchText" | "sourceLabel" | "stateReasonScope"
+  > & {
+    stateReasonScope?: ReconQueueItem["stateReasonScope"];
+    /** 个别项（如分红证据）的语义标签与所属域默认标签不同，显式覆盖 */
+    sourceLabel?: string;
+  }
 ): ReconQueueItem {
-  const sourceLabel = DOMAIN_SOURCE_LABEL[item.sourceDomain];
+  const sourceLabel =
+    item.sourceLabel ?? DOMAIN_SOURCE_LABEL[item.sourceDomain];
   return {
     ...item,
+    // 默认 both：只有三处 judge 态通用指引显式传 drawer（见下方调用点注释）
+    stateReasonScope: item.stateReasonScope ?? "both",
     sourceLabel,
     searchText: [item.title, item.summary, ...item.facts, sourceLabel]
       .join(" ")
@@ -172,6 +212,8 @@ function discrepancyItem(row: DiscrepancyItem): ReconQueueItem {
     count: 1,
     actionLabel: done ? "查看记录" : "核对并处理",
     stateReason: done ? "已处理" : "对着交割单核对一下，再决定按哪边记",
+    // judge 态的「对着X核一下」是通用指引，只在抽屉出现（评审稿 §2.2）
+    stateReasonScope: done ? "both" : "drawer",
     batchId: null,
     payload: { kind: "discrepancy", row }
   });
@@ -199,6 +241,7 @@ function eaccountItem(row: ReconciliationItem): ReconQueueItem {
     count: 1,
     actionLabel: done ? "查看记录" : "核对并归因",
     stateReason: done ? "已处理" : "对着快照核一下，看以哪个为准",
+    stateReasonScope: done ? "both" : "drawer",
     batchId: null,
     payload: { kind: "eaccount", row }
   });
@@ -225,6 +268,7 @@ function ghostItem(row: GhostDuplicateGroupItem): ReconQueueItem {
     count: row.count,
     actionLabel: "核对重复交易",
     stateReason: "对着流水核一下，看留哪一份",
+    stateReasonScope: "drawer",
     batchId: null,
     payload: { kind: "ghost", row }
   });
@@ -282,6 +326,109 @@ function taxItem(row: DividendTaxPendingItem): ReconQueueItem {
     stateReason: "税率取决于买入批次的持股期，需要对照交割单",
     batchId: null,
     payload: { kind: "tax", row }
+  });
+}
+
+/* ── 分红记账证据缺口（2026-12-21 并入队列） ─────────────────────────────
+ * 原独立面板 DividendBuyEvidencePanel 的折叠条 + 原地展开，改为一条普通待办。
+ * remedy.action 决定归属：add_buy_flow → supplement（补记缺漏），
+ * recompute / manual_review → repair（修正数据）。两类现有任务装得下，不新开第四类。
+ * 完整流水不进卡片（几十笔会成墙），点开抽屉看（ReconInvestmentTrail）。 */
+function dividendEvidenceItem(
+  row: DividendEvidenceItem,
+  recomputeLogIds: number[] = []
+): ReconQueueItem {
+  const needBuyFlow = row.remedy.action === "add_buy_flow";
+  const manualReview = row.remedy.action === "manual_review";
+  return finish({
+    id: `dividend-${row.position_id}`,
+    task: needBuyFlow ? "supplement" : "repair",
+    state: "judge",
+    sourceDomain: "E",
+    // E 域默认标签是「分红扣税」，与本项语义（分红记账证据缺口）不同，显式覆盖
+    sourceLabel: "分红记账证据",
+    title: reconGroupTitle(row.symbol, row.name),
+    productName: row.name,
+    productSymbol: row.symbol,
+    undoable: recomputeLogIds.includes(row.position_id),
+    tip: manualReview
+      ? "分红只在能确认「什么时候买入」时才记：这批分红早于第一笔买入，但没有可自动清除的自动现金分红流水（可能是红利税、红利再投或送股等）。这类流水口径不同，系统不会自动删除；请到投资轨迹逐笔核对，必要时手工修正。"
+      : "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。先补买入流水，再对已有错账点重算按真实持有重记。",
+    summary: needBuyFlow
+      ? "有分红流水，却找不到带份额的买入流水，没法判断该不该记、按多少份额算。"
+      : manualReview
+        ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水，需要人工核对。"
+        : "有分红记在第一笔买入之前，建仓前的分红不该记。",
+    facts: [
+      reconCount(row.dividend_count, "笔分红"),
+      `首笔分红 ${reconTradeDate(row.first_dividend_date)}`,
+      row.first_buy_date
+        ? `首笔买入 ${reconTradeDate(row.first_buy_date)}`
+        : "没有买入流水"
+    ],
+    count: row.dividend_count,
+    actionLabel: needBuyFlow
+      ? "补买入流水"
+      : manualReview
+        ? "核对分红流水"
+        : "重算分红",
+    stateReason: needBuyFlow
+      ? "先把买入流水补进交易记录"
+      : manualReview
+        ? "没有可自动清除的自动现金分红，请对照交割单手工核对"
+        : "按真实持有重算这笔分红",
+    stateReasonScope: "both",
+    batchId: null,
+    payload: { kind: "dividend", row }
+  });
+}
+
+/* ── 份额被流水反证（#3135）：账上份额与流水净额不自洽 ─────────────────────
+ *
+ * 2026-12-22 从首屏「还有 N 只持仓份额与流水对不上」折叠面板并入队列
+ * （用户：「收到下面的队列里」）。判据仍在后端 `position_share_audit.scan_disproved_shares`，
+ * 本层只翻译：账上份额 vs 按流水派生份额的差额，本身不是「能不能修」的判断。
+ *
+ * 真库实测 16 条全是 `oversold_cleared`（已清仓、流水仍欠份额），与域 B 的
+ * **待处理**差异零重叠（11 只同在域 B 但都是 cleared）——并进队列不会造出重复条目。
+ * 2026-11-16 起后端一律不给「按流水一键重算」（净额 ≤ 0 时缺腿与真清仓无法区分），
+ * 故这里对所有 flow_state 都只给「去核对流水」，清仓动作只留给显式声明过的人为确认。
+ */
+const SHARE_FLOW_SUMMARY: Record<ShareIntegrityItem["flow_state"], string> = {
+  oversold: "流水卖出多于买入，账上份额对不上。",
+  netted_out: "按流水算份额已归零，账上却还有份额。",
+  oversold_cleared: "账上已清仓，流水却仍欠份额（卖出多于买入）。"
+};
+
+function shareIntegrityItem(row: ShareIntegrityItem): ReconQueueItem {
+  const hasAdjustment = row.adjustment_txns.length > 0;
+  return finish({
+    id: `share-${row.position_id}`,
+    task: "verify",
+    // 一律需人先看流水再决定：后端不给一键重算，前端也就不该出现「一键修」的假动作
+    state: "judge",
+    // 份额巡检不属于 A~G 七域；借 B（持仓快照一致性）做来源标签，sourceLabel 覆盖为更准的语义
+    sourceDomain: "B",
+    sourceLabel: "份额核对",
+    title: reconGroupTitle(row.symbol, row.name),
+    productName: row.name,
+    productSymbol: row.symbol,
+    tip: "这些持仓的份额与交易记录对不上：有的是账上还有份额、流水已经卖光；有的是已经清仓、流水却显示卖出多于买入。系统不会按流水替你改份额：先核对流水有没有缺腿；账单确认已经没有这只了，用「改成账单份额」填 0。",
+    summary: SHARE_FLOW_SUMMARY[row.flow_state],
+    facts: [
+      hasAdjustment
+        ? `含 ${reconCount(row.adjustment_txns.length, "笔对账补录")}`
+        : "",
+      `账上 ${reconQuantity(row.quantity_now)}`,
+      `按流水 ${reconQuantity(row.quantity_if_recomputed)}`,
+      `差 ${reconQuantity(row.diff)}`
+    ].filter(Boolean),
+    count: 1,
+    actionLabel: hasAdjustment ? "去核对补录流水" : "去核对流水",
+    stateReason: row.remedy.hint,
+    stateReasonScope: "both",
+    batchId: null,
+    payload: { kind: "share", row }
   });
 }
 
@@ -474,6 +621,10 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   for (const row of rowsOf(source.ghostIgnored))
     items.push(ghostIgnoredItem(row));
   for (const row of rowsOf(source.taxItems)) items.push(taxItem(row));
+  for (const row of rowsOf(source.dividendEvidence))
+    items.push(dividendEvidenceItem(row, source.dividendRecomputeLogIds));
+  for (const row of rowsOf(source.shareIntegrity))
+    items.push(shareIntegrityItem(row));
   // 域 F 按阶段聚合：每阶段最多一条导航项，空阶段不产出（漏斗，2026-11-13）
   const danglingBuckets = bucketByStage(rowsOf(source.dangling?.groups));
   for (const stage of DANGLING_STAGES) {
@@ -482,7 +633,52 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   }
   for (const row of rowsOf(source.orphan?.groups)) items.push(orphanItem(row));
 
-  return items;
+  return attachDuplicateAccountIdentity(items);
+}
+
+/**
+ * 同产品有多条真实持仓时，信用卡片必须能区分账户/账本（#3958）。
+ *
+ * 只在「同一产品出现多个不同 position_id」时补一条账户/账本事实并纳入搜索；
+ * 单持仓不追加，避免卡片无意义变长。账本名缺失时退回账本编号，绝不隐藏归属。
+ */
+function attachDuplicateAccountIdentity(
+  items: ReconQueueItem[]
+): ReconQueueItem[] {
+  const positionsBySymbol = new Map<string, Set<number>>();
+  for (const item of items) {
+    if (
+      !item.productSymbol ||
+      (item.payload.kind !== "dividend" && item.payload.kind !== "share")
+    ) {
+      continue;
+    }
+    const ids = positionsBySymbol.get(item.productSymbol) ?? new Set<number>();
+    ids.add(item.payload.row.position_id);
+    positionsBySymbol.set(item.productSymbol, ids);
+  }
+
+  return items.map(item => {
+    if (
+      !item.productSymbol ||
+      (item.payload.kind !== "dividend" && item.payload.kind !== "share")
+    ) {
+      return item;
+    }
+    if ((positionsBySymbol.get(item.productSymbol)?.size ?? 0) < 2) return item;
+    const row = item.payload.row;
+    const accountFact = row.account_name
+      ? `账户 ${reconAccountName(row.account_name)}`
+      : row.ledger_id !== null && row.ledger_id !== undefined
+        ? `账本编号 ${row.ledger_id}`
+        : "未归账本";
+    if (item.facts.includes(accountFact)) return item;
+    return {
+      ...item,
+      facts: [accountFact, ...item.facts],
+      searchText: `${item.searchText} ${accountFact}`.toLowerCase()
+    };
+  });
 }
 
 /** 队列默认排序：可直接处理 → 需要判断 → 需先补全 → 已处理；同档按涉及条数降序 */

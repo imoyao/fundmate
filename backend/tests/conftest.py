@@ -24,7 +24,12 @@ from sqlalchemy.pool import QueuePool
 # 先设的环境变量不会被 .env 覆盖；已正确打补丁的 app 夹具路径（显式指 tmp_path）
 # 完全不受影响。
 _TEST_GUARD_DIR = tempfile.mkdtemp(prefix='fundmate_test_db_guard_')
-os.environ.setdefault('APP_ENV', 'development')
+# ⚠️ 必须**无条件**钉成 development（不能 setdefault）：外部环境若已设
+# APP_ENV=staging/production，DatabaseConfig 压根不看 DEV_DATABASE_URL，上面的
+# guard.db 重定向会静默失效——测试直接写进 .env 里的真实库。2026-10-12~17
+# 那批合成经理写进 invest.db（详情页出现「冻结经理/去重经理」）就是这么来的，
+# 2026-12-02/17 连真实基金 name 都被覆盖成「测试基金」。测试进程必须自己锁死环境。
+os.environ['APP_ENV'] = 'development'
 os.environ['DEV_DATABASE_URL'] = f'sqlite:///{_TEST_GUARD_DIR}/guard.db'
 os.environ.pop('DEV_USER_DATABASE_URL', None)
 # 库文件必须先存在（DatabaseConfig 对「配置了但不存在」的文件会直接报错）
@@ -331,6 +336,49 @@ def make_position(db):
 
 
 @pytest.fixture
+def seed_cash_row(db):
+    """在家庭 1 种一行 0 余额现金资产（D98 现金腿的「已录入」信号）。
+
+    D98 起 `net_worth = Σ持仓市值 + 现金余额`，且 **没有现金行时 `rate` / `range_rate`
+    必须回 None**（缺数据不造分母，`net_worth-caliber.md` §5）。很多既有用例只造了
+    持仓与净值、断言的却是「收益率 = 10%」——它们假定的是旧口径（根本没现金这一项）。
+    本 fixture 补一行 0 余额（**不改变分母数值**），让这些用例回到「现金已知且为 0」
+    的语义，而不是把它们的断言改松成 None。
+    """
+
+    def _seed(amount: float = 0.0, start_date: date | None = None, ledger_id: int | None = None):
+        from app.core.asset_types import MAJOR_CATEGORY_CASH
+        from app.domains.assets.models import Asset
+
+        exists = (
+            db.query(Asset)
+            .filter(
+                Asset.family_id == 1,
+                Asset.major_category == MAJOR_CATEGORY_CASH,
+                Asset.ledger_id.is_(None),
+            )
+            .first()
+        )
+        if exists:
+            return exists
+        asset = Asset(
+            family_id=1,
+            ledger_id=ledger_id,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=Money.yuan_to_cents(amount),
+            currency='CNY',
+            status='active',
+            start_date=start_date or date(2020, 1, 1),
+        )
+        db.add(asset)
+        db.commit()
+        return asset
+
+    return _seed
+
+
+@pytest.fixture
 def make_asset(db):
     def _make(**kwargs):
         if 'family_id' not in kwargs:
@@ -380,6 +428,15 @@ def make_transaction(db):
 
         if amount is None:
             amount = quantity * price
+
+        # asset_type 缺省从持仓继承（D193）：流水的 `symbol_norm`（身份键）由
+        # `symbol_identity(symbol, asset_type)` 算出，asset_type 为空会降级成
+        # `NO_VENUE:{字面量}`、与持仓的身份对不上——生产写入侧本来就有义务传准
+        # （`_fill_transaction_symbol_norm` 缺它要告警），夹具这里对齐真实形态。
+        if 'asset_type' not in kwargs and position_id:
+            _pos = db.get(Position, position_id)
+            if _pos is not None and _pos.asset_type:
+                kwargs['asset_type'] = _pos.asset_type
 
         txn = Transaction(
             position_id=position_id,

@@ -71,6 +71,9 @@ jobs:
               # 都在 scripts/ 下：不登记则「只改守卫」的 PR 不会唤起 backend job，守卫静默不跑。
               - 'scripts/guard_ledger_visibility.py'
               - 'scripts/tests/test_guard_ledger_visibility.py'
+              # 必填工具参数分类守卫（2026-12-20）跑在 backend job 里，脚本住在 scripts/ 下：
+              # 不登记则「只改守卫 / 只改分类表」的 PR 不会唤起 backend job，守卫静默不跑。
+              - 'scripts/guard_tool_param_slots.py'
               - '.github/workflows/cnb-github-backfill.yml'
               - '.github/workflows/ci.yml'
             frontend:
@@ -100,6 +103,12 @@ jobs:
               # 「改守卫让判据变松」那一次不碰 frontend/**，不登记就静默不跑。
               - 'scripts/guard_e2e_api_stub_host.mjs'
               - 'scripts/tests/guard_e2e_api_stub_host.test.js'
+              # 导入页 UI 档位守卫（P4）：守卫 / 基线 / 回归网都在 scripts/ 下，
+              # 基线还会被清理 PR 单独收紧（--report）——只改基线不登记，
+              # 这条守卫就不会在它自己那次改动上跑，等于「改判据的那一次没人看」。
+              - 'scripts/guard_import_ui.py'
+              - 'scripts/import-ui-baseline.json'
+              - 'scripts/tests/test_guard_import_ui.py'
               - '.github/workflows/ci.yml'
             # 导航区可见性巡检（2026-10-31）：只有改动「导航/布局/样式/store」的 PR
             # 才付费跑浏览器。命中才跑，不命中 skipped —— gate 把 skipped 视为通过，
@@ -249,6 +258,27 @@ jobs:
       - name: 守卫:services 层体量/复杂度软闸门
         run: python ../scripts/guard_service_size.py
 
+      # 守卫：按 symbol 分组必须用身份键（D193）。同一只标的在库里可以有多写法
+      # （`001937` / `SZ001937`，真库 19 组），按字面量分组会把 FIFO 配对、账外净额、
+      # 分红↔扣税、策略诊断、挂接检测各劈成两半。判据 = 身份键唯一入口
+      # `core.symbol_utils.transaction_identity`；允许名单只收「对象不是流水 / 拿不到
+      # asset_type」的站点且必须写理由。并入本 job，不新增 job（不动 gate.needs）。
+      # 回归网：scripts/tests/test_guard_symbol_identity_keys.py（含真实文件回退探针）
+      - name: 守卫:符号身份键分组
+        run: python ../scripts/guard_symbol_identity_keys.py
+
+      # 守卫：必填工具参数必须被分类（2026-12-20）。源：用户点能力卡被要求输 6 位基金代码，
+      # 而宏观/搜索类工具的必填参数其实是自由文本——「能力目录把任何必填参数都当标的」
+      # 这一条没有机器化判据，就会每加一个工具复发一次。判据只问「有没有人分类」，
+      # 不判分类对不对（那要人看语义）。MCP 采样表覆盖需本地库，CI 只判静态工具，
+      # 覆盖缺口由脚本显式声明（`--with-mcp`），不许退化成「已覆盖」。
+      # 回归网：backend/tests/scripts/test_guard_tool_param_slots.py（含清空分类表的假绿探针）
+      # ⚠️ 必须走 `pdm run python`：本守卫要 import 应用包（读 TOOLS_METADATA），
+      # runner 上的裸 `python` 没有项目依赖，会 ModuleNotFoundError 直接判红
+      # （2026-12-20 实测：排在它前面的守卫都是纯 AST / 文件度量，所以都能用裸 python）。
+      - name: 守卫:必填工具参数分类（槽位覆盖）
+        run: pdm run python ../scripts/guard_tool_param_slots.py
+
       # 守卫：用户可见文案不许出现接口路径 / HTTP 方法 / 登录态（D118）。
       # 源 2026-11-16 用户反馈：份额巡检的提示直接渲染在面板上，却写着
       # 「或调用 POST /api/positions/39/recompute/（需带登录态）」——那是给开发看的。
@@ -360,6 +390,13 @@ jobs:
       - name: 扫描分段控制器回潮
         run: python scripts/guard_segmented.py
 
+      # 导入页 UI 档位守卫（P4，2026-12-16）：按钮 size 两档语义（40/32px）之外
+      # 的 small 档、em 字号、el-button 高度覆盖，在两套导入页内基线只减不增。
+      # 判据与档位判定见 docs/design/import-ui-unification.md §2；
+      # 回归网 scripts/tests/test_guard_import_ui.py（GROW/SHRINK/基线漂移探针）。
+      - name: 扫描导入页 UI 档位回潮
+        run: python scripts/guard_import_ui.py
+
       # 输入焦点守卫（#1815）：禁止把 --focus-ring（无障碍双环）拼进输入框焦点表达式——
       # 那会让一个聚焦输入框叠出三层描边（用户反馈的「描边好几层」）。同属本 job 的「回潮」范畴。
       - name: 扫描输入焦点回潮
@@ -410,6 +447,14 @@ jobs:
       - name: 扫描裸栏间分割线回潮（阻断）
         run: python scripts/guard_col_divider.py
 
+      # 详情页身份去重守卫（2026-12-17 用户反馈「基金/投顾/股票/经理各页重复」）：
+      # 名称/品类/代码是页头与识别卡的职责，正文 facts-grid 再摆一格「指数名称
+      # profile.name」「品类 assetTypeLabel」就是同一身份说两次。本守卫扫全部品类，
+      # 防第 3 处长出来；判据边界（细粒度属性放行）见脚本 docstring。
+      # 同属「前端设计语言回潮」一类，并入本 job，不动 gate.needs。
+      - name: 详情页身份去重守卫（阻断）
+        run: python scripts/guard_detail_identity.py
+
       # 表头吸顶守卫（#3200）：自建 <table> + 表头 position:sticky + 容器裸 overflow-x:auto
       # 是结构性死冲突——x 轴 auto 已足够让该容器成为 sticky 的截断点，纵向写 visible / clip
       # 都救不回来（实测表头 top=494px 跟着页面滚走，样式全「写对了」）。同类优选已迁 el-table，
@@ -438,6 +483,29 @@ jobs:
       # 同属「前端设计语言回潮」一类，并入本 job 而不新增 job（不必改 gate.needs）。
       - name: 扫描结果态无反向入口（阻断）
         run: python scripts/guard_reverse_entry.py
+
+      # 页面上不许常驻「公式式解释文字」（#1864，owner 2026-12-21：「我不喜欢页面那么多
+      # 解释性文字，比如 A=B+C」「除非特别重要，信息先自解释，说不清就放一个问号图标，
+      # 悬停给一句简单解释」）。这类灰字是 AI 写代码时**自动长出来**的：每加一个派生数字
+      # 就顺手补一句公式，单看一句不刺眼、攒起来就是页面上那层「解释性文字」——写进
+      # AGENTS.md / design.md 拦不住下一轮 AI，故做成判据。
+      # 判据：`<template>` 的**可见文本**里出现「等式 + 运算符」的汉字片段即红；
+      # 悬停插槽（`BasisTip` / `el-tooltip`）、`title` / `aria-label` 属性、注释全部放行
+      # （那些本来就是悬停/读屏文案）。本轮已把存量 11 处收口为 0，再长出即报红。
+      # 回归网 scripts/tests/guard_inline_formula_copy.test.js（9 条，含 2 条变异探针），
+      # 由本 job 顶部的 `node --test "scripts/tests/*.test.js"` 统一收。
+      - name: 扫描常驻公式式解释文字（阻断）
+        run: python scripts/guard_inline_formula_copy.py
+
+      # 场外基金 `OF.` 前缀只允许在唯一剥离入口出现（#1864）：库内永远裸 6 位码（D35 / D36），
+      # 前缀只在「用户输入 / 外部源入参」边界剥一次。此前 `product_trend` /
+      # `trade_timeline_values` / 前端 `externalLinks` 三处各剥一遍，而唯一归一入口
+      # `strip_exchange_prefix` 反而不认 `OF.` ⇒ 同一个 `OF.004369` 从别的入口进来就原样落库。
+      # 判据：`startswith('OF.')` / `'OF.' +` / `` `OF.${x}` `` 只允许出现在 core/symbol_utils.py
+      # 与前端展示层 externalLinks.ts；行内 `of-prefix-allow` 豁免（仅限讲机制 / 反例）。
+      # 回归网 scripts/tests/guard_of_prefix.test.js（4 条，含 2 条变异探针）。
+      - name: 场外 OF 前缀只在唯一剥离入口（阻断）
+        run: python scripts/guard_of_prefix.py
 
       # 密钥引用位置守卫（源 CNB #148，2026-10-12，两个形态都踩过）：
       # git-sync 凭据必须挂**插件任务级 `imports`**（与 image 平级），
@@ -1242,6 +1310,14 @@ jobs:
       - name: watchlist 当前持仓口径（阻断）
         run: python scripts/guard_watchlist_active_scope.py
 
+      # Skill 包准入静态闸门（源 #3730）：packages/ 内是不可信文本，没有机器闸门时
+      # 一次误提交就可能把提示注入、买卖结论话术或可执行脚本带进后端。
+      # 判据：manifest 必填 / name 与目录一致 / runtime=none / 无脚本与 shebang /
+      # 无注入词与合规禁用词 / 必须有 SOURCE.md。放在 pyyaml 安装之后（守卫要解 YAML）。
+      # 回归网：scripts/tests/test_guard_skill_packages.py（随 unittest discover 收进来）。
+      - name: Skill 包准入守卫（阻断）
+        run: python scripts/guard_skill_packages.py
+
       - name: 跑 scripts/ 下的 Python 守卫/桥接脚本单测
         run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
 
@@ -1311,6 +1387,18 @@ jobs:
       # 回归网在 scripts/tests/test_triage_reachable.py（12 条，含 3 个回退探针）。
       - name: 检查分诊作业是否真的会跑（阻断）
         run: python scripts/guard_triage_reachable.py
+
+      # 跨仓冲突派活（源 CNB #1774，2026-12-20）：两侧 `dev` 撞了同一批文件时，  <!-- cross-repo-ref-allow -->
+      # 用户明文否掉了「整份取一侧自动解」（不能以谁为准——会悄悄丢掉另一侧的改动），
+      # 要改为「建卡 + @ NPC 智能体逐个冲突块判断再开 PR」。
+      # 这条守卫钉四件事：① `.cnb.yml` 不得出现以谁为准的一键合（`--resolve-conflicts` /
+      # `checkout --ours` / `-X ours`）；② 活跃分支段**真的调**派活脚本（#564 的「写了不跑」）；
+      # ③ `machine_branch.py` 有冲突时打 `CONFLICTS=` 清单（派活器靠它拿文件列表）；
+      # ④ 派活脚本自己不解冲突、`@` 提及行首顶格（列表里的 `@` 不触发 NPC 事件）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs。
+      # 回归网：scripts/tests/test_guard_conflict_dispatch.py（含 4 个回退探针）。
+      - name: 检查冲突是否派给智能体而非以一侧为准（阻断）
+        run: python scripts/guard_conflict_dispatch.py
 
       # 定时作业的**检出分支**（源 CNB #586，2026-10-19）：`schedule` 只读默认分支上的
       # workflow 定义，`actions/checkout` 默认也落在默认分支 —— 而本仓 `main` 只由发版 PR
@@ -1398,6 +1486,23 @@ jobs:
       # 删整段约束 / 删 `and not is_balance` / `raise` 换日志 / 函数改名退 2，均须转红）。
       - name: 校验投顾组合 balance 口径（阻断）
         run: python scripts/guard_portfolio_balance_mode.py
+
+      # 空桥不开 PR（源 PR #3988，2026-12-23）：`dev-reconcile.yml` 每天把 CNB dev 合进
+      # `bridge/github-dev` 再开 PR，而它的语义是「搬运 CNB 有、GitHub 没有的东西」——
+      # 差集为 0 时 PR 的理由也归零。实测 #3988：dev 领先桥分支 11 个提交、桥分支只多
+      # 自己那个 merge commit，唯一冲突是 `docs/spec/api.md` 的**自动生成**计数
+      # （364 vs 366，那段勿手改）。那张 PR 挂了一整天，人只能手工关。
+      # 判据落在**树**上（`git diff --quiet`）而不是提交数：空合并提交会让 rev-list 有差、
+      # 内容却没有，正是要拦的形态。四条判据 + 失败态（读不到工作流退 2）见脚本 docstring；
+      # 回归网在 scripts/tests/test_reconcile_noop_pr.py（13 条，含真实文件回退探针）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs（#1559/#1560 两次事故都是合并冲突弄丢 needs）。
+      - name: 空桥不开 PR（阻断）
+        run: python scripts/guard_reconcile_noop_pr.py
+
+      - name: 空桥不开 PR 守卫回归网（阻断）
+        if: ${{ always() }}
+        run: python -m unittest scripts.tests.test_reconcile_noop_pr -v
+        working-directory: ${{ github.workspace }}
 
       # 规则登记与生命周期守卫（源：用户问「写进 AGENTS.md 的规则，别的 Agent 不遵守怎么办」）。
       #

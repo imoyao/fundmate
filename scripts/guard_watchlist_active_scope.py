@@ -77,6 +77,11 @@ TARGETS = (
     'backend/app/services/watchlist_display/batch.py',
     'backend/app/services/watchlist_display/holdings.py',
     'backend/app/services/watchlist_display/rows.py',
+    # 2026-12-21 #3855 存量盘点：只读扫「HOLDING 自选行 ∩ 活跃持仓」，同样必须走统一入口
+    'backend/app/services/watchlist_audit.py',
+    # #1864：迷你走势取数（/api/watchlist/trends/）按自选 / 持仓行声明的场所判 OTC，
+    # 查 positions 判定基金行 → 同样受「当前持仓」口径约束（走 active_holdings）。
+    'backend/app/services/watchlist_trends.py',
 )
 
 #: 同包内**不直接取 positions**的模块：不要求 import active_holdings，但仍被 R1/R2
@@ -85,6 +90,14 @@ NO_FETCH_MODULES = (
     'backend/app/services/watchlist_display/__init__.py',
     'backend/app/services/watchlist_display/fields.py',
     'backend/app/services/watchlist_display/sort.py',
+    # 2026-12-23 #4022 品类视图统一表：只读经理/基金/评分/净值，不取 positions
+    'backend/app/services/watchlist_display/category_fields.py',
+    # 自选同步（S1）：只读写 watchlist 自身与上游关注清单，不取 positions
+    'backend/app/services/watchlist_sync.py',
+    # 自选同步的投顾「码→名」补齐：只查 advisor_portfolios 与公开接口，不取 positions
+    'backend/app/services/watchlist_sync_advisor_names.py',
+    # 2026-12-21 #3855 停用「持仓即自选」的开关：不碰 positions，纯环境变量读取
+    'backend/app/services/watchlist_auto_join.py',
 )
 
 SCOPE_REL = 'backend/app/services/common/position_scope.py'

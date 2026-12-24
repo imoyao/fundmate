@@ -62,6 +62,7 @@
       v-if="opType === 'buy'"
       ref="buyFormRef"
       :ledgers="ledgers"
+      :ledgers-error="ledgersError"
       @submit-success="onSubmitSuccess"
       @accounts-changed="loadLedgers"
     />
@@ -149,7 +150,7 @@ const opType = ref<"buy" | "sell">("buy");
 const buyFormRef = ref<InstanceType<typeof BuyForm>>();
 const sellFormRef = ref<InstanceType<typeof SellForm>>();
 
-const { ledgers, loadLedgers } = useQuickEntry();
+const { ledgers, error: ledgersError, loadLedgers } = useQuickEntry();
 const { submitting, handleSubmit, emitRefresh, resetForms } =
   useQuickEntrySubmit(opType, buyFormRef, sellFormRef);
 

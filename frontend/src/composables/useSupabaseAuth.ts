@@ -7,6 +7,7 @@ import { buildAppUrl } from "@/utils/appUrl";
 import { createWatchlistItem } from "@/api/watchlist";
 import { createPosition } from "@/api/positions";
 import { POSITION_SOURCE } from "@/constants";
+import { purgeWorkbenchSnapshots } from "@/views/asset/investment/reconcile-workbench/composables/useWorkbenchSnapshot";
 import type { LocalHolding } from "@/composables/useLocalHoldings";
 import type { User, Session } from "@supabase/supabase-js";
 
@@ -95,6 +96,9 @@ export function useSupabaseAuth() {
         user.value = null;
         session.value = null;
         localStorage.removeItem(EXPLORE_MIGRATED_KEY);
+        // 对账台快照含用户私有金额（#3963）：共享设备上不该留到下一个账号。
+        // 走前缀清理而不是按家庭清理——此刻会话已失效，解析不出 familyId。
+        void purgeWorkbenchSnapshots();
       }
     });
   };

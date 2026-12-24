@@ -38,6 +38,7 @@ from app.services.adapters.advisor_source import AdvisorSourceRegistry
 from app.services.adapters.akshare_adapter import AkshareAdapter
 from app.services.adapters.eastmoney_adapter import EastmoneyAdapter
 from app.services.adapters.eastmoney_security_lookup import EastmoneySecurityLookupAdapter
+from app.services.adapters.em_f10_scale import ScaleHistoryAdapter
 from app.services.adapters.jiucaishuo_adapter import JiucaishuoAdapter
 from app.services.adapters.jsl_bond_adjust_adapter import JslBondAdjustAdapter
 from app.services.adapters.manager_tenure import ManagerTenureAdapter
@@ -51,32 +52,46 @@ from app.services.sync.jobs.advisor_portfolio_job import AdvisorPortfolioSyncJob
 from app.services.sync.jobs.advisor_portfolio_nav_job import AdvisorPortfolioNavSyncJob
 from app.services.sync.jobs.amac_institution_job import AmacInstitutionJob
 from app.services.sync.jobs.asset_snapshot_job import AssetSnapshotJob
+from app.services.sync.jobs.blackhorse_candidate_job import BlackhorseCandidateSyncJob
 from app.services.sync.jobs.bond_adjust_log_job import BondAdjustLogSyncJob
+from app.services.sync.jobs.capital_flow_daily_job import CapitalFlowDailyJob
 from app.services.sync.jobs.channel_link_job import ChannelLinkSyncJob
 from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
+from app.services.sync.jobs.etf_index_valuation_job import EtfIndexValuationJob
+
+# ETF 数据连接器批量入库（系统级 Key；走 etf_connectors.invoke_etf）
+from app.services.sync.jobs.etf_pcf_daily_job import EtfPcfDailyJob
 from app.services.sync.jobs.fund_company_backfill_job import FundCompanyBackfillJob
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
+from app.services.sync.jobs.fund_dividend_job import FundDividendJob
+from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 from app.services.sync.jobs.fund_list_job import FundListSyncJob
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
 from app.services.sync.jobs.fund_nav_job import FundNavSyncJob
 from app.services.sync.jobs.fund_position_job import FundPositionSyncJob
 from app.services.sync.jobs.fund_rating_job import FundRatingSyncJob
+from app.services.sync.jobs.fund_risk_ext_job import FundRiskExtJob
 from app.services.sync.jobs.fund_risk_metrics_job import FundRiskMetricsSyncJob
+from app.services.sync.jobs.fund_scale_history_job import FundScaleHistoryJob
 from app.services.sync.jobs.fund_scale_job import FundScaleSyncJob
 from app.services.sync.jobs.fund_style_job import FundStyleSyncJob
 from app.services.sync.jobs.fund_type_job import FundTypeSyncJob
 from app.services.sync.jobs.fund_valuation_reconcile_job import FundValuationReconcileJob
 from app.services.sync.jobs.fund_valuation_snapshot_job import FundValuationSnapshotJob
+from app.services.sync.jobs.hk_security_job import HKSecuritySyncJob
 from app.services.sync.jobs.index_catalog_job import IndexCatalogSyncJob
 from app.services.sync.jobs.index_constituent_job import INDEX_TARGETS, IndexConstituentSyncJob
 from app.services.sync.jobs.index_daily_job import IndexDailySyncJob
+from app.services.sync.jobs.index_earning_forecast_job import IndexEarningForecastJob
 from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
+from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
+from app.services.sync.jobs.nt_signal_job import NtSignalJob
 from app.services.sync.jobs.orphan_backfill_job import OrphanBackfillJob
 from app.services.sync.jobs.periodic_review_job import PeriodicReviewJob
 from app.services.sync.jobs.position_price_job import PositionPriceSyncJob
@@ -85,6 +100,7 @@ from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
 from app.services.sync.jobs.strategy_signal_job import StrategySignalJob
+from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 from app.services.sync.target_guard import require_targets
 from app.services.thermometer.jobs import TemperatureJob
 
@@ -120,8 +136,14 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         # 会对全市场 500+ 只转债各发一次请求，既慢又是限流诱因；显式 --targets 才是
         # 「一次性全市场验证」的正确入口。
         'bond_adjust_log',
+        # #1941：季频规模史也是**逐只一次 HTTP**（F10 gmbd）。全库 3 万只 ≈ 3 万次请求，
+        # 与 fund_position 同量级 ⇒ 必须按目标池限量，裸 --full-sync 直接拒。
+        'fund_scale_history',
     }
 )
+# 注意：`fund_leaderboard` 刻意**不在**本集合——它一次 HTTP 整体拉取 13 榜（约 24KB），
+# 不含逐标的请求，裸 --full-sync 是其正常模式，不能被 require_full_sync_scope 拦。
+# 同理它也不吃 resolve_targets() 的 fund/stock 池（targets 传空）。
 
 # **会改历史价格表**的回填型 job（#1926）——收益日历物化快照的整表作废名单。
 #
@@ -201,6 +223,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
     return [
         # ── 第一梯队：用户当天就要看的数据 ──
         ('fund_nav', fund_targets),  # 净值增量同步（核心池）
+        # 港股名录必须先于行情：price_history 按 securities.symbol 查映射，查不到即跳过。
+        ('hk_security', []),
         ('price_history', stock_targets),  # 行情增量同步（核心池）
         ('dividend_split', stock_targets + fund_targets),  # 分红/送股抓取（#1179）
         # #1104：持仓现价回写——必须排在净值/行情之后、资产快照之前：
@@ -216,16 +240,32 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # 一次性进程（CI 的 `pdm run scheduler`）只认这张表——`periodic_review` 当年漏登记
         # 这里，于是「看起来在跑其实没跑」，本 job 两条入口都登记。
         ('strategy_signal', []),
+        # 国家队信号订阅（fundfof T+1 外部源 → 站内提醒）：目标池自订阅表，targets 空。
+        ('nt_signal', []),
+        # 自选提醒扫描（源 CNB #1684）：到价 / 单日跌幅 / 回撤 → 站内提醒。目标池自
+        # 家庭表，targets 空；只读行情、不改账面值，故排在 `asset_snapshot` 之前。
+        ('watchlist_alert', []),
         # #1182：资产快照落账放本梯队末尾，确保前面的净值/行情已刷新，快照取到最新值
         ('asset_snapshot', []),
         # ── 第二梯队：探市 / 指数快照（读库即回的数据底座）──
         # #1460：探市大类资产日频快照（20 资产 + 债券收益率轨）——每日落库一次，
         # 让 /api/market/overview 读库即回（毫秒级）；无外部目标池依赖，targets 传空。
         ('market_asset_daily', []),
+        # 基金池优选：第三方 13 榜单次整体拉取 → fund_leaderboard_snapshots（探市页读库即回）。
+        # 无逐标的 HTTP、不吃目标池；排在探市快照梯队即可，失败/关停时读侧标 stale。
+        ('fund_leaderboard', []),
         # #2481：行业 PB-ROE 日频快照（一次请求拿申万一级全行业矩阵），落 market_composites。
         ('industry_pbroe', []),
         ('index_daily', ['__full__']),  # 指数日线（万得全A 全量 10 年，#275）
         ('index_constituents', INDEX_TARGETS),  # 指数成分回填（#1286 数据底座）
+        # 2026-12-18 ETF 数据连接器批量入库：目标池由 job 自策展（限量、不扫全市场），
+        # 故 targets 传空；系统 Key 走 resolve_token，与用户上下文彻底分流。
+        ('etf_pcf_daily', []),
+        ('etf_index_valuation', []),
+        ('fund_dividend', []),
+        ('index_earning_forecast', []),
+        ('fund_risk_ext', []),
+        ('capital_flow_daily', []),
         # ── 第三梯队：基金元数据维护（目标池级；缺一天不影响记账准确性）──
         ('fund_detail_enrich', fund_targets),  # 补充基金详情（核心池）
         ('fund_type', fund_targets),  # 回填基金类型（核心池，#1155 根治项）
@@ -233,6 +273,10 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         #   fund_scale —— 单次 HTTP 返回全市场列表，§4.3.3 允许全量
         #   fund_position —— 逐只 HTTP（≈1.8s/只），§4.3.3 强制按目标池限量
         ('fund_scale', ['__full__']),
+        # #1941：季频规模史（逐只 F10 `gmbd`，按目标池限量）——RF2 规模暴增的输入。
+        # 排在 fund_scale 之后：`fund_scale` 是当期快照（单次 HTTP 全市场），本 job 是
+        # 时序（逐只）。放目标池级：全量 3 万只 ≈ 3 万次请求（不可接受）。
+        ('fund_scale_history', fund_targets),
         # #1440：晨星星级评级——同 fund_scale 的单次全市场列表（§4.3.3 例外），
         # 解析契约与口径实证见 docs/dev/fund-rating-collection.md。
         ('fund_rating', ['__full__']),
@@ -255,6 +299,7 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('stock_list', ['__full__']),  # 全量刷新股票列表，不需要目标列表
         ('fund_list', ['__full__']),  # 全量刷新基金列表
         ('index_catalog', ['__full__']),  # 指数名录重建（#1286 聚合搜索底座）
+        ('index_wind_profile', ['__full__']),  # 万得系档案（依赖名录先建，排在它之后）
     ]
 
 
@@ -353,6 +398,7 @@ class DataSyncOrchestrator:
         self.jobs['index_valuation'] = IndexValuationSyncJob(self.data_sources['akshare'], self.db)
         # #1407 拍板：分位基线（乐咕月频滚动 PE，近 5 年）
         self.jobs['index_valuation_lg'] = IndexValuationLgSyncJob(self.data_sources['akshare'], self.db)
+        self._register_etf_jobs()
         # #1285 §3.8：跨渠道关联（指数↔ETF，主流宽基白名单）
         self.jobs['channel_link'] = ChannelLinkSyncJob(self.data_sources['akshare'], self.db)
         # #1285/#1393：可转债条款（强赎状态 + 静态条款，akshare 集思录）
@@ -363,6 +409,9 @@ class DataSyncOrchestrator:
         self.jobs['bond_adjust_log'] = BondAdjustLogSyncJob(JslBondAdjustAdapter(), self.db)
         # #1286：指数名录（聚合搜索可搜索的指数条目，与成分互补）
         self.jobs['index_catalog'] = IndexCatalogSyncJob(self.data_sources['akshare'], self.db)
+        # 万得系档案（发布机构/基期/基点/成份数）：取数在 adapter 内直连 Wind 聚合网关，
+        # 与 index_daily 的 Wind 路同范式用 NullAdapter 占位；依赖名录（_JOB_ORDER 排在它之后）。
+        self.jobs['index_wind_profile'] = IndexWindProfileSyncJob(NullAdapter(), self.db)
         # #1981：个股 / 可转债 → 行业映射（申万宏源全量 31 请求 + 巨潮按 targets 补）。
         # 取数在 services/security_industry_map_service 内直连上游（两家**非东财**源），
         # 故与 market_asset_daily 同范式用 NullAdapter 占位。
@@ -376,6 +425,14 @@ class DataSyncOrchestrator:
         # 与 market_asset_daily 同范式：数据经 adapter 自取（不走 data_sources），
         # 无外部目标池依赖（targets 传空）；落 market_composites 供探市读库即回。
         self.jobs['industry_pbroe'] = IndustryPbroeSyncJob(JiucaishuoAdapter(), self.db)
+        # 基金池优选榜单快照：fundfof.com 免鉴权接口，一次请求换 13 榜（非 akshare/xalpha
+        # 数据源，NullAdapter 占位）。整体拉取、不逐标的，target_kind=None、不入
+        # SYMBOL_BACKFILL_JOBS；写入按 (board_key, fund_code, as_of) 幂等覆盖。
+        self.jobs['fund_leaderboard'] = FundLeaderboardSyncJob(self.db)
+        # #3718：黑马经理候选池——本地粗筛后逐人调 fundfof 任期接口（季度刷新），
+        # 结果落 blackhorse_candidates 快照；请求路径只读该表。target_kind=None、
+        # 不入 SYMBOL_BACKFILL_JOBS（候选池由 job 自己按规模/入行年限粗筛限量）。
+        self.jobs['blackhorse_candidate'] = BlackhorseCandidateSyncJob(self.db)
         self.jobs['temperature'] = TemperatureJob(NullAdapter(), self.db)
         # #2494：乖离率（31 个申万一级 + 6 个宽基，**固定清单**）——只注册、不调度。
         # 注册解决两件事：sync_logs 里有自己的一行（此前结果只以一条 summary 挂在
@@ -396,6 +453,22 @@ class DataSyncOrchestrator:
         # 纯本地（零外部请求）的那批 job 单独一组：注册逻辑与「联网抓取型」不同
         # （不吃 resolve_targets()、事务自己管），混在一起会让本函数继续变长。
         self._register_local_jobs()
+        self._register_scale_history_job()
+
+    def _register_etf_jobs(self) -> None:
+        """注册 ETF 数据连接器批量入库 job（2026-12-18，第一批）。
+
+        数据源是自有 REST 连接器（系统级 Key，走 ``resolve_token``），不是
+        akshare/xalpha，故 NullAdapter 占位；目标池由各 job 自策展限量，不扫全市场。
+        与 `_register_local_jobs` 同理下沉：避免 `_register_jobs` 继续变厚。
+        """
+        self.jobs['etf_pcf_daily'] = EtfPcfDailyJob(NullAdapter(), self.db)
+        self.jobs['fund_dividend'] = FundDividendJob(NullAdapter(), self.db)
+        self.jobs['etf_index_valuation'] = EtfIndexValuationJob(NullAdapter(), self.db)
+        # 2026-12-18 第二批：盈利预测 / 第三方风险指标 / 指数资金流，同范式系统 Key + 策展限量
+        self.jobs['index_earning_forecast'] = IndexEarningForecastJob(NullAdapter(), self.db)
+        self.jobs['fund_risk_ext'] = FundRiskExtJob(NullAdapter(), self.db)
+        self.jobs['capital_flow_daily'] = CapitalFlowDailyJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。
@@ -426,6 +499,29 @@ class DataSyncOrchestrator:
         # 入参 targets 被忽略。事务粒度是**每个家庭一次 commit**——非请求上下文的会话
         # 只关不提交，且一个家庭失败绝不能回滚别家（否则是静默漏报）。
         self.jobs['strategy_signal'] = StrategySignalJob(self.db)
+        # 国家队信号订阅：外部 T+1 源（共享拉一次）+ 逐家庭扫描投递，目标池自订阅表，
+        # 不吃 resolve_targets()，targets 被忽略；逐家庭独立 commit。
+        self.jobs['nt_signal'] = NtSignalJob(self.db)
+        # 自选提醒扫描（源 CNB #1684）：纯本地（读库内行情 + 规则）写站内通知，零外部请求；
+        # 目标池自家庭表（user 域），不吃 resolve_targets()，targets 被忽略；逐家庭独立
+        # commit。此前扫描只挂在 `GET /api/watchlist/alerts/`（前端零调用方）⇒ 永不触发。
+        self.jobs['watchlist_alert'] = WatchlistAlertJob(self.db)
+        # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
+        # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
+        self.jobs['hk_security'] = HKSecuritySyncJob(self.db)
+
+    def _register_scale_history_job(self) -> None:
+        """注册季频规模史 job（#1941）：逐只 F10 `gmbd`，按目标池限量。
+
+        **为什么单独一个方法**：`_register_jobs` 已顶到 `guard_service_size` 的函数
+        行数上限（120），新增一条注册就该下沉，而不是把注释压得更短蒙过守卫
+        （同 `_register_local_jobs` 的既有处理）。
+
+        **adapter 为什么用 `ScaleHistoryAdapter` 而不是 `NullAdapter`**：本 job 确实
+        在抓天天基金 F10，`sync_logs.data_source` 得如实写成 `tiantian_f10`
+        （同 `manager_tenure` 的取舍）。
+        """
+        self.jobs['fund_scale_history'] = FundScaleHistoryJob(ScaleHistoryAdapter(), self.db)
 
     # ── 目标代码解析 ──
 

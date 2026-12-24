@@ -178,7 +178,9 @@ def test_event_order_meta_blocks_turn(stream_env):
     stream_env['gate'].set()
     raw, events = _run()
     assert [e[0] for e in events] == ['meta', 'block', 'block', 'turn']
-    assert events[0][1] == {'session_id': 'sess-stream-1'}
+    # meta 首帧：会话 id + agent 档模型名（#3759）。用量不在这里——它要等这一轮跑完
+    # 才存在，故只随 turn 事件到（见 chat_stream 模块注释的事件协议表）。
+    assert events[0][1] == {'session_id': 'sess-stream-1', 'model': chat_stream.meta_model()}
     assert events[1][1] == {'type': 'summary', 'text': '结论'}
     # turn 是权威结果：完整一轮信封
     assert events[-1][1]['type'] == 'result'
@@ -223,10 +225,14 @@ def test_worker_hands_checkpoint_to_agent(stream_env):
 
 
 def test_server_context_is_authoritative(stream_env):
-    """服务端权威上下文透传（family_id / 可见账户集合由服务端给）。"""
+    """服务端权威上下文透传（family_id / 可见账户集合 / user_id 由服务端给）。
+
+    user_id（2026-12-16）：天天基金分析工具按调用者身份走自己的凭证/额度，
+    必须随 server_ctx 下传；它不进工具 schema，模型无法伪造。
+    """
     stream_env['gate'].set()
     _run(family_id=7, visible_ledger_ids=[3, 4])
-    assert stream_env['server_ctx'] == {'family_id': 7, 'visible_ledger_ids': [3, 4]}
+    assert stream_env['server_ctx'] == {'family_id': 7, 'visible_ledger_ids': [3, 4], 'user_id': 1}
 
 
 # ── 心跳 ────────────────────────────────────────────────────────────────────
@@ -256,6 +262,24 @@ def test_sb_exception_becomes_error_event(monkeypatch, stream_env):
     assert events[-1][0] == 'error'
     assert events[-1][1]['message'] == 'AI 服务暂时不可用'
     assert events[-1][1]['error_code'] == ErrorCode.OCR_SERVICE_UNAVAILABLE.code
+
+
+def test_error_path_commits_restored_session(monkeypatch, stream_env):
+    """护栏拦截：checkpoint 已提交空 assistant 占位，异常路径也要提交还原。
+
+    少这一锤子，agent_loop 里写回的原值只停在 ORM 内存，工作线程 close() 后
+    数据库里仍是一条空回复轮次（2026-12-19 真机现象）。
+    """
+
+    def boom(**kwargs):
+        kwargs['checkpoint']()  # 模拟 run_agent 的首个写点
+        raise SBException(ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code, '连续空转，请换一种问法', 429)
+
+    monkeypatch.setattr(chat_stream, 'run_agent', boom)
+    _raw, events = _run()
+    assert events[-1][0] == 'error'
+    assert events[-1][1]['error_code'] == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert stream_env['db'].committed == 2  # 写点一次 + 还原一次
 
 
 def test_unexpected_exception_becomes_generic_error(monkeypatch, stream_env):
@@ -312,3 +336,17 @@ def test_normal_completion_does_not_request_cancel(stream_env):
     stream_env['gate'].set()
     _run(turn_id='turn-done-1')
     assert not cancellation.is_cancelled('turn-done-1')
+
+
+def test_error_turn_refunds_free_quota_exactly_once(stream_env, monkeypatch):
+    """免费档轮次失败只退一次（_run_turn 的一次性保护）。"""
+    calls = []
+    monkeypatch.setattr(chat_stream.llm_free_quota, 'refund_free_quota', lambda uid, *a, **k: calls.append(uid))
+    monkeypatch.setattr(
+        chat_stream,
+        'run_agent',
+        lambda **kwargs: {'type': 'error', 'content': '上游失败', 'session_id': kwargs['session'].session_id},
+    )
+    stream_env['gate'].set()
+    _run(free_consumed=True)
+    assert calls == [1]

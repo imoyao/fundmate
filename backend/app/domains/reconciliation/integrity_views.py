@@ -67,6 +67,16 @@ from app.services.dangling_ref_service import (
     scan_dangling_refs,
     undo_reattach,
 )
+from app.services.dividend_evidence_audit import (
+    preview_recompute as preview_dividend_recompute_svc,
+)
+from app.services.dividend_evidence_audit import (
+    recompute_dividends,
+    scan_dividend_evidence_gaps,
+)
+from app.services.dividend_evidence_audit import (
+    undo_recompute as undo_dividend_recompute,
+)
 from app.services.orphan_ledger_service import (
     backfill_orphan_ledgers,
     scan_orphan_ledgers,
@@ -528,6 +538,85 @@ def list_share_integrity():
     return jsonify({'data': {'items': items, 'total': len(items)}, 'message': 'ok'})
 
 
+# ── 分红记账证据缺口（2026-12-18）：缺买入流水 / 分红早于建仓 ────────────────────
+# 判据全在 `dividend_evidence_audit`（扫描 + 受控重算 + 撤销），这里只做 HTTP 编排。
+# 单独开只读端点：工作台要在打开页面时就看见「这几只请先把交易流水补上」，
+# 而不是等用户点「运行对账」才在 summary 里发现。
+
+
+@bp.get('/dividend-buy-evidence/')
+def list_dividend_buy_evidence():
+    """列出「分红流水缺买入证据 / 分红早于建仓」的持仓（只读，不写库、不重算）。
+
+    ``no_buy_flow``（含只有卖出）——必须先补带份额的买入流水；``dividend_before_buy``
+    ——已有买入且存在自动现金分红，可重算；``dividend_before_buy_manual``——无自动
+    现金分红（如仅红利税/再投/送股），需人工核对。每条的 ``remedy.hint`` 是可直接
+    给用户看的操作文案。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        items = scan_dividend_evidence_gaps(db, family_id)
+    return jsonify({'data': {'items': items, 'total': len(items)}, 'message': 'ok'})
+
+
+@bp.get('/dividend-buy-evidence/preview/')
+def preview_dividend_recompute():
+    """重算前预览（**纯只读**）。query: ``position_id=<int>``。
+
+    返回将被清除的自动现金分红流水（金额已换算为元）与 ``has_buy_flow``；
+    ``preview.has_buy_flow=false`` 时前端不该给「重算」按钮。
+    """
+    position_id = request.args.get('position_id', type=int)
+    if position_id is None:
+        abort(400, description='缺少或非法的 position_id')
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = preview_dividend_recompute_svc(db, family_id, position_id)
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dividend-buy-evidence/recompute/')
+def recompute_dividend_evidence():
+    """清除按错误份额记的自动现金分红（body: ``{ position_id, confirm, operator? }``）。
+
+    后端硬校验 ``confirm is True`` 且持仓已有带份额买入流水；只删自动 job 生成的
+    现金分红（不碰送股 / 红利再投 / 配股 / 红利税），整行快照进 ``adjustment_logs``
+    可凭 ``log_id`` 撤销。清除成功后由调用方重跑 ``dividend_split`` job 按真实持有重记。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = recompute_dividends(
+                db,
+                family_id,
+                body.get('position_id'),
+                confirm=body.get('confirm', False),
+                operator=body.get('operator'),
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dividend-buy-evidence/recompute-undo/')
+def undo_dividend_recompute_evidence():
+    """撤销一次重算（body: ``{ log_id }``）：按快照逐条恢复，id 被占用则跳过。"""
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = undo_dividend_recompute(db, family_id, body.get('log_id'))
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
 # ── #3126 无归属流水（position_id 为空、无持仓承接）：只读暴露 ──────────────────
 # 既有的三类修法都够不到它：域 F 要求 position_id 悬空、域 G 要求账本为空、
 # 「归置」只收 money_fund / reverse_repo。这批流水（真库 10 笔 quantity≠0，多为
@@ -651,7 +740,7 @@ def settle_cleared_unowned():
 
 @bp.post('/dangling-refs/unowned/settle-cleared/undo/')
 def undo_settle_cleared_unowned():
-    """撤销一次「建清仓持仓」（body: ``{ log_id: int }``）。
+    """撤销一次「补建已清仓持仓」（body: ``{ log_id: int }``）。
 
     仅当该持仓仍为 0 份额、且名下没有新挂入的流水时成立；否则整体拒绝并提示人工核对。
     撤销后流水回到原状（``position_id=NULL``、``entry_status`` 原值），持仓行删除。
@@ -664,7 +753,80 @@ def undo_settle_cleared_unowned():
         except ValueError as e:
             abort(400, description=str(e))
         db.flush()
-        return jsonify({'data': data, 'message': f'已撤销：删除持仓 {data["deleted_position_id"]}'})
+        return jsonify({'data': data, 'message': f'已撤销：还原交易并删除补建持仓 {data["deleted_position_id"]}'})
+
+
+@bp.get('/dangling-refs/unowned/settle-cleared/history/')
+def list_settle_cleared_history():
+    """最近补建的已清仓持仓（只读，复用 adjustment_logs 审计快照）。
+
+    query: ``limit``（默认 20，上限 100）。只返回仍存在且未撤销的记录，
+    每条带当前能否撤销及原因；关闭结果弹窗后仍可从这里找回操作编号并撤销。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.list_settle_cleared_history(
+                db, family_id, limit=request.args.get('limit', default=None, type=int)
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/dangling-refs/unowned/settle-cleared-batch-preview/')
+def preview_settle_cleared_batch():
+    """批量「补建已清仓持仓」预览（**纯只读**，无参数）：枚举全部无归属组并逐组判定。
+
+    与单组预览同一份 plan；可处理的组给出清仓日与挂回条数，不可处理的组照常返回
+    并带 ``block_reason``，前端摊开说明哪些会跳过。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        return jsonify({'data': settle_svc.preview_settle_cleared_batch(db, family_id), 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared-batch/')
+def settle_cleared_unowned_batch():
+    """批量「补建已清仓持仓」（body: ``{ groups: [[txn_id...], ...], reason?, operator?, confirm }``）。
+
+    逐组重新 plan：业务上不可处理的组进 ``skipped``（带原话原因），其余照常处理；
+    ``confirm`` 必须是布尔 ``true``。每组一条审计日志，凭 ``log_ids`` 可整批撤销。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.settle_cleared_batch(
+                db,
+                family_id,
+                groups=body.get('groups'),
+                reason=body.get('reason'),
+                operator=body.get('operator'),
+                confirm=body.get('confirm', False),
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared-batch-undo/')
+def undo_settle_cleared_unowned_batch():
+    """批量撤销「补建已清仓持仓」（body: ``{ log_ids: int[] }``）：逐条回滚，单条失败不影响其余。
+
+    每条都走 ``undo_settle_cleared`` 的同一份「期间有没有被改过」判据；被改过的那条
+    ``skipped=1`` 并给原因，绝不抹掉后来的业务事实。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.undo_settle_cleared_batch(db, family_id, body.get('log_ids'))
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
 
 
 # ── #2875 缺账本孤儿流水（域 G）：只读暴露 / 显式回填 / 可撤销 ──────────────────

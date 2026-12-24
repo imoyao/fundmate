@@ -41,6 +41,8 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
 from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_holdings_delta import build_holding_rows
+from app.services.manager.manager_representative import select_representative_candidate
 from app.services.penetration import BASIS_FULL
 
 # 前十大重仓展示条数上限。重仓表本身按 rank 最多 10 条（全量口径可能更多，
@@ -52,74 +54,28 @@ DEFAULT_TOP_N = 10
 _SIZE_INDEX_CODES = ('000300', '000905', '000852')
 
 
-def _pick_representative_fund(
-    db: Session,
-    mgr_id: int,
-    fund_ids: List[int],
-    as_of: Optional[date] = None,
-) -> Optional[int]:
-    """选代表作的 ``fund_id``：``is_classic`` 优先，否则取**任期最长**的那只。
+def _pick_representative(db: Session, mgr_id: int, as_of: Optional[date] = None) -> Optional[Any]:
+    """代表作**基金**：直接复用 ``manager_profile`` 的那一份（#1864 口径统一）。
 
-    **为什么不用「规模最大」**：规模指标已在头部展示，用它挑代表作会让用户
-    误以为看到的是同一个数字；而重仓解读真正关心的是「策略延续性」，任期长度
-    才是该维度的代理。
+    为什么不再这里另挑一只：此前本模块按「``is_classic`` 优先 → 任期最长」挑，
+    而黑马榜按「年化最高」挑，同一经理在界面上会看到两只互相矛盾的代表作
+    （实测张坤会被挑成 110011 而非 005827）。选择规则只在
+    :mod:`app.services.manager.representative_fund` 一份，这里只问结果。
 
-    ## 任期长度从 ``manager_tenures`` **聚合**（#2239）
-
-    一段一行 → 逐段累加天数。原实现读 ``fund_managers.start_date`` 取最早的那只，
-    隐含假设「一人一基金只有一段」；遇到两进两出（张坤在 005827 就是两段）会把
-    中间**空档也算成任期**，从而挑错代表作。
-
-    **开放段（``end_date IS NULL``）按「至基准日」计**：在任中的那段若按 0 天算，
-    正在管的基金反而比卸任的短，代表作会挑到已经不管的那只。
-
-    ## 两个易错点，写在这里防止后来者改回去
-
-    1. 必须**累加**而不是取某一段 —— 这正是拆表的目的；
-    2. 一条任期都没有时（目标池未回填）退回第一只，并保证结果**可复现**：
-       此时任何选择都是任意的，稳定取同一只比按「碰巧的顺序」取更有用。
-
-    Args:
-        mgr_id: 经理 id。
-        fund_ids: 该经理关联的基金 id 列表（**已受 fund_limit 截断**）。
-        as_of: 开放段的计算基准日，默认今天（测试注入）。
-
-    Returns:
-        代表作 ``fund_id``；无关联基金时返回 None。
+    返回 ``(fund_id, fund_code, fund_name)``；无合格在任段返回 ``None``。
     """
-    from app.domains.funds.models import FundManager, ManagerTenure
+    from app.domains.funds.models import Fund
 
-    if not fund_ids:
+    candidate = select_representative_candidate(db, mgr_id, as_of=as_of)
+    if candidate is None:
         return None
-
-    rels = (
-        db.query(FundManager.fund_id, FundManager.is_classic)
-        .filter(FundManager.mgr_id == mgr_id, FundManager.fund_id.in_(fund_ids))
-        .all()
-    )
-    if not rels:
+    fund_id = candidate.get('fund_id')
+    if fund_id is None:
         return None
-
-    classics = [r.fund_id for r in rels if r.is_classic]
-    if classics:
-        return classics[0]
-
-    base = as_of or date.today()
-    days: Dict[int, int] = {}
-    for fund_id, start, end in (
-        db.query(ManagerTenure.fund_id, ManagerTenure.start_date, ManagerTenure.end_date)
-        .filter(ManagerTenure.mgr_id == mgr_id, ManagerTenure.fund_id.in_(fund_ids))
-        .all()
-    ):
-        if start is None:
-            continue
-        span = max(((end or base) - start).days, 0)
-        days[fund_id] = days.get(fund_id, 0) + span
-
-    if not days:
-        return rels[0].fund_id
-    # 平票取 fund_id 小者：同一请求重复调用必须给同一个答案
-    return max(days, key=lambda fid: (days[fid], -fid))
+    fund = db.query(Fund).filter(Fund.id == fund_id).first()
+    if fund is None:
+        return None
+    return fund
 
 
 def build_manager_holdings(
@@ -149,7 +105,7 @@ def build_manager_holdings(
     用户看到「十大重仓」时需要知道这是季报口径（前十大）还是半年报全量，
     否则会把「只披露了 10 只」误读成「只买了 10 只」。
     """
-    from app.domains.funds.models import Fund, FundManager, Manager
+    from app.domains.funds.models import Manager
 
     # 与 `manager_profile` 同一口径：归一（去 `MGR_` 前缀 + 小写）后大小写不敏感匹配，
     # 否则带 watchlist symbol 形态进来必 404（见 services/manager/manager_code.py 的实测表）。
@@ -161,15 +117,9 @@ def build_manager_holdings(
     if manager is None:
         return None
 
-    rel_rows = db.query(FundManager.fund_id).filter(FundManager.mgr_id == manager.id).limit(fund_limit).all()
-    fund_ids = [r.fund_id for r in rel_rows]
-    representative_id = _pick_representative_fund(db, manager.id, fund_ids)
-    if representative_id is None:
-        return _empty('该经理无关联基金，无重仓数据')
-
-    fund = db.query(Fund).filter(Fund.id == representative_id).first()
+    fund = _pick_representative(db, manager.id)
     if fund is None:
-        return _empty('代表作记录缺失（基金已被删除）')
+        return _empty('该经理无在任满一年的基金，暂无可作为代表作的持仓')
 
     record = _load_latest_holdings(db, fund.fund_code)
     if record is None:
@@ -191,16 +141,7 @@ def build_manager_holdings(
         # 代表作风格标签（#2044）：纯函数判据 + 全库标定阈值，数据不足维度缺席（非 null 占位）。
         # 与重仓同源同期，故挂在本端点而非首屏 manager-profile（见 views.py 端点拆分理由）。
         'style_labels': _build_style_labels(db, fund.fund_code, basis, holdings),
-        'rows': [
-            {
-                'rank': h.rank,
-                'stock_code': h.stock_code,
-                'stock_name': h.stock_name or None,
-                'ratio': float(h.ratio) if h.ratio is not None else None,
-                'market_value': float(h.market_value) if h.market_value is not None else None,
-            }
-            for h in rows
-        ],
+        'rows': build_holding_rows(db, fund.fund_code, rows),
     }
 
 

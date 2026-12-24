@@ -20,8 +20,23 @@
 -->
 <template>
   <!-- 识别卡（#1964）：只放事实项（代码 / 市场 / 场所 / 自选 / 持仓），
-       名称与品类由 PageHeaderBar 承担。独立组件见 ProductIdentityCard。 -->
-  <ProductIdentityCard :product="product" />
+       名称与品类由 PageHeaderBar 承担。独立组件见 ProductIdentityCard。
+       股票/ETF 的申万行业背景作为概览卡的一个指标注入（单行业，不独占整卡）；
+       基金/指数的多行业分布仍走下方完整「市场背景」卡。 -->
+  <ProductIdentityCard :product="product">
+    <!-- 必须用具名插槽 #marketContext：识别卡只在 $slots.marketContext 存在时
+         渲染「申万行业」事实项（无默认插槽），不带 name 会被静默丢弃。 -->
+    <template
+      v-if="product.asset_type === 'stock' || product.asset_type === 'etf'"
+      #marketContext
+    >
+      <ProductMarketContextSection
+        compact
+        :symbol="product.symbol"
+        :asset-type="product.asset_type"
+      />
+    </template>
+  </ProductIdentityCard>
 
   <!-- 投顾组合·概览（2026-11 重设计 §01）：**紧跟识别卡**，首屏先给结论——
        最新净值 + 四个关键指标 + 策略。此前净值与回撤埋在 `AdvisorFacts` 八格的
@@ -63,11 +78,11 @@
   <!-- 交易记录（#2104）：门控在本次改动中从 `has_position` 改为 `has_history`。
        原来的理由是「无持仓不可能有流水」，但那句只对「从没买过」成立——**清仓后
        持仓行被删、流水还在**，于是老清仓用户点进详情页看不到自己任何一笔交易，
-       等于把复盘入口封了。现在按「有没有过流水」判定：
+       等于把复盘入口封了。现在按「有没有过流水」判定（判据 `showsMyHistory`）：
        - 没买过 → 不渲染（不白拉一次接口、不留空卡）；
        - 持有中 / 已清仓 → 渲染，且清仓用户能一路回溯到完整的买卖记录。 -->
   <ProductTransactionSection
-    v-if="product.has_history === true"
+    v-if="showsMyHistory(product)"
     id="nav-transactions"
     :symbol="product.symbol"
     :asset-type="product.asset_type"
@@ -78,7 +93,7 @@
        单标的**不给胜率/盈亏比**：一个标的清过两三轮回，样本量撑不起比率，
        给了只会被当成结论。 -->
   <ProductClearedSection
-    v-if="product.has_history === true"
+    v-if="showsMyHistory(product)"
     id="nav-cleared"
     :symbol="product.symbol"
   />
@@ -106,6 +121,8 @@
        模块内容随后端 Phase 位逐个上线。自门控 fund / etf，见组件头。 -->
   <ProductProSection id="nav-pro" :product="product" />
 
+  <!-- 策略信号：紧跟 Pro、在「行业与持仓」之前（设计 §4.3），把「为什么是这个状态」接在「接下来怎样」之后。 -->
+  <ProductSignalSection :product="product" />
   <!-- 行业配置 + 持仓明细（#2029 卡 C）：仅基金品类渲染。两张卡共用一个端点，
        容器组件取一次数分发给两个纯展示子组件（各自取数就是重复往返）。
        无披露数据时整块不渲染——持仓明细没有这层壳会渲染出一个只有标题和
@@ -147,6 +164,24 @@
     :asset-type="product.asset_type"
   />
 
+  <!-- 财报红旗（#1946）：仅股票品类渲染。六类财务事实异常 + 关键指标；
+       挂在行情之后（同品类动线：先看行情、再看这家公司赚不赚钱）。
+       数据源是东财公开三表，按需抓不落库；缺数逐项「数据不足」。 -->
+  <ProductFinancialFlags
+    v-if="product.asset_type === 'stock'"
+    id="nav-financials"
+    :symbol="product.symbol"
+  />
+
+  <!-- ETF 跟踪偏离（#1944）：仅 ETF 品类渲染。三层拆解（费率拖累 / 残差 / 折溢价扰动）
+       + 折溢价率；挂在 ETF 行情之后（同一品类动线：先看行情、再看跟得准不准）。
+       无「指数↔ETF」关联记录时整块给原因，不摆空壳。 -->
+  <ProductEtfTracking
+    v-if="product.asset_type === 'etf'"
+    id="nav-etf-tracking"
+    :symbol="product.symbol"
+  />
+
   <!-- 指数资料与估值（#2028）：仅指数品类渲染。名录 + 中证官方 PE / 股息率 +
        PE 历史分位（乐咕月频近 5 年窗口现算，#1407 拍板口径）。分位样本不足时
        给定调说明而非空指标（诚实降级）。 -->
@@ -154,6 +189,16 @@
     v-if="product.asset_type === 'index'"
     id="nav-index"
     :symbol="product.symbol"
+  />
+
+  <!-- 市场背景完整卡（形态二）：只给**多行业**品类——基金（持仓穿透 sw1）与指数
+       （成分股聚合 sw1），展示行业分布 + 拥挤度 + 一步下钻探市行业情绪。
+       股票/ETF 是单申万行业，已降级为识别卡里的一个指标，不再独占整卡。 -->
+  <ProductMarketContextSection
+    v-if="product.asset_type === 'fund' || product.asset_type === 'index'"
+    id="nav-market-context"
+    :symbol="product.symbol"
+    :asset-type="product.asset_type"
   />
 
   <!-- 基金经理（#1970）：仅经理品类渲染。入参是 mgr_code 而非姓名——库内实测
@@ -166,6 +211,24 @@
   <ProductManagerSection
     v-if="product.asset_type === 'manager'"
     id="nav-manager"
+    :mgr-code="product.symbol"
+  />
+
+  <!-- 经理深度分析（2026-12-23 S4）：付费功能，独立成卡。
+       不并进「投资档案」——档案全员可见，合并会让付费墙把整张档案也挡掉。
+       入参同样是原始 symbol（归一收口在后端 `services/manager/manager_code.py`）。 -->
+  <ManagerDeepAnalysis
+    v-if="product.asset_type === 'manager'"
+    id="nav-manager-deep"
+    :mgr-code="product.symbol"
+  />
+
+  <!-- 经理横向对比（#1945 · #1941 P1）：2–4 位并排，仅经理品类渲染。
+       入参同 manager-profile：**原样透传** product.symbol，归一由后端收口。
+       只给客观数值并排，不排序、不做推荐（D112）。 -->
+  <ManagerCompareSection
+    v-if="product.asset_type === 'manager'"
+    id="nav-manager-compare"
     :mgr-code="product.symbol"
   />
 
@@ -189,9 +252,22 @@
        刻意不渲染 mock 占位（设计 §10「不用 mock / 演示数据占位」）。 -->
   <slot name="sections" />
 
+  <!-- 可转债条款博弈（#1875）：「条款与强赎」卡 + 「下修历史」表，仅可转债品类渲染。
+       数据一次来自 `bond-profile` 端点（条款快照 + 下修历史 rows + 区间行情）。
+       门控在容器内：无数据时两张卡都不渲染（不留空框、不影响其余区块）。
+       位置在「深度分析 / 更多数据」之前——本地条款数据是这只债的**本体**，
+       外链是它的补位（#1971 一期只做外链，是因为当时下修历史没有出口）。 -->
+  <ProductBondSections
+    v-if="product.asset_type === 'bond'"
+    id="nav-bond-clause"
+    :symbol="product.symbol"
+  />
+
   <!-- 可转债深度分析（#1971）：一期只做集思录外链，不做内部详情区块。
        设计 §6/§10 拍板：本地条款已含到期收益与正股 PB（#1400 / #2575），但下修历史 /
-       下修进度仍缺，与其用残缺数据做一个「看起来完整」的页面，不如交给集思录。 -->
+       下修进度仍缺，与其用残缺数据做一个「看起来完整」的页面，不如交给集思录。
+       #1875 起「条款与强赎」「下修历史」已有本地区块，本卡仍保留——盘口 / 成交明细 /
+       逐日条款曲线这类深度行情外包给集思录（issue 边界：不做全量行情终端）。 -->
   <BondExternalLinkCard
     v-if="product.asset_type === 'bond'"
     id="nav-bond"
@@ -211,6 +287,7 @@
 
 <script setup lang="ts">
 import BondExternalLinkCard from "@/components/BondExternalLinkCard/index.vue";
+import ProductBondSections from "./ProductBondSections.vue";
 import type { ProductResolveResult } from "@/api/products";
 import AdvisorOverview from "./advisorSection/AdvisorOverview.vue";
 import ProductAdvisorSection from "./ProductAdvisorSection.vue";
@@ -222,17 +299,26 @@ import ProductFundSection from "./ProductFundSection.vue";
 import ProductHoldingsSections from "./ProductHoldingsSections.vue";
 import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
+import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
+import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
+import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
 import ProductSimilarSection from "./ProductSimilarSection.vue";
+import ProductSignalSection from "./ProductSignalSection.vue";
+import ProductEtfTracking from "./ProductEtfTracking.vue";
+import ProductFinancialFlags from "./ProductFinancialFlags.vue";
 import ProductStockSection from "./ProductStockSection.vue";
 import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";
 import ProductClearedSection from "./ProductClearedSection.vue";
 import ProductTrendSection from "./ProductTrendSection.vue";
+// 门控口径（has_history === true）收口在纯函数里，两处 v-if 共用一份
+// （缺省 / null 一律不渲染——「未知」不能说成「没有」，源 GitHub imoyao/fundmate#3783）。
+import { showsMyHistory } from "./productHistoryGate";
 
 defineOptions({ name: "ProductDetailSections" });
 

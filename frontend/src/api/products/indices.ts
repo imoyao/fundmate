@@ -24,13 +24,17 @@ export interface IndexProfileResult {
   is_core: boolean;
   /** 指数简介原文（中证官网 indexCnDesc，后端按需抓取+进程内缓存）；官网未收录（399 系等）或抓取失败为 null——整段隐藏，不显示「—」 */
   description: string | null;
-  /** 市盈率（中证官方口径 pe_1，最新一期）；无官方估值文件为 null */
+  /** 市盈率（中证官方口径 pe_1，最新一期）；官方无覆盖时回落本地 Wind（#3804），全都缺为 null */
   pe: number | null;
-  /** 股息率(%)（中证官方口径 dividend_yield_1）；为 null 时不可显示为 0 */
+  /** 股息率(%)（与 pe 同源）；为 null 时不可显示为 0 */
   dividend_yield: number | null;
-  /** 估值日期 YYYY-MM-DD（官方文件最新一期） */
+  /** 估值日期 YYYY-MM-DD（所用那期数据的日期，与来源对应） */
   valuation_date: string | null;
-  /** PE 历史分位(%)：乐咕滚动 PE 在近 5 年月频窗口中的位置；样本不足为 null */
+  /** 估值来源：csindex（中证官方）/ wind（本地 Wind 指数域缓存） */
+  valuation_source: "csindex" | "wind";
+  /** 估值口径元数据（脚注直接展示，前端不另建映射） */
+  valuation_metric: string;
+  /** PE 历史分位(%)：口径随来源（官方行=乐咕滚动 PE 近 5 年；Wind 行=上游 PE 分位）；缺失为 null */
   pe_percentile: number | null;
   /** 分位口径元数据（脚注直接展示，前端不另建映射） */
   percentile_metric: string | null;
@@ -77,6 +81,10 @@ export interface IndexReturnsResult {
   returns: IndexReturnsWindows;
   /** 近 1 年年化波动率(%)：日频收益样本标准差 × √252；历史不足 1 年为 null */
   volatility_y1: number | null;
+  /** 最新收盘点位（首屏锚点「最新点位」用）；无数据为 null（#1734） */
+  close: number | null;
+  /** 日涨跌幅(%)（昨收 → 最新；与 returns 的窗口口径无关）；缺基准为 null */
+  day_change_pct: number | null;
 }
 
 export function fetchIndexReturns(symbol: string) {
@@ -175,6 +183,216 @@ export function fetchIndexEtfCompare(symbol: string) {
   return http.request<ApiResponse<IndexEtfCompareResult>>(
     "get",
     "/api/products/index-etf-compare/",
+    { params: { symbol } }
+  );
+}
+
+// ── 指数名录浏览（#3854）────────────────────────────────────────────────────
+// 自选页「指数条个性化设置」的候选池：`/api/products/index-catalog/`。
+// 与 `/api/search/assets/` 的分工见后端 `services/index_catalog_api.py`。
+// `quote` 给不出码时是空串——前端据此把该条降级为「无行情」，**不要自己拼码**。
+
+/** 单条名录的行情码（腾讯 qt 码 / 东财 secid；给不出为空串） */
+export interface IndexCatalogQuoteCodes {
+  tencent_code: string;
+  em_secid: string;
+}
+
+/** 指数名录条目 */
+export interface IndexCatalogItem {
+  /** 自选/指数条使用的 symbol（SH000300 / CSI930950 / HKHSI / 881001） */
+  symbol: string;
+  name: string;
+  /** 命名空间（SH/SZ/CSI/CNI/HK/US/JP/UK/DE/FR；万得系为空串） */
+  exchange: string;
+  market: string;
+  is_core: boolean;
+  publisher: string | null;
+  quote: IndexCatalogQuoteCodes;
+}
+
+export interface IndexCatalogPage {
+  items: IndexCatalogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
+/** 分页浏览指数名录；`q` 空则按「核心 + 代码序」出池，`core=true` 只要核心白名单。 */
+export function fetchIndexCatalog(params: {
+  q?: string;
+  page?: number;
+  page_size?: number;
+  core?: boolean;
+}) {
+  return http.request<ApiResponse<IndexCatalogPage>>(
+    "get",
+    "/api/products/index-catalog/",
+    { params }
+  );
+}
+
+/** 指数最新点位（库内日频，`/api/products/index-quotes/`）：无实时码品种的兜底行情。
+ *
+ * `ensure=true` 会先做一次**有界按需回填**（#3875：刚加进来的指数库里还没有，回填后
+ * 这次读就有价）。只在会话首次加载时传 true —— 30 秒轮询不该反复打外部源。
+ */
+export interface IndexQuoteBrief {
+  close: number;
+  change_pct: number | null;
+  trade_date: string | null;
+}
+
+export function fetchIndexQuotesBrief(symbols: string[], ensure = false) {
+  return http.request<ApiResponse<Record<string, IndexQuoteBrief>>>(
+    "get",
+    "/api/products/index-quotes/",
+    {
+      params: {
+        symbols: symbols.join(","),
+        ...(ensure ? { ensure: "true" } : {})
+      }
+    }
+  );
+}
+
+// ── 指数衍生信号 / ETF 跟踪偏离（#1944）────────────────────────────────────
+
+/** 块信封：每块都带这五个键，缺数时 reason 说明原因、数值为 null（不补 0） */
+export interface SignalBlockEnvelope {
+  available: boolean;
+  reason: string | null;
+  source: string;
+  as_of: string | null;
+  age_note: string | null;
+}
+
+/** ERP 股债性价比（`1/PE − 10 年期国债`，月频对齐，近 5 年分位） */
+export interface IndexErpBlock extends SignalBlockEnvelope {
+  erp_pct: number | null;
+  percentile: number | null;
+  sample_points: number;
+  percentile_metric: string;
+  caveats: string[];
+}
+
+/** 定投回测里的一组（定额 / 分档） */
+export interface DcaLegResult {
+  invested: number;
+  final_value: number;
+  return_pct: number | null;
+}
+
+/** 估值分位档位定投回测（月度首个交易日定投，两组同起同止） */
+export interface IndexDcaBacktestBlock extends SignalBlockEnvelope {
+  months: number;
+  start_date: string | null;
+  end_date: string | null;
+  flat: DcaLegResult | null;
+  tiered: DcaLegResult | null;
+  multiplier_rule: {
+    low_percentile: number;
+    high_percentile: number;
+    low: number;
+    mid: number;
+    high: number;
+    base_amount: number;
+  };
+  caveats: string[];
+}
+
+/** 回撤位置：最新点位距近 1 年最高点的距离（客观事实，不判断该不该卖） */
+export interface IndexDrawdownPositionBlock extends SignalBlockEnvelope {
+  drawdown_from_high_pct: number | null;
+  high_date: string | null;
+  high_close: number | null;
+  close: number | null;
+  days: number;
+}
+
+/** 均线偏离的一行（近 N 个交易日收盘均值，缺样本时 available=false + reason） */
+export interface IndexMaRow {
+  window: number;
+  ma: number | null;
+  close: number | null;
+  deviation_pct: number | null;
+  available: boolean;
+  reason: string | null;
+}
+
+/** 趋势位置块：区间动量（3/6/12 月）+ 均线偏离（20/60/120 日），只给事实 */
+export interface IndexTrendPositionBlock extends SignalBlockEnvelope {
+  momentum: { m3: number | null; m6: number | null; y1: number | null };
+  ma: IndexMaRow[];
+  caveats: string[];
+}
+
+/** 指数衍生信号（`/api/products/index-signals/`，#1944） */
+export interface IndexSignalsResult {
+  index_code: string;
+  as_of: string | null;
+  disclaimer: string;
+  erp: IndexErpBlock;
+  dca_backtest: IndexDcaBacktestBlock;
+  drawdown_position: IndexDrawdownPositionBlock;
+  trend_position: IndexTrendPositionBlock;
+  caveats: string[];
+}
+
+export function fetchIndexSignals(symbol: string) {
+  return http.request<ApiResponse<IndexSignalsResult>>(
+    "get",
+    "/api/products/index-signals/",
+    { params: { symbol } }
+  );
+}
+
+/** ETF 跟踪偏离三层拆解（三层可加：费率拖累 + 残差 + 折溢价扰动） */
+export interface EtfTrackingBlock extends SignalBlockEnvelope {
+  total_deviation_pp: number | null;
+  nav_deviation_pp: number | null;
+  fee_drag_pp: number | null;
+  residual_pp: number | null;
+  premium_noise_pp: number | null;
+  days: number;
+  start_date: string | null;
+  end_date: string | null;
+  caveats: string[];
+}
+
+/** ETF 折溢价率（场内价 / 净值 − 1） */
+export interface EtfPremiumBlock extends SignalBlockEnvelope {
+  premium_pct: number | null;
+  price: number | null;
+  nav: number | null;
+}
+
+/** 联接层损耗：联接基金 vs 场内 ETF 的年化费率差（只出费率差，不估算现金留存拖累） */
+export interface EtfFeederBlock extends SignalBlockEnvelope {
+  feeder_code: string | null;
+  feeder_annual_fee_pct: number | null;
+  etf_annual_fee_pct: number | null;
+  fee_gap_pp: number | null;
+  caveats: string[];
+}
+
+/** ETF 跟踪偏离（`/api/products/etf-tracking/`，#1944） */
+export interface EtfTrackingResult {
+  etf_code: string;
+  index_code: string | null;
+  as_of: string | null;
+  disclaimer: string;
+  tracking: EtfTrackingBlock;
+  feeder: EtfFeederBlock;
+  premium: EtfPremiumBlock;
+  caveats: string[];
+}
+
+export function fetchEtfTracking(symbol: string) {
+  return http.request<ApiResponse<EtfTrackingResult>>(
+    "get",
+    "/api/products/etf-tracking/",
     { params: { symbol } }
   );
 }

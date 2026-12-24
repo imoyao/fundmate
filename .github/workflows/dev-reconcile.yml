@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: dev
           fetch-depth: '0'
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v6
@@ -57,10 +58,94 @@ jobs:
           git branch -D bridge/github-dev 2>/dev/null || true
           git checkout -B bridge/github-dev origin/dev
           git merge -X ours -X renormalize cnb/dev --no-edit
-      - name: 推送 bridge/github-dev
+      - name: 自动修复契约生成物（api.md 自动段）
         if: ${{ steps.gate.outputs.ALREADY_CONVERGED != '1' }}
+        run: |
+          python3 scripts/check_api_conventions.py --write
+          if ! git diff --quiet -- docs/spec/api.md; then
+            git add docs/spec/api.md
+            git commit -m "chore(bridge): 自动重建 api.md 自动段（契约守卫）"
+          fi
+
+      # 「无内容差就不开 PR」（2026-12-23，源 #3988）。
+      #
+      # 这张机器的语义是「把 CNB dev 里 GitHub dev 没有的东西搬过来」；当差集为 0 时，
+      # PR 存在的理由也归零。实测 #3988：dev 领先桥分支 11 个提交、桥分支只多自己那个
+      # merge commit，试算的唯一冲突是 `docs/spec/api.md` 的**自动生成**计数（364 vs 366）。
+      # 那条 PR 挂了一整天，人只能手工关掉；不设判据 ⇒ 明天还会长一张。
+      # 判据 = 桥分支与 origin/dev 的**树**相同（`git diff --quiet`），与提交数无关：
+      # 空合并提交会让 rev-list 有差、但内容没有，那正是要拦的形态。
+      - name: 判定桥分支与 dev 是否有内容差
+        id: diffgate
+        run: |
+          git fetch origin bridge/github-dev 2>/dev/null || true
+          if [ -n "${{ steps.gate.outputs.ALREADY_CONVERGED }}" ]; then
+            REF=refs/remotes/origin/bridge/github-dev
+          else
+            REF=refs/heads/bridge/github-dev
+          fi
+          if ! git rev-parse --verify -q "$REF" >/dev/null; then
+            echo "EMPTY=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet origin/dev "$REF"; then
+            echo "EMPTY=1" >> "$GITHUB_OUTPUT"
+            echo "桥分支与 dev 树相同：无内容差，本轮不推送、不开 PR"
+          else
+            echo "EMPTY=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 推送 bridge/github-dev
+        if: ${{ steps.gate.outputs.ALREADY_CONVERGED != '1' && steps.diffgate.outputs.EMPTY != '1' }}
         run: git push origin bridge/github-dev --force-with-lease
+
+      # 空桥要顺手打扫：否则旧 PR 会一直开着等人关（#3988 的形态）。
+      # 关 PR 用 PATCH /pulls/{n} state=closed，删分支用 DELETE /git/refs/heads/…；
+      # 都不需要额外凭据（GITHUB_TOKEN + contents/pull-requests write，本题已声明）。
+      - name: 空桥清理（关旧 PR + 删桥分支）
+        id: empty-bridge-cleanup
+        if: ${{ steps.diffgate.outputs.EMPTY == '1' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEMPTY'
+          import json, os, urllib.request, urllib.error
+          TOKEN = os.environ['GH_TOKEN']
+          REPO = os.environ['GITHUB_REPOSITORY']
+          OWNER = REPO.split('/')[0]
+          API = 'https://api.github.com/repos/' + REPO
+          HEAD = 'bridge/github-dev'
+          def req(method, url, data=None):
+              body = json.dumps(data).encode() if data is not None else None
+              r = urllib.request.Request(url, data=body, method=method)
+              r.add_header('Authorization', 'Bearer ' + TOKEN)
+              r.add_header('Accept', 'application/vnd.github+json')
+              if body:
+                  r.add_header('Content-Type', 'application/json')
+              try:
+                  with urllib.request.urlopen(r) as resp:
+                      return resp.read().decode(), resp.status
+              except urllib.error.HTTPError as e:
+                  return e.read().decode(), e.code
+          out, _ = req('GET', API + '/pulls?state=open&head=' + OWNER + ':' + HEAD + '&base=dev')
+          for pr in json.loads(out or '[]'):
+              num = pr['number']
+              note = '\n'.join([
+                  '自动关闭：桥分支与 `dev` **无内容差**（树相同），本轮没有需要搬运的改动。',
+                  '',
+                  '判据见 `.github/workflows/dev-reconcile.yml` 的「判定桥分支与 dev 是否有内容差」步：',
+                  '桥分支只多自己的 merge commit、内容与 `dev` 一致时，PR 存在的理由为零。',
+                  '细节见 https://github.com/imoyao/fundmate/pull/3988 的关闭说明。',
+              ])
+              req('POST', API + '/issues/' + str(num) + '/comments', {'body': note})
+              req('PATCH', API + '/pulls/' + str(num), {'state': 'closed'})
+              print('closed PR', num)
+          _, st = req('DELETE', API + '/git/refs/heads/' + HEAD)
+          print('delete bridge ref ->', st)
+          PYEMPTY
+
       - name: 确保 PR 存在并挂 automerge
+        if: ${{ steps.diffgate.outputs.EMPTY != '1' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -90,7 +175,25 @@ jobs:
               num = prs[0]['number']
               print('existing PR', num)
           else:
-              body = '自动对账 PR（GitHub Action 生成）。' + chr(10) + chr(10) + '- 基=GitHub dev，合 CNB dev，冲突取 GitHub（不覆盖人家）。' + chr(10) + '- 治理文件保持 GitHub 现状（§21 同步走 CNB 侧，不塞进本 PR）。' + chr(10) + '- CI 绿灯后由 pr-auto-merge 自动合入。'
+              body = '\n'.join([
+                  '自动对账 PR（GitHub Action 生成）。',
+                  '',
+                  '- 基=GitHub dev，合 CNB dev，冲突取 GitHub（不覆盖人家）。',
+                  '- 治理文件保持 GitHub 现状（§21 同步走 CNB 侧，不塞进本 PR）。',
+                  '- CI 绿灯后由 pr-auto-merge 自动合入。',
+                  '',
+                  '## 解决谁的什么问题',
+                  '两侧 `dev` 自动对账：以 GitHub `dev` 为基线合入 CNB `dev`，让镜像链重新收敛。',
+                  '',
+                  '## 验收标准',
+                  '- `质量门禁汇总` 绿灯后由 `pr-auto-merge` 自动合入（`ci.yml` 的 `gate`）。',
+                  '',
+                  '## 风险',
+                  '无新增风险：冲突取 GitHub 现状、治理文件不塞进本 PR，门禁照跑。',
+                  '',
+                  '## 替代方案',
+                  '人工手工合并两侧 `dev`（等价，但需人盯着等）。',
+              ])
               out, st = req('POST', API + '/pulls', {'title': 'merge(bridge): 自动对账 CNB<->GitHub dev（GitHub 为主 / 治理取 CNB）', 'head': HEAD, 'base': BASE, 'body': body})
               num = json.loads(out)['number']
               print('created PR', num)

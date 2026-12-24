@@ -32,6 +32,49 @@ export interface LlmHealth extends ComponentHealth {
   endpoint?: string;
 }
 
+export interface DataFetchJobHealth {
+  job_name: string;
+  status: string;
+  last_failed_at: string;
+  failures_24h: number;
+}
+
+export interface DataFetchHealth extends ComponentHealth {
+  window_hours: number;
+  failed_jobs: DataFetchJobHealth[];
+  recovered_jobs: Array<{ job_name: string; failures_24h: number }>;
+  stale_jobs: Array<{ job_name: string; last_success_at: string }>;
+}
+
+/** 投顾组合里「数据停更」的那一只 */
+export interface AdvisorStalePortfolio {
+  code: string;
+  name: string | null;
+  platform: string;
+  /** 净值/快照最新日期 */
+  nav_date: string | null;
+  /** 净值序列最后一条的日期（用于区分「净值本身滞后」与「整个序列停更」） */
+  nav_series_latest: string | null;
+  last_data_date: string | null;
+  /** 最近数据日期距参考日期的天数 */
+  lag_days: number;
+}
+
+/**
+ * 投顾组合数据新鲜度（后端并行实现，字段以后端为准）。
+ *
+ * `status` 取值 `healthy` / `degraded` / `unknown`；旧后端或响应不完整时整个
+ * `advisor_data` 可能缺失，消费方须按 `unknown` 兜底，不得当成正常。
+ */
+export interface AdvisorDataHealth extends ComponentHealth {
+  status: "healthy" | "degraded" | "unknown" | string;
+  reference_date: string | null;
+  checked_portfolios: number;
+  stale_portfolios: AdvisorStalePortfolio[];
+  stale_days: number;
+  message?: string;
+}
+
 export interface HealthData {
   status: "ok" | "degraded" | string;
   message: string;
@@ -39,6 +82,9 @@ export interface HealthData {
     database: DatabaseHealth;
     scheduler: SchedulerHealth;
     llm: LlmHealth;
+    data_fetch: DataFetchHealth;
+    /** 可选：旧后端不返回该字段 */
+    advisor_data?: AdvisorDataHealth;
   };
 }
 

@@ -134,3 +134,76 @@ class TestDividendSymbolFallback:
         txn = _last_txn(db, txn_type='dividend')
         assert txn.position_id == pos.id
         assert txn.symbol == 'SZ002311', f'分红流水 symbol 应按持仓回填为 SZ002311，实际 {txn.symbol!r}'
+
+
+class TestDividendAssetTypeFromPosition:
+    """分红流水的**品种**同样以持仓兜底（#3627）。
+
+    旧实现只取 ``_get_asset_type(data)``。分红请求体常不带 ``type``，而
+    ``_get_asset_type`` 在缺场所信息时对任何 6 位数字码都推成 ``stock``（该函数
+    docstring 自己记着 ``004369 → stock``）—— 于是场外基金的分红落成
+    ``EXCHANGE:SZ003834``，与持仓的 ``OTC:003834`` 分家：
+
+    - 按身份聚合的读侧（清仓周期 / 对账）把它当另一只标的，永远闭合不上；
+    - ``held_symbols`` 的白名单含 ``stock`` ⇒ 基金码被算成「场内名录缺口」，
+      补录 job 拿场内接口反复查、反复失败（本机 14/14 FAILED，源 #3627）。
+    """
+
+    def test_场外基金分红按持仓落OTC身份(self, db, make_position):
+        pos = make_position(
+            symbol='003834',
+            name='华夏能源革新股票型证券投资基金',
+            account_name='招商银行',
+            quantity=2600,
+            avg_price=1.0,
+            asset_type='fund',
+        )
+
+        PositionService.process_dividend(
+            db,
+            {
+                'position_id': pos.id,
+                'dividend_amount': 20.8,
+                'trade_date': dt.datetime(2026, 9, 9),
+                'confirm_date': dt.date(2026, 9, 9),
+                'family_id': 1,
+            },
+        )
+
+        txn = _last_txn(db, txn_type='dividend')
+        assert txn.asset_type == 'fund', (
+            f'场外基金分红应继承持仓品种 fund，实际 {txn.asset_type!r}'
+            '（落 stock ⇒ 身份键变成 EXCHANGE:SZ003834，与持仓 OTC:003834 分家）'
+        )
+        assert txn.symbol_norm == 'OTC:003834', (
+            f'身份键应为 OTC:003834，实际 {txn.symbol_norm!r}（EXCHANGE 形态会把基金码算进场内名录缺口）'
+        )
+
+    def test_请求体里的泛化stock不覆盖持仓品种(self, db, make_position):
+        """导入路径常带 ``type='stock'`` 这个泛化默认值 —— 它必须让位给持仓。"""
+        pos = make_position(
+            symbol='008924',
+            name='建信医疗健康行业股票C',
+            account_name='支付宝',
+            quantity=653398,
+            avg_price=1.5,
+            asset_type='fund',
+        )
+
+        PositionService.process_dividend(
+            db,
+            {
+                'position_id': pos.id,
+                'dividend_amount': 9800.97,
+                'type': 'stock',
+                'trade_date': dt.datetime(2025, 12, 1),
+                'confirm_date': dt.date(2025, 12, 2),
+                'family_id': 1,
+            },
+        )
+
+        txn = _last_txn(db, txn_type='dividend')
+        assert txn.asset_type == 'fund', (
+            f'泛化 stock 不该覆盖持仓品种，实际 {txn.asset_type!r}'
+            '（`_get_asset_type` 的 fallback 排在具体类型之后、代码推断之前）'
+        )

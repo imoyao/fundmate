@@ -80,8 +80,13 @@ def desired_start(first_txn: Optional[dt.date], today: dt.date) -> dt.date:
 # ── 谁需要行情：「持有过」的真相源是流水，不是持仓行 ──────────────────────
 
 
-def held_symbols(db: Session) -> list[str]:
+def held_symbols(db: Session, *, require_shares: bool = False) -> list[str]:
     """流水里出现过的场内标的（含已清仓、含持仓行已被物理删除的历史遗留）。
+
+    ``require_shares``（#3627）：只看「份额真的动过」的流水。行情/同步目标池默认 ``False``
+    （0 份额分红也算「有过关系」）；但**名录缺口**问的是「它该不该有场内行情」，而场外基金
+    分红恰好 `quantity=0` 且 `asset_type` 可能落错成 `stock` ⇒ 整只基金被算成缺口（本机 14
+    个假缺口），故该调用方传 ``True``。
 
     ## 为什么不能只认 positions ∪ watchlist
 
@@ -116,6 +121,7 @@ def held_symbols(db: Session) -> list[str]:
             Transaction.symbol != '',
             Transaction.symbol != CASH_SYMBOL,
             Transaction.asset_type.in_(HELD_EXCHANGE_ASSET_TYPES),
+            *([Transaction.quantity > 0] if require_shares else []),
         )
         .distinct()
         .all()

@@ -5,6 +5,12 @@
 // 逆回购分区与三个问题分区同屏，但它是信息型（不可点击筛选），所以 `info` 打开。
 import { computed } from "vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
+import {
+  useAssetSearch,
+  type AssetSearchItem
+} from "@/composables/useAssetSearch";
+import { getTypeLabel } from "@/constants/assetType";
 import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { FixSectionKey } from "../composables/batchFixLogic";
 import BatchFixSection from "./BatchFixSection.vue";
@@ -15,6 +21,7 @@ const emit = defineEmits<{ "open-filled": []; "open-repo": [] }>();
 
 const {
   activeFixMode,
+  showFixDrawer,
   fixModeOverride,
   singleFixScope,
   fixSectionRows,
@@ -39,10 +46,21 @@ const {
   showProblemOnly
 } = useImportWizardContext();
 
-/** 分区级【逐条修正】：切到卡片形态并圈定该分区（可再返回分类批量） */
+// 代码输入复用全局资产搜索（与「匹配产品代码」抽屉同源的 /api/search/assets/），
+// 用 el-autocomplete 而非纯下拉：既能按名称/代码联想，也能手输名录外的代码。
+const { search: searchAssets } = useAssetSearch();
+function queryCodeSuggestions(
+  queryString: string,
+  cb: (items: AssetSearchItem[]) => void
+) {
+  void searchAssets(queryString, cb);
+}
+
+/** 分区级【逐条修正】：切到逐条形态并直接展开抽屉（#3643 后续 起卡片在抽屉里） */
 function enterSingle(section: FixSectionKey) {
   singleFixScope.value = section;
   fixModeOverride.value = "single";
+  showFixDrawer.value = true;
 }
 
 /** 错误行条数（批量模式的提示条与 table 模式引导共用） */
@@ -94,12 +112,10 @@ function viewProblemRows() {
       >
         <p>另有 {{ errorRowCount }} 条解析错误不支持批量修正。</p>
         <div class="bf-alert-actions">
-          <el-button size="small" @click="skipCategory(fixSectionRows.error)">
+          <el-button @click="skipCategory(fixSectionRows.error)">
             跳过这 {{ errorRowCount }} 条
           </el-button>
-          <el-button size="small" @click="viewProblemRows">
-            在表格中查看
-          </el-button>
+          <el-button @click="viewProblemRows"> 在表格中查看 </el-button>
         </div>
       </SoftBanner>
 
@@ -128,21 +144,42 @@ function viewProblemRows() {
                   .length > 1
               "
               type="primary"
-              size="small"
               @click="showMatchDrawer = true"
             >
               匹配产品代码（{{ missingFundProductCount }}只）
             </el-button>
-            <el-input
+            <el-autocomplete
               v-model="batchCodeInput"
+              class="bf-input bf-code-search"
+              value-key="code"
+              :fetch-suggestions="queryCodeSuggestions"
               :placeholder="
-                assetType === 'fund' ? '输入基金代码' : '输入股票代码'
+                assetType === 'fund'
+                  ? '搜索或输入基金代码/名称'
+                  : '搜索或输入股票代码/名称'
               "
-              size="small"
-              class="bf-input"
-            />
+              :trigger-on-focus="false"
+              :debounce="200"
+              clearable
+              @select="batchCodeInput = $event.code"
+            >
+              <template #prefix>
+                <IconifyIconOffline
+                  icon="ep:search"
+                  class="bf-code-search-icon"
+                />
+              </template>
+              <template #default="{ item }">
+                <div class="bf-suggestion">
+                  <span class="bf-suggestion-code">{{ item.code }}</span>
+                  <span class="bf-suggestion-name">{{ item.name }}</span>
+                  <span class="bf-suggestion-type">{{
+                    getTypeLabel(item.type)
+                  }}</span>
+                </div>
+              </template>
+            </el-autocomplete>
             <el-button
-              size="small"
               @click="
                 batchFillCode(
                   getMissingRowsByType(fixSectionRows.missingCode, assetType),
@@ -155,10 +192,7 @@ function viewProblemRows() {
           </template>
         </template>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.missingCode)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.missingCode)">
             全部跳过
           </el-button>
         </template>
@@ -179,34 +213,28 @@ function viewProblemRows() {
       >
         <el-button
           type="primary"
-          size="small"
           :disabled="autoFillableRows.length === 0"
           @click="autoFillMissing"
         >
           自动填充
         </el-button>
         <el-button
-          size="small"
           :disabled="filledRows.length === 0"
           @click="emit('open-filled')"
         >
           查看已填充数据
         </el-button>
         <el-button
-          size="small"
           :disabled="undoTopScope !== 'fill'"
           @click="undoLastFix('fill')"
         >
           撤销
         </el-button>
-        <el-button size="small" @click="enterSingle('missingQtyPrice')">
+        <el-button @click="enterSingle('missingQtyPrice')">
           逐条修正
         </el-button>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.missingQtyPrice)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.missingQtyPrice)">
             全部跳过
           </el-button>
         </template>
@@ -225,19 +253,13 @@ function viewProblemRows() {
       >
         <el-button
           type="primary"
-          size="small"
           @click="batchFixAmount(fixSectionRows.mismatch)"
         >
           自动修正金额
         </el-button>
-        <el-button size="small" @click="enterSingle('mismatch')">
-          逐条修正
-        </el-button>
+        <el-button @click="enterSingle('mismatch')"> 逐条修正 </el-button>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.mismatch)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.mismatch)">
             全部跳过
           </el-button>
         </template>
@@ -254,11 +276,8 @@ function viewProblemRows() {
       tag-type="info"
       info
     >
-      <el-button size="small" @click="emit('open-repo')">
-        查看转换结果
-      </el-button>
+      <el-button @click="emit('open-repo')"> 查看转换结果 </el-button>
       <el-button
-        size="small"
         :disabled="repoRevertable.length === 0"
         @click="revertRepoAllocation"
       >
@@ -290,13 +309,48 @@ function viewProblemRows() {
   margin-top: 8px;
 }
 
-/* 以下两条作用于**插槽内容**（分区里的按钮与输入框）：它们由本组件渲染、带本组件的
+/* 以下作用于**插槽内容**（分区里的按钮与输入框）：它们由本组件渲染、带本组件的
    scopeId，`BatchFixSection` 的 scoped 样式命中不了，必须留在这一层。 */
 .bf-section-actions .el-button + .el-button {
   margin-left: 0;
 }
 
-.bf-input {
-  width: 132px;
+/* 代码搜索框：给足宽度容纳「代码 / 名称」联想项，搜索图标与候选对齐 */
+.bf-code-search {
+  width: 220px;
+}
+
+.bf-code-search-icon {
+  color: var(--text-tertiary-ink);
+}
+
+.bf-suggestion {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.bf-suggestion-code {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.bf-suggestion-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bf-suggestion-type {
+  flex: none;
+  padding: 0 6px;
+  font-size: var(--text-label);
+  line-height: 18px;
+  color: var(--text-tertiary-ink);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-xs);
 }
 </style>

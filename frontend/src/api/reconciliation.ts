@@ -95,7 +95,22 @@ export function ignoreDiscrepancy(
   return http.post<
     ApiResponse<{ id: number; status: string; is_permanent: boolean }>,
     unknown
-  >(`/reconciliation/discrepancies/${id}/ignore/`, { data: payload });
+  >(`/api/reconciliation/discrepancies/${id}/ignore/`, { data: payload });
+}
+
+/**
+ * 撤销一条差异的忽略（#3872，幂等）。
+ *
+ * 与「忽略重复组」的撤销同构：语义是「放回待办队列」，位置回到忽略前
+ * （`pending`/`cleared`）。差异当前并非 ignored 时后端返回 `restored: false`
+ * 且不报错——用户的意图已经达成，前端照此提示即可。
+ */
+export function undoIgnoreDiscrepancy(
+  id: number
+): Promise<ApiResponse<{ id: number; status: string; restored: boolean }>> {
+  return http.request<
+    ApiResponse<{ id: number; status: string; restored: boolean }>
+  >("delete", `/api/reconciliation/discrepancies/${id}/ignore/`);
 }
 
 /** 就地补充/调整裁决请求（§5.4 / P2） */
@@ -298,7 +313,7 @@ export function ignoreGhostDuplicate(
   payload?: { reason?: string }
 ): Promise<ApiResponse<{ fingerprint: string; id: number }>> {
   return http.post<ApiResponse<{ fingerprint: string; id: number }>, unknown>(
-    `/reconciliation/ghost-duplicates/${fingerprint}/ignore/`,
+    `/api/reconciliation/ghost-duplicates/${fingerprint}/ignore/`,
     {
       data: payload ?? {}
     }
@@ -311,7 +326,7 @@ export function undoGhostDuplicateIgnoreById(
 ): Promise<ApiResponse<{ deleted: boolean }>> {
   return http.request<ApiResponse<{ deleted: boolean }>>(
     "delete",
-    `/reconciliation/ghost-duplicates/ignored/${ignoreId}/`
+    `/api/reconciliation/ghost-duplicates/ignored/${ignoreId}/`
   );
 }
 
@@ -321,7 +336,7 @@ export function undoGhostDuplicateIgnore(
 ): Promise<ApiResponse<{ deleted: boolean }>> {
   return http.request<ApiResponse<{ deleted: boolean }>>(
     "delete",
-    `/reconciliation/ghost-duplicates/${fingerprint}/ignore/`
+    `/api/reconciliation/ghost-duplicates/${fingerprint}/ignore/`
   );
 }
 
@@ -422,6 +437,8 @@ export interface ShareIntegrityItem {
   symbol: string;
   name: string;
   ledger_id: number | null;
+  /** 账户/账本名快照（同产品多持仓时用于区分卡片） */
+  account_name: string | null;
   /** 账上份额（份） */
   quantity_now: number;
   /** 按流水派生应得的份额（份） */
@@ -1078,6 +1095,7 @@ export interface SettleClearedPreview {
   txn_count: number;
   net_units: number;
   ledger_id: number | null;
+  ledger_name: string | null;
   symbol: string | null;
   name: string | null;
   /** 清仓日 = 组内最后一条流水的归属日（与锚点同日） */
@@ -1092,10 +1110,14 @@ export interface SettleClearedPreview {
   attach_count: number;
 }
 
-/** 建清仓持仓的写入结果 */
+/** 补建已清仓持仓的写入结果 */
 export interface SettleClearedResult {
   position_id: number;
   log_id: number;
+  ledger_id: number | null;
+  ledger_name: string | null;
+  symbol: string | null;
+  name: string | null;
   /** 实际挂回条数（含零份额兄弟流水） */
   txn_count: number;
   group_txn_count: number;
@@ -1104,6 +1126,22 @@ export interface SettleClearedResult {
   avg_price: number;
   avg_price_unknown: boolean;
   cleared_at: string;
+}
+
+/** 最近补建的一条已清仓持仓（GET .../settle-cleared/history/ 的 items 元素） */
+export interface SettleClearedHistoryItem {
+  log_id: number;
+  position_id: number;
+  ledger_id: number | null;
+  ledger_name: string | null;
+  symbol: string | null;
+  name: string | null;
+  txn_count: number;
+  cleared_at: string | null;
+  created_at: string | null;
+  reason: string | null;
+  undoable: boolean;
+  undo_block_reason: string | null;
 }
 
 /** 只读预演：这组能不能建清仓持仓、锚点落在哪天、会承接几条 */
@@ -1127,7 +1165,17 @@ export function settleClearedUnowned(payload: {
   );
 }
 
-/** 撤销一次建清仓持仓（流水回原位，持仓行删除；期间动过则整体拒绝） */
+/** 最近补建的已清仓持仓（只读；关闭结果弹窗后仍可找回并撤销） */
+export function listSettleClearedHistory(
+  limit = 20
+): Promise<ApiResponse<{ items: SettleClearedHistoryItem[] }>> {
+  return http.get<ApiResponse<{ items: SettleClearedHistoryItem[] }>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared/history/",
+    { params: { limit } }
+  );
+}
+
+/** 撤销一次补建已清仓持仓（流水回原位，持仓行删除；期间动过则整体拒绝） */
 export function undoSettleCleared(
   logId: number
 ): Promise<
@@ -1143,6 +1191,82 @@ export function undoSettleCleared(
   >("/api/reconciliation/dangling-refs/unowned/settle-cleared/undo/", {
     data: { log_id: logId }
   });
+}
+
+// ── 无归属组的批量档：一次把多组「补建已清仓持仓」───────────────────────────
+// 与批量重建同一模式：后端逐组跑同一份 plan、每组一条审计日志；不符合条件的组
+// 进 skipped 并带原话原因，不静默、不硬建。
+
+/** 批量预览里的一组（单组预览 + 账本名） */
+export interface SettleClearedBatchPreviewGroup extends SettleClearedPreview {
+  ledger_name: string | null;
+}
+
+/** 批量「记为已清仓」预览（GET .../settle-cleared-batch-preview/ 的 data） */
+export interface SettleClearedBatchPreview {
+  group_count: number;
+  settleable_count: number;
+  blocked_count: number;
+  /** 可处理组里清单可见的流水条数 */
+  txn_count: number;
+  /** 可处理组实际会挂回的条数（含组外零份额流水） */
+  attach_count: number;
+  groups: SettleClearedBatchPreviewGroup[];
+}
+
+/** 批量「记为已清仓」结果 */
+export interface SettleClearedBatchResult {
+  settled: Array<SettleClearedResult & { transaction_ids: number[] }>;
+  skipped: Array<{
+    transaction_ids: number[];
+    symbol: string | null;
+    reason: string;
+  }>;
+  log_ids: number[];
+}
+
+/** 批量撤销「记为已清仓」结果 */
+export interface SettleClearedBatchUndoResult {
+  results: Array<{
+    log_id: number;
+    deleted_position_id: number | null;
+    restored: number;
+    skipped: number;
+    skip_reason: string | null;
+  }>;
+  restored: number;
+  skipped: number;
+}
+
+/** 枚举全部无归属组并逐组给出能否记为已清仓（只读，无参数） */
+export function previewSettleClearedBatch(): Promise<
+  ApiResponse<SettleClearedBatchPreview>
+> {
+  return http.get<ApiResponse<SettleClearedBatchPreview>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-preview/"
+  );
+}
+
+/** 批量记为已清仓（写操作；`confirm` 必须是 `true`，后端硬校验） */
+export function settleClearedUnownedBatch(payload: {
+  groups: number[][];
+  reason?: string;
+  confirm: boolean;
+}): Promise<ApiResponse<SettleClearedBatchResult>> {
+  return http.post<ApiResponse<SettleClearedBatchResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch/",
+    { data: payload }
+  );
+}
+
+/** 批量撤销「记为已清仓」：逐条回滚，期间被动过的那条 skipped=1 并给原因 */
+export function undoSettleClearedBatch(
+  logIds: number[]
+): Promise<ApiResponse<SettleClearedBatchUndoResult>> {
+  return http.post<ApiResponse<SettleClearedBatchUndoResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-undo/",
+    { data: { log_ids: logIds } }
+  );
 }
 
 // ── 域 G：缺账本孤儿流水（#2875）─────────────────────────────────────────────
@@ -1404,4 +1528,251 @@ export function undoDanglingRefDelete(
     "/api/reconciliation/dangling-refs/delete-undo/",
     { data: { log_id: logId } }
   );
+}
+
+// ── 转股候选（#3644）────────────────────────────────────────────────────────
+//
+// #3607 把「可转债转股」的入账口径定为 `book_value_carryover`（账面价值结转、
+// 转换日不确认损益），但入口只有 CLI。这组端点让用户看到候选并回答一句
+// 「是转股 / 不是转股」：
+//
+// - 候选**不落库**，每次列表都是实时派生（流水金额、持仓均价一改就跟着变）；
+// - 「不是转股」落一条忽略记录，幂等键是两条腿的流水 id 有序对；
+// - 金额一律整数分（展示走 `centsToYuan`），价格是 4 位小数的最小单位
+//   （`*_price_after_units` ÷ 1e4 得元）。
+
+/** 下游卖出行的已实现重述（Δ 成本按份额摊到股腿之后的卖出上） */
+export interface BondConversionDownstreamRow {
+  transaction_id: number;
+  type: string;
+  quantity: number;
+  realized_before_cents: number;
+  realized_after_cents: number;
+  absorbed_cents: number;
+}
+
+/** 一对转股候选（债腿 `withdraw` + 股腿 `deposit`，同日同账本、两个不同标的） */
+export interface BondConversionCandidate {
+  /** 两腿有序对 `bond_id:stock_id`：忽略与定位的幂等键 */
+  pair_key: string;
+  ledger_id: number;
+  /** 入账口径，恒为 `book_value_carryover`（后端唯一口径，前端只展示不判断） */
+  policy: string;
+  bond_transaction_id: number;
+  stock_transaction_id: number;
+  bond_symbol: string;
+  stock_symbol: string;
+  /** 标的展示名（后端取 positions.name，回退 position_name）；null 时前端退回代码 */
+  bond_name: string | null;
+  stock_name: string | null;
+  day: string | null;
+  /** 债腿张数（份额已由后端转成「张」） */
+  bond_quantity: number;
+  bond_face_cents: number;
+  bond_amount_before_cents: number;
+  /** 结转后债腿金额 = 账面成本 ⇒ 转换日已实现恒为 0 */
+  bond_book_cost_cents: number;
+  bond_amount_after_cents: number;
+  bond_price_after_units: number;
+  stock_quantity: number;
+  stock_amount_before_cents: number;
+  stock_amount_after_cents: number;
+  stock_price_after_units: number;
+  /** 碎股现金（面值 − 股腿原金额），结转后它成为唯一的净现金流入 */
+  fractional_cash_cents: number;
+  face_diff_cents: number;
+  face_tolerance_cents: number;
+  /** 面值守恒是否通过；列表只返回通过的配对，故通常为 true */
+  face_match: boolean;
+  /** Δ 成本（结转后股腿金额 − 结转前），下游已实现的减少量严格等于它 */
+  delta_cents: number;
+  downstream: BondConversionDownstreamRow[];
+}
+
+/** 转股候选列表（GET /api/reconciliation/bond-conversions/ 的 data） */
+export interface BondConversionCandidateList {
+  candidates: BondConversionCandidate[];
+  ignored_count: number;
+}
+
+/** 已忽略记录（写时快照；快照解析失败时标量字段降级为 null） */
+export interface BondConversionIgnore {
+  id: number;
+  pair_key: string;
+  bond_transaction_id: number | null;
+  stock_transaction_id: number | null;
+  bond_symbol: string | null;
+  stock_symbol: string | null;
+  bond_name: string | null;
+  stock_name: string | null;
+  day: string | null;
+  reason: string | null;
+  ignored_at: string | null;
+}
+
+/** 列出待确认的转股候选（已减掉忽略项；只读，不写任何表） */
+export function listBondConversionCandidates(): Promise<
+  ApiResponse<BondConversionCandidateList>
+> {
+  return http.get<ApiResponse<BondConversionCandidateList>, unknown>(
+    "/api/reconciliation/bond-conversions/"
+  );
+}
+
+/** 列出已忽略清单（撤销入口的数据源） */
+export function listBondConversionIgnores(): Promise<
+  ApiResponse<BondConversionIgnore[]>
+> {
+  return http.get<ApiResponse<BondConversionIgnore[]>, unknown>(
+    "/api/reconciliation/bond-conversions/ignored/"
+  );
+}
+
+/** 确认「是转股」→ 按账面价值结转（成组后该对不再出现在候选里） */
+export function applyBondConversion(payload: {
+  bond_transaction_id: number;
+  stock_transaction_id: number;
+  reason?: string;
+}): Promise<
+  ApiResponse<{
+    log_id: number;
+    group_no: string;
+    bond_book_cost_cents: number;
+    fractional_cash_cents: number;
+    realized_delta_cents: number;
+  }>
+> {
+  return http.post<
+    ApiResponse<{
+      log_id: number;
+      group_no: string;
+      bond_book_cost_cents: number;
+      fractional_cash_cents: number;
+      realized_delta_cents: number;
+    }>,
+    unknown
+  >("/api/reconciliation/bond-conversions/apply/", { data: payload });
+}
+
+/** 确认「不是转股」→ 记幂等忽略（同一对重复点不报错） */
+export function ignoreBondConversion(
+  bondTxnId: number,
+  stockTxnId: number,
+  payload?: { reason?: string }
+): Promise<ApiResponse<{ id: number; pair_key: string; created: boolean }>> {
+  return http.post<
+    ApiResponse<{ id: number; pair_key: string; created: boolean }>,
+    unknown
+  >(`/api/reconciliation/bond-conversions/${bondTxnId}/${stockTxnId}/ignore/`, {
+    data: payload ?? {}
+  });
+}
+
+/** 撤销忽略（按记录 id；幂等：已不存在返回 deleted=false） */
+export function undoBondConversionIgnore(
+  ignoreId: number
+): Promise<ApiResponse<{ deleted: boolean }>> {
+  return http.request<ApiResponse<{ deleted: boolean }>>(
+    "delete",
+    `/api/reconciliation/bond-conversions/ignored/${ignoreId}/`
+  );
+}
+
+// ── 分红记账证据缺口（2026-12-18）：缺买入流水 / 分红早于建仓 ───────────────────
+
+/** 一条「有分红流水但买入证据不足」的持仓 */
+export interface DividendEvidenceItem {
+  position_id: number;
+  symbol: string;
+  name: string;
+  asset_type: string | null;
+  ledger_id: number | null;
+  account_name: string | null;
+  /** 当前账上份额（份） */
+  quantity_now: number;
+  dividend_count: number;
+  first_dividend_date: string;
+  /** 首笔带份额买入日；no_buy_flow 时为 null */
+  first_buy_date: string | null;
+  /** no_buy_flow（含只有卖出）/ dividend_before_buy / dividend_before_buy_manual */
+  reason: "no_buy_flow" | "dividend_before_buy" | "dividend_before_buy_manual";
+  /** 已有买入且存在自动现金分红、可重算（no_buy_flow 必须先补流水） */
+  recomputable: boolean;
+  remedy: {
+    action: "add_buy_flow" | "recompute" | "manual_review";
+    hint: string;
+  };
+}
+
+/** `GET /api/reconciliation/dividend-buy-evidence/` 的 data 信封 */
+export interface DividendEvidenceList {
+  items: DividendEvidenceItem[];
+  total: number;
+}
+
+/** 只读扫描：分红流水缺买入证据 / 分红早于建仓 */
+export function getDividendBuyEvidence(): Promise<
+  ApiResponse<DividendEvidenceList>
+> {
+  return http.get<ApiResponse<DividendEvidenceList>, unknown>(
+    "/api/reconciliation/dividend-buy-evidence/"
+  );
+}
+
+/** 重算前预览（只读）：会清除哪些自动现金分红 */
+export interface DividendRecomputePreview {
+  position_id: number;
+  symbol: string;
+  has_buy_flow: boolean;
+  to_delete: {
+    id: number;
+    trade_date: string | null;
+    amount: number;
+    notes: string | null;
+  }[];
+  total: number;
+}
+
+export function previewDividendRecompute(
+  positionId: number
+): Promise<ApiResponse<DividendRecomputePreview>> {
+  return http.get<ApiResponse<DividendRecomputePreview>, unknown>(
+    "/api/reconciliation/dividend-buy-evidence/preview/",
+    { params: { position_id: positionId } }
+  );
+}
+
+/** 清除按错误份额记的自动现金分红（写操作，可撤销） */
+export function recomputeDividendEvidence(payload: {
+  position_id: number;
+  confirm: boolean;
+}): Promise<
+  ApiResponse<{
+    position_id: number;
+    symbol: string;
+    deleted: number;
+    log_id: number;
+  }>
+> {
+  return http.post<
+    ApiResponse<{
+      position_id: number;
+      symbol: string;
+      deleted: number;
+      log_id: number;
+    }>,
+    unknown
+  >("/api/reconciliation/dividend-buy-evidence/recompute/", { data: payload });
+}
+
+/** 撤销一次重算：按快照恢复被清除的分红流水 */
+export function undoDividendRecompute(
+  logId: number
+): Promise<ApiResponse<{ restored: number; skipped: number; log_id: number }>> {
+  return http.post<
+    ApiResponse<{ restored: number; skipped: number; log_id: number }>,
+    unknown
+  >("/api/reconciliation/dividend-buy-evidence/recompute-undo/", {
+    data: { log_id: logId }
+  });
 }

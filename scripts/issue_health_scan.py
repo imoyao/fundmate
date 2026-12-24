@@ -49,7 +49,19 @@ STALE_HIGH_DAYS = 21  # Q1-RED 无更新天数阈值（推进 P0 或降级的信
 STALE_DAYS = 90  # 僵尸卡阈值
 TIMELINE_MAX_ISSUES = 400  # 防御性上限，避免 API 调用失控
 
-CLOSER_KW = re.compile(r'(?i)\b(fix(?:e[sd])?|clos(?:e[sd])?|resolv(?:e[sd])?)\s*#(\d+)')
+#: closing keyword 的编号写法。收三种：`#N`、`owner/repo#N`、完整链接
+#: `https://github.com/owner/repo/issues/N`（`/pull/N` 同收）。
+#: 完整链接是 2026-12-20 补的（源 https://github.com/imoyao/fundmate/issues/3801）：
+#: CNB 侧要求 GitHub 编号写完整链接（AGENTS.md「双端协作」），
+#: PR https://github.com/imoyao/fundmate/pull/3806 正文因此写成完整链接形态；
+#: 旧正则只认 `#N` ⇒ 这张卡被误判成 B 类「待复核」而不是 A 类强信号。
+#: 与 `close_linked_issues.js` / `release_readiness.py` 三处同口径。
+CLOSER_KW = re.compile(
+    r'(?i)\b(fix(?:e[sd])?|clos(?:e[sd])?|resolv(?:e[sd])?)\s*'
+    r'(?:(?:#|[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#)(\d+)'
+    r'|https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/'
+    r'(?:issues|pull)/(\d+))'
+)
 # #1908 项1：keyword 后紧跟的括号里带「部分/仅/除…」限定词时，closing 只覆盖卡的一部分，
 # 计为 A 强信号会关早卡，降级为 B 待复核。只认紧随其后的第一个括号——括号之后另起的
 # 句子不算限定词。
@@ -72,7 +84,7 @@ def closer_refs(body: str | None) -> tuple[set[int], set[int]]:
     strong: set[int] = set()
     limited: set[int] = set()
     for m in CLOSER_KW.finditer(text):
-        num = int(m.group(2))
+        num = int(m.group(2) or m.group(3))
         # 只认紧随其后的括号：中间出现换行就是另起一句，不算对本次 keyword 的限定
         tail = text[m.end():m.end() + 60].lstrip(' \t')
         bucket = limited if CLOSER_LIMITED.match(tail) else strong

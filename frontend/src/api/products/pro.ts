@@ -33,7 +33,7 @@ export interface ProStatusResult {
    */
   paywall_required: boolean;
   modules: Record<
-    "performance" | "risk" | "allocation" | "report",
+    "performance" | "risk" | "allocation" | "diagnosis" | "report",
     ProModuleStatus
   >;
 }
@@ -59,7 +59,7 @@ export interface ProInsightXirr {
   cashflow_count: number;
 }
 
-/** 账户级行为画像（#994 Phase 0 FIFO 口径 v2：盈亏由配对自算，不读 realized_pnl） */
+/** 账户级行为画像（#994 Phase 0 FIFO 口径 v3：盈亏由配对自算并扣买卖双边手续费，不读 realized_pnl） */
 export interface ProInsightBehavior {
   /** 全额配对的卖出笔数（胜率/盈亏比样本量） */
   closed_count: number;
@@ -69,6 +69,8 @@ export interface ProInsightBehavior {
   profit_loss_ratio: number | null;
   /** 平均持有天数（按配对份额加权） */
   avg_holding_days: number | null;
+  /** 持仓周期（首笔买入→末笔卖出/今天的自然日跨度，对齐支付宝「持有天数」） */
+  holding_period_days: number | null;
   /** Σ 配对盈亏（元），仅全额配对的卖出笔 */
   realized_pnl_total: number | null;
   cash_dividend_total: number | null;
@@ -157,13 +159,17 @@ export interface ProRiskResult {
 /** Pro 模块三 单只对比对象（当前标的 vs 家庭其余持仓之一） */
 export interface ProAllocationPeer {
   symbol: string;
-  /** 持仓名称（可能为 null：导入时没拿到名字的那几行） */
+  /** 产品名称（可能为 null：导入时没拿到名字的那几行） */
   name: string | null;
   asset_type: string | null;
   /** Pearson 相关系数（-1 ~ +1）；这里恒有值——算不出的已被后端跳过 */
   correlation: number;
   /** 配对上的同期交易日数（低于 60 天的不出现在结果里） */
   overlap_days: number;
+  /** 是否来自活跃持仓（「持有」标识） */
+  is_holding: boolean;
+  /** 是否在自选清单里（「自选」标识；与持仓可同时为真） */
+  is_watchlisted: boolean;
 }
 
 /** `GET /api/products/pro-allocation/` 返回（#994 Phase 2 · 模块三资产配置与相关性）。
@@ -176,15 +182,15 @@ export interface ProAllocationResult {
   /** 配对样本下限（60），前端脚注解释「为什么有持仓没出现在列表里」 */
   min_overlap: number;
   available: boolean;
-  /** 不可用时原因（无序列 / 无其他持仓 / 全部 peer 都算不出） */
+  /** 不可用时原因（无序列 / 无其他持仓或自选 / 全部 peer 都算不出） */
   reason: string | null;
   /** 基准标的序列有效点数 */
   sample_days: number;
   /** 序列口径（累计净值/前复权…） */
   basis: string | null;
-  /** 相关系数列表（|ρ| 降序） */
+  /** 相关系数列表（|ρ| 降序；候选 = 家庭其余持仓 ∪ 自选） */
   peers: ProAllocationPeer[];
-  /** 因样本不足/无波动被跳过的持仓只数——诚实披露，不静默丢弃 */
+  /** 因样本不足/无波动被跳过的候选只数——诚实披露，不静默丢弃 */
   skipped_count: number;
   /** ρ ≥ 0.8 的只数：账面分散、风险仍集中的部分 */
   high_correlation_count: number;
@@ -202,7 +208,7 @@ export function fetchProRisk(symbol: string, assetType?: string | null) {
   );
 }
 
-/** 拉取 Pro 模块三相关性分析（当前标的 vs 家庭持仓；登录态注入 family_id） */
+/** 拉取 Pro 模块三相关性分析（当前标的 vs 家庭其余持仓与自选；登录态注入 family_id） */
 export function fetchProAllocation(symbol: string, assetType?: string | null) {
   return http.request<ApiResponse<ProAllocationResult>>(
     "get",
@@ -210,5 +216,163 @@ export function fetchProAllocation(symbol: string, assetType?: string | null) {
     {
       params: { symbol, asset_type: assetType ?? undefined }
     }
+  );
+}
+
+/**
+ * 基金体检证据卡（#1942 → 2026-12-23 迁入 Pro 付费框）。
+ *
+ * 端点现在是 `GET /api/products/pro-diagnosis/`（需 Pro 权益 `pro-diagnosis`，
+ * 未开通回 403 + error_code=1007）。放在本子域（pro）而不是 fund：它是付费模块，
+ * 与 `fetchProRisk` / `fetchProAllocation` 同一个权益门禁。
+ */
+export interface DiagnosisBlockMeta {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+}
+
+export interface FundDiagnosisRiskSnapshot extends DiagnosisBlockMeta {
+  sharpe: number | null;
+  max_drawdown: number | null;
+  annual_return: number | null;
+  annual_volatility: number | null;
+  tracking_error_annual: number | null;
+  information_ratio: number | null;
+  risk_window: string | null;
+  sample_points: number | null;
+  basis: string | null;
+}
+
+export interface FundDiagnosisRedFlag {
+  id: string;
+  level: "high" | "mid" | "low";
+  title: string;
+  detail: string;
+  checkup_label: string | null;
+  evidence: Record<string, unknown> | null;
+}
+
+export interface FundDiagnosisRedFlags extends DiagnosisBlockMeta {
+  items: FundDiagnosisRedFlag[];
+  label_mapping: Record<string, string[]>;
+  unavailable_checks: Array<{ id: string; reason: string }>;
+}
+
+export interface FundDiagnosisLayer extends DiagnosisBlockMeta {
+  fund_equity_pct?: number | null;
+  benchmark_equity_pct?: number | null;
+  deviation_pct?: number | null;
+  verdict?: string | null;
+  threshold_pp?: number | null;
+  fund_cr10_pct?: number | null;
+  benchmark_cr10_ref_pct?: number | null;
+  basis?: string | null;
+  basis_label?: string | null;
+  report_period?: string | null;
+  report_date?: string | null;
+  tracking_error_annual?: number | null;
+  information_ratio?: number | null;
+  excess_return?: number | null;
+  interval_excess_pct?: number | null;
+  upside_capture?: number | null;
+  downside_capture?: number | null;
+}
+
+export interface FundDiagnosisBenchmark extends DiagnosisBlockMeta {
+  benchmark: {
+    code: string | null;
+    name: string | null;
+    matched_by: string | null;
+    available: boolean;
+    reason: string | null;
+    contract_text: string | null;
+    note?: string;
+  };
+  layers: {
+    position: FundDiagnosisLayer;
+    concentration: FundDiagnosisLayer;
+    tracking: FundDiagnosisLayer;
+  };
+}
+
+export interface FundDiagnosisFeeTier {
+  start_quota?: number;
+  end_quota?: number | null;
+  start_day?: number;
+  end_day?: number | null;
+  rate?: number;
+  fee_amount?: number | null;
+}
+
+export interface FundDiagnosisFeeLedger extends DiagnosisBlockMeta {
+  purchase: FundDiagnosisFeeTier[];
+  redeem: FundDiagnosisFeeTier[];
+  short_term_redeem: DiagnosisBlockMeta & {
+    threshold_days: number;
+    rate: number | null;
+    applies: boolean | null;
+    start_day?: number;
+    end_day?: number | null;
+  };
+  ac_balance: DiagnosisBlockMeta & {
+    purchase_fee_rate: number | null;
+    service_fee_annual_rate: number | null;
+    balance_days: number | null;
+  };
+  annual_cost: DiagnosisBlockMeta & {
+    management_fee: number | null;
+    management_fee_pct: number | null;
+    custody_fee: number | null;
+    custody_fee_pct: number | null;
+    sales_service_fee: number | null;
+    sales_service_fee_pct: number | null;
+    total_annual_rate: number | null;
+    total_annual_rate_pct: number | null;
+  };
+}
+
+/** 情景分布块（块 Bootstrap，`analytics/scenario.py`）：历史日收益的重采样外推。 */
+export interface FundDiagnosisScenario extends DiagnosisBlockMeta {
+  block_days: number;
+  horizon_days: number;
+  simulations: number;
+  sample_returns: number;
+  /** 分位（%，nearest-rank）；available=false 时为 null，不补 0 */
+  percentiles_pct: {
+    p5: number;
+    p50: number;
+    p95: number;
+  } | null;
+  loss_probability_pct: number | null;
+  caveats: string[];
+}
+
+export interface FundDiagnosisResult {
+  fund_code: string;
+  fund_name: string;
+  as_of: string;
+  disclaimer: string;
+  risk_snapshot: FundDiagnosisRiskSnapshot;
+  red_flags: FundDiagnosisRedFlags;
+  benchmark_deviation: FundDiagnosisBenchmark;
+  fee_ledger: FundDiagnosisFeeLedger;
+  scenario: FundDiagnosisScenario;
+  caveats: string[];
+}
+
+/**
+ * 取基金体检证据卡（红旗 / 基准偏离三层 / 持有成本账 / 情景分布）。
+ *
+ * 404 = 该代码不是基金；403 + error_code=1007 = Pro 权益未开通
+ * （用 `classifyProPanelFailure` 与故障分开，见 `proEntitlement.ts`）。
+ */
+export function fetchProDiagnosis(symbol: string) {
+  return http.request<ApiResponse<FundDiagnosisResult>>(
+    "get",
+    "/api/products/pro-diagnosis/",
+    { params: { symbol } }
   );
 }

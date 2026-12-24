@@ -173,6 +173,12 @@ PROTECTION_REJECTION_MARKERS = (
 # 的推送步骤——两个写者不能并存。
 DEFAULT_WRITER = "github"
 
+# 契约生成物：CNB 路由改动不会自动重跑 `check_api_conventions.py --write`，
+# 合入后 `docs/spec/api.md` 自动段会与实现漂移，backend 守卫直接红。
+# 合并后的 worktree 里重算并补一笔提交，让「对齐契约」成为搬运的一部分。
+CONTRACT_AUTOFIX_SCRIPT = "scripts/check_api_conventions.py"
+CONTRACT_AUTOFIX_PATHS = ("docs/spec/api.md",)
+
 
 def writer() -> str:
     """当前谁是 `bridge/github-dev` 的写者：`github`（默认）或 `cnb`。"""
@@ -202,6 +208,60 @@ def _git(args: list[str], cwd: str | None = None) -> tuple[int, str, str]:
     out = (r.stdout or "").strip()
     err = (r.stderr or "").strip()
     return r.returncode, "\n".join(x for x in (out, err) if x), err
+
+
+def autofix_contract_artifacts(wt: str) -> tuple[bool, str]:
+    """在合并结果 worktree 里重算契约生成物，漂移就补一笔提交。
+
+    脚本不存在（回归网的最小夹具仓）⇒ 跳过；重算/提交失败 ⇒ False，
+    调用方按「结论不可信」处理，不得把未对齐的树当成功推出去。
+    """
+    if not os.path.exists(os.path.join(wt, CONTRACT_AUTOFIX_SCRIPT)):
+        return True, ""
+    r = subprocess.run(
+        [sys.executable, CONTRACT_AUTOFIX_SCRIPT, "--write"],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip()
+        return False, f"{CONTRACT_AUTOFIX_SCRIPT} --write 失败（rc{r.returncode}）：{detail}"
+    r = subprocess.run(
+        ["git", "status", "--porcelain", "--", *CONTRACT_AUTOFIX_PATHS],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if r.returncode != 0:
+        return False, f"git status 失败：{(r.stderr or r.stdout or '').strip()}"
+    if not r.stdout.strip():
+        return True, ""
+    code, out, err = _git(["add", "--", *CONTRACT_AUTOFIX_PATHS], wt)
+    if code != 0:
+        return False, f"git add 失败：{err or out}"
+    code, out, err = _git(
+        [
+            "-c",
+            "user.name=fundmate-bridge",
+            "-c",
+            "user.email=fundmate-bridge@users.noreply.github.com",
+            "commit",
+            "--no-edit",
+            "-m",
+            "chore(bridge): 自动重建 api.md 自动段（契约守卫）",
+        ],
+        wt,
+    )
+    if code != 0:
+        return False, f"git commit 失败：{out or err}"
+    return True, ""
 
 
 def plan(
@@ -413,6 +473,12 @@ def build_report(
         lines.append(
             "**自己那条一次性分支**；它都失败，说明远端那条 ref 不是我们能动的。"
         )
+        if detail:
+            # 兜底分支也推失败时，真正的拒绝原因只在 detail 里（#1813 实测：
+            # 报告说「没推上去」却一个字都没提空 lease 被 `(stale info)` 拒）——
+            # 不把它打出来，日志就只剩一句「三种可能」让人猜，等于没信号。
+            lines.append("")
+            lines.append(f"```\n{detail.strip()}\n```")
     elif reason == "pr_pending":
         # 分支保护拒绝 ⇒ 改走 PR 通道（源 CNB #586）。这一支必须与「推失败」分开写：
         # 两者都「没推上去」，但**下一步完全不同**（等 PR 合并 vs 重跑）。
@@ -494,7 +560,12 @@ def run(args: argparse.Namespace) -> int:
         if code_ != 0:
             return 2, [], f"建临时 worktree 失败：{err_ or out_}", p
         code_, _, err_ = _git(["merge", "--no-edit", p["merge_ref"]], wt)
-        return code_, conflict_files(wt), err_, p
+        conflicts_ = conflict_files(wt)
+        if code_ == 0 and not conflicts_:
+            ok_fix, fix_detail = autofix_contract_artifacts(wt)
+            if not ok_fix:
+                return 2, [], f"契约自动修复失败：{fix_detail}", p
+        return code_, conflicts_, err_, p
 
     def _bail_on_failure(code: int, conflicts_: list[str], err_: str) -> int | None:
         """合并没跑成 / 有冲突 ⇒ 收尾并返回退出码；正常 ⇒ None（继续往下）。"""
@@ -519,6 +590,10 @@ def run(args: argparse.Namespace) -> int:
                     p, pushed=False, conflicts=conflicts_, dry_run=not args.apply
                 )
             )
+            # 机器可读的冲突清单（源 CNB #1774）：`ai_resolve_conflicts.py` 拿到这份清单
+            # 才知道该把哪几个文件交给 NPC 智能体去逐处判。只在**真的有冲突**时打
+            # ——没冲突时打一行空的，下游会把「空」读成「有冲突但清单是空的」。
+            print(f"CONFLICTS={','.join(conflicts_)}")
             _git(["merge", "--abort"], wt)
             _git(["worktree", "remove", "--force", wt], cwd)
             return 1
@@ -751,22 +826,21 @@ def push_fallback_ref(
 ) -> tuple[bool, str]:
     """把合并结果（`HEAD`）推到一次性分支 `head_ref`，供开 PR 用。
 
-    先普通 push；被拒（分支已存在且分叉）再对**这一条** ref 用 `--force-with-lease`。
+    它与 `machine_push_args` 是**同一条 ref 的同一套口径**：固定名、一次性、每轮覆盖。
+    故直接复用后者的 lease 算法（现取远端 sha 作期望值），别再另写一份——
+    两份 lease 口径必然漂移：本函数曾写成**空 lease**（`--force-with-lease=<ref>:`），
+    其语义是「远端不存在该 ref 才推」，而一次性分支名固定、几乎总是已存在
+    ⇒ 恒被 `(stale info)` 拒绝 ⇒ 兜底通道永远走不通，rc=3 退化成 rc=2
+    （实测构建 `cnb-4jp-1ka9gd4lq`，PR #3822 那条分支已存在）。
+
     只对这一条开 force 与「`dev` 永不开 force」不冲突：它是**本轮合并结果的快照**，
-    固定名即为了幂等覆盖；`dev` 是共享事实，别人的提交不可覆盖。
+    固定名即为了幂等地覆盖；`dev` 是共享事实，别人的提交不可覆盖。
     """
-    ref = f"refs/heads/{head_ref}"
-    code, out, err = _git(["push", "--no-verify", github_url, f"HEAD:{ref}"], cwd)
+    args = ["push", "--no-verify", *machine_push_args(github_url, head_ref, cwd)[1:]]
+    code, out, err = _git(args, cwd)
     if code == 0:
         return True, ""
-    first = out or err
-    lease = f"--force-with-lease={ref}:"
-    code, out, err = _git(
-        ["push", "--no-verify", lease, github_url, f"HEAD:{ref}"], cwd
-    )
-    if code == 0:
-        return True, ""
-    return False, f"{out or err or '(git push 没有任何输出)'}（首次尝试：{first}）"
+    return False, f"{out or err or '(git push 没有任何输出)'}"
 
 
 def _push_merge_sync(github_url: str, branch: str, cwd: str | None) -> tuple[bool, str]:

@@ -33,6 +33,8 @@
       <CardBlock class="watchlist-card">
         <!-- 顶部大盘指数条（#watchlist banner）：常驻市场上下文，与下方「我的持仓」汇总条分层 -->
         <IndexMarketBar />
+        <!-- 市场速览锚点条（2026-12-16 场景融合）：一点直达探市 detail / etf / emotion -->
+        <WatchlistMarketBridge />
         <WatchlistFundFlowCard :sectors="fundFlow.sectorFlow.value" />
 
         <WatchlistHeadPrimary
@@ -41,6 +43,10 @@
           :groups="groups"
           :toggle-btn-text="toggleBtnText"
           @toggle-realtime="realtime.toggle"
+          @open-checkup="router.push('/asset/fund-checkup')"
+          @open-alert-center="router.push('/asset/alert-center')"
+          @open-quick-entry="emitter.emit('open-quick-entry')"
+          @sync-applied="actions.onCatalogChanged"
         />
 
         <WatchlistFilterBar
@@ -81,7 +87,6 @@
           @interval-change="onRefreshIntervalChange"
           @manual-refresh="handleManualRefresh"
         />
-
         <WatchlistTableSection
           :loading="loading"
           :items="items"
@@ -132,6 +137,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import LayFooter from "@/layout/components/lay-footer/index.vue";
 import RealtimeWarningBanner from "@/components/RealtimeWarningBanner/index.vue";
@@ -139,6 +145,7 @@ import WatchlistFilterBar from "@/views/asset/watchlist/WatchlistFilterBar.vue";
 import WatchlistSummaryBar from "@/views/asset/watchlist/WatchlistSummaryBar.vue";
 import WatchlistHeadPrimary from "@/views/asset/watchlist/components/WatchlistHeadPrimary.vue";
 import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
+import WatchlistMarketBridge from "@/views/asset/watchlist/components/WatchlistMarketBridge.vue";
 import WatchlistFundFlowCard from "@/views/asset/watchlist/components/WatchlistFundFlowCard.vue";
 import WatchlistTableSection from "@/views/asset/watchlist/components/WatchlistTableSection.vue";
 import WatchlistTableFooter from "@/views/asset/watchlist/components/WatchlistTableFooter.vue";
@@ -156,8 +163,12 @@ import { useWatchlistTable } from "@/views/asset/watchlist/composables/useWatchl
 import { useWatchlistFundFlow } from "@/views/asset/watchlist/composables/useWatchlistFundFlow";
 import { useWatchlistPageInit } from "@/views/asset/watchlist/composables/useWatchlistPageInit";
 import type { SortMetric } from "@/views/asset/watchlist/sortMetric";
+import { emitter } from "@/utils/mitt";
 
 defineOptions({ name: "Watchlist" });
+
+// 体检入口跳转（2026-12-17：从页内下拉卡迁到图标区 + 独立深度页）
+const router = useRouter();
 
 // 状态域装配（#980 拆分总纲）：分组 / 标签 / 数据 / 工具栏四类已有 composable
 // + 估值 / 布局吸顶 / 页面动作三个新 composable，本文件只做编排。

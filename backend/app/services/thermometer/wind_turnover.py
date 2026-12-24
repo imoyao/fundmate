@@ -20,13 +20,9 @@
 增量窗口、行业间留间隔）。fundfof 的关停属 #1502 步骤 3（60 日维度自算后），
 本模块不动它的开关——先让免费栈具备**替代能力**，再摘未授权源。
 
-**分位窗口的诚实口径**（2026-10-25 实测）：EDB 取数工具单次返回约 **1200 条封顶**
-（请求 2010-06 起实际只回 2021-10-25 起 ≈1212 行），故历史分位窗口 ≈ **5 年**而非
-东财路径的 15 年——满足 200 天下限，但与东财/legulegu 路径的分位**不可直接比大小**。
-需要更长窗口时走「向前翻页多拉几段拼接」，本期不做（收益递减）。
-
-缓存：``CACHE_FILE_DIR`` 下 ``wind_edb_turnover/<code>.csv``，语义与东财
-``em_industry_hist`` 一致（新鲜直接复用 0 请求；过期只拉增量）。
+**分位窗口的诚实口径**：EDB 单次约 1200 点封顶，首次按需窗口见
+:mod:`app.services.thermometer.wind_edb_budget`（满足 200 天下限，与东财 15 年分位
+不可直接比大小）。缓存：``CACHE_FILE_DIR`` 下 ``wind_edb_turnover/<code>.csv``。
 """
 
 import os
@@ -39,9 +35,7 @@ from loguru import logger
 from app.core.cache import resolve_cache_subdir
 from app.core.time_utils import latest_weekday
 from app.services.adapters.wind_edb import TURNOVER_INDICATOR, fetch_edb_series, is_available
-
-#: 全历史起点：与行业拥挤度的分位窗口对齐（2010-06 起，见 industry_crowding 模块头）。
-_FULL_SYNC_BEGIN = date(2010, 6, 1)
+from app.services.thermometer import wind_edb_budget as budget
 
 #: 行业间请求间隔（秒）：Wind 是授权源、无东财式 WAF，但仍保持克制。
 _REQUEST_GAP_SECONDS = 0.5
@@ -83,8 +77,18 @@ def _is_fresh(df: pd.DataFrame) -> bool:
     return last >= max(latest_weekday(), date.today() - timedelta(days=3))
 
 
+def _fetch(indicator: str, cached: Optional[pd.DataFrame]) -> dict:
+    """冷却期零请求；首次只取按需窗口，已有缓存只拉增量。"""
+    if budget.in_cooldown():
+        return {}
+    if cached is None:
+        return fetch_edb_series(indicator, budget.initial_begin(), date.today())
+    begin = cached.index[-1].date() + timedelta(days=1)
+    return fetch_edb_series(indicator, begin, date.today()) if begin <= date.today() else {}
+
+
 def wind_turnover_hist(code: str, name: str) -> Optional[pd.DataFrame]:
-    """某申万一级行业的日频换手率序列（缓存优先 + 增量）。
+    """某申万一级行业的日频换手率序列（缓存优先 + 按需增量）。
 
     Args:
         code: 申万一级行业代码（``801010``）。
@@ -99,18 +103,14 @@ def wind_turnover_hist(code: str, name: str) -> Optional[pd.DataFrame]:
         return cached
 
     if not is_available():
-        # 未配置是**可选组件缺失**：debug 级即可，别在每次温度任务里刷 warning
         logger.debug('[#1502] Wind EDB 未配置，换手率走原路径')
         return cached
 
     indicator = TURNOVER_INDICATOR.format(name=name)
     try:
-        if cached is None:
-            series = fetch_edb_series(indicator, _FULL_SYNC_BEGIN, date.today())
-        else:
-            begin = cached.index[-1].date() + timedelta(days=1)
-            series = fetch_edb_series(indicator, begin, date.today()) if begin <= date.today() else {}
+        series = _fetch(indicator, cached)
     except Exception as e:  # noqa: BLE001  上游故障：回缓存（可能 stale），不阻塞主链路
+        budget.note_error(e)
         logger.warning(f'[#1502] Wind 换手率取数失败 {code} {name}: {str(e)[:80]}')
         return cached
 

@@ -42,6 +42,20 @@ class XirrScopeParameterError(ValueError):
     """
 
 
+def _security_ids_for_symbols(db: Session, symbols: List[str]) -> Dict[str, int]:
+    """持仓侧 symbol → securities.id（港股 HK00700 → 契约形态 00700.HK）。
+
+    键回填调用方形态，供下游按持仓 symbol 取估值；单独成函数避免把
+    `_batch_get_position_values` 的圈复杂度推过基线。
+    """
+    from app.services.hk_security_basics import to_security_code
+
+    keys = {s: (to_security_code(s) or s) for s in symbols}
+    rows = db.query(Security.symbol, Security.id).filter(Security.symbol.in_(set(keys.values()))).all()
+    by_symbol = {sec.symbol: sec.id for sec in rows}
+    return {s: by_symbol[key] for s, key in keys.items() if key in by_symbol}
+
+
 def _get_fund_latest_nav(db: Session, fund_code: str) -> float:
     """获取基金最新单位净值，失败返回 0.0。
 
@@ -58,8 +72,10 @@ def _get_fund_latest_nav(db: Session, fund_code: str) -> float:
 
 def _get_stock_latest_price(db: Session, symbol: str) -> float:
     """获取股票最新收盘价，失败返回 0.0"""
+    from app.services.hk_security_basics import to_security_code
+
     try:
-        sec = db.query(Security.id).filter(Security.symbol == symbol).first()
+        sec = db.query(Security.id).filter(Security.symbol == (to_security_code(symbol) or symbol)).first()
         if not sec:
             return 0.0
         row = (
@@ -129,10 +145,7 @@ def _batch_get_position_values(db: Session, positions: List[Position]) -> Dict[i
 
     stock_price_map: Dict[str, float] = {}
     if stock_symbols:
-        sec_map = {
-            sec.symbol: sec.id
-            for sec in db.query(Security.symbol, Security.id).filter(Security.symbol.in_(stock_symbols)).all()
-        }
+        sec_map = _security_ids_for_symbols(db, stock_symbols)
         security_ids = list(sec_map.values())
         if security_ids:
             latest = (

@@ -202,14 +202,58 @@ def _backfill_fund_nav(fund_code: str):
         db.close()
 
 
+def _backfill_scale_history(fund_code: str):
+    """后台回补一只基金的季频规模史（`fund_scale_history`，源 CNB #1941）。
+
+    与 `_backfill_fund_nav` 同一纪律：抓取在锁外、写库串行化 + locked 重试、
+    失败只记 warning（读路径按需触发，不该让用户看到 500）。
+    写入口径复用 `fund_scale_history_store.save_scale_history`（唯一写入口）。
+    """
+    from app.services.adapters.em_f10_scale import fetch_scale_history
+    from app.services.fund_scale_history_store import save_scale_history
+
+    db = database.get_session()
+    try:
+        rows = fetch_scale_history(fund_code)
+        if not rows:
+            return
+        # `_write_with_retry` 会把 `save_scale_history` 的返回值原样带出（写锁 + locked
+        # 退避重试都在那一层）；`commit=False` 让重试时不会提交半截事务。
+        inserted, updated = _write_with_retry(db, lambda: save_scale_history(db, fund_code, rows, commit=False))
+        db.commit()
+        logger.info(f'异步回填基金 {fund_code} 规模史：新增 {inserted} / 覆盖 {updated} 期')
+    except sa_exc.OperationalError as e:
+        db.rollback()
+        if _LOCKED_MARK in str(e):
+            logger.warning(f'异步回填基金 {fund_code} 规模史失败：写库锁冲突，重试 {_WRITE_ATTEMPTS} 次仍 locked')
+        else:
+            logger.warning(f'异步回填基金 {fund_code} 规模史失败: {e}')
+    except Exception as e:
+        db.rollback()
+        logger.warning(f'异步回填基金 {fund_code} 规模史失败: {e}')
+    finally:
+        db.close()
+
+
+def _security_by_target_symbol(db, symbol: str):
+    """按目标池形态查证券：港股 HK00700 → securities 契约 00700.HK，其余原样。"""
+    from app.services.hk_security_basics import to_security_code
+
+    code = to_security_code(symbol)
+    if code is None:
+        code = symbol
+    return db.query(Security).filter(Security.symbol == code).first()
+
+
 def _backfill_stock_price(symbol: str):
     db = database.get_session()
     try:
-        sec = db.query(Security).filter(Security.symbol == symbol).first()
+        sec = _security_by_target_symbol(db, symbol)
         if not sec:
             return
         security_id = sec.id
-        stock_symbol = sec.symbol
+        # 价格与流水仍按入参形态（HK00700）落库/反查，不能用 securities 契约形态顶替
+        stock_symbol = symbol
 
         adapter = AkshareAdapter()
         # #2860：回补起点按**该标的自己的首笔流水日**，而不是适配器默认的近 365 天。
@@ -301,11 +345,15 @@ def trigger_backfill(asset_type: str, code: str):
     触发异步回填。根据资产类型自动选择回填方式。
 
     Args:
-        asset_type: 'fund' 或 'stock'
+        asset_type: 'fund' / 'scale' / 'stock' / 'etf' / 'bond'
         code: 基金代码（6位数字）或股票代码（如 SH600519）
     """
     if asset_type == 'fund':
         target_func = _backfill_fund_nav
+    elif asset_type == 'scale':
+        # 季频规模史（`fund_scale_history`，源 CNB #1941「覆盖面扩大」）：与净值回填
+        # 共用同一套闸门（in-flight 去重 / 写锁 / locked 重试），只是抓的是另一个源。
+        target_func = _backfill_scale_history
     elif asset_type in ('stock', 'etf', 'bond'):
         target_func = _backfill_stock_price
     else:

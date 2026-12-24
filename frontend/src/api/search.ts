@@ -29,6 +29,19 @@ export interface AssetSearchExtra {
   /** 该产品详情是否已补全（后端 detail_fetched_at 非空）。
    *  前端据此决定「距到期 N 天」能不能显示，避免把「没补过」画成「无到期日」。 */
   detail_ready?: boolean;
+  /** #3643 后续 补码记忆层：候选来自持久别名表（系统按上次确认过的映射自动补上），
+   *  前端画「曾自动匹配」成功态 chip——表明这是自动匹配结果而非用户输入。 */
+  alias?: boolean;
+  /**
+   * 补码**猜测**候选（`POST /api/importers/guess-codes/` 下发，与 `alias` 不是一回事）：
+   * `alias` 是「这个名字以前确认过」，本字段是「按名称相似度推测可能是这只」。
+   *
+   * - `suggest` = 榜首且与次优拉开差距，值得提示为「建议」，但仍需用户点选；
+   * - `candidate` = 仅候选（A/C 并列等），只作为普通选项列出。
+   *
+   * **绝不自动落库**：两种取值都只是展示层标记（owner 2026-12-18 裁定）。
+   */
+  guess?: "suggest" | "candidate";
 }
 
 /** 聚合搜索统一信封条目（#1286）：code 即 watchlist.symbol 的取值
@@ -43,11 +56,21 @@ export interface AssetSearchResult {
   extra?: AssetSearchExtra;
 }
 
-/** 统一资产聚合搜索（证券/基金/指数/投顾组合/基金经理一次扇出） */
-export function searchAssets(keyword: string) {
+/** 指数源每页条数（#3817）：与后端 `services/index_search.py::INDEX_PROVIDER_LIMIT`
+ *  必须一致——「加载更多」靠它判断「这一页是不是满的、后面还有没有」。
+ *  后端改这个值时这里要同步改（改完 `pnpm test:unit` 的 assetSearchPaging.spec 会红）。 */
+export const INDEX_PAGE_SIZE = 30;
+
+/** 统一资产聚合搜索（证券/基金/指数/投顾组合/基金经理一次扇出）。
+ *
+ * `page`（#3817）：只对**指数源**分页（名录 4.2k 条、每页 30 条）；其它品种本就
+ * 各自封顶 10 条、忽略该参数。不传 / 1 = 第 1 页。 */
+export function searchAssets(keyword: string, page?: number) {
+  const params: Record<string, string | number> = { q: keyword };
+  if (page && page > 1) params.page = page;
   return http.request<{
     data: AssetSearchResult[];
     message: string;
     error_code: number | string;
-  }>("get", "/api/search/assets/", { params: { q: keyword } });
+  }>("get", "/api/search/assets/", { params });
 }

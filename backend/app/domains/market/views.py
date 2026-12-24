@@ -10,10 +10,14 @@ from flask import jsonify, request
 
 from app.core.database import get_db
 from app.core.exceptions import ErrorCode, SBException
+from app.services.blackhorse_candidate_service import resolve_blackhorse_candidates
+from app.services.fund_leaderboard_service import resolve_fund_pool
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
 from app.services.market.market_snapshot_store import resolve_overview
+from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
+from app.services.qiangungun_stockbond_service import get_latest_stockbond
 
 market_bp = APIBlueprint('market', __name__, url_prefix='/api/market')
 
@@ -121,4 +125,74 @@ def get_industry_emotion():
     """
     with get_db() as db:
         data = get_latest_industry_emotion(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/fund-pool/', strict_slashes=False)
+def get_fund_pool():
+    """基金池优选：第三方 13 榜每日快照（探市页）。
+
+    GET /api/market/fund-pool
+
+    Response:
+      {"data": {"as_of": "2026-12-16", "stale": false,
+                "boards": [{"key": "recovery", "title": "回撤修复榜",
+                            "description": "...", "funds": [原始行 payload...]}]},
+       "message": "success"}
+
+    只读最新 as_of 的整批快照；无快照 boards=[]（前端空态，不造数），stale=true 表示
+    数据超过 3 天。yield_value 各榜口径不同，原样透出，由前端按 key 解释与染色。
+    """
+    with get_db() as db:
+        data = resolve_fund_pool(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/blackhorse-candidates/', strict_slashes=False)
+def get_blackhorse_candidates():
+    """黑马基金经理候选池（#3718）：只读预计算缓存，不直连 fundfof。
+
+    GET /api/market/blackhorse-candidates
+
+    Response:
+      {"data": {"as_of": "2026-12-17", "stale": false, "empty_message": "",
+                "candidates": [{"manager_name": "...", "company_name": "...",
+                                "sum_scale": 12.3, "median_annualized_return": 0.113,
+                                "tenure_count": 12,
+                                "representative": {"fund_code": "005682", ...}}]},
+       "message": "success"}
+
+    主信号是**任期年化回报**（任期累计回报按 365/天数折年化后取中位数），
+    不是累计收益，也不是 `best_return`。无快照时 candidates=[] 且
+    empty_message='暂无候选'，不返回假 0；stale=true 表示超过季度刷新窗口。
+    """
+    with get_db() as db:
+        data = resolve_blackhorse_candidates(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-industry/', strict_slashes=False)
+def get_qiangungun_industry():
+    """行业投资分快照（score=投资价值分非温度；契约见 qiangungun_guide_service）。"""
+    with get_db() as db:
+        data = get_latest_industry_score(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-signal/', strict_slashes=False)
+def get_qiangungun_signal():
+    """本周市场信号 + 投资分档规则（观点仅供参考；契约见 qiangungun_guide_service）。"""
+    with get_db() as db:
+        data = get_latest_signal(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-stockbond/', strict_slashes=False)
+def get_qiangungun_stockbond():
+    """股债性价比打分（score=投资价值分非温度；契约见 qiangungun_stockbond_service）。
+
+    ``stale=true`` 表示上游业务日期距今超阈值（周度数据 14 天容差），前端须提示数据陈旧。
+    """
+    with get_db() as db:
+        data = get_latest_stockbond(db)
     return jsonify({'data': data, 'message': 'success'})

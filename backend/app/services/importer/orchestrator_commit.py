@@ -25,9 +25,11 @@ from app.domains.transactions.models import Transaction
 from app.services import async_backfill
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.mappings import BusinessType
+from app.services.importer.name_alias import record_import_aliases
 from app.services.importer.near_duplicate import drop_confirmed_duplicates
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
+from app.services.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
 from app.services.position_service import PositionService
 from app.services.sync.jobs.position_price_job import refresh_position_prices_after_import
 from app.services.trading import TransactionService
@@ -128,6 +130,9 @@ class CommitMixin:
         records = [self._preview_row_to_record(row) for row in invest_rows]
 
         result = self.commit(records)
+        # 记忆链③写回（#3643）：本批非错误行的 (名称→代码) 落别名表；SAVEPOINT
+        # 包裹、失败自吞——别名是加速器，写不进去只损失下次导入的自动命中。
+        record_import_aliases(self.db, records)
         result['skipped'] += filter_skipped
         result['cash_transfers_created'] = cash_transfers_created
         result['dup_blocked'] = dup_blocked
@@ -443,16 +448,20 @@ class CommitMixin:
             return _CommitOutcome(error=ledger_guard.missing_ledger_error(record))
         bt = record.business_type
 
-        # 基本校验
+        # 基本校验。balance-only 品类（投顾组合 #3647 / 银行理财）豁免：份额恒 0、
+        # 市值靠金额，`regular_field_error` 的「数量必须大于 0」对它们是误伤——
+        # 真正的把关在写入侧（buy 走 `_validate_buy_inputs` 的 balance 分支、
+        # sell 走 `position_sell_import._process_balance_sell`）。
         if bt in (
             BusinessType.BUY.code,
             BusinessType.DEPOSIT.code,
             BusinessType.SELL.code,
             BusinessType.WITHDRAW.code,
         ):
-            err = ledger_guard.regular_field_error(data, bt in (BusinessType.BUY.code, BusinessType.DEPOSIT.code))
-            if err:
-                return _CommitOutcome(error=ledger_guard.commit_error(record, err))
+            if record.asset_type not in _BALANCE_ONLY_ASSET_TYPES:
+                err = ledger_guard.regular_field_error(data, bt in (BusinessType.BUY.code, BusinessType.DEPOSIT.code))
+                if err:
+                    return _CommitOutcome(error=ledger_guard.commit_error(record, err))
 
         # 特殊操作：扣税
         if bt == BusinessType.TAX.code:
@@ -520,6 +529,8 @@ class CommitMixin:
             db=self.db,
             position_id=None,
             txn_type='dividend_tax',
+            # 红利税虽是孤儿流水，也要留标的代码：判重与对账都认它（2026-12-16 重复导入实测）
+            symbol=data.get('symbol'),
             trade_date=data.get('trade_date'),
             confirm_date=data.get('confirm_date'),
             asset_type=data.get('type'),

@@ -110,6 +110,54 @@ export function setRowsProductType(
 }
 
 /**
+ * 补码前的行状态快照（撤回/更换的唯一依据）。
+ *
+ * 为什么需要它：`setRowsCode(rows, "")` 只能把 symbol 清成空串，但券商解析出的
+ * 缺码既有空串也有字面量 `UNKNOWN`，品类也可能是匹配时从 `fund` 改成
+ * `bank_wealth` 的。清成空串 ≠ 回到原样——撤回后表格显示、缺码判据、落库口径
+ * 全变了。所以撤回收的是「补码之前这一行长什么样」，不是「把它清空」。
+ */
+export interface CodeBindingSnapshot {
+  rowKey: string;
+  symbol: string;
+  type: string;
+}
+
+/** 给这些行拍一张补码前快照（按 `_rowKey` 定位，可与行对象解耦）。 */
+export function snapshotCodeBinding(rows: PreviewRow[]): CodeBindingSnapshot[] {
+  return rows.map(row => ({
+    rowKey: row._rowKey,
+    symbol: row.symbol ?? "",
+    type: row.type ?? "fund"
+  }));
+}
+
+/**
+ * 按快照把 symbol / type 写回，返回真正恢复的行数（= 需要重算指纹的行数）。
+ *
+ * 只认快照里的行：调用方传进来的可能是「当前同名全部行」，其中原本就带码、
+ * 不属于本次匹配的行不在快照里，不能被顺手改掉。
+ */
+export function restoreCodeBinding(
+  rows: PreviewRow[],
+  snapshots: CodeBindingSnapshot[]
+): number {
+  const byKey = new Map(snapshots.map(snap => [snap.rowKey, snap]));
+  const changed = rows.filter(row => {
+    const snap = byKey.get(row._rowKey);
+    if (!snap) return false;
+    return (row.symbol ?? "") !== snap.symbol || row.type !== snap.type;
+  });
+  for (const row of changed) {
+    const snap = byKey.get(row._rowKey)!;
+    row.symbol = snap.symbol;
+    row.type = snap.type;
+  }
+  if (changed.length) markHashStale(...changed);
+  return changed.length;
+}
+
+/**
  * 按交易日回填净值与份额（金额 ÷ 净值），取不到就归零并标 `_dataMissing`。
  *
  * 只改行字段、不刷新视图：`previewData` 属于向导，刷新由调用方决定（抽屉改的是
@@ -139,7 +187,7 @@ export async function fillNavForRows(rows: PreviewRow[]): Promise<void> {
 
   for (const [date, symbols] of Object.entries(dateGroups)) {
     try {
-      // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
+      // 经 useNavCache：本地缓存优先，未命中走后端统一解析（精确日期口径）
       const navMap = await navCache.getNavs(symbols, date);
 
       needed.forEach(row => {

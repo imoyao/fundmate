@@ -16,18 +16,29 @@ from sqlalchemy import func, or_, text
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
 from app.core.symbol_utils import bare_code
-from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Fund, Manager
-from app.domains.indices.models import IndexCatalog, IndexValuation
+from app.domains.asset_metadata.models import AssetMetadata, AssetMetadataGroup, AssetMetadataTag
+from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Manager
+from app.domains.indices.models import IndexValuation
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
-from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm, Security
+from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
 from app.services.common.position_scope import active_holdings
+from app.services.display_names import (
+    NameMaps,
+    prefetch_symbol_name_maps,
+    resolve_by_chain,
+)
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund_type_names import lookup_fund_type_names
+from app.services.index_quote import fetch_index_quotes
+from app.services.manager_display_enrich import batch_representative_funds
+from app.services.watchlist_display.category_fields import (
+    compute_fund_return_fields,
+    prefetch_category_fields,
+)
 from app.services.watchlist_service import (
     _build_quote,
-    bare_code_of,
-    looks_like_exchange_code,
 )
 
 # ── 基金最大回撤（#1285 消费侧「基金」品类 / 设计 §3.10）──
@@ -107,16 +118,26 @@ class BatchContext:
         self._advisor: dict[str, AdvisorPortfolio] = {}
         self._advisor_ratios: dict[str, list[float]] = {}
         self._manager: dict[str, object] = {}
+        # 基金小类名（funds → fund_types，裸码键）；未收录的不出键（#1864）
+        self._fund_types: dict[str, str] = {}
+        # 经理代表作基金名（symbol → [基金名]）；一次 IN 查询取齐（#1864）
+        self._manager_reps: dict[str, list[str]] = {}
         self._watchlist_item: dict[str, WatchlistItem] = {}
         # 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog），替代逐行查库
         self._security_names: dict[str, str] = {}
         self._bond_names: dict[str, str] = {}
         self._fund_names: dict[str, str] = {}
         self._index_names: dict[str, str] = {}
+        # 反查链的共享载体（与 `services.display_names.resolve_by_chain` 单一口径）
+        self._name_maps = NameMaps()
         # 分组 / 标签链接（以 item.id 为 key），替代逐 item 的 relationship 懒加载
         self._group_links: dict[int, list[int]] = {}
         self._tag_links: dict[int, list[int]] = {}
         self._group_names: dict[int, str] = {}
+        # 资产元数据（#3855）：以 symbol 为 key（业务键归属，与自选行无关）
+        self._metadata: dict[str, AssetMetadata] = {}
+        self._metadata_group_links: dict[str, list[int]] = {}
+        self._metadata_tag_links: dict[str, list[int]] = {}
         # display fields（仅 need_display_fields=True 时填充）
         self._bond_terms: dict[str, ConvertibleBondTerm] = {}
         # 下修历史聚合（#2585 PR2）：symbol → {'count': 条数, 'last': 最近一条记录}
@@ -124,6 +145,9 @@ class BatchContext:
         self._index_valuations: dict[str, IndexValuation] = {}
         self._fund_drawdowns: dict[str, dict] = {}
         self._channel_links: dict[str, list[ChannelLink]] = {}
+        # 品类视图统一表（#4022）：经理/基金核心指标 + 基金区间收益（裸码键）
+        self._category_fields: dict = {}
+        self._fund_returns: dict[str, dict] = {}
 
         self._prefetch_all()
 
@@ -146,6 +170,8 @@ class BatchContext:
         items = self._prefetch_watchlist_items()
 
         self._prefetch_group_tag_links(items)
+
+        self._prefetch_asset_metadata()
 
         self._prefetch_advisors()
 
@@ -271,6 +297,12 @@ class BatchContext:
                 q = _build_quote(rows[0].date, rows[0].unit_nav, rows[1].unit_nav if len(rows) > 1 else None)
                 if q:
                     self._latest_quote[code] = q
+        # 4c. 指数兜底（#3817 P3）：自选 symbol（SH000300 / CSI930950 / 881001）与
+        #     index_daily 原生形态（000300.SH / 930950.CSI / 881001.WI）不同形，
+        #     上面两段都查不到 → 万得指数行最新价恒 `—`。候选映射口径唯一在 index_quote。
+        rest = [s for s in self.symbols if s not in self._latest_quote]
+        if rest:
+            self._latest_quote.update(fetch_index_quotes(self.db, rest))
 
     def _prefetch_watchlist_items(self):
         # 5. WatchlistItem（自选记录 + 添加日价格 cutoff）
@@ -358,42 +390,28 @@ class BatchContext:
                 # key 用完整 symbol（MGR_XXX），便于后续直接按 symbol 取
                 full_sym = MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()
                 self._manager[full_sym] = m
+            self._manager_reps = batch_representative_funds(self.db, self._manager)
 
     def _prefetch_names(self):
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
-        #    resolve_display_name 原本逐行最多 6 条查询，这里一次性按 IN 查齐，
-        #    由 ctx.resolve_display_name 按**同一优先级链**纯内存组装（见下方方法）。
-        sec_rows = self.db.query(Security.symbol, Security.name).filter(Security.symbol.in_(self.symbols)).all()
-        self._security_names = {s: n for s, n in sec_rows if n}
-        bond_name_rows = (
-            self.db.query(ConvertibleBondTerm.symbol, ConvertibleBondTerm.name)
-            .filter(ConvertibleBondTerm.symbol.in_(self.symbols))
-            .all()
-        )
-        self._bond_names = {s: n for s, n in bond_name_rows if n}
-        # Fund：精确码（全 symbol）+ 裸码（仅场内形态，#2029 形态闸门——防 ZH/MGR 码空间
-        # 的数字撞基金名）。
-        fund_lookup_codes = set()
-        for s in self.symbols:
-            fund_lookup_codes.add(s)
-            if looks_like_exchange_code(s):
-                bare = bare_code_of(s)
-                if bare and bare != s:
-                    fund_lookup_codes.add(bare)
-        if fund_lookup_codes:
-            fund_rows = (
-                self.db.query(Fund.fund_code, Fund.name).filter(Fund.fund_code.in_(list(fund_lookup_codes))).all()
-            )
-            self._fund_names = {c: n for c, n in fund_rows if n}
-        # IndexCatalog：只按裸码存名，查询侧仅 asset_type=='index' 时命中（#1497 不回退 funds）
-        bare_codes = [b for b in (bare_code_of(s) for s in self.symbols) if b]
-        if bare_codes:
-            idx_rows = (
-                self.db.query(IndexCatalog.index_code, IndexCatalog.name)
-                .filter(IndexCatalog.index_code.in_(bare_codes))
-                .all()
-            )
-            self._index_names = {c: n for c, n in idx_rows if n}
+        #    一次性按 IN 查齐，由 ctx.resolve_display_name 按**同一优先级链**纯内存组装。
+        #    链与预取口径已抽到 `services/display_names`（提醒中心等批量名字解析共用一份）。
+        name_maps = prefetch_symbol_name_maps(self.db, self.symbols)
+        self._security_names = name_maps.security
+        self._bond_names = name_maps.bond
+        self._fund_names = name_maps.fund
+        self._index_names = name_maps.index
+        self._name_maps.security = name_maps.security
+        self._name_maps.bond = name_maps.bond
+        self._name_maps.fund = name_maps.fund
+        self._name_maps.index = name_maps.index
+        # 经理 / 投顾在本段之前已预取（_prefetch_all 的顺序保证），一并钉进共享载体
+        self._sync_name_maps()
+
+    def _prefetch_fund_types(self):
+        # 7'. 基金小类名（股票型 / 混合型 / 指数型…）：自选行只下发 type_label 大类「基金」，
+        #     抽屉里要看小类。单条 IN 查询，未收录的不出键（前端回退大类标签）。
+        self._fund_types = lookup_fund_type_names(self.db, self.symbols)
 
     def _prefetch_display_fields(self):
         """展示专用字段预取（section 8，独立成段）。
@@ -406,11 +424,17 @@ class BatchContext:
         各自独立成方法：一段失败或后续要加段时，不必在读 95 行的直线代码里定位。
         """
         bare_codes = [bare_code(s) for s in self.symbols if bare_code(s)]
+        # 基金小类名 / 经理展示字段：与「展示专用字段」同属**不参与排序**的补算，
+        # 页级展示 ctx（need_base_fields=False）也必须预取——否则它们恒为空（#1864）。
+        self._prefetch_fund_types()
+        if not self._manager:
+            self._prefetch_managers()
         self._prefetch_bond_terms()
         self._prefetch_bond_adjustments()
         self._prefetch_index_valuations(bare_codes)
         self._prefetch_fund_drawdowns()
         self._prefetch_channel_links(bare_codes)
+        self._category_fields = prefetch_category_fields(self.db, self.symbols)
 
     def _prefetch_bond_terms(self):
         # 8a. 可转债条款
@@ -494,6 +518,10 @@ class BatchContext:
                     'window': DRAWDOWN_FIXED_WINDOW_LABEL,
                     'as_of': result.as_of,
                 }
+            # 复用同一批 3 年净值行计算区间 / 年化收益（#4022），不再查第二遍
+            returns = compute_fund_return_fields(rows)
+            if returns:
+                self._fund_returns[code] = returns
 
     def _prefetch_channel_links(self, bare_codes: list):
         # 8d. 跨渠道关联
@@ -533,12 +561,77 @@ class BatchContext:
     def get_manager(self, symbol: str) -> Optional[object]:
         return self._manager.get(symbol)
 
+    def get_manager_reps(self, symbol: str) -> list[str]:
+        return self._manager_reps.get(symbol, [])
+
+    def get_fund_type(self, symbol: str) -> Optional[str]:
+        code = bare_code(symbol)
+        return self._fund_types.get(code) if code else None
+
     def get_watchlist_item(self, symbol: str) -> Optional[WatchlistItem]:
         return self._watchlist_item.get(symbol)
 
     def get_position_meta(self, symbol: str):
         """代表持仓行（symbol/market/asset_type/name 列），_build_holding_row 构造虚拟行用。"""
         return self._position_meta.get(symbol)
+
+    def _prefetch_asset_metadata(self):
+        """5c. 资产元数据（#3855）：按 symbol 一次 IN 查齐 + 关联表一次查齐。
+
+        与自选行的分组/标签链接**分开**两套（元数据按业务键归属，自选行按 item_id）：
+        切换期两份都在，读侧由 `holdings._enrich_holding_with_watchlist` 决定谁优先。
+        """
+        if not self.symbols:
+            return
+        rows = (
+            self.db.query(AssetMetadata)
+            .filter(AssetMetadata.symbol.in_(self.symbols), AssetMetadata.family_id == self.family_id)
+            .all()
+        )
+        if not rows:
+            return
+        for row in rows:
+            self._metadata[row.symbol] = row
+        metadata_ids = [row.id for row in rows]
+        for metadata_id, group_id in (
+            self.db.query(AssetMetadataGroup.metadata_id, AssetMetadataGroup.group_id)
+            .filter(AssetMetadataGroup.metadata_id.in_(metadata_ids))
+            .all()
+        ):
+            self._metadata_group_links.setdefault(metadata_id, []).append(group_id)
+        for metadata_id, tag_id in (
+            self.db.query(AssetMetadataTag.metadata_id, AssetMetadataTag.tag_id)
+            .filter(AssetMetadataTag.metadata_id.in_(metadata_ids))
+            .all()
+        ):
+            self._metadata_tag_links.setdefault(metadata_id, []).append(tag_id)
+        # 分组名：元数据可能挂了一个自选行没挂的分组，缺名会让前端显示成 id
+        extra_group_ids = [g for links in self._metadata_group_links.values() for g in links]
+        missing = [gid for gid in dict.fromkeys(extra_group_ids) if gid not in self._group_names]
+        if missing:
+            for gid, gname in self.db.query(WatchlistGroup.id, WatchlistGroup.name).filter(
+                WatchlistGroup.id.in_(missing)
+            ):
+                self._group_names[gid] = gname
+
+    def get_metadata(self, symbol: str) -> Optional[AssetMetadata]:
+        """该 symbol 的元数据行（不存在返回 None；业务键归属，与自选行无关）。"""
+        return self._metadata.get(symbol)
+
+    def get_metadata_group_ids(self, symbol: str) -> list[int]:
+        row = self._metadata.get(symbol)
+        if row is None:
+            return []
+        return list(self._metadata_group_links.get(row.id, []))
+
+    def get_metadata_tag_ids(self, symbol: str) -> list[int]:
+        row = self._metadata.get(symbol)
+        if row is None:
+            return []
+        return list(self._metadata_tag_links.get(row.id, []))
+
+    def get_metadata_group_names(self, symbol: str) -> list[str]:
+        return [self._group_names[g] for g in self.get_metadata_group_ids(symbol) if g in self._group_names]
 
     def get_group_ids(self, item_id: int) -> list[int]:
         return list(self._group_links.get(item_id, []))
@@ -550,40 +643,15 @@ class BatchContext:
         return [self._group_names[g] for g in self._group_links.get(item_id, []) if g in self._group_names]
 
     def resolve_display_name(self, symbol: str, asset_type: Optional[str] = None) -> str:
-        """展示名反查链的**批量版**——优先级与 watchlist_service.resolve_display_name 逐字一致：
-        Manager → Security → 可转债 → AdvisorPortfolio → IndexCatalog(仅 index，不回退 funds，#1497)
-        / Fund(精确 + 场内形态裸码回退，#2029) → symbol 兜底。
-        ⚠️ 改链序必须同步改原函数，两者禁止漂移。
+        """展示名反查链的**批量版**——口径单一真相源在 `services.display_names.resolve_by_chain`
+        （与 `watchlist_service.resolve_display_name` 同序，改链序只改那一处）。
         """
-        mgr = self._manager.get(symbol)
-        if mgr and mgr.name:
-            return mgr.name
-        sec = self._security_names.get(symbol)
-        if sec:
-            return sec
-        bond = self._bond_names.get(symbol)
-        if bond:
-            return bond
-        adv = self._advisor.get(symbol)
-        if adv and adv.name:
-            return adv.name
-        if (asset_type or '').strip().lower() == 'index':
-            # 指数语义已确定 → 只认 index_catalog，未命中不回退 funds（#1497）
-            idx = self._index_names.get(bare_code_of(symbol))
-            if idx:
-                return idx
-        else:
-            fund = self._fund_names.get(symbol)
-            if fund:
-                return fund
-            # 裸码回退带形态闸门（#2029）：只对指数/场内形态开放，防 ZH/MGR 码空间数字撞基金名
-            if looks_like_exchange_code(symbol):
-                bare = bare_code_of(symbol)
-                if bare and bare != symbol:
-                    fund = self._fund_names.get(bare)
-                    if fund:
-                        return fund
-        return symbol
+        return resolve_by_chain(self._name_maps, symbol, asset_type)
+
+    def _sync_name_maps(self) -> None:
+        """把本 ctx 已预取的字典钉进共享载体（含 `_advisor` / `_manager`，值是 ORM 对象）。"""
+        self._name_maps.advisor = {k: (v.name or '') for k, v in self._advisor.items() if getattr(v, 'name', None)}
+        self._name_maps.manager = {k: (v.name or '') for k, v in self._manager.items() if getattr(v, 'name', None)}
 
     def resolve_item_display_name(self, item: WatchlistItem) -> str:
         """快照优先版展示名（#1508）——与 watchlist_service.resolve_item_display_name 同语义。"""
@@ -611,3 +679,12 @@ class BatchContext:
     def get_channel_links(self, symbol: str) -> list[ChannelLink]:
         code = bare_code(symbol)
         return self._channel_links.get(code, []) if code else []
+
+    def get_category_fields(self) -> dict:
+        """品类视图统一表的批量预取结果（#4022）：{'manager': {...}, 'fund': {...}}。"""
+        return self._category_fields
+
+    def get_fund_return(self, symbol: str) -> dict:
+        """基金区间 / 年化收益（裸码键，复用 3 年净值预取，见 category_fields）。"""
+        code = bare_code(symbol)
+        return self._fund_returns.get(code, {}) if code else {}

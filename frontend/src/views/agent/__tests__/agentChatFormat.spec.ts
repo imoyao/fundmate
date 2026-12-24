@@ -1,18 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFeedbackRatings,
   cellClass,
   describeError,
   formatCell,
   isCancelled,
   isScalarRecord,
   isTimeout,
+  messageToCopyText,
   roleLabel,
   sanitizeBlocks,
   stripEmoji,
   toStreamBlock,
-  turnToMessage
+  turnToMessage,
+  usageNoteText
 } from "../agentChatFormat";
 import type { AgentBlock, AgentTurn } from "@/api/agent";
+import type { ChatMessage } from "../agentChatFormat";
 
 describe("stripEmoji", () => {
   it("剔除 emoji 但保留正文", () => {
@@ -125,6 +129,87 @@ describe("formatCell", () => {
   });
 });
 
+describe("messageToCopyText", () => {
+  const structured: ChatMessage = {
+    id: "m-copy",
+    role: "assistant",
+    content:
+      "【结论】组合整体盈利。【明细】持仓盈亏如下。【风险提示】市场波动可能使收益回撤。",
+    blocks: [
+      { type: "summary", text: "组合整体盈利。" },
+      { type: "text", text: "持仓盈亏如下。" },
+      {
+        type: "table",
+        columns: [
+          { key: "name", label: "名称", kind: "plain" },
+          { key: "pnl", label: "盈亏", kind: "pnl" }
+        ],
+        rows: [
+          { name: "赚的基金", pnl: 1000.5 },
+          { name: "亏的股票", pnl: -200.25 },
+          { name: "", pnl: null }
+        ],
+        truncated: true
+      },
+      { type: "risk", text: "市场波动可能使收益回撤。" }
+    ],
+    data: { total: 12000, rate: "54.63%" },
+    thinking: "内部推算过程，不该进剪贴板"
+  };
+
+  it("结构化回答：块按序展开，表格按行列、数值用展示格式，指标在上面另起行", () => {
+    expect(messageToCopyText(structured)).toBe(
+      [
+        "组合整体盈利。",
+        "持仓盈亏如下。",
+        "名称\t盈亏",
+        "赚的基金\t1,000.50",
+        "亏的股票\t-200.25",
+        "—\t—",
+        "仅展示前 50 行",
+        "市场波动可能使收益回撤。",
+        "total: 12000",
+        "rate: 54.63%"
+      ].join("\n")
+    );
+  });
+
+  it("不复制 thinking，也不回显正文里的契约标记", () => {
+    const text = messageToCopyText(structured);
+    expect(text).not.toContain("内部推算过程");
+    expect(text).not.toContain("【结论】");
+  });
+
+  it("user 消息只复制原文（带 id 不影响）", () => {
+    expect(
+      messageToCopyText({ id: "m-user", role: "user", content: "帮我查净值" })
+    ).toBe("帮我查净值");
+  });
+
+  it("无块的助手消息：正文 + 指标", () => {
+    expect(
+      messageToCopyText({
+        id: "m-plain",
+        role: "assistant",
+        content: "当前组合价值 680400.00 元。",
+        data: { xirr: "54.63%" }
+      })
+    ).toBe("当前组合价值 680400.00 元。\nxirr: 54.63%");
+  });
+
+  it("空块数组回退正文；非标量 data 不会渲染出 [object Object]", () => {
+    expect(
+      messageToCopyText({
+        id: "m-empty",
+        role: "assistant",
+        content: "降级文案",
+        blocks: [],
+        data: { nested: { a: 1 } }
+      })
+    ).toBe("降级文案");
+  });
+});
+
 describe("cellClass", () => {
   it("pnl 列正数染涨红、负数染跌绿", () => {
     expect(cellClass(1, "pnl")).toBe("msg__cell--rise");
@@ -181,11 +266,13 @@ describe("describeError", () => {
   });
 
   it("其余一律「请求失败」兜底", () => {
-    expect(describeError({ response: { status: 500 } })).toBe(
-      "请求失败，请稍后重试。"
+    // #3859：兜底文案在核心提示后追加了「问题已保留在输入框…可直接重发」，
+    // 故断言核心前缀（不再精确绑定尾句），文案后续微调不误红
+    expect(describeError({ response: { status: 500 } })).toMatch(
+      /^请求失败，请稍后重试。/
     );
-    expect(describeError(new Error("boom"))).toBe("请求失败，请稍后重试。");
-    expect(describeError(undefined)).toBe("请求失败，请稍后重试。");
+    expect(describeError(new Error("boom"))).toMatch(/^请求失败，请稍后重试。/);
+    expect(describeError(undefined)).toMatch(/^请求失败，请稍后重试。/);
   });
 });
 
@@ -287,6 +374,75 @@ describe("turnToMessage", () => {
   });
 });
 
+describe("用量元数据（#3759）", () => {
+  it("turnToMessage 把 usage / session_tokens / model / latency_ms 带到消息上", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {},
+      usage: { tokens: 1234, cached: 200 },
+      session_tokens: 5678,
+      model: "glm-5-2-260617",
+      latency_ms: 3210
+    } as AgentTurn);
+    expect(msg.usage).toEqual({ tokens: 1234, cached: 200 });
+    expect(msg.sessionTokens).toBe(5678);
+    expect(msg.model).toBe("glm-5-2-260617");
+    expect(msg.latencyMs).toBe(3210);
+  });
+
+  it("error 态也带元数据（失败轮烧的 token 照样要看得见）", () => {
+    const msg = turnToMessage({
+      type: "error",
+      content: "服务暂时不可用",
+      session_id: "s1",
+      usage: { tokens: 84, cached: 0 },
+      session_tokens: 84
+    } as AgentTurn);
+    expect(msg.usage).toEqual({ tokens: 84, cached: 0 });
+    expect(msg.sessionTokens).toBe(84);
+  });
+
+  it("信封没给 usage 时整块缺省（不是 {tokens: 0}）", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {}
+    } as AgentTurn);
+    expect(msg.usage).toBeUndefined();
+    expect(msg.sessionTokens).toBeUndefined();
+  });
+
+  it("usageNoteText：两档都显示，带千分位", () => {
+    expect(usageNoteText({ tokens: 1234, cached: 0 }, 5678)).toBe(
+      "本轮 1,234 tokens · 本次会话 5,678 tokens"
+    );
+  });
+
+  it("usageNoteText：没有会话累计时只显示本轮（不编一个 0 出来）", () => {
+    expect(usageNoteText({ tokens: 42, cached: 0 })).toBe("本轮 42 tokens");
+  });
+
+  it("usageNoteText：无 usage 返回空串（调用方据此不渲染那一行）", () => {
+    expect(usageNoteText(undefined, 5678)).toBe("");
+  });
+
+  it("tokens = 0 视同没有数据（上游没回 usage 时不能渲染成「本轮 0 tokens」）", () => {
+    expect(usageNoteText({ tokens: 0, cached: 0 }, 5678)).toBe("");
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {},
+      usage: { tokens: 0, cached: 0 },
+      session_tokens: 0
+    } as AgentTurn);
+    expect(msg.usage).toBeUndefined();
+  });
+});
+
 describe("toStreamBlock", () => {
   it("summary / risk 按原类型保留", () => {
     expect(toStreamBlock({ type: "summary", text: "结论" })).toEqual({
@@ -313,5 +469,76 @@ describe("toStreamBlock", () => {
     expect(toStreamBlock({ type: "summary", text: "结论 🎯" }).text).toBe(
       "结论"
     );
+  });
+});
+
+describe("turnToMessage 的 #3760 字段（message_id / variants）", () => {
+  it("result 态带 message_id → 落到 serverId（重新生成 / 反馈的寻址键）", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "答案",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBe("m-1");
+  });
+
+  it("cancelled 态不带 message_id（那一轮从未发生），信封里即便有也忽略", () => {
+    const msg = turnToMessage({
+      type: "cancelled",
+      content: "已停止分析。",
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBeUndefined();
+  });
+
+  it("variants 逐条 stripEmoji（与正文同一口径）；无 variants 时字段缺省", () => {
+    const withVariants = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1",
+      variants: ["旧答 🎯", "更旧的答"]
+    } as AgentTurn);
+    expect(withVariants.variants).toEqual(["旧答 ", "更旧的答"]);
+
+    const plain = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1"
+    } as AgentTurn);
+    expect(plain.variants).toBeUndefined();
+  });
+});
+
+describe("applyFeedbackRatings（#3758 读回，2026-12-19）", () => {
+  const base = (serverId?: string): ChatMessage => ({
+    id: `local-${serverId ?? "x"}`,
+    role: "assistant",
+    content: "答案",
+    serverId
+  });
+
+  it("按服务端消息 id 贴上表态（本地渲染 id 不参与匹配）", () => {
+    const out = applyFeedbackRatings([base("m-1"), base("m-2")], {
+      "m-1": "like"
+    });
+    expect(out[0].rating).toBe("like");
+    expect(out[1].rating).toBeUndefined();
+  });
+
+  it("没有 serverId 的消息不贴（读不回就别瞎猜）", () => {
+    const out = applyFeedbackRatings([base()], { "local-x": "dislike" });
+    expect(out[0].rating).toBeUndefined();
+  });
+
+  it("读回为空时原样返回，不给消息塞 undefined 字段", () => {
+    const msg = base("m-1");
+    const out = applyFeedbackRatings([msg], {});
+    expect(out[0]).toBe(msg);
   });
 });

@@ -27,6 +27,7 @@ const ALLOCATION = {
     {
       symbol: "000300",
       name: "沪深300",
+      asset_type: "fund",
       market_value_cents: 1_200_000,
       weight_pct: 60,
       target_pct: 40,
@@ -36,6 +37,7 @@ const ALLOCATION = {
     {
       symbol: "110020",
       name: "债基",
+      asset_type: "fund",
       market_value_cents: 800_000,
       weight_pct: 40,
       target_pct: 40,
@@ -52,11 +54,17 @@ const ALLOCATION = {
  */
 const path = (target: string) => (url: URL) => url.pathname === target;
 
-/** 打桩：配比（记录 portfolio_id）+ 引擎三接口空结果 + 组合清单 */
-async function stub(
-  page: Page
-): Promise<{ scopeParams: () => (string | null)[] }> {
+/** 打桩：配比（记录 portfolio_id + PUT 载荷）+ 引擎三接口空结果 + 组合清单 */
+async function stub(page: Page): Promise<{
+  scopeParams: () => (string | null)[];
+  savedPayloads: Array<{
+    items: Array<{ symbol: string; target_weight: number }>;
+  }>;
+}> {
   const scopeParams: (string | null)[] = [];
+  const savedPayloads: Array<{
+    items: Array<{ symbol: string; target_weight: number }>;
+  }> = [];
 
   // 兜底先注册（Playwright 后注册者优先，故下面各条会覆盖它）
   await page.route(
@@ -69,9 +77,41 @@ async function stub(
   );
 
   await page.route(path("/api/strategy/allocation/"), route => {
-    scopeParams.push(
-      new URL(route.request().url()).searchParams.get("portfolio_id")
-    );
+    const request = route.request();
+    if (request.method() === "PUT") {
+      const body = request.postDataJSON() as {
+        items: Array<{ symbol: string; target_weight: number }>;
+      };
+      savedPayloads.push(body);
+      const items = ALLOCATION.items.map(item => {
+        const saved = body.items.find(row => row.symbol === item.symbol);
+        const target = saved ? saved.target_weight : null;
+        return {
+          ...item,
+          target_pct: target,
+          deviation_pct:
+            target === null
+              ? null
+              : Number((item.weight_pct - target).toFixed(2))
+        };
+      });
+      return route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            ...ALLOCATION,
+            items,
+            configured_count: body.items.length,
+            target_sum_pct: body.items.reduce(
+              (sum, row) => sum + row.target_weight,
+              0
+            )
+          },
+          message: "ok"
+        }
+      });
+    }
+    scopeParams.push(new URL(request.url()).searchParams.get("portfolio_id"));
     return route.fulfill({
       status: 200,
       json: { data: ALLOCATION, message: "ok" }
@@ -92,7 +132,7 @@ async function stub(
     route.fulfill({ status: 200, json: { data: null, message: "ok" } })
   );
 
-  return { scopeParams: () => scopeParams };
+  return { scopeParams: () => scopeParams, savedPayloads };
 }
 
 async function openPage(page: Page) {
@@ -120,6 +160,11 @@ test.describe("策略配置", () => {
     // 两个标的各一行（列头也带「目标」，故只断言标的代码与名称）
     await expect(page.getByText("沪深300", { exact: false })).toBeVisible();
     await expect(page.getByText("债基", { exact: false })).toBeVisible();
+
+    // 标的名可点进产品详情页（只读态）：品类来自后端 asset_type，不靠前端猜
+    await expect(
+      page.locator(".allocation-card__link").first()
+    ).toHaveAttribute("href", "#/fund/000300");
 
     // 诊断的家庭级口径必须常驻在卡外：切档时它会成为唯一的提示
     await expect(page.getByText("家庭级", { exact: false })).toBeVisible();
@@ -151,5 +196,33 @@ test.describe("策略配置", () => {
     );
     await expect(page.getByText("沪深300", { exact: false })).toBeVisible();
     await expect(page.getByText("目标配比加载失败")).toHaveCount(0);
+  });
+
+  test("批量设置：按当前市值归一后写回编辑态，保存提交对应目标", async ({
+    page
+  }) => {
+    const stubState = await stub(page);
+    await openPage(page);
+
+    await page.getByRole("button", { name: "编辑", exact: true }).click();
+    await page.getByRole("button", { name: "批量设置" }).click();
+
+    const dialog = page
+      .locator(".el-dialog")
+      .filter({ hasText: "批量设置目标配比" });
+    await expect(dialog).toBeVisible();
+    // 默认全选 + 等权：合计 100%
+    await expect(dialog.locator(".bad-preview__sum")).toContainText("100");
+
+    await dialog.getByRole("tab", { name: "按市值归一" }).click();
+    await dialog.getByRole("button", { name: /应用到配比/ }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect.poll(() => stubState.savedPayloads.length).toBe(1);
+    expect(stubState.savedPayloads[0].items).toEqual([
+      { symbol: "000300", target_weight: 60 },
+      { symbol: "110020", target_weight: 40 }
+    ]);
   });
 });

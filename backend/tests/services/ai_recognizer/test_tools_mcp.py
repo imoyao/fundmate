@@ -54,8 +54,8 @@ def mcp_env(monkeypatch):
             return 'x' * (tools_mcp.RESULT_CAP + 100)
 
     monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: [row])
-    monkeypatch.setattr(tools_mcp, 'resolve_token', lambda provider, scope: 'fake-token')
-    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token: FakeTransport())
+    monkeypatch.setattr(tools_mcp, 'resolve_token', lambda provider, scope, user_id=None: 'fake-token')
+    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token, user_id=None: FakeTransport())
     monkeypatch.setattr(transport_mod, 'McpTransport', FakeTransport)  # 防御：防止误触真网
     monkeypatch.setattr(tools_mcp, '_surface', None)
     monkeypatch.setattr(tools_mcp, '_surface_at', 0.0)
@@ -116,12 +116,19 @@ def test_mcp_domain_question_includes_loaded_tools(mcp_env):
 
 
 def test_token_missing_tool_skipped_with_warning(mcp_env, monkeypatch):
+    """平台 Token 不可用 **且** 用户不可自己连的 provider ⇒ 不上工具面。
+
+    判据是「有没有可能拿到凭据」（``tools_mcp_support.credential_possible``）：用户可连接的服务
+    （且慢 / 万得 / 同花顺）即使平台没配也要上工具面——用户连了就能用；
+    只有用户连不了、平台也没配的 provider 才是「调了必报错」，此时才隐藏。
+    """
     from app.services.mcp.errors import McpTokenMissing
 
-    def raise_missing(provider, scope):
+    def raise_missing(provider, scope, user_id=None):
         raise McpTokenMissing('未设置环境变量 QIEMAN_API_KEY', provider=provider)
 
     monkeypatch.setattr(tools_mcp, 'resolve_token', raise_missing)
+    monkeypatch.setattr(tools_mcp, 'credential_possible', lambda provider: False)
     metas = tools_mcp.ensure_mcp_tools()
     assert metas == [], 'Token 不可用的工具不上工具面（避免模型调了必报错），但不静默——log warning 留痕'
 
@@ -194,6 +201,17 @@ def test_executor_translates_upstream_name(mcp_env, monkeypatch):
     assert mcp_env[-1]['capability'] == 'get_fund_performance', '审计 capability 用上游真名'
 
 
+def test_index_fundamentals_summary_requires_explicit_index_code():
+    """指数估值工具的白名单说明必须要求显式指数代码。
+
+    2026-12-19 真机：question 写「隆基绿能所属行业指数（光伏产业指数）」被 Wind 上游
+    误解析成工业指数 882003.WI；实测同一工具带 931151.CSI 才能命中光伏产业。
+    """
+    summary = tools_mcp.MCP_TOOLS['get_index_fundamentals'].summary
+    assert '指数代码' in summary
+    assert '931151.CSI' in summary
+
+
 def test_market_cues_hit_mcp_domain():
     """B2 行情族线索：个股/指数/估值类提问命中 mcp 域（协鑫集成 vs 行业类归因入口）。"""
     for question in (
@@ -205,3 +223,125 @@ def test_market_cues_hit_mcp_domain():
         assert 'mcp' in tool_budget.matched_domains(question), question
     # 与行情无关的提问不误命中（线索窄而准）
     assert 'mcp' not in tool_budget.matched_domains('帮我看看这个月的餐饮预算')
+
+
+# ── 用户 Token 优先（#1679）────────────────────────────────────────────────
+
+
+def _mcp_env_with_tzzb(monkeypatch, calls):
+    """给一条同花顺白名单采样行 + 可控的 resolve_token（记下 user_id）。"""
+    import json as _json
+
+    schema = _json.dumps(
+        {'type': 'object', 'properties': {'scope': {'type': 'string'}}, 'required': ['scope']},
+        ensure_ascii=False,
+    )
+    row = type(
+        'Row',
+        (),
+        {
+            'provider': 'tzzb',
+            'tool_name': 'queryStockPosition',
+            'description': '查股票持仓',
+            'input_schema': schema,
+        },
+    )()
+    monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: [row])
+    monkeypatch.setattr(tools_mcp, '_surface', None)
+    monkeypatch.setattr(tools_mcp, '_surface_at', 0.0)
+
+    def fake_resolve(provider, scope, user_id=None):
+        calls.append({'provider': provider, 'scope': scope, 'user_id': user_id})
+        return f'token-of-{user_id}' if user_id is not None else 'platform-token'
+
+    monkeypatch.setattr(tools_mcp, 'resolve_token', fake_resolve)
+    monkeypatch.setattr(
+        tools_mcp, '_transport_for', lambda provider, token, user_id=None: _RecordingTransport(token, calls)
+    )
+
+
+class _RecordingTransport:
+    def __init__(self, token, calls):
+        self._token = token
+        self._calls = calls
+
+    def call_tool(self, tool, arguments, *, token, capability=None, scope=None):
+        self._calls.append({'tool': tool, 'arguments': arguments, 'token': token, 'capability': capability})
+        return 'ok'
+
+
+@pytest.fixture()
+def clean_surface():
+    yield
+    tools_mod.TOOLS_METADATA[:] = [m for m in tools_mod.TOOLS_METADATA if m['name'] not in tools_mcp.MCP_TOOLS]
+    for name in tools_mcp.MCP_TOOLS:
+        tools_mod._FUNCTION_MAP.pop(name, None)
+    tools_mcp._surface = []
+    tools_mcp._surface_at = time.monotonic()
+
+
+def test_executor_uses_user_token_when_user_id_injected(monkeypatch, clean_surface):
+    """有 user_id（服务端权威注入）⇒ 用户的 Token，不是平台的（#1679 的核心）。"""
+    calls = []
+    _mcp_env_with_tzzb(monkeypatch, calls)
+    tools_mcp.ensure_mcp_tools()
+
+    result = tools_mod.ToolExecutor.run('queryStockPosition', {'scope': 'fund'}, server_ctx={'user_id': 7})
+
+    assert result['status'] == 'success'
+    resolve = next(c for c in calls if 'scope' in c and 'provider' in c)
+    assert resolve['user_id'] == 7
+    call = next(c for c in calls if 'tool' in c)
+    assert call['token'] == 'token-of-7', '必须是用户自己的 Token'
+
+
+def test_executor_strips_internal_ctx_from_upstream_arguments(monkeypatch, clean_surface):
+    """内部上下文键（user_id）**不进上游入参**：它是我们的授权结果，不是上游参数。"""
+    calls = []
+    _mcp_env_with_tzzb(monkeypatch, calls)
+    tools_mcp.ensure_mcp_tools()
+
+    tools_mod.ToolExecutor.run('queryStockPosition', {'scope': 'fund'}, server_ctx={'user_id': 7})
+
+    call = next(c for c in calls if 'tool' in c)
+    assert call['arguments'] == {'scope': 'fund'}, call['arguments']
+
+
+def test_executor_returns_guidance_when_user_not_connected(monkeypatch, clean_surface):
+    """用户没连 ⇒ 成功信封给引导（「去哪连」），不把整轮打成 error。"""
+    import json as _json
+
+    from app.services.mcp.errors import McpUserTokenMissing
+
+    calls = []
+    _mcp_env_with_tzzb(monkeypatch, calls)
+
+    asked = []
+
+    def raise_missing(provider, scope, user_id=None):
+        asked.append({'provider': provider, 'user_id': user_id})
+        raise McpUserTokenMissing('用户尚未连接该服务', provider=provider)
+
+    monkeypatch.setattr(tools_mcp, 'resolve_token', raise_missing)
+    tools_mcp.ensure_mcp_tools()
+
+    result = tools_mod.ToolExecutor.run('queryStockPosition', {'scope': 'fund'}, server_ctx={'user_id': 7})
+
+    assert result['status'] == 'success'
+    payload = _json.loads(result['data'])
+    assert payload['success'] is False
+    assert '数据连接' in payload['guidance'], payload['guidance']
+    assert asked and asked[0]['user_id'] == 7, '取凭据这一步必须带上 user_id（用户 Token 优先）'
+    assert not any('tool' in c for c in calls), '未连接时不该打上游'
+
+
+def test_executor_falls_back_to_platform_token_without_user(monkeypatch, clean_surface):
+    """无 user_id（后台路径 / 老调用点）⇒ 平台 Token，行为与改动前一致。"""
+    calls = []
+    _mcp_env_with_tzzb(monkeypatch, calls)
+    tools_mcp.ensure_mcp_tools()
+
+    tools_mod.ToolExecutor.run('queryStockPosition', {'scope': 'fund'})
+
+    call = next(c for c in calls if 'tool' in c)
+    assert call['token'] == 'platform-token'

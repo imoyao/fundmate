@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core import database
 from app.models.sync_log import SyncLog
-from app.services import cold_set_check, local_checks, position_share_audit
+from app.services import cold_set_check, index_daily_outlier_check, local_checks, position_share_audit
 from app.services.cold_set_check import CheckOutcome
 from app.services.common import cold_set_guard
 from app.services.common.cold_set_guard import GuardReport
@@ -61,6 +61,7 @@ class TestCheckWhitelist:
         assert [c.job_name for c in local_checks.build_checks({})] == [
             cold_set_guard.GUARD_JOB_NAME,
             position_share_audit.JOB_NAME,
+            index_daily_outlier_check.JOB_NAME,
         ]
 
     def test_check_names_do_not_collide_with_daily_jobs(self):
@@ -95,13 +96,33 @@ class TestCheckWhitelist:
         assert spec.min_interval_days == 1
 
     def test_can_be_disabled_one_by_one(self):
-        """两个开关互不影响：关掉一个不能把另一个也关掉。"""
+        """三个开关互不影响：关掉一个不能把另一个也关掉。"""
         assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_COLD_SET_GUARD_ENABLED: '0'})] == [
-            position_share_audit.JOB_NAME
+            position_share_audit.JOB_NAME,
+            index_daily_outlier_check.JOB_NAME,
         ]
         assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0'})] == [
-            cold_set_guard.GUARD_JOB_NAME
+            cold_set_guard.GUARD_JOB_NAME,
+            index_daily_outlier_check.JOB_NAME,
         ]
+        assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0'})] == [
+            cold_set_guard.GUARD_JOB_NAME,
+            position_share_audit.JOB_NAME,
+        ]
+
+    def test_index_daily_outlier_is_weekly(self):
+        """指数日线巡检周频、cron 可覆盖（#4000）。"""
+        from apscheduler.triggers.cron import CronTrigger
+
+        spec = {c.job_name: c for c in local_checks.build_checks({})}[index_daily_outlier_check.JOB_NAME]
+        CronTrigger.from_crontab(spec.cron)
+        assert spec.cron.split()[4] != '*'
+        assert spec.min_interval_days is None, '周频沿用模块级 6 天到期判据'
+        override = {
+            c.job_name: c
+            for c in local_checks.build_checks({local_checks.ENV_INDEX_DAILY_OUTLIER_CRON: '15 5 * * thu'})
+        }[index_daily_outlier_check.JOB_NAME]
+        assert override.cron == '15 5 * * thu'
 
     def test_cron_can_be_overridden(self):
         spec = local_checks.build_checks({local_checks.ENV_COLD_SET_GUARD_CRON: '0 5 * * sun'})[0]
@@ -119,6 +140,7 @@ class TestCheckWhitelist:
             {
                 local_checks.ENV_COLD_SET_GUARD_ENABLED: '0',
                 local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0',
+                local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0',
             }
         )
         assert disabled_all.checks == ()
@@ -226,13 +248,19 @@ def _log(db, status: str, days_ago: int, job_name=None):
 class TestDueChecks:
     """到期判据（#3081）：两条入口共用这一份，判错任一方向都有具体后果。
 
-    周频那一组显式只传冷集巡检（`_cold_only`）：份额反证巡检是日频、从未跑过时恒到期，
-    混在一起会让「最近跑过就不该再跑」的断言变成在考另一个对象。
+    周频那一组显式只传冷集巡检（`_cold_only`）：份额反证巡检是日频、指数日线巡检是
+    另一条独立周频项，从未跑过时恒到期，混在一起会让「最近跑过就不该再跑」的断言
+    变成在考另一个对象。
     """
 
     @staticmethod
     def _cold_only():
-        return local_checks.build_checks({local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0'})
+        return local_checks.build_checks(
+            {
+                local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0',
+                local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0',
+            }
+        )
 
     def test_never_run_is_due(self):
         assert local_checks.due_checks(_empty_db(), checks=self._cold_only()) == self._cold_only()

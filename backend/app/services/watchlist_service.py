@@ -44,6 +44,7 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
     - 场内（股票 / ETF / 可转债）→ `price_history.close`，**未复权**。刻意不用
       `adj_close`：那是前复权价，会随分红除权重算，不能当「当前价」展示 / 算盈亏；
     - 场外基金 → `daily_worth.unit_nav`（6 位纯数字代码）；
+    - 指数 → `index_daily.close`（#3817 P3，符号形态由 `index_quote` 对上）；
     - 都没有（组合 / 经理行、或行情未回补）→ None，由调用方回退持仓快照。
 
     为什么要有它：`positions.current_price` 只覆盖**有持仓**的标的，未持仓的自选行
@@ -81,7 +82,14 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
         )
         if nav_rows:
             return _build_quote(nav_rows[0][0], nav_rows[0][1], nav_rows[1][1] if len(nav_rows) > 1 else None)
-    return None
+
+    # 指数（#3817 P3）：自选 symbol 是命名空间形态（SH000300 / CSI930950 / 881001），
+    # 而点位在 index_daily 存原生形态（000300.SH / 930950.CSI / 881001.WI）——
+    # 上面两条按原样 symbol 的链路都查不到，万得指数加自选后最新价恒 `—`。
+    # 候选映射只做同命名空间推导（不跨交易所回退），见 services/index_quote。
+    from app.services.index_quote import index_quote_for_symbol
+
+    return index_quote_for_symbol(db, symbol)
 
 
 def _build_quote(trade_date, close, prev_close) -> Optional[dict]:
@@ -294,7 +302,7 @@ def resolve_display_name(symbol: str, db: Session, asset_type: Optional[str] = N
     优先级：Manager.name（MGR_ 前缀）→ Security.name → 可转债名 →
     AdvisorPortfolio.name → Fund.name（精确 + 裸码回退）→ symbol 兜底。
 
-    投顾组合（#1167，且慢 ZHxxxx / 蛋卷 / 天天基金 combo）既不在 Securities 也不在
+    投顾组合（#1167，且慢 ZHxxxx / 蛋卷 CSIxxxx / 中欧财富 81000000xx / 天天基金 combo）既不在 Securities 也不在
     Funds；基金经理（#1286）只在 managers 表。不补这两层，界面会把原始代码 /
     sha256 派生码甩给用户，编号对用户毫无意义。
 
@@ -328,10 +336,13 @@ def resolve_display_name(symbol: str, db: Session, asset_type: Optional[str] = N
     2026-09-14 前该表为 0 行（`convertible_bond` 同步任务从未跑），补分支后仍需数据落库
     才生效——**代码与数据两端都到位，可转债名才不会退化成代码**。
     """
+    from app.services.hk_security_basics import to_security_code
+
     mgr = lookup_manager(symbol, db)
     if mgr and mgr.name:
         return mgr.name
-    sec = db.query(Security).filter_by(symbol=symbol).first()
+    # 港股：watchlist 侧存 HK00700，securities 契约存 00700.HK（只转换读取口径）
+    sec = db.query(Security).filter_by(symbol=to_security_code(symbol) or symbol).first()
     if sec and sec.name:
         return sec.name
 
@@ -566,7 +577,7 @@ def create_watchlist_item(db: Session, data: Dict[str, Any], family_id: int) -> 
     return item
 
 
-def _infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
+def infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
     """持仓无 venue 列，按资产类型推断与 watchlist 一致的 venue（与 list_holding_items 同源）。
 
     - 经理/组合/指数：无交易场所，存空串；
@@ -581,9 +592,9 @@ def _infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
     return 'EXCHANGE'
 
 
-def _normalize_for_position(symbol: str, asset_type: Optional[str]) -> Dict[str, Any]:
+def normalize_for_position(symbol: str, asset_type: Optional[str]) -> Dict[str, Any]:
     """把持仓 (symbol, asset_type) 归一到与 watchlist 唯一键一致的 (symbol, market, venue)。"""
-    venue = _infer_venue_for_asset_type(asset_type)
+    venue = infer_venue_for_asset_type(asset_type)
     return normalize_and_infer_venue(symbol, venue, asset_type)
 
 
@@ -591,7 +602,7 @@ def _find_watchlist_item_for_position(
     db: Session, family_id: int, symbol: str, asset_type: Optional[str]
 ) -> Optional[WatchlistItem]:
     """按 symbol 定位持仓对应的自选记录（优先精确市场/venue 匹配，否则仅 symbol）。"""
-    norm = _normalize_for_position(symbol, asset_type)
+    norm = normalize_for_position(symbol, asset_type)
     item = (
         db.query(WatchlistItem)
         .filter_by(
@@ -633,7 +644,7 @@ def ensure_watchlist_for_positions(db: Session, family_id: int, symbols: Optiona
         try:
             item = _find_watchlist_item_for_position(db, family_id, pos.symbol, pos.asset_type)
             if item is None:
-                norm = _normalize_for_position(pos.symbol, pos.asset_type)
+                norm = normalize_for_position(pos.symbol, pos.asset_type)
                 item = WatchlistItem(
                     symbol=norm['symbol'],
                     # 名称快照（#1508）：持仓表已存 name 快照（positions.name），
@@ -712,7 +723,7 @@ def get_holding_gaps(db: Session, family_id: int) -> List[Dict[str, Any]]:
         if symbol in seen:
             continue
         seen.add(symbol)
-        norm = _normalize_for_position(symbol, asset_type)
+        norm = normalize_for_position(symbol, asset_type)
         if norm['symbol'] in watchlist_symbols:
             continue
         gaps.append(
@@ -885,17 +896,13 @@ def get_filtered_items_query(
     tag_id: Optional[int] = None,
     asset_types: Optional[str] = None,
 ) -> Tuple[Query, int]:
-    """
-    根据筛选条件构建查询对象并返回总条数。
-    返回 (query, total)
-    """
+    """根据筛选条件构建查询对象并返回总条数：(query, total)。"""
     query = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id)
 
     if symbol:
         query = query.filter(WatchlistItem.symbol == symbol)
 
-    # 资产类型多选（前端「类型」弹层，逗号分隔小写）。历史行 asset_type 可能
-    # 残留大写（STOCK/ETF，#1171 前），统一 lower 后比较，避免筛选漏行。
+    # 资产类型多选：逗号分隔小写，历史大写（STOCK/ETF）统一 lower 比较，避免筛选漏行（#1171）
     if asset_types:
         type_list = [t.strip().lower() for t in asset_types.split(',') if t.strip()]
         if type_list:
@@ -904,6 +911,8 @@ def get_filtered_items_query(
     if group_id:
         query = query.join(WatchlistItem.group_links).filter(WatchlistItemGroup.group_id == group_id)
 
+    # 持仓状态读时派生（#3855）：写路径不再维护 `watchlist.status`，按有无活跃持仓过滤（与展示层同口径）
+    held_symbols = active_holdings(db.query(Position.symbol)).filter(Position.quantity > 0)
     cleared_symbols = None
     if status and status == 'cleared':
         position_sum = (
@@ -913,12 +922,12 @@ def get_filtered_items_query(
             .subquery()
         )
         cleared_symbols = select(position_sum.c.symbol).where(position_sum.c.total_qty == 0).subquery()
-
-    if status:
-        if status in ('HOLDING', 'WATCHING'):
-            query = query.filter(WatchlistItem.status == status)
-        elif status == 'cleared':
-            query = query.filter(WatchlistItem.symbol.in_(select(cleared_symbols)))
+    if status == 'HOLDING':
+        query = query.filter(WatchlistItem.symbol.in_(held_symbols))
+    elif status == 'WATCHING':
+        query = query.filter(WatchlistItem.symbol.notin_(held_symbols))
+    elif status == 'cleared':
+        query = query.filter(WatchlistItem.symbol.in_(select(cleared_symbols)))
 
     if venue:
         query = query.filter(WatchlistItem.venue == venue)

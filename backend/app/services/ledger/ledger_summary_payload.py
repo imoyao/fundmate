@@ -1,23 +1,7 @@
 # -*- coding: utf-8 -*-
-"""账户列表 / 概览摘要的编排（含「累计盈亏」三段，2026-11-10）。
-
-## 为什么下沉到 service
-
-``domains/ledgers/views.py`` 的体量被 ``scripts/check_view_thickness.py`` 冻结
-（视图层职责边界 #1606，存量只减不增）：把「按类型附加摘要 + 附加累计盈亏」继续写在
-视图里会直接判红。而这件事本来就是**业务编排**而非 HTTP 编排——视图只负责取参、
-鉴权、序列化。
-
-## 为什么另起文件，而不是塞进 ``ledger_service.attach_ledger_summary``
-
-那个函数同样在 ``guard_service_size.py`` 的冻结基线内；且它不该知道「列表页要不要
-累计盈亏」这种展示取舍。本文件是新增文件，按 ``NEW_FILE_LIMITS`` 判。
-
-## 依赖方向
-
-本模块 import ``ledger_service``，故**不能**被 ``summary_service`` 反向 import
-（``ledger_service`` 依赖 ``summary_service``，会成环）。三段口径本身在叶子模块
-``ledger_cumulative_pnl`` 里。
+"""账户列表 / 概览摘要编排（含累计盈亏三段）。下沉到 service 是因为视图层被
+``check_view_thickness.py`` 冻结，且这属于业务编排而非 HTTP 编排。
+本模块 import ``ledger_service``，不能被 ``summary_service`` 反向 import（成环）。
 """
 
 from sqlalchemy.orm import Session
@@ -29,6 +13,8 @@ from app.services.ledger.ledger_cumulative_pnl import (
 )
 from app.services.ledger.ledger_presenter import ledger_to_dict
 from app.services.ledger.ledger_service import LedgerService
+from app.services.ledger.nav_prewarm import prewarm_list_navs
+from app.services.mcp.ledger_bindings import bindings_by_ledger
 
 # 只有这几类账户有「市值 − 成本」意义上的盈亏；bank / property 口径不同（不下发三段）
 INVESTMENT_LEDGER_TYPES = ('stock', 'fund', 'e_account')
@@ -40,14 +26,18 @@ def build_ledger_list_items(
     ledgers: list,
     last_used_map: dict,
     member_names: dict,
+    user_id: int,
 ) -> list[dict]:
     """把账户 ORM 列表拼成 ``GET /api/ledgers/`` 的 items。
+    已实现与买入费和净值都在循环外批量取（含已清仓持仓），避免逐账户 N+1。
 
-    已实现与买入费在循环**外**批量查一次（流水级聚合，含已清仓持仓），
-    避免每账户两条 SQL 变成 2N。
+    ``sync_link`` 是**账户级事实**（这本账绑了哪个上游账户、上次同步什么时候），
+    不是「连接器支持同步」的能力声明——后者跟具体账户无关，落到卡片上就是错的。
     """
+    prewarm_list_navs(db, ledgers)
     realized_by_ledger = realized_pnl_by_ledger(db, family_id)
     fee_by_ledger = buy_fee_by_ledger(db, family_id)
+    sync_links = bindings_by_ledger(db, user_id, [ledger.id for ledger in ledgers])
     items: list[dict] = []
     for ledger in ledgers:
         item = ledger_to_dict(ledger, last_used_map.get(ledger.id), member_names)
@@ -57,6 +47,7 @@ def build_ledger_list_items(
         item['pnl'] = 0.0
         item['position_count'] = 0
         item['cash_balance'] = 0.0
+        item['sync_link'] = sync_links.get(ledger.id)
         LedgerService.attach_ledger_summary(db, ledger, item)
         if ledger.ledger_type in INVESTMENT_LEDGER_TYPES:
             attach_cumulative_pnl(item, realized_by_ledger.get(ledger.id, 0), fee_by_ledger.get(ledger.id, 0))

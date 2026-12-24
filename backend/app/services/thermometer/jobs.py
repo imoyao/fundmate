@@ -62,6 +62,15 @@ class TemperatureJob(SyncJob):
         self._fetch_single_sources(records, errors, collected_at)
         self._fetch_jiucaishuo(records, errors, collected_at)
         self._fetch_industry_emotion(records, errors, collected_at)
+        from app.services.thermometer.qiangungun_guide_collection import collect_records
+
+        collect_records(records, errors, collected_at)
+        # 中欧财富股债性价比打分（周度，业务日期落库；2026-12-20）
+        from app.services.thermometer.qiangungun_stockbond_collection import (
+            collect_records as collect_stockbond,
+        )
+
+        collect_stockbond(records, errors, collected_at)
         self._fetch_southern_bonus(records, errors, collected_at)
         self._fetch_composite_sources(records, errors, collected_at)
         self._fetch_bias(records, errors)
@@ -357,7 +366,7 @@ class TemperatureJob(SyncJob):
         try:
             from app.services.thermometer.wind_valuation import fetch_wind_valuation_records
 
-            wind_records, wind_errors = fetch_wind_valuation_records(collected_at)
+            wind_records, wind_errors = fetch_wind_valuation_records(collected_at, db=self.db)
             if wind_records:
                 records.extend(wind_records)
                 logger.info(f'Wind 指数/行业估值获取成功: {len(wind_records)} 条')

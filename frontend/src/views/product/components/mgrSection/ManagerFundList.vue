@@ -1,68 +1,196 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { ManagerProfileResult } from "@/api/products";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import type { ManagerProfileFund, ManagerProfileResult } from "@/api/products";
 import { productRoute } from "@/utils/productIdentity";
-import { fundsTruncated, tenureSpan } from "./mgrModel";
+import {
+  bestReturnValueColor,
+  fundsTruncated,
+  signedPercentText,
+  tenureSpan
+} from "./mgrModel";
 
 /**
- * 任职基金列表（#980 拆分）。
+ * 任职基金（#980 拆分，2026-12-23 表格化）。
  *
- * 两条口径不能改：
- * - 在任标记以 F10 任期为准（`is_active`）：东财全量表把已卸任者仍列为现任，
- *   直接信它会给用户「此人还在管这只」的错觉；
- * - 任期跨度空起始日整段不渲染，不显示「— ~ —」。
+ * ## 为什么从「一列名称」改成表格
+ *
+ * 原来每行只有「名称 + 任期 + 已卸任」，右半屏整片空白——一个管 20 只基金的经理
+ * 会渲染成一长条只有左半边的列表，信息密度极低。改成表格后同一屏能读出
+ * 「哪只、管了多久、近1月/近3月/近1年怎么样」，右侧空间才用上。
+ *
+ * ## 区间收益的取数口径（后端 `manager_fund_returns`）
+ *
+ * 取自 `fund_risk_metrics` 的最新一行（`daily_worth` 的可复现派生投影），
+ * 数值本身就是百分数（2.5 = +2.50%）；缺失为 `null` ⇒ 显示「—」。
+ * **不要在这里乘 100**（`ratePercentText` 是小数口径，两者别混用）。
+ *
+ * ## 折叠
+ *
+ * 默认只显示 {@link PREVIEW_COUNT} 条：经理动辄十几二十只，全展会把下面「前十大重仓」
+ * 挤到两屏之外。折叠是**纯前端**的（后端 `fund_limit` 仍限制总数），
+ * 故展开按钮只在「返回条数 > 预览条数」时出现。
  */
+
+const PREVIEW_COUNT = 5;
+
 const props = defineProps<{
   profile: ManagerProfileResult;
 }>();
 
-const truncated = computed(() => fundsTruncated(props.profile));
+const expanded = ref(false);
+
+/** 截断口径：后端 fund_limit 截断，与前端折叠是两件事，提示语分开写 */
+const truncatedByBackend = computed(() => fundsTruncated(props.profile));
+
+const canFold = computed(() => props.profile.funds.length > PREVIEW_COUNT);
+
+const visibleFunds = computed<ManagerProfileFund[]>(() => {
+  const funds = props.profile.funds;
+  return expanded.value || !canFold.value
+    ? funds
+    : funds.slice(0, PREVIEW_COUNT);
+});
+
+const DASH = "—";
+
+function periodText(v: number | null | undefined): string {
+  return v == null ? DASH : signedPercentText(v, 2);
+}
+
+function periodColor(v: number | null | undefined): string | undefined {
+  return bestReturnValueColor(v);
+}
+
+/** 任期跨度 + 时长，缺起始日整段不渲染（不显示「— ~ —」） */
+function tenureCell(f: ManagerProfileFund): string {
+  if (!f.start_date) return DASH;
+  return tenureSpan(f.start_date, f.end_date) ?? DASH;
+}
 </script>
 
 <template>
   <div v-if="profile.funds.length" class="mgr-section__funds">
     <h4 class="mgr-section__subtitle">任职基金</h4>
-    <ul class="mgr-section__fund-list">
-      <li
-        v-for="f in profile.funds"
-        :key="f.fund_code"
-        class="mgr-section__fund-item"
-      >
-        <RouterLink
-          class="mgr-section__fund-link"
-          :to="productRoute({ assetType: 'fund', symbol: f.fund_code })"
-        >
-          {{ f.name }}
-        </RouterLink>
-        <span class="mgr-section__fund-meta">
-          <!-- 任期跨度：起始 ~ 结束（在任则到今天）。空值不渲染，不显示「— ~ —」 -->
-          <span v-if="f.start_date" class="mgr-section__fund-tenure">
-            {{ tenureSpan(f.start_date, f.end_date) }}
-          </span>
-          <span v-if="f.tenure_display" class="mgr-section__fund-tenure-length">
-            {{ f.tenure_display.text }}
+    <!-- table-col-allow: 5 列，基金名是唯一文本列（其余为任期与三个窄数字列） -->
+    <el-table
+      :data="visibleFunds"
+      size="small"
+      row-key="fund_code"
+      class="mgr-section__table"
+    >
+      <el-table-column label="基金" min-width="180">
+        <template #default="{ row }">
+          <RouterLink
+            class="mgr-section__fund-link"
+            :to="productRoute({ assetType: 'fund', symbol: row.fund_code })"
+          >
+            <ProductDisplay
+              :name="row.name"
+              :symbol="row.fund_code"
+              type-label="基金"
+              compact
+            />
+          </RouterLink>
+        </template>
+      </el-table-column>
+      <el-table-column label="任期" min-width="140">
+        <template #default="{ row }">
+          <span class="mgr-section__fund-tenure">{{
+            tenureCell(row as ManagerProfileFund)
+          }}</span>
+          <span
+            v-if="row.tenure_display"
+            class="mgr-section__fund-tenure-length"
+          >
+            {{ row.tenure_display.text }}
           </span>
           <!-- 在任标记以 F10 任期为准：东财全量表把已卸任者仍列为现任 -->
           <span
-            v-if="!f.is_active"
+            v-if="!row.is_active"
             class="mgr-section__badge mgr-section__badge--muted"
           >
             已卸任
           </span>
-          <span v-else-if="f.is_classic" class="mgr-section__badge"
-            >代表作</span
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-for="col in [
+          { key: 'ret_1m', label: '近1月' },
+          { key: 'ret_3m', label: '近3月' },
+          { key: 'ret_1y', label: '近1年' }
+        ] as const"
+        :key="col.key"
+        :label="col.label"
+        align="right"
+        width="92"
+      >
+        <template #default="{ row }">
+          <span
+            class="mgr-section__fund-ret"
+            :style="
+              periodColor(row[col.key])
+                ? { color: periodColor(row[col.key]) }
+                : undefined
+            "
           >
-        </span>
-      </li>
-    </ul>
-    <p v-if="truncated" class="mgr-section__note">
-      共 {{ profile.fund_count }} 只，当前仅显示前
-      {{ profile.funds.length }} 只。
-    </p>
+            {{ periodText(row[col.key]) }}
+          </span>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="mgr-section__fund-foot">
+      <button
+        v-if="canFold"
+        type="button"
+        class="mgr-section__fund-toggle"
+        @click="expanded = !expanded"
+      >
+        {{ expanded ? "收起" : `展开全部 ${profile.funds.length} 只` }}
+      </button>
+      <p v-if="truncatedByBackend" class="mgr-section__note">
+        共 {{ profile.fund_count }} 只，当前仅返回前
+        {{ profile.funds.length }} 只。
+      </p>
+    </div>
   </div>
   <p v-else class="mgr-section__hint">暂无关联的任职基金</p>
 </template>
 
 <style lang="scss" scoped>
 @use "./mgr-base";
+
+.mgr-section__fund-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.mgr-section__fund-toggle {
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+  line-height: 22px;
+  color: var(--brand-ink);
+  cursor: pointer;
+  background: var(--brand-100);
+  border: 0;
+  border-radius: var(--radius-pill);
+
+  &:hover {
+    background: var(--brand-200, var(--brand-100));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+  }
+}
+
+.mgr-section__fund-ret {
+  font-variant-numeric: tabular-nums;
+}
 </style>

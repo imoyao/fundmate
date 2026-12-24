@@ -22,6 +22,7 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import PUBLISHER_BY_SOURCE, IndexCatalog
+from app.services.index_alias import rebuild_aliases_best_effort
 from app.services.job_base import SyncJob
 
 # 万得系静态名录（#2217）：(index_code, name) 对，index_code 一律**裸码**（不带 .WI 后缀）。
@@ -53,6 +54,22 @@ WIND_INDEX_CATALOG_PAIRS: List[tuple] = [
     ('885073', '万得偏股混合型FOF指数'),
     ('885074', '万得平衡混合型FOF指数'),
     ('885075', '万得偏债混合型FOF指数'),
+]
+
+# 境外指数静态名录（#3851）：三源（新浪 / 中证 / 国证）都只收 A 股指数，境外一个都没有，
+# 与万得系同样以静态行并入。`exchange` 是**市场命名空间**，同时决定：
+#   搜索结果的 code 前缀（`HKHSI`）、`market` 字段（'HK'）、
+#   以及 `index_quote.index_daily_candidates` 推导的落库码（`HSI.HK`）。
+# 与 `sync/jobs/index_daily_job.OVERSEAS_INDEX_TARGETS` **逐项对应**（tests 锁定）：
+# 名录里有、行情轨没有 ⇒ 加了自选只有名字没价；行情轨有、名录没有 ⇒ 搜不到。
+OVERSEAS_INDEX_CATALOG: List[tuple] = [
+    ('HSI', '恒生指数', 'HK'),
+    ('N225', '日经225', 'JP'),
+    ('FTSE', '富时100', 'UK'),
+    ('GDAXI', '德国DAX', 'DE'),
+    ('FCHI', '法国CAC40', 'FR'),
+    ('SPX', '标普500', 'US'),
+    ('NDX', '纳斯达克100', 'US'),
 ]
 
 
@@ -93,6 +110,14 @@ class IndexCatalogSyncJob(SyncJob):
                 [
                     {'index_code': idx_code, 'name': idx_name, 'exchange': None, 'source': 'wind', 'publisher': 'WIND'}
                     for idx_code, idx_name in WIND_INDEX_CATALOG_PAIRS
+                ]
+            )
+            # 境外指数静态行（#3851）：三源只收 A 股，境外只能静态并入；publisher 留空
+            # （恒指公司 / 日经 / 标普道琼斯…各不同，宁缺勿错，与 sina 行同口径）。
+            out.extend(
+                [
+                    {'index_code': idx_code, 'name': idx_name, 'exchange': exchange, 'source': 'overseas'}
+                    for idx_code, idx_name, exchange in OVERSEAS_INDEX_CATALOG
                 ]
             )
         return out
@@ -145,3 +170,4 @@ class IndexCatalogSyncJob(SyncJob):
         self.db.commit()
         kept = sum(1 for v in prev_flags.values() if v[0])
         logger.info(f'指数名录重建完成，共 {len(new_data)} 条（核心白名单保留 {kept} 条）')
+        rebuild_aliases_best_effort(self.db)  # #3802：名录重建后同步别名（失败只告警，不回滚名录）

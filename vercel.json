@@ -3,5 +3,9 @@
   "installCommand": "pnpm --dir frontend install --frozen-lockfile",
   "buildCommand": "pnpm --dir frontend build",
   "outputDirectory": "frontend/dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/ext-cony/:path*", "destination": "https://da.cony.fun/etf/:path*" },
+    { "source": "/ext-fundfof/:path*", "destination": "https://www.fundfof.com/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

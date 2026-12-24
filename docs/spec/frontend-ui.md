@@ -105,13 +105,28 @@ import RiseFallText from '@/components/RiseFallText/index.vue';
 | `name` | `string` | 资产/持仓名称 |
 | `symbol` | `string` | 资产/持仓代码 |
 | `typeLabel` | `string` | 资产类型中文标签 |
+| `compact` | `boolean` | 紧凑两行（名称一行 / `# 代码` + 类型 + `#meta` 插槽一行），数据密集表格用 |
+| `subMeta` | `string` | 复合产品分层信息行（仅 compact，如「且慢 · 张三 · 均衡」） |
+| `showCode` | `boolean` | 是否渲染 `# 代码` 段（组合类标的传 false） |
+| `badge` | `string` | 市场徽标（交易所级：沪/深/北/港/美 + 场外 + 指数）；默认空=不渲染。**加不加的判据见 `docs/design/components.md`「市场徽标（badge）」小节**（两条：跨市场混排 + 已有字段分不出） |
 
 **编码红线**：
 
 - 所有持仓或资产表格列表的"产品信息"列，**必须**使用 `ProductDisplay` 组件，禁止手写 HTML 排版。
 - 组件本身仅负责展示，数据必须由父组件传入，**禁止在组件内部拉取数据**。
 
-**使用示例**：`<ProductDisplay :name="row.name" :symbol="row.symbol" :type-label="row.type_label" />`
+**使用示例**：
+
+```html
+<ProductDisplay :name="row.name" :symbol="row.symbol" :type-label="row.type_label" />
+<!-- 跨市场混排的表才传 badge（取值唯一实现 @/utils/marketBadge 的 marketBadgeOf） -->
+<ProductDisplay
+  :name="row.name"
+  :symbol="row.symbol"
+  :type-label="row.type_label"
+  :badge="marketBadgeOf({ symbol: row.symbol, market: row.market, asset_type: row.asset_type })"
+/>
+```
 
 ### 1.5 usePageRefresh 全局数据同步组合式函数
 

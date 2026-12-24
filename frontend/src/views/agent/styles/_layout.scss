@@ -44,6 +44,48 @@
   margin: 0 auto;
 }
 
+/* 左栏收起（≥lg）时把省下的 232px 还给对话列。
+   旧口径「岛恒 1188 + 对话列上限恒 880」在收起态是坑：rail 被 v-if 摘掉后，
+   .chat-column 仍在 1140px 的 body 内按 880px 居中，两侧各空约 130px——
+   即 2026-12-18 用户截图里「折叠后两边留白、对话面积不够」的直接来源。
+   这里只在收起态换一组令牌：岛 = 对话列 + 2×24 页边距，对话列上限提到 1200px，
+   于是释放的宽度真正进入对话列，而不是在旧岛里制造死区。
+   仍保留上限（不写 width:100%）：宽屏下继续用成熟产品共用的「居中阅读列」，
+   超宽行对长文不友好；收起换来的空间优先给卡片 / 表格这类怕窄的内容。 */
+.agent-page--solo {
+  --agent-col-w: 1200px;
+
+  /* 1200(对话列) + 2×24(页边距) = 1248px */
+  --agent-island-w: 1248px;
+}
+
+/* 宽屏档（≥2xl / 1536px，index.vue 的 contentWide 同断点）：**再放一档**。
+   2026-12-19 Edge 真机量测：1920 视口下内容区全屏只铺到 1200px，两侧各空 360px；
+   2560 下各空 680px。根因不是全屏功能没生效，而是两级上限——外层
+   `--layout-content-width: 1400px` 与本文件的 `--agent-col-w`。
+   这里把对话列提到 1400（与内容列上限对齐，不再互相截断），岛随列走。
+   为什么不直接写 width:100%：正文段落仍有 78ch 的阅读宽度约束（.msg__block），
+   放开的收益落在卡片网格 / 表格 / 输入区这些「怕窄」的结构上。 */
+.agent-page--wide {
+  --agent-col-w: 1400px;
+
+  /* 1400(对话列) + 2×24(页边距) = 1448px */
+  --agent-island-w: 1448px;
+
+  /* 页面自身的 1400 上限（--layout-content-width）也要放开，否则上面两级令牌
+     白设：实测 1920 下 page 被截在 1400、对话列只剩 1352。
+     上限仍留 1448 而不是 none——lay-content 的 stretch 上限是 1440，
+     写 none 只会在超宽屏上让页头/页脚与内容列宽度不一致。 */
+  max-width: 1448px;
+}
+
+/* 宽屏 + 左栏收起：两者叠加时取更宽的那一档（1400），而不是被 --solo 的 1200 压回去。
+   顺序敏感：必须写在 --solo 之后，同优先级下后者生效。 */
+.agent-page--wide.agent-page--solo {
+  --agent-col-w: 1400px;
+  --agent-island-w: 1448px;
+}
+
 /* 页头自带 margin: 0 auto —— flex 子项的 auto 交叉轴外边距会让 align-items: stretch
    失效，页头收缩成内容宽并被居中，与下方内容左边缘错开（PageHeaderBar 注释点名的坑，
    本页实测标题中心比卡片中心偏左约 170px）。这里让它撑满并交出自己的外边距；
@@ -54,6 +96,10 @@
   align-self: stretch;
   padding-inline: 0;
   margin-inline: 0;
+
+  /* 全局 PageHeaderBar 自带 --space-section(48px) 下边距；空态能力目录 + 输入 dock
+     已把一屏撑满，这里收到 24px 把空间还给正文（2026-12-20 UI 打磨）。 */
+  margin-bottom: var(--space-standard);
 }
 
 .agent-body {
@@ -123,6 +169,25 @@
   min-width: 0;
   max-width: var(--agent-col-w);
   margin-inline: auto;
+}
+
+/* 后台会话新回答完成提示：点击切回对应会话（#3949 / CNB #1937） */
+.agent-unread-notice {
+  align-self: flex-start;
+  padding: 6px 12px;
+  margin-bottom: var(--space-2);
+  font-family: inherit;
+  font-size: var(--text-label);
+  color: var(--brand-ink);
+  cursor: pointer;
+  background-color: var(--brand-100);
+  border: 1px solid var(--brand-300);
+  border-radius: var(--radius-sm);
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
 }
 
 /* 消息列：**不滚动**（滚动交给外层唯一那条）。

@@ -116,9 +116,8 @@ const showHelp = ref(false);
         <span>
           <el-button
             v-if="duplicateCount > 0"
-            size="small"
-            plain
             :type="duplicatesHandled ? 'warning' : ''"
+            :plain="duplicatesHandled"
             :disabled="!showProblemOnly"
             @click="deselectAllDuplicates"
           >
@@ -138,12 +137,13 @@ const showHelp = ref(false);
           条勾选的重复行被隐藏，仍将导入
         </el-tag>
       </el-tooltip>
+      <!-- #1736：不再是 type="warning" 的描边按钮——同屏只有「确认导入」一个强主按钮。
+           这里要回答的是「还有几行要修」，用数字徽章说，不用警示色喧宾夺主。 -->
       <el-tooltip :content="fixHint" placement="bottom">
         <el-button
           v-if="fixCount > 0"
-          size="small"
-          type="warning"
-          :plain="!showFixPanel"
+          :type="showFixPanel ? 'primary' : ''"
+          :plain="showFixPanel"
           @click="toggleFixPanel"
         >
           <IconifyIconOffline icon="ep:magic-stick" class="mr-1" />

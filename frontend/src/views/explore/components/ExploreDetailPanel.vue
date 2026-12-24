@@ -34,10 +34,23 @@
     <!-- 行业 / 赛道排行（含紧随其后的拥挤度趋势图，两处共用 rankCategory） -->
     <ExploreRankSection />
 
+    <!-- 行业恐贪快照（#2479）：2026-12-15 由原一级 tab 并入深度档。
+         上游每次只返回轮换的少数行业，定位为快照而非可趋势化的温度指标；
+         锚点供旧 ?view=emotion 链接滚动定位。 -->
+    <div id="industry-emotion-anchor" class="industry-emotion-anchor">
+      <ExploreIndustryEmotionPanel />
+    </div>
+
     <!-- 行业 PB-ROE 散点（#2481）：韭圈儿免登录源日频快照，读库即回。
          负 ROE 行业在 PB-ROE 模型下有效（x 轴 scale 不裁负值 + ROE=0 参考线）；
          无快照（job 失败日）显示「暂无数据」提示，不影响其它区块。 -->
     <IndustryPbroeScatter />
+
+    <!-- 本周值得投行业投资分（qiangungun 公开源，投资价值分非温度） -->
+    <ExploreIndustryScorePanel />
+
+    <!-- 股债性价比打分（中欧财富 qiangungun 周度，投资价值分非温度） -->
+    <ExploreStockBondPanel />
 
     <!-- 全部市场温度指标：紧凑表格 -->
     <MetricDetailTable :items="detailMetrics" />
@@ -57,11 +70,14 @@ import { useTemperatureOverview } from "@/composables/temperature/useTemperature
 import { CORE_SINGLE_SOURCES } from "@/constants/temperature";
 import TemperatureTrendChart from "./TemperatureTrendChart.vue";
 import IndustryPbroeScatter from "./IndustryPbroeScatter.vue";
+import ExploreIndustryScorePanel from "./ExploreIndustryScorePanel.vue";
+import ExploreStockBondPanel from "./ExploreStockBondPanel.vue";
 import ExploreAssetOverview from "./ExploreAssetOverview.vue";
 import MetricDetailTable from "./detail/MetricDetailTable.vue";
 import ExploreDashboardSection from "./detail/ExploreDashboardSection.vue";
 import ThermometerMatrix from "./ThermometerMatrix.vue";
 import ExploreRankSection from "./detail/ExploreRankSection.vue";
+import ExploreIndustryEmotionPanel from "./ExploreIndustryEmotionPanel.vue";
 
 defineOptions({
   name: "ExploreDetailPanel"
@@ -147,6 +163,11 @@ onMounted(() => {
 
 /* 大类资产观察锚点（#1671 方案 b）：概览档入口跳转后的滚动定位目标 */
 .asset-overview-anchor {
+  scroll-margin-top: 16px;
+}
+
+/* 行业恐贪锚点：旧 ?view=emotion 链接并入深度档后的滚动定位目标 */
+.industry-emotion-anchor {
   scroll-margin-top: 16px;
 }
 </style>

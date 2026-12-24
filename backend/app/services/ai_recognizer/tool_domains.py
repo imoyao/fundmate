@@ -24,12 +24,19 @@
 import re
 from typing import Dict, Tuple
 
+from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
+from app.services.ai_recognizer.tools_etf import ETF_TOOLS
 from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
 
-#: 常驻工具（不参与域判断）：账户总览 + 组合绩效，任何提问都保留。
+#: 常驻工具（不参与域判断）：账户总览 + 组合（含组合清单），任何提问都保留。
 CORE_TOOLS: Tuple[str, ...] = (
     'get_assets_overview',
     'get_portfolio_performance',
+    # 标的解析：模型缺标的（用户只给名称）时**唯一**的正解入口。必须常驻——
+    # 若跟着域预筛走，恰恰在「不知道问的是哪只基金」的轮次里看不见它（#3743 同族）。
+    'resolve_target',
+    # 组合清单：组合名的唯一来源（2026-12-20 真机，用户问「我的组合」不能凭记忆编）。
+    'list_portfolios',
 )
 
 #: 域 → 该域工具。域内工具只在命中该域时装载。
@@ -40,6 +47,8 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
         'get_fund_performance',
         'get_fund_holdings',
         'get_fund_style',
+        'get_manager_tenure_returns',
+        'get_fund_diagnosis',
     ),
     # 我的账户 / 组合维度
     'account': (
@@ -48,7 +57,8 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
         'get_trading_behavior',
         'list_transactions',
         'get_return_attribution',
-        'get_watchlist_overview',
+        'get_watchlist_home_summary',
+        'list_watchlist',
         'get_rebalance_reference',
         'get_advisor_rebalance',
     ),
@@ -60,6 +70,10 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
     # 注册表里的 MCP 部分是「白名单 ∩ 已采样 ∩ Token 可用」，域表声明的是**上限**——
     # 预筛按 TOOLS_METADATA 过滤，未装载的工具自然缺席（fail-open 语义不受影响）。
     'mcp': tuple(MCP_TOOLS),
+    # 天天基金只读分析（走用户自己的授权与额度；白名单派生自 tools_connector）
+    'connector': tuple(CONNECTOR_TOOLS),
+    # ETF/指数数据只读分析（走用户自己的 API Key；白名单派生自 tools_etf）
+    'etf': tuple(ETF_TOOLS),
 }
 
 #: 域线索（顺序无关，可多域同时命中）。
@@ -67,7 +81,7 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
     # 「净值 / 重仓 / 风格 / 基金经理」这类词只在问某只基金时出现；
     # 6 位数字代码是最强信号（用户直接贴代码），但要排除日期 / 金额。
     'fund': re.compile(
-        r'基金|净值|重仓|十大持仓|持仓明细|风格|基金经理|费率|跟踪误差|规模变动'
+        r'基金|净值|重仓|十大持仓|持仓明细|风格|基金经理|费率|跟踪误差|规模变动|诊断|红旗|体检|风险点'
         r'|这只基|那只基|(?<![0-9])(?!(?:19|20)\d{2}(?!\d))\d{6}(?![0-9])'
     ),
     # 账户类提问的真实线索是「亏 / 账户 / 收益」这些，不靠「持仓」白名单（理由见模块头）。
@@ -93,6 +107,17 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
         r'|个股|K线|日K|周K|月K|涨跌幅|复权|基本面|估值分位|市盈率|市净率|股息率'
         r'|Beta|贝塔|公司事件|股本|股东构成|行业指数|指数点位|指数估值'
     ),
+    # 天天基金分析能力：窄线索，命中才装 6 个只读工具（未命中由 fail-open 全量兜底）。
+    # 「天天」是强信号；基金/股票/净值等通用词归 fund/market 域，不在这里重复收。
+    'connector': re.compile(r'天天基金|天天|ttfund|天天自选'),
+    # ETF/指数数据能力：只收这些工具独有的能力名词；「基金/收益/估值」等通用词归
+    # fund/market/mcp 域，避免命中就把 8 条外部 schema 全装进来。
+    'etf': re.compile(
+        r'ETF|etf|IOPV|iopv|溢折率|折溢价|升贴水|申赎清单|PCF|pcf'
+        r'|基金经理评分|经理评分|经理画像|经理观点|季报观点'
+        r'|市场热点|今日风口|阶段主线|快讯看盘'
+        r'|华泰柏瑞|易方达指数|ETFirst|华宝.*ETF'
+    ),
 }
 
 #: 域 → 中文名（日志 / 测试可读性）
@@ -102,6 +127,8 @@ DOMAIN_LABELS: Dict[str, str] = {
     'market': '市场',
     'macro': '宏观',
     'mcp': 'MCP外部能力',
+    'connector': '天天基金分析',
+    'etf': 'ETF与指数数据',
 }
 
 #: 工具 → 能力全景短标签。为什么集中在这里而不是各工具元数据里：全景是**派生**的
@@ -111,14 +138,17 @@ DOMAIN_LABELS: Dict[str, str] = {
 TOOL_LABELS: Dict[str, str] = {
     # 常驻
     'get_assets_overview': '资产总览（含总盈亏）',
-    'get_portfolio_performance': '组合收益（XIRR）',
+    'get_portfolio_performance': '组合收益（年化 / 累计）',
+    'resolve_target': '标的解析（名称→代码）',
+    'list_portfolios': '我的组合清单',
     # 账户
     'get_portfolio_vs_benchmark': '基准对比',
     'list_position_pnl': '持仓盈亏明细',
     'get_trading_behavior': '交易行为画像',
     'list_transactions': '逐笔交易流水',
     'get_return_attribution': '收益归因',
-    'get_watchlist_overview': '自选',
+    'get_watchlist_home_summary': '自选首页摘要（最多5条）',
+    'list_watchlist': '完整自选清单（含特别关注）',
     'get_rebalance_reference': '再平衡参考',
     'get_advisor_rebalance': '投顾再平衡',
     # 基金
@@ -127,12 +157,18 @@ TOOL_LABELS: Dict[str, str] = {
     'get_fund_performance': '业绩',
     'get_fund_holdings': '持仓明细',
     'get_fund_style': '风格',
+    'get_manager_tenure_returns': '经理任期收益',
+    'get_fund_diagnosis': '诊断证据卡（红旗/基准偏离/成本）',
     # 市场 / 宏观
     'get_market_temperature': '市场温度与估值分位',
     'query_macro_indicator': 'GDP/CPI/PPI/PMI/M2/LPR/汇率等宏观指标',
 }
 # MCP 白名单工具的短标签派生自 tools_mcp.MCP_TOOLS（唯一真源，不手抄第二份）
 TOOL_LABELS.update({name: spec.label + f'（MCP/{spec.provider}）' for name, spec in MCP_TOOLS.items()})
+# 天天基金分析工具短标签派生自 tools_connector.CONNECTOR_TOOLS
+TOOL_LABELS.update({name: spec.label + '（天天基金）' for name, spec in CONNECTOR_TOOLS.items()})
+# ETF/指数数据工具短标签派生自 tools_etf.ETF_TOOLS
+TOOL_LABELS.update({name: spec.label + '（ETF数据）' for name, spec in ETF_TOOLS.items()})
 
 #: 能力全景的分段序（``catalog_render`` 派生渲染用，见 ``render_capability_panorama``）。
 #: 逐项引用上面的常量**拼出来**而非另抄一份名单——新增域只要进 DOMAIN_LABELS/DOMAIN_TOOLS，
@@ -143,6 +179,8 @@ PANORAMA_ORDER: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ('市场', DOMAIN_TOOLS['market']),
     ('宏观', DOMAIN_TOOLS['macro']),
     ('投研增强（MCP外部能力）', DOMAIN_TOOLS['mcp']),
+    ('天天基金分析（需授权）', DOMAIN_TOOLS['connector']),
+    ('ETF与指数数据（需授权）', DOMAIN_TOOLS['etf']),
 )
 
 __all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS', 'PANORAMA_ORDER', 'TOOL_LABELS']

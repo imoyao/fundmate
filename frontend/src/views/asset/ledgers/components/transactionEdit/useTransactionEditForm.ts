@@ -3,16 +3,17 @@
  *
  * ## 为什么是 composable 而不是子组件
  *
- * 这些联动全靠 `watch` 互相咬合，且**注册顺序就是语义**：
+ * 这些联动全靠 `watch` 互相咬合：
  *
- * 1. `[amount, price, fee]` → 反算份额（基金）
- * 2. `quantity` → 标记「用户手改过份额」
- * 3. `[quantity, price, fee]` → 正算金额（股票）
- * 4. `[trade_date, isAfter15]` → 算确认日 + 拉净值
+ * 1. 基金金额 / 份额双向：以**用户最后编辑的一侧**为准（Last-write-wins）——
+ * 改金额 / 手续费 → 反算份额；改份额 → 正算金额。两边都改过也不打架：最后动的
+ *    一侧权威，另一侧跟随；不再有「手改过份额就永久锁死反算」的一次性闸门。
+ * 2. 股票 / 可转债：quantity / price → 正算毛额（手续费单列，不参与）。
+ * 3. `[trade_date, isAfter15]` → 算确认日 + 拉净值。
  *
- * 第 1 条写回 `quantity` 会在同一次 flush 里触发第 2 条；靠 `recomputeWriting`
- * 这个「程序写入窗口」把它和用户手改区分开（窗口在 `nextTick` 里关）。顺序一变
- * （比如第 2 条排到第 1 条前面）就永远判不出手改，份额会被反算反复盖掉。
+ * 程序回写另一侧会在同一次 flush 里反过来触发对应 watch；靠 `recomputeWriting`
+ * 这个「程序写入窗口」把它和用户手改区分开（窗口在 `nextTick` 里关），避免死循环，
+ * 也避免把程序回写误记成用户最后编辑的一侧。
  *
  * 拆成子组件的话，`form` 要跨组件传、`formRef.validate()` 要 `defineExpose` 出去，
  * 顺序还看不见了——所以这里只搬状态，模板留在 SFC 里。
@@ -21,6 +22,7 @@ import type { TxnRecordLike } from "./transactionEditModel";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { computed, nextTick, ref, watch } from "vue";
 import { updateLedgerTransaction } from "@/api/ledger";
+import { resolveFundNav } from "@/api/funds";
 import { useFundTradeDate } from "@/composables/useFundTradeDate";
 import {
   createStockPriceValidator,
@@ -30,10 +32,11 @@ import {
   useFormDirty,
   useUnsavedChangesGuard
 } from "@/composables/useUnsavedChangesGuard";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { disabledTradeDate } from "@/utils/date";
 import { priceInputMeta } from "@/utils/pricePrecision";
 import {
+  allowsNegativeAmount,
   blankForm,
   buildUpdatePayload,
   formSnapshotOf,
@@ -41,8 +44,10 @@ import {
   isStockAssetType,
   quantityMeta,
   recalcAmount,
+  recalcAmountFromShares,
   recalcShares,
   resolveAssetType,
+  shareMismatchRatio,
   tradeDateOriginOf,
   type TradeDateOrigin,
   type TransactionEditForm
@@ -72,11 +77,12 @@ export function useTransactionEditForm(opts: {
   const dateOrigin = ref<TradeDateOrigin>("none");
   const initialTradeDate = ref<string | null>(null);
 
-  // ── 手动份额优先（净值回填的对手语义）──
-  // 用户在弹窗里手改过份额后，amount/price/fee 的反算不得再覆盖份额；
-  // 后端同款语义：pending 流水被手改份额即清 entry_status（ledger_write_service）。
-  const sharesTouched = ref(false);
-  // 反算写份额的短暂窗口：窗口内的 quantity 变化是程序写入，不算用户手改
+  // ── Last-write-wins 联动方向 ──
+  // 用户最后编辑的一侧为权威：改金额/手续费 ⇒ 反算份额；改份额 ⇒ 正算金额。
+  // null 表示本次打开还没编辑过任一侧（打开时不擅自联动、不改原值）。
+  // 后端语义不变：最终 quantity 一旦变化仍会清 pending_nav（手动优先于净值回填）。
+  const lastEdited = ref<"amount" | "quantity" | null>(null);
+  // 程序回写另一侧时的短暂窗口：窗口内的变化不算用户编辑，避免被记成权威侧 / 死循环
   const recomputeWriting = ref(false);
 
   // 交易日期不允许选未来（#1835）：规则收在 utils/date，这里只留别名保持模板可读
@@ -114,6 +120,15 @@ export function useTransactionEditForm(opts: {
   // 是否手工编辑记录（未导入，import_hash 为空）：弹窗内展示对账提示，无需保存后弹窗
   const isManual = computed(() => opts.transaction()?.import_hash == null);
 
+  // 红利税一类负值流水不能套「数量 × 单价」：既不能被 min=0 夹成 0，
+  // 也不能在联动里被 0 × 0 覆盖成 0（见 transactionEditModel.allowsNegativeAmount）。
+  const negativeAmountAllowed = computed(() =>
+    allowsNegativeAmount(opts.transaction())
+  );
+  const amountMin = computed(() =>
+    negativeAmountAllowed.value ? undefined : 0
+  );
+
   /** 用户是否动过日期框（与打开时的值比，改回原值也算没动） */
   const dateEdited = computed(
     () => form.value.trade_date !== initialTradeDate.value
@@ -143,6 +158,56 @@ export function useTransactionEditForm(opts: {
       return "确认日推算失败，可直接手动填写正确日期。";
     return "改交易日期会自动重算确认日；推算与实际不符（QDII、假期等）可直接修正。";
   });
+
+  // ── 净值纠正（只读净值的唯一补救入口）──
+  // 基金净值是**系统派生量**：不让用户手改（只读），但它会错——历史上后端取不到净值时
+  // 用 1.0 兜底，把 1000 元算成了 1000 份（真实约 849 份），用户看得见却改不了。
+  // 故给一个显式的「重新获取」：按交易日期解析（当日或之前最近一条），**把实际净值日
+  // 显示出来**（净值日 ≠ 交易日必须说清），命中后复用 recomputeFundLink 按当前权威侧
+  // 重算另一侧；取不到就一个字段都不动，绝不静默替换。
+  const navRefreshing = ref(false);
+  const navResolution = ref<{
+    nav_date: string;
+    exact: boolean;
+    unit_nav: number;
+  } | null>(null);
+
+  const navHint = computed(() => {
+    const meta = navResolution.value;
+    if (!meta || meta.exact) return "";
+    return `净值取自 ${meta.nav_date}（该日无净值）`;
+  });
+
+  async function refreshNav(options: { silent?: boolean } = {}): Promise<void> {
+    if (!isFund.value || !form.value.trade_date) return;
+    const code = opts.symbol() || opts.transaction()?.symbol;
+    if (!code) return;
+    navRefreshing.value = true;
+    try {
+      const res = await resolveFundNav(code, form.value.trade_date);
+      const data = res?.data;
+      if (!data) {
+        if (!options.silent)
+          ElMessage.warning("未取到该日净值，请确认交易日期或稍后再试");
+        return;
+      }
+      form.value.price = data.unit_nav;
+      navResolution.value = {
+        nav_date: data.nav_date,
+        exact: data.exact,
+        unit_nav: data.unit_nav
+      };
+      recomputeFundLink();
+      if (!options.silent)
+        ElMessage.success(`已更新为 ${data.nav_date} 净值 ${data.unit_nav}`);
+    } catch (e) {
+      console.warn("[useTransactionEditForm] 净值解析失败:", e);
+      if (!options.silent)
+        ElMessage.warning("净值获取失败，请稍后再试或核对交易日期");
+    } finally {
+      navRefreshing.value = false;
+    }
+  }
 
   const quantityPrecision = computed(
     () => quantityMeta(assetType.value).precision
@@ -187,8 +252,9 @@ export function useTransactionEditForm(opts: {
     isInitializing.value = true;
     const t = opts.transaction() || {};
     isAfter15.value = false;
-    sharesTouched.value = false;
+    lastEdited.value = null;
     form.value = formSnapshotOf(t);
+    navResolution.value = null;
     // 日期框的取值来源与打开时的原值：保存时据此判断「要不要把日期写成成交日」
     dateOrigin.value = tradeDateOriginOf(t);
     initialTradeDate.value = form.value.trade_date;
@@ -199,6 +265,18 @@ export function useTransactionEditForm(opts: {
     nextTick(() => {
       isInitializing.value = false;
     });
+
+    // 没有净值的基金流水（典型：借 1.0 兜底算过份额的旧流水）打开时自动取一次，
+    // 让用户第一眼看到的就是真实净值。**只补空值**：已有价格（哪怕明显不对）一律不动，
+    // 自动改写等于静默改成本；那种情况由用户点「重新获取净值」显式纠正。
+    // 系统派生值不算用户编辑，故补完要重记脏基线（否则一关弹窗就问「放弃修改吗」）。
+    if (
+      isFund.value &&
+      form.value.trade_date &&
+      (form.value.price == null || Number(form.value.price) <= 0)
+    ) {
+      void refreshNav({ silent: true }).then(() => markClean());
+    }
   }
 
   /**
@@ -222,37 +300,67 @@ export function useTransactionEditForm(opts: {
     await confirmThenClose(() => opts.onClose());
   }
 
-  // ── 联动（顺序即语义，见文件头注释）──
+  // ── 联动（Last-write-wins：用户最后编辑的一侧当权威，见文件头注释）──
 
-  // 基金：amount / nav / fee 变化 → 反算 shares（用户手改过份额则让位，手动优先）
-  watch(
-    [() => form.value.amount, () => form.value.price, () => form.value.fee],
-    ([amount, price, fee]) => {
-      if (isInitializing.value || !isFund.value || sharesTouched.value) return;
-      const next = recalcShares(amount, price, fee);
-      if (next == null) return;
-      recomputeWriting.value = true;
-      form.value.quantity = next;
-      nextTick(() => {
-        recomputeWriting.value = false;
-      });
-    }
-  );
+  // 基金：用户改「金额 / 手续费」→ 记 amount 权威 → 反算份额。
+  // price 变化也会走到这里（净值回填后按当前权威侧重算），但不把它单独记成权威——
+  // 净值是被日期联动拉回来的派生量，用户并没有手动编辑它。
+  watch([() => form.value.amount, () => form.value.fee], () => {
+    if (isInitializing.value || recomputeWriting.value || !isFund.value) return;
+    lastEdited.value = "amount";
+    recomputeFundLink();
+  });
 
-  // 份额被改动（非初始化、非反算写入窗口）→ 视为用户手改，反算从此让位
+  // 基金：用户改「份额」→ 记 quantity 权威 → 正算金额。
   watch(
     () => form.value.quantity,
     () => {
-      if (isInitializing.value || recomputeWriting.value) return;
-      sharesTouched.value = true;
+      if (isInitializing.value || recomputeWriting.value || !isFund.value)
+        return;
+      lastEdited.value = "quantity";
+      recomputeFundLink();
     }
   );
+
+  // 基金净值（price）被日期联动填回 → 按当前权威侧重算另一侧（不改权威标记）。
+  watch(
+    () => form.value.price,
+    () => {
+      if (isInitializing.value || recomputeWriting.value || !isFund.value)
+        return;
+      recomputeFundLink();
+    }
+  );
+
+  /**
+   * 按 lastEdited 把基金的金额 / 份额同步成自洽的一对：
+   * - 权威是份额 → 用 份额×净值+手续费 正算金额（recalcAmountFromShares）
+   * - 权威是金额（默认，含「还没编辑过」）→ 用 (金额−手续费)/净值 反算份额
+   * 净值缺失 / 负值流水不联动，宁可保留用户输入，也不写 0。
+   */
+  function recomputeFundLink() {
+    if (!isFund.value || negativeAmountAllowed.value) return;
+    const { amount, quantity, price, fee } = form.value;
+    if (price == null || Number(price) <= 0) return;
+    recomputeWriting.value = true;
+    if (lastEdited.value === "quantity") {
+      const next = recalcAmountFromShares(quantity, price, fee);
+      if (next != null && next !== amount) form.value.amount = next;
+    } else {
+      const next = recalcShares(amount, price, fee);
+      if (next != null && next !== quantity) form.value.quantity = next;
+    }
+    nextTick(() => {
+      recomputeWriting.value = false;
+    });
+  }
 
   // 股票 / 可转债：quantity / price 变化 → 正算毛额 amount（手续费单列，不参与）
   watch(
     [() => form.value.quantity, () => form.value.price],
     ([quantity, price]) => {
-      if (isInitializing.value || isFund.value) return;
+      if (isInitializing.value || isFund.value || negativeAmountAllowed.value)
+        return;
       const next = recalcAmount(quantity, price);
       if (next == null) return;
       form.value.amount = next;
@@ -282,6 +390,9 @@ export function useTransactionEditForm(opts: {
         return;
       }
 
+      // 换日期 ⇒ 上一次解析出的「实际净值日」作废，避免提示张冠李戴
+      navResolution.value = null;
+
       // 基金：调 composable 计算确认日 + 拉净值
       const code = opts.symbol() || opts.transaction()?.symbol;
       const result = await calcConfirmAndNav({
@@ -300,9 +411,64 @@ export function useTransactionEditForm(opts: {
     }
   );
 
+  /**
+   * 提交前的一致性兜底（Last-write-wins 的第二道闸）：
+   * 正常编辑两侧已被联动调成自洽（偏差≈0），这里只在净值异步回填等边界导致最终
+   * 金额与份额仍对不上时拦一下，让用户显式选权威，避免「两边都动过却存了错值」。
+   * 净值缺失 / 负值流水算不出可比口径 → 跳过，不打扰。
+   */
+  async function confirmAmountShareConsistency(): Promise<boolean> {
+    if (!isFund.value || negativeAmountAllowed.value) return true;
+    const ratio = shareMismatchRatio(
+      form.value.amount,
+      form.value.quantity,
+      form.value.price,
+      form.value.fee
+    );
+    if (ratio == null || ratio <= 0.005) return true; // 0.5% 内视为舍入噪声
+
+    const sharesByAmount = recalcShares(
+      form.value.amount,
+      form.value.price,
+      form.value.fee
+    );
+    const amountByShares = recalcAmountFromShares(
+      form.value.quantity,
+      form.value.price,
+      form.value.fee
+    );
+    let choice: "amount" | "shares" | "cancel" = "amount";
+    try {
+      await ElMessageBox.confirm(
+        `金额 ${form.value.amount} 元按净值算约 ${sharesByAmount} 份，` +
+          `与当前填写的 ${form.value.quantity} 份不一致（差 ${(ratio * 100).toFixed(1)}%）。` +
+          `请选择以哪个为准（关闭本窗口可返回继续编辑）：`,
+        "金额与份额不一致",
+        {
+          confirmButtonText: "以金额为准",
+          cancelButtonText: "以份额为准",
+          distinguishCancelAndClose: true,
+          type: "warning"
+        }
+      );
+      choice = "amount";
+    } catch (e) {
+      // distinguishCancelAndClose：点「以份额为准」抛 'cancel'，关闭弹窗抛 'close'
+      if (e === "cancel") choice = "shares";
+      else return false; // 关闭 = 继续编辑，不保存
+    }
+    if (choice === "amount" && sharesByAmount != null) {
+      form.value.quantity = sharesByAmount;
+    } else if (choice === "shares" && amountByShares != null) {
+      form.value.amount = amountByShares;
+    }
+    return true;
+  }
+
   async function handleSave() {
     const valid = await formRef.value?.validate().catch(() => false);
     if (!valid) return;
+    if (!(await confirmAmountShareConsistency())) return;
 
     const t = opts.transaction();
     if (!t?.ledger_id || !t?.id) {
@@ -338,6 +504,10 @@ export function useTransactionEditForm(opts: {
     isAfter15,
     confirmDateDisplay,
     confirmDateHint,
+    navRefreshing,
+    navResolution,
+    navHint,
+    refreshNav,
     navLoading,
     isManual,
     isFund,
@@ -345,6 +515,7 @@ export function useTransactionEditForm(opts: {
     quantityPrecision,
     quantityStep,
     priceInput,
+    amountMin,
     disabledDate,
     rules,
     initForm,

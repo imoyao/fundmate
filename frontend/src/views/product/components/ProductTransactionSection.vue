@@ -2,7 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
+import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import TransactionTable from "@/components/TransactionTable/index.vue";
 import { getTransactions, type TransactionRecord } from "@/api/transactions";
 import TransactionCountLine from "./transactionSection/TransactionCountLine.vue";
@@ -284,12 +286,13 @@ function goAllTransactions() {
         </template>
       </TransactionTable>
 
-      <!-- 两列的口径脚注：收益贡献是盈亏语义（涨红跌绿），当时成本是事实值（中性色）。
-           写清楚「怎么算的」，用户才不会把「当时成本 0」误读成免费拿到；
-           也要写清「买入为什么是 —」——否则那会看起来像没取到数。 -->
-      <p class="transaction-section__footnote">
-        当时成本 / 收益贡献由交易时间线重放得出：成本含手续费；收益贡献 =
-        卖出净回款 − 释放成本，分红按 +金额，买入（建仓未落袋）显示 — 而非 0。
+      <!-- 两列的口径收进一枚问号（#1864）：公式（A = B + C）常驻页面属于解释性文字，
+           用户看数字时并不需要它；「买入为什么是 —」也是「悬停才需要」的信息。 -->
+      <p class="transaction-section__basis">
+        <BasisTip
+          text="由交易时间线重放得出：当时成本含手续费；收益贡献 = 卖出净回款 − 释放成本，分红按 +金额；买入（建仓未落袋）显示 — 而非 0。"
+          aria-label="当时成本与收益贡献口径说明"
+        />
       </p>
 
       <!-- 第二 / 三级出口：就地展开（表内滚动）与「查看全部流水」跳转。
@@ -333,7 +336,7 @@ function goAllTransactions() {
 
 .transaction-section__empty {
   padding: 24px;
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
   text-align: center;
 }
 </style>

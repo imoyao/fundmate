@@ -18,6 +18,17 @@ class TestPriceHistorySyncJob:
         adapter.get_name.return_value = 'mock_akshare'
         return PriceHistorySyncJob(adapter, db)
 
+    def test_security_map_maps_hk_target_form(self, job, db):
+        """港股目标 HK00700 要命中契约形态的 00700.HK，映射键仍用目标形态。"""
+        sec = Security(symbol='00700.HK', name='腾讯控股', market='CN_HK', type='stock', currency='HKD')
+        db.add(sec)
+        db.commit()
+
+        mapping = job._get_security_map(['HK00700', 'SH600519'])
+
+        assert list(mapping) == ['HK00700']
+        assert mapping['HK00700'].id == sec.id
+
     def test_validate_normal(self, job):
         """正常行情数据通过校验"""
         raw = [

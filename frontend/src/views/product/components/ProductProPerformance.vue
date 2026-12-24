@@ -7,6 +7,7 @@ import {
   type ProInsightXirr
 } from "@/api/products";
 import { formatAmount } from "@/utils/currency";
+import { xirrPercent } from "./productPositionMetrics";
 import ProductProEntitlementNotice from "./ProductProEntitlementNotice.vue";
 import {
   classifyProPanelFailure,
@@ -41,6 +42,15 @@ const props = defineProps<{
 
 const DASH = "—";
 
+type MetricCell = {
+  key: string;
+  label: string;
+  value: string;
+  tone: string;
+  /** 同屏第二口径（#013883）：主值之外并列显示的一行，各自带文案区分。 */
+  sub?: { label: string; value: string };
+};
+
 const loading = ref(false);
 /**
  * 失败态（三选一，见 `proEntitlement.ts`）：
@@ -59,14 +69,10 @@ const behavior = computed<ProInsightBehavior | null>(
 
 const hasData = computed(() => data.value?.has_account_data === true);
 
-/** XIRR 后端是小数（0.20 = +20%）→ 展示层转百分比 */
-const xirrPct = computed<number | null>(() => {
-  const v = xirr.value?.xirr;
-  if (v == null || !Number.isFinite(v)) return null;
-  return v * 100;
-});
+/** XIRR 后端是小数（0.20 = +20%）→ 展示层转百分比（#3625：与「我的持仓」同一函数） */
+const xirrPct = computed<number | null>(() => xirrPercent(xirr.value?.xirr));
 
-const metrics = computed(() => {
+const metrics = computed<MetricCell[]>(() => {
   const b = behavior.value;
   if (!b) return [];
   return [
@@ -87,11 +93,18 @@ const metrics = computed(() => {
     },
     {
       key: "holding",
-      label: "平均持有天数",
+      label: "持有天数",
+      // 主值用「持仓周期」（首笔买入→末笔卖出，对齐支付宝），份额加权口径并列在同屏第二行。
+      // 两个都是真实口径：一次清仓的跨度 vs 各笔买入按份额加权的平均持有期。
       value:
-        b.avg_holding_days == null
-          ? DASH
-          : `${b.avg_holding_days.toFixed(0)} 天`,
+        b.holding_period_days == null ? DASH : `${b.holding_period_days} 天`,
+      sub: {
+        label: "份额加权",
+        value:
+          b.avg_holding_days == null
+            ? DASH
+            : `${b.avg_holding_days.toFixed(0)} 天`
+      },
       tone: "plain"
     },
     {
@@ -103,7 +116,7 @@ const metrics = computed(() => {
   ];
 });
 
-const amounts = computed(() => {
+const amounts = computed<MetricCell[]>(() => {
   const x = xirr.value;
   const b = behavior.value;
   if (!x || !b) return [];
@@ -147,7 +160,7 @@ const amounts = computed(() => {
 const footnote = computed(() => {
   const b = behavior.value;
   if (!b) return "";
-  const parts = ["账户级口径 · 基于你自己的持仓与流水 · 盈亏按 FIFO 配对自算"];
+  const parts = ["账户级口径 · 基于你的流水 · FIFO 配对自算（已扣双边费）"];
   parts.push(`平仓样本 ${b.closed_count} 笔`);
   if (b.unmatched_sell_count > 0) {
     parts.push(`${b.unmatched_sell_count} 笔未配对卖出已诚实排除`);
@@ -234,6 +247,10 @@ watch(() => props.symbol, load, { immediate: true });
           <dt class="pro-perf__label">{{ cell.label }}</dt>
           <dd class="pro-perf__value" :class="`pro-perf__value--${cell.tone}`">
             {{ cell.value }}
+          </dd>
+          <dd v-if="cell.sub" class="pro-perf__sub">
+            <span class="pro-perf__sub-label">{{ cell.sub.label }}</span>
+            <span class="pro-perf__sub-value">{{ cell.sub.value }}</span>
           </dd>
         </div>
       </dl>
@@ -334,6 +351,22 @@ watch(() => props.symbol, load, { immediate: true });
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+}
+
+/* #013883 持有天数双口径：次级墨色+小字号与主值拉开层级，数字突出但不突兀 */
+.pro-perf__sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.pro-perf__sub-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
 .pro-perf__value--rise {

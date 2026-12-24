@@ -4,7 +4,7 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import AggregationHero from "@/components/Aggregation/AggregationHero.vue";
 import AggregationToolbar from "@/components/Aggregation/AggregationToolbar.vue";
-import AggregationStateBlock from "@/components/Aggregation/AggregationStateBlock.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import AggregationProductCard from "@/components/Aggregation/AggregationProductCard.vue";
 import AggregationProductDetail from "@/components/Aggregation/AggregationProductDetail.vue";
 import { buildTypeOptions } from "@/components/Aggregation/aggregationToolbarModel";
@@ -31,7 +31,8 @@ import {
  * 品类维度聚类（基金侧 fund_type、证券侧 asset_type），两侧共用同一字段，天然对齐（#1264）。
  *
  * #980 拆分：工具条（维度/搜索/类型/排序）→ `AggregationToolbar`，错误/空态 →
- * `AggregationStateBlock`，选项常量与类型 Tab 派生 → `aggregationToolbarModel.ts`。
+ * `ErrorState`（#3857 起为全仓通用件，原 `AggregationStateBlock` 已并入），
+ * 选项常量与类型 Tab 派生 → `aggregationToolbarModel.ts`。
  * 本文件只保留取数编排、分页与详情抽屉。
  */
 defineOptions({ name: "AggregationPage" });
@@ -206,7 +207,7 @@ onMounted(() => load());
     />
 
     <!-- 错误态 -->
-    <AggregationStateBlock
+    <ErrorState
       v-else-if="errorMsg"
       kind="error"
       :message="errorMsg"
@@ -214,7 +215,7 @@ onMounted(() => load());
     />
 
     <!-- 空态 -->
-    <AggregationStateBlock
+    <ErrorState
       v-else-if="!loading && isEmpty"
       kind="empty"
       :message="emptyTitle"

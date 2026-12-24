@@ -41,6 +41,9 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import MoneyWithRatio from "@/components/MoneyWithRatio/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+// #1864：标签折叠为可披露的 +N，不再硬塞进 20px 元信息行
+import OverflowChips from "@/components/ProductDisplay/OverflowChips.vue";
+import type { OverflowChip } from "@/components/ProductDisplay/overflowChips";
 import PnlEstimateLine from "@/components/PnlEstimateLine/index.vue";
 import ValuationSourceBadge from "@/components/ValuationSourceBadge/index.vue";
 import { ESTIMATE_DISCLAIMER } from "@/composables/usePositionValuation";
@@ -49,7 +52,9 @@ import {
   isCompositeAssetType
 } from "@/constants/advisorPlatform";
 import { formatDate } from "@/utils/date";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import { pricePrecision } from "@/utils/pricePrecision";
+import { formatFundFlowAmount } from "@/utils/fundFlowFormat";
 import type { IntradayTrend } from "@/utils/realtimeDataSources";
 import type { ColumnDef, ColumnRenderer, WatchlistRow } from "./columnDefs";
 import { bondNumberText, bondYtmClass } from "./bondFormats";
@@ -164,6 +169,8 @@ export interface RenderCtx {
     addToGroup: (row: WatchlistRow) => void;
     /** 「问这个」（#1764）：带该行上下文跳账本精灵页预填提问 */
     askAbout: (row: WatchlistRow) => void;
+    /** 「设置提醒」：打开速览抽屉并展开提醒区块（不另造第二个提醒抽屉，#1864） */
+    openAlert: (row: WatchlistRow) => void;
   };
   /** 近 N 日收盘价序列（sparkline 列，#990）：symbol → close 数组；无数据的 symbol 键缺省 */
   trends: Record<string, number[]>;
@@ -567,8 +574,20 @@ const renderProduct: FunctionalComponent<{
   const isRowHovered =
     hoveredKey != null && hoveredKey === (row.id ?? row.symbol);
   const rowKey = row.id ?? row.symbol;
-  /** 第二行最多展示的标签 chip 数，超出折叠为 +N（title 列出全部标签名） */
-  const MAX_TAGS = 2;
+  /** 标签 chips 转成 OverflowChips 的输入（保留用户数据色与可编辑性） */
+  const overflowChips: OverflowChip[] = tagIds.flatMap(tagId => {
+    const color = tagColor(tagId);
+    const name = tagName(tagId);
+    if (!name) return []; // 标签已删但行上仍有残留 id：不渲染空 chip
+    return [
+      {
+        key: String(tagId),
+        label: name,
+        color: color.startsWith("#") ? color : undefined,
+        clickable: !!editable
+      }
+    ];
+  });
 
   /** 打开标签编辑弹窗（chip 点击 / 「+ 标签」按钮共用） */
   const openTagEditor = (e: Event) => {
@@ -602,6 +621,15 @@ const renderProduct: FunctionalComponent<{
           name: (field(row, "display_name") as string) || row.symbol,
           symbol: row.symbol,
           typeLabel: (field(row, "type_label") as string) || "",
+          // 市场徽标（源 CNB #1684 四轮）：自选是**跨市场混排**的表（A 股 / 港股 /
+          // 美股 / 场外基金同屏），6 位裸码分不出是股票还是场外基金 ⇒ 判据成立。
+          // 取值走唯一实现 `@/utils/marketBadge`，不在 renderer 里再写一份推断。
+          badge: marketBadgeOf({
+            symbol: row.symbol,
+            market: field(row, "market") as string | null,
+            asset_type: assetTypeOf(row),
+            venue: field(row, "venue") as string | null
+          }),
           // 组合类标的的分层信息（经理→所属公司；投顾→平台 · 主理人 · 策略）独立成行，
           // 避免与代码/类型/标签挤一行（用户 2026-09-09 拍板）。
           // 品类视图下与品类专属列去重（经理的「所属公司」有独立列时此处不再渲染）
@@ -614,56 +642,11 @@ const renderProduct: FunctionalComponent<{
         },
         {
           meta: () => [
-            ...tagIds.slice(0, MAX_TAGS).flatMap(tagId => {
-              const c = tagColor(tagId);
-              // 数据色例外：标签色为用户数据（非设计令牌），缺失回退中性
-              const isHex = c.startsWith("#");
-              const name = tagName(tagId);
-              // 标签已被删除但行上仍有残留 tag_id 时 name 为空：不渲染空 chip
-              if (!name) return [];
-              return [
-                h(
-                  "span",
-                  {
-                    class: ["tag-chip", { "is-clickable": editable }],
-                    style: {
-                      backgroundColor: isHex ? `${c}1f` : "var(--bg-soft)",
-                      borderColor: isHex ? `${c}66` : "var(--border-default)"
-                    },
-                    title: editable ? `${name}（点击编辑标签）` : name,
-                    onClick: editable ? openTagEditor : undefined,
-                    onKeydown: editable
-                      ? (e: KeyboardEvent) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            openTagEditor(e);
-                          }
-                        }
-                      : undefined,
-                    role: editable ? "button" : undefined,
-                    tabIndex: editable ? 0 : undefined
-                  },
-                  name
-                )
-              ];
+            h(OverflowChips, {
+              chips: overflowChips,
+              max: 2,
+              onChipClick: () => openTagEditor(new Event("click"))
             }),
-            // 超过上限的标签数：弱化小字，title 只列出「未展示」的标签名（避免与 chip 重复）
-            ...(tagIds.length > MAX_TAGS
-              ? [
-                  h(
-                    "span",
-                    {
-                      class: "tag-chip tag-chip--more",
-                      title: tagIds
-                        .slice(MAX_TAGS)
-                        .map(tagName)
-                        .filter(Boolean)
-                        .join("、")
-                    },
-                    `+${tagIds.length - MAX_TAGS}`
-                  )
-                ]
-              : []),
             // 「+ 标签」文字入口：所有真实产品行（有 symbol）均显示，hover/聚焦才显现；
             // 虚拟持仓聚合行（symbol=null）不渲染，避免无意义的入口；
             // 无 id 的真实产品行（如草稿记录）点击时由 ctx.openTagEditor 统一给出提示
@@ -743,7 +726,9 @@ const renderActions: FunctionalComponent<{
   // 历史上出现过「有的行 hover 不出现」（见 columnDefs.ts 操作列注释），最终回退成弱显。
   // hoveredRowKey 仍由本列 mouseenter/leave 写入，用于联动 product 列按钮高亮。
   // 状态用图标颜色表达：已置顶 = 品牌色实心图钉；已关注 = 暖橙实心星。
-  const editable = row.id != null;
+  // 操作列可编辑判据（#3855）：有自选行（id）或带业务键（metadata_identity）都能改元数据；
+  // 只有「既无 id 又无业务键」的草稿行才不可编辑。
+  const editable = row.id != null || row.metadata_identity != null;
   /**
    * 移除按钮是否被「持仓不可删」挡住——按**当前分组语义**分流，不再无条件按 HOLDING 禁用：
    * - 自定义分组视图：移除 = 仅从当前分组摘除（分组是用户自管的元数据，与持仓不冲突）
@@ -853,6 +838,7 @@ const renderActions: FunctionalComponent<{
           onCommand: (command: string) => {
             if (command === "addToGroup") a.addToGroup(row);
             else if (command === "askAbout") a.askAbout(row);
+            else if (command === "openAlert") a.openAlert(row);
             else if (command === "remove") a.remove(row);
           }
         },
@@ -871,6 +857,7 @@ const renderActions: FunctionalComponent<{
           dropdown: () =>
             h(ElDropdownMenu, null, () => [
               menuItem("addToGroup", "ep:folder-add", "加入分组"),
+              menuItem("openAlert", "ep:bell", "设置提醒"),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
               menuItem(
                 "remove",
@@ -1058,6 +1045,51 @@ const renderBond: FunctionalComponent<{
       },
       bondNumberText(v)
     );
+  }
+
+  // ── 品类视图补充列（#4022）──
+  if (def.key === "bond_price") {
+    const v = field(row, "bond_price") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "转债价格（元）" },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_double_low") {
+    const v = field(row, "bond_double_low") as number | null | undefined;
+    return h(
+      "span",
+      {
+        class: "bond-num",
+        title: "双低 = 转债价格 + 转股溢价率（%）；越低越便宜，任一缺失不出值"
+      },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_convert_value") {
+    const v = field(row, "bond_convert_value") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "转股价值（元）" },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_remain_size") {
+    const v = field(row, "bond_remain_size") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "剩余规模（亿元）" },
+      bondNumberText(v, " 亿")
+    );
+  }
+
+  if (def.key === "bond_stock_name") {
+    const v = field(row, "bond_stock_name") as string | null | undefined;
+    return v ? h("span", { class: "text-sm", title: `正股：${v}` }, v) : dash();
   }
 
   return dash();
@@ -1322,6 +1354,263 @@ const renderAdvisor: FunctionalComponent<{
   return dash();
 };
 
+/** 把带符号 / 百分号的展示文本（如 "+297.54%"）解析回数值，供 RiseFallText 着色 */
+function parseDisplayPercent(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const n = Number(raw.replace(/[%+\s]/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 基金经理品类指标列（#4022）：综合评分 / 从业年限 / 任职年化 / 在管规模 /
+ * 最佳回报 / 代表作 / 在管基金数。缺失统一 `—`（不用 0 兜底）。
+ *
+ * 口径：
+ * - 综合评分 = 华泰 htbr `overall.percent`（上游独立记录，非前端加权总分）；
+ * - 任职年化 = 天天 ttfund `performance.annualized_return`（百分数）；
+ * - 代表作 = `build_manager_representative`（在任满 1 年 + 权益优先 + 任期年化）。
+ */
+/** 近3年风险指标三列（#4024 Phase 2a）：天天 ttfund risk_metrics，回撤为正数幅度 % */
+const MANAGER_RISK_3Y_META: Record<
+  string,
+  { field: string; suffix: string; title: string }
+> = {
+  manager_max_drawdown_3y: {
+    field: "manager_max_drawdown_3y",
+    suffix: "%",
+    title: "近3年最大回撤幅度（%，天天基金画像）"
+  },
+  manager_sharpe_3y: {
+    field: "manager_sharpe_3y",
+    suffix: "",
+    title: "近3年夏普比率（天天基金画像）"
+  },
+  manager_volatility_3y: {
+    field: "manager_volatility_3y",
+    suffix: "%",
+    title: "近3年波动率（%，天天基金画像）"
+  }
+};
+
+const renderManager: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+
+  if (def.key === "manager_score") {
+    const v = field(row, "manager_score_percent") as number | null | undefined;
+    if (v == null) return dash();
+    const rank = field(row, "manager_score_rank") as number | null | undefined;
+    const peer = field(row, "manager_score_peer_count") as
+      number | null | undefined;
+    const asOf = field(row, "manager_score_as_of") as string | null | undefined;
+    const parts = ["综合评分百分位（越高越靠前）"];
+    if (rank != null && peer != null) parts.push(`同类排名 ${rank}/${peer}`);
+    if (asOf) parts.push(`截至 ${asOf}`);
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: parts.join(" · ") },
+      v.toFixed(2)
+    );
+  }
+
+  if (def.key === "manager_tenure") {
+    const v = field(row, "manager_tenure_display") as string | null | undefined;
+    return v
+      ? h("span", { class: "text-sm", title: "从业年限（任职起始日至今）" }, v)
+      : dash();
+  }
+
+  if (def.key === "manager_annualized") {
+    const v = field(row, "manager_annualized_return") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h("span", { title: "任职年化（天天基金画像）" }, [
+      h(RiseFallText, { value: v, size: "sm" })
+    ]);
+  }
+
+  if (def.key in MANAGER_RISK_3Y_META) {
+    const meta = MANAGER_RISK_3Y_META[def.key];
+    const v = field(row, meta.field) as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: meta.title },
+      `${v.toFixed(2)}${meta.suffix}`
+    );
+  }
+
+  if (def.key === "manager_scale") {
+    const v = field(row, "manager_scale") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: "在管规模（亿元）" },
+      `${v.toFixed(2)} 亿`
+    );
+  }
+
+  if (def.key === "manager_best_return") {
+    const raw = field(row, "manager_best_return_display");
+    const parsed = parseDisplayPercent(raw);
+    if (parsed == null) return dash();
+    return h("span", { title: "现任基金最佳回报" }, [
+      h(RiseFallText, { value: parsed, size: "sm" })
+    ]);
+  }
+
+  if (def.key === "manager_representative") {
+    const rep = field(row, "manager_representative") as
+      | {
+          fund_name?: string | null;
+          fund_code?: string | null;
+          annualized_return?: number | null;
+          tenure_days?: number | null;
+          basis?: string | null;
+        }
+      | null
+      | undefined;
+    if (!rep || !rep.fund_name) return dash();
+    const parts = [`代表作：${rep.fund_name}`];
+    if (typeof rep.annualized_return === "number") {
+      parts.push(`任期年化 ${(rep.annualized_return * 100).toFixed(2)}%`);
+    }
+    if (typeof rep.tenure_days === "number" && rep.tenure_days > 0) {
+      parts.push(`任职 ${rep.tenure_days} 天`);
+    }
+    if (rep.basis) parts.push(rep.basis);
+    return h(
+      "span",
+      { class: "text-sm ellipsis-cell", title: parts.join(" · ") },
+      rep.fund_name
+    );
+  }
+
+  if (def.key === "manager_fund_count") {
+    const v = field(row, "manager_fund_count") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm", title: "当前在管基金数（天天基金画像）" },
+      `${v} 只`
+    );
+  }
+
+  return dash();
+};
+
+/**
+ * 基金品类指标列（#4022）：基金经理关联 / 区间与年化收益 / 规模 / 股票仓位 / 晨星评级。
+ * 区间收益均为百分数（累计净值口径），缺失统一 `—`。
+ */
+const FUND_RETURN_TITLES: Record<string, string> = {
+  fund_return_1m: "近1月收益（累计净值口径）",
+  fund_return_1y: "近1年收益（累计净值口径）",
+  fund_return_3y: "近3年收益（累计净值口径）",
+  fund_return_ytd: "今年以来收益（累计净值口径）",
+  fund_annualized_3y: "近3年年化（最长近3年窗口；覆盖不足365天不出值）"
+};
+
+const renderFund: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+
+  if (def.key === "fund_manager") {
+    const list = field(row, "fund_managers") as
+      | { code?: string; name?: string; is_current?: boolean }[]
+      | null
+      | undefined;
+    const managers = (list ?? []).filter(m => m && m.name);
+    if (managers.length === 0) return dash();
+    const shown = managers
+      .slice(0, 2)
+      .map(m => m.name)
+      .join("、");
+    const text =
+      managers.length > 2 ? `${shown} 等 ${managers.length} 人` : shown;
+    const title = managers
+      .map(m => `${m.name}${m.is_current ? "（在任）" : ""}`)
+      .join("、");
+    return h("span", { class: "text-sm ellipsis-cell", title }, text);
+  }
+
+  if (def.key in FUND_RETURN_TITLES) {
+    const v = field(row, def.key) as number | null | undefined;
+    if (v == null) return dash();
+    return h("span", { title: FUND_RETURN_TITLES[def.key] }, [
+      h(RiseFallText, { value: v, size: "sm" })
+    ]);
+  }
+
+  if (def.key === "fund_scale") {
+    const v = field(row, "fund_scale") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: "基金规模（亿元）" },
+      `${v.toFixed(2)} 亿`
+    );
+  }
+
+  if (def.key === "fund_equity_position") {
+    const v = field(row, "fund_equity_position") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        class: "text-sm font-mono",
+        title: "近似股票仓位（行业配置合计，%）"
+      },
+      `${v.toFixed(2)}%`
+    );
+  }
+
+  if (def.key === "fund_sharpe_peer_percentile") {
+    const v = field(row, "fund_sharpe_peer_percentile") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        class: "text-sm font-mono",
+        title: `同类夏普分位（0–100，越高越好，约优于 ${Math.round(v)}% 同类；同类样本不足 5 只时不出值）`
+      },
+      v.toFixed(1)
+    );
+  }
+
+  if (def.key === "fund_morningstar_rating") {
+    const v = field(row, "fund_morningstar_rating") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm", title: "晨星星级评级（3年期口径）" },
+      `${v} 星`
+    );
+  }
+
+  return dash();
+};
+
 /**
  * 资金流列（#watchlist 资金面）：个股主力净流入（元）。
  * 符号着色遵循 A 股习惯——净流入（买入主导）着涨色、净流出着跌色；
@@ -1340,19 +1629,7 @@ const renderFundFlow: FunctionalComponent<{
       "--"
     );
   }
-  const abs = Math.abs(v);
-  // 亿元 / 万元自适应：主力净流入量级大，亿元更贴合
-  if (abs >= 1e8) {
-    return h(
-      "span",
-      {
-        class: "font-mono text-sm",
-        style: { color: v > 0 ? "var(--color-rise)" : "var(--color-fall-ink)" },
-        title: `主力净流入 ${v.toLocaleString("zh-CN")} 元`
-      },
-      `${(v / 1e8).toFixed(2)}亿`
-    );
-  }
+  // 亿元 / 万元自适应抽到纯函数，抽屉的品类分区与表格列共用同一口径
   return h(
     "span",
     {
@@ -1360,7 +1637,7 @@ const renderFundFlow: FunctionalComponent<{
       style: { color: v > 0 ? "var(--color-rise)" : "var(--color-fall-ink)" },
       title: `主力净流入 ${v.toLocaleString("zh-CN")} 元`
     },
-    `${Math.round(v / 1e4)}万`
+    formatFundFlowAmount(v)
   );
 };
 
@@ -1385,6 +1662,8 @@ const REGISTRY: Record<
   drawdown: renderDrawdown as never,
   links: renderLinks as never,
   advisor: renderAdvisor as never,
+  manager: renderManager as never,
+  fund: renderFund as never,
   sparkline: renderSparkline as never,
   actions: renderActions as never,
   fundFlow: renderFundFlow as never

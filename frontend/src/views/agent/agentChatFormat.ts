@@ -9,18 +9,47 @@
 
 import type {
   AgentBlock,
+  AgentFeedbackRating,
   AgentTableColumnKind,
   AgentTextBlock,
-  AgentTurn
+  AgentTurn,
+  AgentTurnUsage
 } from "@/api/agent";
 import { formatAmount } from "@/utils/currency";
 
 /** 展示层消息（role 与三态 type 解耦：error type 与网络层错误都渲染成 error 气泡） */
 export type ChatMessage = {
+  /**
+   * 稳定 id（#3757）：消息动作条、后续反馈与「重新生成」共用寻址。
+   * 由 useAgentChat 统一分配；回放历史也发一个本地 id（后端只存 user/assistant 文本）。
+   */
+  id: string;
   role: "user" | "assistant" | "error";
   content: string;
   data?: Record<string, unknown>;
   blocks?: AgentBlock[];
+  /**
+   * 服务端消息 id（#3760）：重新生成 / 反馈的服务端寻址键。
+   *
+   * 与本地 `id` 分开：本地 id 是渲染 key（回放时也发一个），服务端 id 才是
+   * 「这一轮在库里是哪一条」——重新生成要拿它去指认目标。`cancelled` 轮不带。
+   */
+  serverId?: string;
+  /**
+   * 我在服务端对这条回答的赞踩（like / dislike）。
+   *
+   * **只由「读回」路径回填**（回放历史会话时 `listAgentFeedback` 一次取回整段会话）：
+   * 刷新 / 重进历史后按钮要照旧亮着。点击后的就地态在 `AgentMessageActions` 内部，
+   * 不写回这里（否则失败回滚还得同步两份状态）。
+   */
+  rating?: AgentFeedbackRating;
+  /**
+   * 被重新生成替换掉的**旧回答**（#3760，最旧在前）。
+   *
+   * 服务端落在 `agent_session.messages[].variants`；前端只做展示（折叠面板），
+   * 不参与复制口径——剪贴板里恒是当前这条回答。
+   */
+  variants?: string[];
   /**
    * 本轮模型思考（#3518）：句级流式、已过服务端护栏，默认折叠展示。
    *
@@ -30,7 +59,26 @@ export type ChatMessage = {
    * 否则权威结果一到面板就整块消失（见 useAgentChat 的 onTurn）。
    */
   thinking?: string;
+  /**
+   * 本轮用量（#3759）：token 数 + 命中缓存的 token 数。
+   * 服务端信封没给时**整个字段缺省**（不是 {tokens: 0}）——展示层据此留空、不显示 0。
+   */
+  usage?: AgentTurnUsage;
+  /** 当前会话累计 token（含本轮，服务端按 agent_trace 求和） */
+  sessionTokens?: number;
+  /** 本轮实际使用的模型名 */
+  model?: string;
+  /** 本轮上游耗时合计 ms */
+  latencyMs?: number;
 };
+
+/**
+ * 尚未分配 id 的消息草稿。
+ *
+ * `turnToMessage` 保持纯函数（同信封同渲染），随机 id 交给编排层发；
+ * 这样流式中间态被权威 `turn` 整条替换时，id 仍由 useAgentChat 盯着不换。
+ */
+export type ChatMessageDraft = Omit<ChatMessage, "id">;
 
 /**
  * 服务端一轮信封 → 展示层消息（纯函数）。
@@ -40,9 +88,25 @@ export type ChatMessage = {
  * 渲染口径必须一致——否则「同一轮回答在两条路径下长得不一样」。
  * 故两条路径共用本函数，不各写一遍。
  */
-export function turnToMessage(turn: AgentTurn): ChatMessage {
+export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
+  // 服务端消息 id（#3760）：cancelled 轮没有（那一轮从未发生，见后端 attach_message_id）
+  const serverId = turn.type === "cancelled" ? undefined : turn.message_id;
+  // 历史分支（#3760）：只有重新生成过的轮次才有，服务端回传的是纯文本数组
+  const variants =
+    turn.type !== "cancelled" &&
+    Array.isArray(turn.variants) &&
+    turn.variants.length
+      ? turn.variants.map(v => stripEmoji(String(v)))
+      : undefined;
+  const meta = usageMetaOf(turn);
   if (turn.type === "error") {
-    return { role: "error", content: stripEmoji(turn.content) };
+    return {
+      role: "error",
+      content: stripEmoji(turn.content),
+      serverId,
+      variants,
+      ...meta
+    };
   }
   if (turn.type === "result") {
     return {
@@ -52,11 +116,68 @@ export function turnToMessage(turn: AgentTurn): ChatMessage {
       blocks:
         Array.isArray(turn.blocks) && turn.blocks.length
           ? sanitizeBlocks(turn.blocks)
-          : undefined
+          : undefined,
+      serverId,
+      variants,
+      ...meta
     };
   }
   // clarify / cancelled：纯文本
-  return { role: "assistant", content: stripEmoji(turn.content) };
+  return {
+    role: "assistant",
+    content: stripEmoji(turn.content),
+    serverId,
+    variants,
+    ...meta
+  };
+}
+
+/**
+ * 信封上的用量元数据 → 展示层字段（#3759，纯函数）。
+ *
+ * 为什么要逐字段判 valid 而不是整块照搬：服务端字段是可选的（零模型调用的轮次
+ * 没有），而 `0` 与「没有」在展示口径上不同——这里只收**非负整数**，其余一律
+ * 省略，前端因此不会渲染出「本轮 0 tokens」这种假数字。
+ */
+function usageMetaOf(turn: AgentTurn): Partial<ChatMessageDraft> {
+  const out: Partial<ChatMessageDraft> = {};
+  const usage = turn.usage;
+  // tokens <= 0 视同「没有数据」：上游没回 usage 时服务端只能给 0，渲染成
+  // 「本轮 0 tokens」是假数字（那一轮其实可能烧了 token，只是我们没拿到数）。
+  if (usage && Number.isFinite(usage.tokens) && usage.tokens > 0) {
+    out.usage = {
+      tokens: usage.tokens,
+      cached:
+        Number.isFinite(usage.cached) && usage.cached >= 0 ? usage.cached : 0
+    };
+  }
+  if (typeof turn.model === "string" && turn.model) out.model = turn.model;
+  if (typeof turn.latency_ms === "number" && turn.latency_ms >= 0) {
+    out.latencyMs = turn.latency_ms;
+  }
+  if (typeof turn.session_tokens === "number" && turn.session_tokens >= 0) {
+    out.sessionTokens = turn.session_tokens;
+  }
+  return out;
+}
+
+/**
+ * 用量小字（#3759）：「本轮 X tokens · 本次会话 Y tokens」。
+ *
+ * 无数据 ⇒ 返回空串（调用方据此不渲染那一行）：**不显示 0**——「本轮 0 token」
+ * 与「这一轮没有用量数据」是两件事，前者会让人以为模型白答了。
+ * 千分位用 `toLocaleString("zh-CN")`：与全站金额口径同源，8 500 比 8500 好读。
+ */
+export function usageNoteText(
+  usage?: AgentTurnUsage,
+  sessionTokens?: number
+): string {
+  if (!usage || !Number.isFinite(usage.tokens) || usage.tokens <= 0) return "";
+  const round = usage.tokens.toLocaleString("zh-CN");
+  if (typeof sessionTokens !== "number" || !Number.isFinite(sessionTokens)) {
+    return `本轮 ${round} tokens`;
+  }
+  return `本轮 ${round} tokens · 本次会话 ${sessionTokens.toLocaleString("zh-CN")} tokens`;
 }
 
 /**
@@ -140,6 +261,47 @@ export function formatCell(
   return String(v);
 }
 
+/**
+ * 消息动作条的复制文本（#3757，纯函数）。
+ *
+ * 口径与「屏幕上看到的答案」一致：
+ * - user / error：原文；
+ * - assistant 有块：只取块（正文里带【结论】等契约标记，渲染时本就不外显），
+ *   表格按行列排成制表符文本（数值走 formatCell，与单元格显示一致）；
+ * - assistant 无块：正文照抄；
+ * - 指标 chips：`label: value`，值用 String 与 chips 显示同源；
+ * - thinking **永不**进入剪贴板（它是过程，不是答案）。
+ */
+export function messageToCopyText(message: ChatMessage): string {
+  if (message.role !== "assistant") return message.content;
+
+  const lines: string[] = [];
+  if (message.blocks?.length) {
+    for (const block of message.blocks) {
+      if (block.type !== "table") {
+        lines.push(block.text);
+        continue;
+      }
+      lines.push(block.columns.map(col => col.label).join("\t"));
+      for (const row of block.rows) {
+        lines.push(
+          block.columns.map(col => formatCell(row[col.key])).join("\t")
+        );
+      }
+      if (block.truncated) lines.push("仅展示前 50 行");
+    }
+  } else if (message.content) {
+    lines.push(message.content);
+  }
+
+  if (message.data && isScalarRecord(message.data)) {
+    for (const [key, val] of Object.entries(message.data)) {
+      lines.push(`${key}: ${String(val)}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** 行级盈亏语义色（#1712）：kind='pnl' 列按正负染涨红跌绿，0 / 非数值 / 汇总值不染 */
 export function cellClass(
   v: string | number | boolean | null | undefined,
@@ -184,13 +346,24 @@ export function describeError(e: unknown): string {
     message?: string;
     response?: { status?: number; data?: { message?: string } };
   };
-  if (isTimeout(e)) return "请求超时：精灵思考时间过长，请稍后重试。";
+  if (isTimeout(e))
+    return "请求超时：精灵思考时间过长，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。";
   const status = err?.response?.status;
   if (status === 401 || status === 403) return "";
   const backendMsg = err?.response?.data?.message;
-  if (status === 429) return backendMsg || "操作过于频繁，请稍后再试。";
-  if (status === 503) return backendMsg || "AI 服务暂时繁忙，请稍后重试。";
-  return backendMsg || "请求失败，请稍后重试。";
+  if (status === 429)
+    return (
+      backendMsg || "操作过于频繁，请稍后再试。问题已保留在输入框，可直接重发。"
+    );
+  if (status === 503)
+    return (
+      backendMsg ||
+      "AI 服务暂时繁忙，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。"
+    );
+  return (
+    backendMsg ||
+    "请求失败，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。"
+  );
 }
 
 /** 用户主动停止（abort 触发）——与超时 / 失败分流：停止不弹错误气泡（验收 1）
@@ -206,4 +379,20 @@ export function isCancelled(e: unknown): boolean {
   if (err?.code === "ERR_CANCELED" || /cancel/i.test(err?.message ?? ""))
     return true;
   return err?.name === "AbortError";
+}
+
+/**
+ * 把服务端读回的 `{message_id: rating}` 贴到消息上（#3758 读回，2026-12-19）。
+ *
+ * 键是**服务端**消息 id（`serverId`）—— 本地 `id` 每次回放都重新发一个，拿它当键
+ * 永远对不上（这正是「刷新后不记得你点过什么」的原因）。纯函数，便于单测。
+ */
+export function applyFeedbackRatings(
+  messages: ChatMessage[],
+  ratings: Record<string, AgentFeedbackRating>
+): ChatMessage[] {
+  return messages.map(m => {
+    const rating = m.serverId ? ratings[m.serverId] : undefined;
+    return rating ? { ...m, rating } : m;
+  });
 }

@@ -51,6 +51,34 @@ from app.services.position_write_support import _find_existing_position
 from app.services.reconciliation_theory import flow_disproves_position, share_scale_mismatch
 
 
+def upsert_anchor_preserving_identity(db: Session, data: dict, *, allow_anchor_rewind: bool = False) -> Position:
+    """对账写人工锚点的统一落库口：写锚点四列，但**保留**持仓的两个身份字段。
+
+    `PositionService.upsert_from_holding` 是**持仓快照导入**的入口，导入口径下
+    `confirm_date` 与 `current_price` 都取快照值（E 账户导入实测 208/209 行两者相等）。
+    对账调整（`set` / `anchor`）不是导入，写的是锚点：
+
+    - `confirm_date` 是「首次建仓确认日」（#862 持有天数口径）——清仓路径
+      `_clear_position_by_bill` 本就保留它，且**没有任何回写入口**，被锚点日覆盖后
+      持有天数永久停在锚点日；
+    - `current_price` 归行情 job（`price_history` 收盘价 / 已确认净值），写成锚点价
+      会让当日盈亏按「锚点价 × 现价日」算假数，直到下一轮 job 才自愈。
+
+    真库实测（2026-12-14，SZ159316 / position 607）：一次 `kind='set'` 把持有天数
+    230 天写成 42 天、现价 1.078 写成锚点价 1.0275。`import_hash` 不在此列——它含
+    `source` 维度，来源改成 `reconciliation_adjustment` 后本就该换一个指纹。
+    """
+    # 延迟导入：与 write_anchor_from_position 同理，顶层导入会与 position_service 成环。
+    from app.services.position_service import PositionService  # noqa: PLC0415
+
+    existing = _find_existing_position(db, data.get('ledger_id'), data.get('family_id'), data.get('symbol') or '', '')
+    keep = (existing.confirm_date, existing.current_price) if existing is not None else None
+    position = PositionService.upsert_from_holding(db, data, allow_anchor_rewind=allow_anchor_rewind)
+    if keep is not None:
+        position.confirm_date, position.current_price = keep
+    return position
+
+
 def write_anchor_from_position(
     db: Session,
     family_id: int,
@@ -124,11 +152,7 @@ def write_anchor_from_position(
         data['quantity'],
         data['avg_price'],
     )
-    # 延迟导入：position_service 在模块级导入本模块所属的对账链路之外的服务，
-    # 顶层导入会在 position_service ←→ reconciliation_service 之间成环。
-    from app.services.position_service import PositionService  # noqa: PLC0415
-
-    return PositionService.upsert_from_holding(db, data, allow_anchor_rewind=True)
+    return upsert_anchor_preserving_identity(db, data, allow_anchor_rewind=True)
 
 
 def anchor_after_payload(position: Optional[Position]) -> dict:

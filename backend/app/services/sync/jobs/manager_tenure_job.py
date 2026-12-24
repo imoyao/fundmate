@@ -33,12 +33,16 @@ fund_managers 总数 = 34812
 「故显式分离，调用方按目标池限量调用」）。独立成 job 后，限量调用就是天然的
 ``--targets`` 语义。
 
-## ⚠️ 安全边界：targets 为空时**什么都不做**
+## ⚠️ 安全边界：targets 为空时**不做全库兜底**
 
 ``_fetch_data`` **不做**「空 targets → 取全库」的兜底（别的 job 常那么写，见
 ``FundManagerSyncJob._fetch_data``）。本 job 一个单位 = 一次 HTTP，兜底成全库
-等于把 34812 只基金挨个打一遍上游，是明确的限流事故。故 targets 为空 → 返回空
-→ 由 ``_allow_empty_data`` 静默跳过，绝不自动放大。
+等于把 34812 只基金挨个打一遍上游，是明确的限流事故。
+
+空 targets 时**唯一**允许的补充来源是「自选里跟的经理名下基金」（
+``services/manager/manager_fund_scope.py``，上限 250 只、截断可见，源 #3982 后续）：
+它是用户触达范围内的显式集合，不是「在没有目标时猜一个」。两者都为空 →
+返回空 → 由 ``_allow_empty_data`` 静默跳过，绝不自动放大。
 
 调用方式：
 
@@ -48,21 +52,29 @@ fund_managers 总数 = 34812
 
 - **不造关系**：关联关系由 ``fund_manager`` job 的经理全量表决定；本 job 对库里
   不存在的 (基金, 经理) 组合直接跳过，**不凭任期数据造关系**；
-- **取「仍在任」的那一段**（:func:`find_tenure`，实测张坤在 005827 有两段任期，
-  取错段会把现任显示成已卸任的人）；
+- **全量落库多段任期**（#3733）：adapter 抓到的每段任期都按
+  ``(fund_id, mgr_id, start_date)`` 落库（此前只写 ``find_tenure`` 的单段，历史任期
+  被丢弃）；``current`` 只标「最新一个 ``end_date`` 为空的段」。已入库基金回补一次即可
+  补齐历史段（幂等，不删旧行）::
+
+      pdm run python -m app.tools.sync_cli job manager_tenure --full-sync --targets 005827,110011
+
 - **幂等键 = (fund_id, mgr_id, start_date)**：同一段反复抓取只落一行；
+- **``current`` 唯一**：同 (基金, 经理) 下只有最新一个在任段为 True —— 实测张坤在
+  005827 有两段任期，按 current 挑代表段时取错会把现任显示成已卸任的人；
 - **``end_date`` 要能改**：在任段下次抓到时若已带卸任日，必须更新 —— 「任职起止」
   这个字段的全部价值就在这条；只插不改会让卸任永远不生效；
 - 抓不到 / 姓名对不上 → 跳过，**不写占位日期**（诚实降级 §6）。
+#3600：``[]`` = 合法空记 skipped_targets；抛错 / 重试耗尽记 errors；废弃 unavailable。
 """
 
 from typing import List
 
 from loguru import logger
 
-from app.domains.funds.models import Fund, FundManager, Manager, ManagerTenure
-from app.services.adapters.manager_tenure import find_tenure
 from app.services.job_base import SyncJob
+from app.services.manager.manager_fund_scope import extend_codes_with_manager_funds
+from app.services.sync.jobs.manager_tenure_writer import save_tenure_segments
 
 
 class ManagerTenureSyncJob(SyncJob):
@@ -84,17 +96,27 @@ class ManagerTenureSyncJob(SyncJob):
         """逐只基金抓任期分段。
 
         **不做 targets 为空时取全库的兜底**（理由见模块 docstring）。
+
+        目标池先并上「自选里跟的经理名下基金」（#3982 后续）：此前只抓持仓 ∪ 自选
+        **基金**，跟了经理却没跟他的基金时，他的任期行一条都不会抓 ⇒ 基金经理变更
+        提醒对这些人永不触发。口径与边界见 `services/manager/manager_fund_scope.py`。
         """
-        codes = [c for c in (targets or []) if c]
+        codes = extend_codes_with_manager_funds(self.db, targets or [])
         if not codes:
             return []
 
         out: List[dict] = []
         for code in codes:
-            segments = self.adapter.fetch_tenures(code)
+            try:
+                segments = self.adapter.fetch_tenures(code)
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#3600）
+                self.stats.setdefault('errors', []).append(
+                    {'target': code, 'stage': 'manager_tenure_fetch', 'reason': str(e)}
+                )
+                continue
             if not segments:
-                # 抓不到不算错误（页面缺失 / 上游抖动），记 stats 供审计，继续下一只
-                self.stats.setdefault('unavailable', []).append(code)
+                # 上游明确无任期分段（合法空），记 skipped_targets 供审计
+                self.stats.setdefault('skipped_targets', []).append(code)
                 continue
             out.append({'fund_code': code, 'segments': segments})
         return out
@@ -126,109 +148,13 @@ class ManagerTenureSyncJob(SyncJob):
     # ── 写入 ──
 
     def _save_data(self, new_data: List[dict]) -> None:
-        """把 F10 抓到的任期分段写进 ``manager_tenures``（#2239）。
+        """把 F10 抓到的**全部**任期分段写进 ``manager_tenures``（#2239 / #3733）。
 
-        对库里没有关联的 (基金, 经理) 组合**直接跳过** —— 关系只由经理全量表决定，
-        不凭任期数据反向造关系（否则会凭空长出一批关联）。
-
-        三条写入口径：
-
-        1. **幂等键 = (fund_id, mgr_id, start_date)**（``uq_manager_tenures_fund_mgr_start``）：
-           同一段反复抓取只落一行，已有则改、没有则插；
-        2. **``end_date`` 允许变**：在任段下次抓到时若已带卸任日，必须更新 ——
-           「任职起止」这个字段的全部价值就在这条，只插不改会让卸任永远不生效。
-           ``start_date`` 变了则视为**另一段**（真实场景里换了一段任期，就该多一行）；
-        3. **``current`` 同批维护**：本段在任（``end_date`` 为空）时，把同 (基金, 经理)
-           的其它段翻成 False —— 「当前在任段」最多一条，否则读侧按它筛选代表作
-           会跨轮次选错人。
-
-        **同值不写**：三个字段都没变时跳过，避免每次运行把整行标脏
-        （``n_changed`` 也因此是「真实变更数」）。
+        写入语义（幂等键 / ``end_date`` 可改 / ``current`` 唯一 / 不造关系）见
+        :mod:`app.services.sync.jobs.manager_tenure_writer`；本方法只负责调用、
+        flush/commit 与把统计暴露到 ``self.stats['tenure']``。
         """
-        stats = {
-            'scanned': 0,
-            'matched': 0,
-            'unchanged': 0,
-            'inserted': 0,
-            'updated': 0,
-            'no_rel': 0,
-        }
-
-        for item in new_data:
-            code = item['fund_code']
-            segments = item['segments']
-
-            fund = self.db.query(Fund).filter(Fund.fund_code == code).first()
-            if fund is None:
-                stats['no_rel'] += 1
-                continue
-            stats['scanned'] += 1
-
-            rels = (
-                self.db.query(Manager.id, Manager.name)
-                .join(FundManager, FundManager.mgr_id == Manager.id)
-                .filter(FundManager.fund_id == fund.id)
-                .all()
-            )
-            if not rels:
-                stats['no_rel'] += 1
-                continue
-
-            for mgr_id, mgr_name in rels:
-                tenure = find_tenure(segments, mgr_name)
-                if tenure is None:
-                    continue
-                stats['matched'] += 1
-                is_current = tenure['end_date'] is None
-
-                row = (
-                    self.db.query(ManagerTenure)
-                    .filter(
-                        ManagerTenure.fund_id == fund.id,
-                        ManagerTenure.mgr_id == mgr_id,
-                        ManagerTenure.start_date == tenure['start_date'],
-                    )
-                    .first()
-                )
-                if row is None:
-                    self.db.add(
-                        ManagerTenure(
-                            fund_id=fund.id,
-                            mgr_id=mgr_id,
-                            start_date=tenure['start_date'],
-                            end_date=tenure['end_date'],
-                            current=is_current,
-                            source='jjjl_f10',
-                        )
-                    )
-                    stats['inserted'] += 1
-                else:
-                    dirty = False
-                    if row.end_date != tenure['end_date']:
-                        row.end_date = tenure['end_date']
-                        dirty = True
-                    if row.current != is_current:
-                        row.current = is_current
-                        dirty = True
-                    if dirty:
-                        stats['updated'] += 1
-                    else:
-                        stats['unchanged'] += 1
-
-                if is_current:
-                    # 其它段让位。查询量有界：只扫本基金下该经理的段（正常 1–2 段）
-                    for other in (
-                        self.db.query(ManagerTenure)
-                        .filter(
-                            ManagerTenure.fund_id == fund.id,
-                            ManagerTenure.mgr_id == mgr_id,
-                            ManagerTenure.start_date != tenure['start_date'],
-                            ManagerTenure.current.is_(True),
-                        )
-                        .all()
-                    ):
-                        other.current = False
-
+        stats = save_tenure_segments(self.db, new_data)
         if stats['inserted'] or stats['updated']:
             self.db.flush()
         self.db.commit()

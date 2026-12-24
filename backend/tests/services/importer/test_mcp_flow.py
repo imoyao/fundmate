@@ -29,12 +29,15 @@ from app.services.importer.mcp_flow import (
     FlowPreviewError,
     assign_hashes,
     commit_flows,
+    flow_policy,
     map_fund_row,
     map_stock_row,
     mark_duplicates,
     opening_rows,
     preview_flows,
 )
+from app.services.importer.mcp_flow_redeem import fold_bond_redemptions
+from app.services.importer.orchestrator_commit import KEEP_HASH_SUFFIX
 from app.services.mcp import sync_flow
 from app.services.mcp.user_credentials import save_static_token
 
@@ -241,6 +244,98 @@ def test_unparsable_date_becomes_error_row():
     assert row['error'] and '2026/11/20' in row['error']
 
 
+def test_ruzhang_op_maps_to_buy_with_cost_from_face_value():
+    """「入账」= 新债中签/配售入账：数量 10、面值 100、金额 0，应记成买入（金额补齐 1000）。"""
+    raw = dict(
+        _STOCK_ROWS['买入'],
+        opName='入账',
+        stockCode='113691',
+        stockName='和邦转债',
+        entryDate='2024-11-18',
+        entryPrice='100.0000',
+        entryCount='10',
+        entryMoney='0.0000',
+        entryCost='0.0000',
+        feeTotal='0.0000',
+    )
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['op_type'] == 'buy'
+    assert (row['quantity'], row['price'], row['amount']) == (10.0, 100.0, 1000.0)
+
+
+def _redemption_pair():
+    share_leg = dict(
+        _STOCK_ROWS['卖出'],
+        opName='卖出',
+        stockCode='128119',
+        stockName='龙大转债',
+        entryDate='2026-07-16',
+        entryCount='110',
+        entryPrice='0.0000',
+        entryMoney='0.0000',
+        feeTotal='0',
+    )
+    cash_leg = dict(
+        share_leg,
+        entryCount='0',
+        entryPrice='0.0000',
+        entryMoney='12430.0000',
+        feeTotal='0.0000',
+    )
+    return share_leg, cash_leg
+
+
+def test_bond_redemption_pair_folds_to_one_bond_redeem_row():
+    """到期兑付：上游拆成「份额腿(110@0) + 现金腿(12430)」，合并成一条债券兑付。"""
+    share_leg, cash_leg = _redemption_pair()
+    folded = fold_bond_redemptions([share_leg, cash_leg])
+    assert len(folded) == 1
+    row = map_stock_row(folded[0], account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['op_type'] == 'bond_redeem'
+    assert row['quantity'] == pytest.approx(110.0)
+    assert row['price'] == pytest.approx(113.0)
+    assert row['amount'] == pytest.approx(12430.0)
+
+
+def test_bond_share_leg_without_cash_leg_is_kept_as_is():
+    """配不上现金腿的零价份额腿（可能是转股）原样保留，不猜成兑付。"""
+    share_leg, _cash_leg = _redemption_pair()
+    folded = fold_bond_redemptions([share_leg])
+    assert len(folded) == 1
+    assert folded[0]['opName'] == '卖出'
+    row = map_stock_row(folded[0], account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['op_type'] == 'sell'
+    assert row['quantity'] == pytest.approx(110.0)
+
+
+def test_error_row_carries_raw_upstream_fields():
+    """错误行要带出上游原始数据，用户才能查看「这条到底是什么数据」。"""
+    raw = dict(_STOCK_ROWS['买入'], opName='证券质押', entryCount='500', entryMoney='123.45')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['raw']['opName'] == '证券质押'
+    assert row['raw']['entryCount'] == '500'
+    assert row['raw']['entryMoney'] == '123.45'
+    assert row['raw']['stockCode'] == '159316'
+
+
+def test_zero_quantity_zero_amount_row_explains_no_data_to_import():
+    """转入占位行（数量 0、金额 0）不是「零份额成交」，而是没有可导入的数据。"""
+    raw = dict(
+        _STOCK_ROWS['转入'],
+        stockCode='404002',
+        stockName='新代码',
+        entryDate='2023-10-16',
+        entryCount='0',
+        entryPrice='0.0000',
+        entryMoney='0.0000',
+    )
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] and '数量与金额都是 0' in row['error']
+    assert row['raw']['stockCode'] == '404002'
+
+
 def test_fund_price_is_derived_from_amount_over_shares():
     """基金流水没有价格列：3000.00 元 / 3591.52 份 = 0.8353（四位小数）。"""
     raw = {
@@ -277,12 +372,30 @@ def test_fund_op_names_map_to_local_business_types(op_name, op_type):
 
 # ───────────────────────── 2. 幂等 ─────────────────────────
 def test_same_fingerprint_rows_are_collapsed():
-    """P0：上游同形行不能靠 #2 后缀变成两笔，否则同一笔在账本里记两遍。"""
+    """P0：上游同形行不能靠 #2 后缀变成两笔，也不能静默删——标注可见（#3448 语义）。
+
+    默认不落库（``is_duplicate``），但预览里能看见「这条被挡了、为什么」；
+    用户确认是两笔可勾选保留（``keep_duplicate``），落库走 ``:keep`` 后缀。
+    """
     rows = [_map_stock('买入') for _ in range(3)]
     base = rows[0]['import_hash']
     assign_hashes(rows)
-    assert len(rows) == 1
-    assert rows[0]['import_hash'] == base
+    assert [r['import_hash'] for r in rows] == [base, base, base]
+    assert rows[0]['is_duplicate'] is False
+    assert all(r['is_duplicate'] is True for r in rows[1:])
+    assert all(r.get('duplicate_reason') for r in rows[1:])
+
+
+def test_kept_fingerprint_sibling_commits_with_keep_suffix(db, no_backfill):
+    """同形折叠行被用户勾选保留：同批 fp 与 fp:keep 各落一笔，绕开唯一索引。"""
+    row = _map_stock('买入')
+    assign_hashes([row])
+    sibling = dict(row, is_duplicate=True, keep_duplicate=True)
+    result = _commit([row, sibling])
+    assert result['imported'] == 2, result
+    db.expire_all()
+    hashes = sorted(h for (h,) in db.query(Transaction.import_hash).filter(Transaction.ledger_id == 11).all())
+    assert hashes == [row['import_hash'], row['import_hash'] + KEEP_HASH_SUFFIX]
 
 
 def test_distinct_fingerprint_rows_are_kept():
@@ -532,6 +645,93 @@ def test_opening_rows_are_deposits_at_upstream_cost():
     # 金额 = 份额 × 成本（元，两位小数）
     assert rows[0]['amount'] == 13635.0
     assert all(r['error'] is None for r in rows)
+    assert all(r['flow_mode'] == MODE_OPENING for r in rows)
+
+
+def test_flow_policy_offers_opening_only_for_empty_ledger(db):
+    """空账本默认期初建仓（历史流水可备选）；有流水或持仓的账本只剩历史流水。"""
+    empty = flow_policy(1, 11)
+    assert empty == {
+        'ledger': {'id': 11, 'name': '同花顺同步'},
+        'ledger_empty': True,
+        'opening_date': None,
+        'default_mode': MODE_OPENING,
+        'modes': [MODE_OPENING, MODE_HISTORY],
+    }
+
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    non_empty = flow_policy(1, 11)
+    assert non_empty['ledger_empty'] is False
+    assert non_empty['default_mode'] == MODE_HISTORY
+    assert non_empty['modes'] == [MODE_HISTORY]
+
+
+def test_flow_policy_returns_none_for_foreign_or_missing_ledger(db):
+    from app.domains.families.models import Family
+
+    db.add(Family(id=99, name='别家'))
+    db.commit()
+    assert flow_policy(1, 9999) is None
+
+
+def test_preview_opening_rejected_on_non_empty_ledger(fake_upstream, tzzb_key, db):
+    """非空账本不能期初建仓：deposit 会叠加到现有持仓，份额与成本被再记一遍。"""
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+    with pytest.raises(FlowPreviewError, match='已有流水或持仓'):
+        preview_flows('tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, mode=MODE_OPENING, as_of='2026-11-29')
+    assert fake_upstream['calls'] == []
+
+
+def test_commit_rejects_opening_rows_on_non_empty_ledger(db, no_backfill):
+    """即使预览行被直接回传，非空账本上的期初建仓行也不得落库。"""
+    rows = opening_rows(_HOLDINGS, account_name='股票账户', ledger_id=11, as_of='2026-11-29', provider='tzzb')
+    assign_hashes(rows)
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    with pytest.raises(FlowPreviewError, match='已有流水或持仓'):
+        _commit(rows)
+    db.expire_all()
+    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
 
 
 def test_opening_fingerprint_does_not_depend_on_as_of():
@@ -550,6 +750,57 @@ def test_opening_row_with_zero_cost_is_flagged():
         provider='tzzb',
     )
     assert rows[0]['error'] and '成本价为 0' in rows[0]['error']
+
+
+def test_opening_commit_marks_ledger_and_blocks_overlapping_history(fake_upstream, tzzb_key, db, no_backfill):
+    """期初建仓后不能回放建仓日及以前的历史流水（否则份额/成本再叠一倍）。
+
+    真库账本 34 实测：先导期初建仓（30 只持仓）再导 2023~2026 历史流水，持仓
+    数量翻倍。建仓日及以前的成交已经体现在期初持仓里，服务端必须按标记拦截；
+    建仓日之后的增量成交仍允许导入。
+    """
+    rows = opening_rows(_HOLDINGS, account_name='股票账户', ledger_id=11, as_of='2026-11-29', provider='tzzb')
+    assign_hashes(rows)
+    result = _commit(rows)
+    assert result['imported'] == 2, result
+
+    db.expire_all()
+    txns = db.query(Transaction).filter(Transaction.ledger_id == 11).all()
+    assert len(txns) == 2
+    assert all('"flow_mode": "opening"' in (t.extra or '') for t in txns)
+
+    policy = flow_policy(1, 11)
+    assert policy['ledger_empty'] is False
+    assert policy['opening_date'] == '2026-11-29'
+    assert policy['modes'] == [MODE_HISTORY]
+
+    # 预览：区间覆盖建仓日 → 直接拒绝，且不触上游
+    with pytest.raises(FlowPreviewError, match='期初建仓'):
+        preview_flows(
+            'tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, start='2026-11-01', end='2026-11-29', as_of='2026-12-05'
+        )
+    assert fake_upstream['calls'] == []
+
+    # 落库：即使客户端绕过预览直接回传旧行，建仓日及以前的成交也拒绝
+    old_row = map_stock_row(
+        {**_STOCK_ROWS['买入'], 'entryDate': '2026-11-20'},
+        account_name='股票账户',
+        ledger_id=11,
+        provider='tzzb',
+    )
+    assign_hashes([old_row])
+    with pytest.raises(FlowPreviewError, match='期初建仓'):
+        _commit([old_row])
+
+    # 建仓日之后的增量成交允许导入
+    new_row = map_stock_row(
+        {**_STOCK_ROWS['买入'], 'entryDate': '2026-11-30'},
+        account_name='股票账户',
+        ledger_id=11,
+        provider='tzzb',
+    )
+    assign_hashes([new_row])
+    assert _commit([new_row])['imported'] == 1
 
 
 # ───────────────────────── 5. 预览入口（协议桩）─────────────────────────

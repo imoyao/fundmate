@@ -101,14 +101,15 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
 from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_fund_returns import managed_funds_payload
+from app.services.manager.manager_representative import build_manager_representative
 from app.services.tenure_display import (
     build_return_display,
     build_scale_display,
     build_tenure_display,
 )
 
-# 列表默认返回条数。经理最多管 42 只基金，但那是极端值；20 条足够覆盖绝大多数，
-# 且前端不做分页（详情页是「看一眼」的定位，不是列表页）。
+# 列表默认返回条数：经理最多管 42 只（极端值），20 条覆盖绝大多数；前端不分页。
 DEFAULT_FUND_LIMIT = 20
 
 
@@ -164,6 +165,11 @@ def build_manager_profile(
     sum_scale = float(manager.sum_scale) if manager.sum_scale is not None else None
     best_return = float(manager.best_return) if manager.best_return is not None else None
 
+    # FOF 画像按需懒加载（装配下沉 manager_profile_fof，失败静默降级不影响本地字段）。
+    from app.services.manager.manager_profile_fof import build_fof_profile
+
+    fof = build_fof_profile(db, manager.mgr_code, manager.name, manager.company_id)
+
     return {
         'mgr_code': manager.mgr_code,
         'name': manager.name,
@@ -197,6 +203,8 @@ def build_manager_profile(
         'fund_count': funds['total'],
         'active_fund_count': funds['active_in_list'],
         'funds': funds['items'],
+        'representative': build_manager_representative(db, manager.id, as_of=as_of),  # #1864
+        **fof,  # FOF 画像（v5 §5.7，缺失字段由前端降级为「—」）
     }
 
 
@@ -217,8 +225,7 @@ def _fund_company_full_name(db: Session, company_id: Optional[int]) -> Optional[
 def _fund_company_scale(db: Session, company_id: Optional[int]) -> Optional[float]:
     """公司整体管理规模（亿元），仅作展示参照。
 
-    与经理个人 ``sum_scale`` 不同口径（后者只是其**现任**基金合计），
-    两者并列易被误读为「占比」，故返回值同时交给前端决定是否加口径注释。
+    与经理个人 ``sum_scale`` 不同口径（后者只是其**现任**基金合计），并列易被误读为占比。
     """
     if not company_id:
         return None
@@ -362,8 +369,5 @@ def _managed_funds(db: Session, mgr_id: int, limit: int, as_of: Optional[date] =
     # 先去重、后截断：limit 必须作用在去重后的列表上
     items = items[:limit]
 
-    # 在任数单独统计：只统计返回的 limit 条会让「在任 2 只」在有 42 只经理时显得
-    # 与真实不符，故标明是「已列出的在任数」而非全量在任数。
-    active_in_list = sum(1 for i in items if i['is_active'])
-
-    return {'total': total, 'active_in_list': active_in_list, 'items': items}
+    # 在任数只算已列出条目、区间收益读派生投影补齐（口径见 manager_fund_returns）
+    return managed_funds_payload(db, total, items)

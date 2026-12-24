@@ -22,6 +22,8 @@ const skippedCount = computed(() => ctx.skippedCount.value);
 const keptCount = computed(() => ctx.keptCount.value);
 const keptBlockedCount = computed(() => ctx.keptBlockedCount.value);
 const duplicateCount = computed(() => ctx.duplicateCount.value);
+// 2026-12-14：落库前复核拦截的近似重复数（最后一道防线的如实回执）
+const dupBlockedCount = computed(() => ctx.dupBlockedCount.value);
 const errorCount = computed(() => ctx.errorCount.value);
 const orphanCount = computed(() => ctx.orphanCount.value);
 const cashTransfersCreated = computed(() => ctx.cashTransfersCreated.value);
@@ -29,6 +31,7 @@ const importErrors = computed(() => ctx.importErrors.value);
 const showPriceUpdateTip = computed(() => ctx.showPriceUpdateTip.value);
 
 const goToTransactions = ctx.goToTransactions;
+const goToLedgerDetail = ctx.goToLedgerDetail;
 const continueImport = ctx.continueImport;
 const reimport = ctx.reimport;
 const goToImportGuide = ctx.goToImportGuide;
@@ -129,11 +132,12 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
             importedCount > 0 || orphanCount > 0 || cashTransfersCreated > 0
           "
           type="primary"
-          @click="goToTransactions"
+          @click="goToLedgerDetail"
         >
-          查看交易流水
+          查看账户详情
         </el-button>
         <el-button @click="continueImport">继续导入</el-button>
+        <el-button link @click="goToTransactions">查看全部交易流水</el-button>
       </div>
     </template>
 
@@ -164,6 +168,17 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
         <h2 class="result-title">处理完成</h2>
         <p class="result-caption">
           本次无新增交易，共跳过 {{ skippedCount }} 条记录
+        </p>
+        <!-- 2026-12-14：全部落在「重复」上时把原因说清楚，不再只报一个孤零零的 0 -->
+        <p v-if="dupBlockedCount > 0" class="result-caption">
+          其中
+          {{ dupBlockedCount }} 条与已有交易重复，已自动跳过（不会重复入账）
+        </p>
+        <p
+          v-else-if="duplicateCount > skippedCount && skippedCount > 0"
+          class="result-caption"
+        >
+          重复记录已在预览时标出并排除，未参与本次导入
         </p>
         <p v-if="keptBlockedCount > 0" class="result-caption">
           勾选保留的 {{ keptBlockedCount }} 条此前已入库，本次未重复叠加
@@ -270,6 +285,7 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
 /* ── 操作按钮 ── */
 .result-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-compact);
   justify-content: center;
   padding-top: var(--space-loose);

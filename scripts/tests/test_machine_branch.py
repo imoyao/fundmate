@@ -1096,6 +1096,65 @@ def test_merge_sync_pushes_merge_result_fast_forward(
     assert "cnb-only.txt" in listing, f"CNB 侧独有内容必须一起搬过去，实际：{listing}"
 
 
+def test_merge_sync_autofixes_contract_artifacts_before_push(
+    mod, tmp_path, monkeypatch, capsys
+):
+    """合并结果里 `docs/spec/api.md` 漂移时，自动重算并提交后再推。
+
+    探针：去掉 `_fresh_merge` 里 `autofix_contract_artifacts` 的调用 ⇒
+    远端 `dev` 的 api.md 还是旧值 ⇒ 本用例转红。
+    """
+    cnb, gh = _mk_side_repos(tmp_path, "autofix", same_file=False)
+    env = _env()
+    script = cnb / "scripts" / "check_api_conventions.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "from pathlib import Path\n"
+        "Path('docs/spec/api.md').write_text('全量端点清单（共 **323** 条）\\n', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    api_doc = cnb / "docs" / "spec" / "api.md"
+    api_doc.parent.mkdir(parents=True)
+    api_doc.write_text("全量端点清单（共 **321** 条）\n", encoding="utf-8")
+    _git(cnb, "add", ".", env=env)
+    _git(cnb, "commit", "-q", "--no-gpg-sign", "-m", "cnb: route changes", env=env)
+    _git(gh, "config", "receive.denyCurrentBranch", "ignore", env=env)
+
+    rc, out, err, _ = _run_merge_sync(
+        mod, tmp_path, remote=gh, cwd=cnb, monkeypatch=monkeypatch, capsys=capsys
+    )
+    assert rc == 0, (out, err)
+    remote = (
+        subprocess.run(
+            ["git", "ls-remote", str(gh), "refs/heads/dev"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        .stdout.split()[0]
+        .strip()
+    )
+    shown = subprocess.run(
+        ["git", "show", f"{remote}:docs/spec/api.md"],
+        cwd=str(gh),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    assert "323" in shown.stdout, shown.stderr or shown.stdout
+    msg = subprocess.run(
+        ["git", "log", "-1", "--format=%s", remote],
+        cwd=str(gh),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    ).stdout.strip()
+    assert "自动重建 api.md 自动段" in msg, msg
+
+
 def test_merge_sync_never_forces(mod, tmp_path, monkeypatch, capsys):
     """merge-sync 的 push **不带任何 force 参数** —— `dev` 是共享事实，覆盖别人不可接受。
 
@@ -1395,4 +1454,63 @@ def test_merge_sync_refetches_both_sides_before_pushing(mod, tmp_path, monkeypat
     # ② 最后一次合并必须用**推之前抓的那对 ref** —— 否则「重抓」只是摆设。
     assert merge_refs and merge_refs[-1] in {mod.PUSH_CNB_REF, mod.PUSH_GH_REF}, (
         f"最后一次合并用的仍是旧 ref，重抓了却没重做合并：merge_refs={merge_refs}"
+    )
+
+
+def test_fallback_push_overwrites_existing_divergent_branch(mod, tmp_path):
+    """兜底分支已存在且与非快进时，push_fallback_ref 必须能覆盖它（源 CNB #1813）。
+
+    现场：`fix/cnb-dev-merge` 是固定名一次性分支，PR #3822 还开着 ⇒ 远端已有该 ref。
+    旧实现用**空 lease**（`--force-with-lease=<ref>:`），语义是「远端不存在才推」
+    ⇒ 恒被 `(stale info)` 拒绝 ⇒ 兜底通道退化成 rc=2，PR 通道走不通。
+
+    探针：把 `push_fallback_ref` 改回空 lease 的裸写法 ⇒ 本用例转红（ok=False）。
+    """
+    env = _env()
+    work = tmp_path / "fb-work"
+    work.mkdir()
+    remote = tmp_path / "fb-remote.git"
+    _git(work, "init", "-q", "-b", "dev", env=env)
+    _git(work, "config", "commit.gpgsign", "false", env=env)
+    _git(work, "config", "user.name", "t", env=env)
+    _git(work, "config", "user.email", "t@e", env=env)
+    (work / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(work, "add", ".", env=env)
+    _git(work, "commit", "-q", "--no-gpg-sign", "-m", "base", env=env)
+    _git(tmp_path, "clone", "-q", "--bare", str(work), str(remote), env=env)
+    # 远端先有这条一次性分支（模拟上一轮兜底 PR 还开着）
+    _git(work, "push", "-q", str(remote), f"HEAD:refs/heads/{mod.FALLBACK_BRANCH}", env=env)
+    # 本地造一个与远端分叉的提交（非快进 → 必须靠带 sha 的 lease 覆盖）
+    _git(work, "checkout", "-q", "--orphan", "fresh", env=env)
+    _git(work, "rm", "-q", "-rf", ".", env=env)
+    (work / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(work, "add", "-A", env=env)
+    _git(work, "commit", "-q", "--no-gpg-sign", "-m", "fresh-merge", env=env)
+
+    ok, detail = mod.push_fallback_ref(str(remote), mod.FALLBACK_BRANCH, str(work))
+    assert ok, f"兜底分支已存在且分叉时也应覆盖成功，实际失败：{detail}"
+    remote_sha = subprocess.run(
+        ["git", "ls-remote", str(remote), "refs/heads/" + mod.FALLBACK_BRANCH],
+        capture_output=True,
+        text=True,
+        env=env,
+    ).stdout.split()[0]
+    local_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=work, capture_output=True, text=True, env=env
+    ).stdout.strip()
+    assert remote_sha == local_sha, "远端兜底分支应被更新到本轮合并结果"
+
+
+def test_fallback_push_reuses_machine_push_args(mod, monkeypatch):
+    """push_fallback_ref 必须复用 machine_push_args，不得再写一份 lease 口径（#1813）。
+
+    两份口径必然漂移：机器分支那条用「现取远端 sha」的正确 lease，兜底那条曾写空 lease。
+    探针：把 push_fallback_ref 里的 machine_push_args 换成硬编码的 push 参数 ⇒ 本用例转红。
+    """
+    src = (_REPO_ROOT / "scripts" / "bridge" / "machine_branch.py").read_text(encoding="utf-8")
+    start = src.index("def push_fallback_ref(")
+    end = src.index("\ndef _push_merge_sync(", start)
+    block = src[start:end]
+    assert "machine_push_args(" in block, (
+        "push_fallback_ref 必须复用 machine_push_args 的 lease 算法，别再抄第二份"
     )

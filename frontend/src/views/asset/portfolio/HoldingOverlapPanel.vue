@@ -37,30 +37,13 @@
       </p>
 
       <template v-else>
-        <!-- 汇总用分档计数而不是一句话：四个数字并排，一眼能分出「要处理的 10 对」
-             和「可以先不管的 1817 对」；一句话在窄屏会折成三行，像免责声明 -->
-        <div
-          v-if="tallyChips.length"
-          class="overlap-panel__tally-bar"
-          role="status"
-          aria-label="重叠度分档汇总"
-        >
-          <ul class="overlap-panel__tally">
-            <li
-              v-for="chip in tallyChips"
-              :key="chip.key"
-              class="overlap-panel__tally-item"
-            >
-              <span
-                class="overlap-panel__tally-count"
-                :class="`is-${chip.tone}`"
-              >
-                {{ chip.count }}
-              </span>
-              <span class="overlap-panel__tally-label">{{ chip.label }}</span>
-            </li>
-          </ul>
-        </div>
+        <HoldingOverlapFilterBar
+          v-if="filterOptions.length"
+          v-model="filter"
+          :options="filterOptions"
+          :actionable-count="actionableCount"
+          :actionable-amount="actionableAmount"
+        />
 
         <!-- 列表答「哪几对重复、值多少钱」，矩阵答「这 8 只里到底哪几只像同一只」（#2686）。
              可比基金不足 2 只时矩阵没有意义，直接不给切换入口 -->
@@ -81,6 +64,7 @@
               v-for="pair in primaryPairs"
               :key="pairKey(pair)"
               :pair="pair"
+              @compare="openCompare"
             />
           </ul>
 
@@ -100,11 +84,19 @@
         </ul>
       </template>
     </CardBlock>
+
+    <FundCompareDrawer
+      v-if="comparePair"
+      v-model="compareVisible"
+      :pair="comparePair"
+      :ledger-id="ledgerId"
+      :portfolio-id="portfolioId"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   getHoldingOverlap,
   type HoldingOverlapData
@@ -112,6 +104,8 @@ import {
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import FundCompareDrawer from "./FundCompareDrawer.vue";
+import HoldingOverlapFilterBar from "./HoldingOverlapFilterBar.vue";
 import HoldingOverlapMatrix from "./HoldingOverlapMatrix.vue";
 import HoldingOverlapPairItem from "./HoldingOverlapPairItem.vue";
 import HoldingOverlapWeakList from "./HoldingOverlapWeakList.vue";
@@ -119,15 +113,23 @@ import { buildOverlapMatrix, canRenderMatrix } from "./holdingOverlapMatrix";
 import {
   describeCaveats,
   describeCoverage,
-  describeOverlapTally,
+  describeOverlapFilters,
   describeSkipped,
+  filterAndSortPairs,
   formatAmountCents,
   pairKey,
   resolveOverlapPanelState,
-  splitOverlapPairs
+  type OverlapFilterKey,
+  type OverlapPair
 } from "./holdingOverlapModel";
 
 defineOptions({ name: "HoldingOverlapPanel" });
+
+/** 三级作用域（#IA）：账户 / 组合档经 props 下发，缺省为家庭级。 */
+const props = defineProps<{
+  ledgerId?: number;
+  portfolioId?: number;
+}>();
 
 const data = ref<HoldingOverlapData | null>(null);
 const loading = ref(false);
@@ -139,11 +141,45 @@ const fundCount = computed(() => data.value?.fund_count ?? 0);
 const coverageText = computed(() => describeCoverage(data.value));
 const skippedText = computed(() => describeSkipped(data.value));
 const caveatList = computed(() => describeCaveats(data.value));
-const tallyChips = computed(() => describeOverlapTally(data.value));
+const filterOptions = computed(() => describeOverlapFilters(data.value));
+const filter = ref<OverlapFilterKey>("all");
 
-const pairSplit = computed(() => splitOverlapPairs(data.value));
-const primaryPairs = computed(() => pairSplit.value.primary);
-const weakPairs = computed(() => pairSplit.value.weak);
+/** 需要处置的对数（配置重复 + 需留意），弱提醒/份额重复不算——
+ *  它们是「知道就好」，不是「要去处理」，混进来这个数字就说谎了。 */
+const actionableCount = computed(() => {
+  const tally = describeOverlapFilters(data.value);
+  return (
+    (tally.find(item => item.key === "duplicate")?.count ?? 0) +
+    (tally.find(item => item.key === "watch")?.count ?? 0)
+  );
+});
+/** 第一屏展示的金额：筛出真正要处置的对，取重复投入最大的那一对的金额，
+ *  让「1 对需要处置」有量级感，而不是一个孤零零的 1 */
+const actionableAmount = computed(() => {
+  const actionable = (data.value?.pairs ?? []).filter(pair =>
+    ["duplicate", "watch"].includes(pair.overlap_level)
+  );
+  if (!actionable.length) return "—";
+  const top = actionable.reduce((max, pair) =>
+    pair.overlap_amount_cents > max.overlap_amount_cents ? pair : max
+  );
+  return formatAmountCents(top.overlap_amount_cents);
+});
+
+/** 筛选后仍按重复金额降序；主列表与弱提醒区从同一份筛选结果拆分 */
+const filteredPairs = computed(() =>
+  filterAndSortPairs(data.value?.pairs ?? [], filter.value)
+);
+const primaryPairs = computed(() =>
+  filteredPairs.value.filter(pair =>
+    ["duplicate", "watch", "same-series"].includes(pair.overlap_level)
+  )
+);
+const weakPairs = computed(() =>
+  filteredPairs.value.filter(
+    pair => !["duplicate", "watch", "same-series"].includes(pair.overlap_level)
+  )
+);
 
 /** 视图切换（#2686）：列表是默认（回答「哪几对重复」），矩阵回答「哪几只像同一只」 */
 const view = ref<"list" | "matrix">("list");
@@ -159,11 +195,22 @@ const gateText = computed(() =>
   formatAmountCents(data.value?.min_overlap_amount_cents)
 );
 
+/** 对比抽屉：入口只从配置重复条目来，份额重复不给对比入口 */
+const comparePair = ref<OverlapPair | null>(null);
+const compareVisible = ref(false);
+const openCompare = (pair: OverlapPair) => {
+  comparePair.value = pair;
+  compareVisible.value = true;
+};
+
 const load = async () => {
   loading.value = true;
   error.value = false;
   try {
-    const res = await getHoldingOverlap();
+    const params: { ledger_id?: number; portfolio_id?: number } = {};
+    if (props.ledgerId != null) params.ledger_id = props.ledgerId;
+    if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
+    const res = await getHoldingOverlap(params);
     data.value = res.data;
   } catch (e) {
     console.error("[holding-overlap] 重叠度数据加载失败", e);
@@ -174,6 +221,7 @@ const load = async () => {
 };
 
 onMounted(load);
+watch(() => [props.ledgerId, props.portfolioId], load);
 </script>
 
 <style scoped lang="scss">
@@ -210,56 +258,7 @@ onMounted(load);
     list-style: none;
   }
 
-  /* 分档计数：四个数字并排，比一句话更快分辨「要处理的」与「可不管的」 */
-  &__tally {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-  }
-
-  &__tally-bar {
-    margin-bottom: var(--space-standard);
-  }
-
-  &__tally-item {
-    display: inline-flex;
-    gap: 6px;
-    align-items: baseline;
-    padding: 4px 10px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-button);
-  }
-
-  &__tally-count {
-    font-size: var(--text-body);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-
-    &.is-danger {
-      color: var(--color-danger-ink);
-    }
-
-    &.is-warning {
-      color: var(--color-warning-ink);
-    }
-
-    &.is-info {
-      color: var(--color-info-ink);
-    }
-
-    &.is-muted {
-      color: var(--text-secondary);
-    }
-  }
-
-  &__tally-label {
-    font-size: var(--text-small);
-    color: var(--text-secondary);
-  }
+  /* 决策分层筛选条（强调块 + 分档胶囊）已拆到 HoldingOverlapFilterBar.vue，样式随组件走 */
 
   &__meta {
     margin: 4px 0 0;

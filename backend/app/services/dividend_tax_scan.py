@@ -18,6 +18,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import symbol_identity
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import DividendTaxAck
 from app.domains.transactions.models import Transaction
@@ -149,7 +151,7 @@ def _event_date(txn: Transaction) -> Optional[date]:
 
 def _key_of(txn: Transaction) -> tuple[str, str]:
     """(标的, 账户) 配对键——与 `_match_taxes` 里的键完全同源，避免两处口径分叉。"""
-    return ((txn.symbol or '').strip(), txn.account_name or _EMPTY_ACCOUNT)
+    return (transaction_identity(txn), txn.account_name or _EMPTY_ACCOUNT)
 
 
 def _item_of(div: Transaction, status: str, tax: Optional[Transaction] = None) -> PendingTaxItem:
@@ -195,17 +197,19 @@ def _first_holding_day_by_key(db: Session, family_id: int) -> dict[tuple[str, st
     请用户对照交割单（而不是替他猜）。
     """
     out: dict[tuple[str, str], date] = {}
-    for symbol, account, confirm_date in (
-        db.query(Position.symbol, Position.account_name, Position.confirm_date)
+    for symbol, account, confirm_date, asset_type in (
+        db.query(Position.symbol, Position.account_name, Position.confirm_date, Position.asset_type)
         .filter(Position.family_id == family_id, Position.symbol.isnot(None))
         .all()
     ):
         if confirm_date is None:
             continue
-        bare = (symbol or '').strip()
-        if not bare:
+        if not (symbol or '').strip():
             continue
-        key = (bare, account or _EMPTY_ACCOUNT)
+        # 与流水侧同一个身份键（D193）：持仓按 symbol_identity 归一，流水走
+        # transaction_identity（= symbol_norm），两者是同一个函数算出的同一个值。
+        # 这里若继续用字面量，`SZ001937` 的流水就查不到 `001937` 的持仓首日。
+        key = (symbol_identity(symbol, asset_type), account or _EMPTY_ACCOUNT)
         current = out.get(key)
         if current is None or confirm_date < current:
             out[key] = confirm_date

@@ -321,9 +321,9 @@ export function unownedOutcome(input: UnownedOutcomeInput): UnownedDecision {
     }
     return {
       outcome: "settle",
-      actionLabel: "建清仓持仓并挂回",
+      actionLabel: "补建已清仓持仓",
       reason:
-        "净额 ≤ 0（买卖已对冲，或买入腿缺份额）：可补建一条「已清仓」持仓把这组承接住，交易记录留在账本里，不必删除"
+        "这组买卖已经了结（或早期买入没记份额），重建不出还在持有的持仓。可以补建一条 0 份额的「已清仓」持仓把交易留在账本里，不删除任何交易"
     };
   }
   // 字段齐、也没有 `no_candidate` 标签：同账本有多条同标的持仓（后端只给单候选
@@ -428,7 +428,7 @@ const UNOWNED_OUTCOME_PHRASE: Record<UnownedOutcome, string> = {
   fill: "补字段",
   rebuild: "重建",
   wait: "等夜间回填",
-  settle: "建清仓持仓",
+  settle: "补建已清仓持仓",
   deleteOnly: "删除",
   empty: ""
 };
@@ -436,7 +436,8 @@ const UNOWNED_OUTCOME_REASON: Record<UnownedOutcome, string> = {
   fill: "按组补齐字段后才能判断归属",
   rebuild: "按组的字段与净额重建持仓",
   wait: "同账本已有唯一持仓，可核对挂回或等夜间回填",
-  settle: "净额 ≤ 0 的组可补建已清仓持仓，保留交易记录",
+  settle:
+    "买卖已了结（净额 ≤ 0）的组可补建已清仓持仓，保留交易记录且不删除任何交易",
   deleteOnly: "同账本同标的不止一条持仓，系统不替你选，只能删除",
   empty: ""
 };

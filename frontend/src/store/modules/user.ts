@@ -11,6 +11,8 @@ import { logout } from "@/api/auth";
 import { useMultiTagsStoreHook } from "./multiTags";
 import { type DataInfo, removeToken, userKey } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
+// 对账台快照含用户私有金额（#3963）：401 强退也要清，不能只靠 SIGNED_OUT 事件
+import { purgeWorkbenchSnapshots } from "@/views/asset/investment/reconcile-workbench/composables/useWorkbenchSnapshot";
 // 演示身份（仅 vite dev 生效，production 构建里 demoActive 恒 false，
 // 本分支被 tree-shake，见 utils/demoMode.ts 与 scripts/check_demo_mode_guard.mjs）
 import { demoActive, exitDemo } from "@/utils/demoMode";
@@ -100,13 +102,23 @@ export const useUserStore = defineStore("pure-user", {
       this.roles = [];
       this.permissions = [];
       removeToken();
+      // 对账台快照随登出一起清（幂等；SIGNED_OUT 那条路也会调一次）
+      void purgeWorkbenchSnapshots();
       // 先等待本地 Supabase session 清除完成再跳转。若不 await，路由守卫 beforeEach
       // 里 await getSession() 会因竞态读到旧 session，判定仍"已登录"，
       // 把 /login redirect 回原页面（router/index.ts toCorrectRoute），导致必须手动刷新才能退出。
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       useMultiTagsStoreHook().handleTags("equal", [...routerArrays]);
       resetRouter();
-      router.push("/login");
+      router.push({
+        path: "/login",
+        // #3863：会话失效时把当前页记入 redirect，重新登录后回到原处
+        query:
+          router.currentRoute.value.fullPath &&
+          router.currentRoute.value.fullPath !== "/login"
+            ? { redirect: router.currentRoute.value.fullPath }
+            : {}
+      });
     }
   }
 });

@@ -58,7 +58,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
 from app.domains.indices.models import IndexCatalog
-from app.services.adapters import direct_feeds
+from app.services.adapters import direct_feeds  # noqa: F401  测试 monkeypatch 锚点（见 test_index_metrics._isolated）
 from app.services.adapters.index_weights import fetch_weights_cni
 
 # TTL：日线盘中不变化（收盘后微调一次）→ 1h；权重是月频 → 24h
@@ -99,21 +99,16 @@ def _catalog_entry(db: Session, symbol: str) -> Optional[Tuple[str, Optional[str
     return row.index_code, row.exchange
 
 
-def _fetch_daily_series(code: str, exchange: Optional[str]) -> Tuple[List[Tuple[str, float]], Optional[str]]:
-    """拉全历史日线：中证官网优先（全历史一次拿全 + 9 系唯一源），腾讯兜底。
+def _fetch_daily_series(
+    db: Session, code: str, exchange: Optional[str]
+) -> Tuple[List[Tuple[str, float]], Optional[str]]:
+    """拉全历史日线：中证官网 → 腾讯 → 本地 index_daily（万得码）。
 
-    腾讯兜底带交易所后缀（``code.SH``），规避裸码的市场误路由（见模块 docstring）；
-    ``exchange`` 缺失时退回裸码启发式（``_tencent_symbol`` 内置）。全空返回
-    ``([], None)``，不抛异常（best-effort，与 direct_feeds 各路一致）。
+    三段实现下沉到 :mod:`app.services.index_local_daily`（本文件冻结，须净减）。
     """
-    rows = direct_feeds.fetch_daily_csindex(code)
-    if rows:
-        return rows, 'csindex'
-    symbol = f'{code}.{exchange}' if exchange in ('SH', 'SZ') else code
-    rows = direct_feeds.fetch_daily_tencent(symbol)
-    if rows:
-        return rows, 'tencent'
-    return [], None
+    from app.services.index_local_daily import fetch_daily_series
+
+    return fetch_daily_series(db, code, exchange)
 
 
 # ── 纯函数：窗口计算（B 的自然月口径 + 不依赖外部抓取，便于确定性单测）────
@@ -152,8 +147,14 @@ def compute_period_returns(
 
     Returns:
         ``{'index_code': None, 'as_of': str, 'source': None,
-        'returns': {<windows keys>: float%|None}, 'volatility_y1': float%|None}``；
+        'returns': {<windows keys>: float%|None}, 'volatility_y1': float%|None,
+        'close': float, 'day_change_pct': float%|None}``；
         序列少于 2 点（算不出任何收益）→ ``None``。
+
+        ``close`` 是首屏锚点的「最新点位」，``day_change_pct`` 是**日**涨跌
+        （昨收 → 最新，与窗口收益无关）——详情页首屏要回答「它现在多少、今天涨跌」,
+        与 ``returns``（近 1 月 / 今年至今…）是两个问题（同 stock-profile 的
+        ``close`` / ``day_change_pct`` 口径）。
     """
     if len(rows) < 2:
         return None
@@ -197,12 +198,19 @@ def compute_period_returns(
         if len(daily_rets) >= _VOL_MIN_SAMPLES:
             volatility_y1 = round(statistics.stdev(daily_rets) * math.sqrt(252) * 100, 2)
 
+    # 日涨跌（昨收 → 最新）：与窗口收益同理，缺基准（序列仅 1 点已在上面返回 None）
+    # 或基期非正时给 None，不用 0 冒充分「没涨跌」。
+    prev_close = closes[-2]
+    day_change_pct = round((latest_close / prev_close - 1) * 100, 2) if prev_close > 0 else None
+
     return {
         'index_code': None,
         'as_of': latest_date,
         'source': None,
         'returns': returns,
         'volatility_y1': volatility_y1,
+        'close': latest_close,
+        'day_change_pct': day_change_pct,
     }
 
 
@@ -295,6 +303,8 @@ def _empty_returns(code: str) -> Dict[str, Any]:
         'source': None,
         'returns': {key: None for key, _ in _WINDOWS},
         'volatility_y1': None,
+        'close': None,
+        'day_change_pct': None,
     }
 
 
@@ -345,7 +355,7 @@ def build_index_returns(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
     code, exchange = entry
 
     def _compute() -> Dict[str, Any]:
-        rows, source = _fetch_daily_series(code, exchange)
+        rows, source = _fetch_daily_series(db, code, exchange)
         if not rows:
             return _empty_returns(code)
         result = compute_period_returns(rows)

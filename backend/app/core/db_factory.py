@@ -470,9 +470,10 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'managers': DOMAIN_MARKET,  # 基金管理人（被 funds 引用）
     'fund_managers': DOMAIN_MARKET,  # 基金-经理关联（被 funds 引用）
     'manager_tenures': DOMAIN_MARKET,  # 基金-经理任期分段（#2239 从 fund_managers 拆出）
-    'advisor_portfolios': DOMAIN_MARKET,  # 投顾/基金组合公开参照（且慢/蛋卷/天天基金）
+    'advisor_portfolios': DOMAIN_MARKET,  # 投顾/基金组合公开参照（且慢/蛋卷/中欧财富/天天基金）
     'index_constituents': DOMAIN_MARKET,  # 指数成分股（#1286 品种差异化维度：指数→成分）
     'index_catalog': DOMAIN_MARKET,  # 指数名录（#1286 聚合搜索可搜索的指数条目）
+    'index_aliases': DOMAIN_MARKET,  # 指数名称别名（#3802 正常名称 / 常用叫法 → 唯一代码）
     'index_daily': DOMAIN_MARKET,  # 指数日线点位（#275 基准对比底座，万得全A 经韭圈儿公开接口）
     'index_valuations': DOMAIN_MARKET,  # 指数估值（#1285/#1394：市盈率/股息率，中证官方）
     'index_valuation_baselines': DOMAIN_MARKET,  # 指数估值分位基线（#1407：乐咕月频滚动 PE，近 5 年）
@@ -485,13 +486,41 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'advisor_adjust_histories': DOMAIN_MARKET,  # 投顾组合历史调仓明细（#1167）
     'advisor_portfolio_navs': DOMAIN_MARKET,  # 投顾组合净值日序列（详情页走势图底数）
     'fund_holdings': DOMAIN_MARKET,  # 基金持仓明细（#870：报告期快照，前十大与全量并存）
+    # 2026-12-18 ETF 数据连接器第一批落点：公开市场参考数据，无 family_id/user_id
+    'etf_pcf_daily': DOMAIN_MARKET,  # ETF 申赎成份清单（华泰 PCF 17 字段，日频）
+    'fund_dividends': DOMAIN_MARKET,  # 公开基金分红档案（易方达公告事实，非用户到账流水）
+    # 2026-12-18 ETF 连接器第二批落点：公开市场参考数据，无 family_id/user_id
+    'index_earning_forecast': DOMAIN_MARKET,  # 指数盈利预测（华泰 EPS/营收/净利，周频）
+    'capital_flow_daily': DOMAIN_MARKET,  # ETF/指数资金流日频（华宝指数 + 南方 ETF）
+    'fund_risk_metrics_ext': DOMAIN_MARKET,  # 第三方风险指标（华宝 Alpha/Beta/夏普，独立表避免污染自有快照）
     'fund_industry_allocs': DOMAIN_MARKET,  # 基金行业配置（#870：csrc/gics 双体系分区）
     'fund_style_exposures': DOMAIN_MARKET,  # 基金风格箱暴露（#2478：韭圈儿 8 分类，月度，公开无家庭字段）
     'convertible_bond_terms': DOMAIN_MARKET,  # 可转债条款（#1285/#1393：强赎/回售/转股）
     'convertible_bond_adjust_logs': DOMAIN_MARKET,  # 可转债下修历史（#2585：一对多事件流）
+    'convertible_bond_adjust_coverages': DOMAIN_MARKET,  # 可转债下修回填覆盖（#1875：未回填 vs 确无下修）
     'daily_worth': DOMAIN_MARKET,  # 基金净值（最大体积表）
     'fund_valuation_daily': DOMAIN_MARKET,  # 场外基金收盘估值定格（#2141）
     'fund_risk_metrics': DOMAIN_MARKET,  # 基金风险指标派生投影（#167 榜单/详情页；公开净值派生，无家庭私有字段）
+    # 基金池优选榜单快照：探市页只读的第三方榜单结果，公开数据、无家庭字段；
+    # 与 fund_risk_metrics 同域同读者（探市/产品域），按 (board_key, fund_code, as_of) 幂等覆盖。
+    'fund_leaderboard_snapshots': DOMAIN_MARKET,
+    # 黑马经理候选池快照（#3718）：探市只读的预计算结果，公开市场数据、无家庭字段；
+    # 与 fund_leaderboard_snapshots 同读者（探市），按 (mgr_id, as_of) 幂等覆盖。
+    'blackhorse_candidates': DOMAIN_MARKET,
+    # 经理画像快照（基金详情页按需懒加载）：公开行情衍生、无家庭字段，与 managers 同域同读者。
+    'manager_profile_cache': DOMAIN_MARKET,
+    # 经理评分/画像快照与变更历史（2026-12-22 详情页「经理评分」区块）：公开市场参考数据、无家庭字段，同 managers 域。
+    'manager_score': DOMAIN_MARKET,
+    'manager_score_history': DOMAIN_MARKET,
+    # 经理深度分析派生结果缓存（2026-12-23 付费功能 S3）：由公开行情+持仓算出的标量，
+    # 无家庭字段，与 managers 同域同读者；只存结论不存原始序列（data-strategy §5）。
+    'manager_analysis_cache': DOMAIN_MARKET,
+    # 基金季频规模与份额（2026-12-23 P1）：公开季报数据、无家庭字段，与 funds 同域。
+    # 上游为天天基金 F10 gmbd（一次请求给全史），按目标池逐只回填。
+    'fund_scale_history': DOMAIN_MARKET,
+    # 跨平台外部 ID 解析缓存（2026-12-19）：平台+实体+名称(+公司)→内码，公开数据、无家庭字段，
+    # 与 managers 同域同读者；写入只来自各平台真实 resolve 接口，是投影缓存非真源。
+    'external_id_mapping': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,
     'redeem_rules': DOMAIN_MARKET,
@@ -517,6 +546,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'families': DOMAIN_USER,
     'users': DOMAIN_USER,
     'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
+    'connector_login_sessions': DOMAIN_USER,  # 扫码登录临时会话（含 user_id + 加密设备私钥）
+    'connector_trade_cache': DOMAIN_USER,  # 连接器上游交易详情缓存（含 user_id + 个人交易明细）
     'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier
     'mcp_oauth_clients': DOMAIN_USER,  # DCR 注册结果（服务级，provider 唯一；重启复用）
     'mcp_provider_tools': DOMAIN_USER,
@@ -525,14 +556,22 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
+    'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
+    # 经理市值档人工认定（2026-12-23 S3.5）：**用户输入的判断**，不是可由上游重建的参考数据，
+    # 故落 user 域、按 family_id 隔离（与 entitlements / watchlist 同口径）。
+    # 不塞进 manager_analysis_cache：那张表按指纹失效，缓存一换用户输入就丢。
+    'manager_cap_tier_overrides': DOMAIN_USER,
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）
     'ledgers': DOMAIN_USER,
     'portfolios': DOMAIN_USER,
     'positions': DOMAIN_USER,
     'transactions': DOMAIN_USER,
     'position_import_meta': DOMAIN_USER,  # 导入溯源（含 family_id）
+    # 产品名称别名（#3643 补码记忆层）：导入 commit 写入的确认映射。系统级共享
+    # （owner 裁定不绑用户），但写入方与消费方都在导入/交易链路 → 随 user 域。
+    'product_name_aliases': DOMAIN_USER,
     # 导入侧观察值（基金→基金管理人原始证据，含 family_id）。含 family_id 故归 user 域：
     # 它记录「某家庭导入的样本里出现某基金」，属用户私有数据，不落共享市场库。
     # 消费方是 market 域 job（fund_company_backfill），按 AGENTS.md 规则 3「应用层两步法」
@@ -548,12 +587,20 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'watchlist_item_tags': DOMAIN_USER,
     'watchlist_alerts': DOMAIN_USER,
     'watchlist_alert_settings': DOMAIN_USER,
+    # 事件提醒（#3982）：基金经理变更等「无阈值」提醒的默认开关与逐标的覆盖（与行情类分表）。
+    'watchlist_event_settings': DOMAIN_USER,
+    'watchlist_event_subscriptions': DOMAIN_USER,
+    # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓与自选共用一份
+    'asset_metadata': DOMAIN_USER,
+    'asset_metadata_groups': DOMAIN_USER,
+    'asset_metadata_tags': DOMAIN_USER,
     'cleared_positions': DOMAIN_USER,
     'dividend_targets': DOMAIN_USER,  # 家庭股息目标（#872）：用户私有配置，一家庭一条
     'family_financial_plans': DOMAIN_USER,  # 家庭财务规划（晴雨表 v2）：含 family_id，一家庭一条
     'notifications': DOMAIN_USER,  # 站内通知（#2236）：含 family_id，家庭级消息盒
     'target_allocations': DOMAIN_USER,  # 目标配比（#2237）：含 family_id，用户自定的目标占比
     'strategy_signal_states': DOMAIN_USER,  # 策略状态快照（#2225 P1）：含 family_id，跃迁判定的唯一记忆
+    'nt_signal_subscriptions': DOMAIN_USER,  # 国家队信号订阅：含 family_id，家庭级配置
     'asset_snapshots': DOMAIN_USER,
     'pnl_daily_snapshots': DOMAIN_USER,  # 收益日历逐日物化快照（#1926）：含 family_id
     'periodic_review_reports': DOMAIN_USER,  # 定期复盘报告快照（#875）：含 family_id，家庭/账户级
@@ -561,12 +608,15 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'agent_session': DOMAIN_USER,  # 账本精灵会话（#1121 S2：状态/原文/轮次，含 user_id）
     'agent_trace': DOMAIN_USER,  # 账本精灵单轮决策 trace（#1736 S4：回放/评估，经 session_id 同族）
     'agent_memory': DOMAIN_USER,  # 账本精灵跨会话长期记忆（D149：偏好/约束，含 user_id）
+    'agent_feedback': DOMAIN_USER,  # 账本精灵消息赞踩反馈（#3758 P1：二元 like/dislike，含 user_id）
+    'user_llm_configs': DOMAIN_USER,  # 用户自定义 LLM 配置（BYOK：含 user_id + 加密 Key，绝不落市场库）
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录
     'adjustment_logs': DOMAIN_USER,  # 对账审计日志（仅用户主动操作）
     'ghost_duplicate_ignores': DOMAIN_USER,  # 幽灵重复忽略（域 D；FamilyScopedMixin 含 family_id）
     'dividend_tax_acks': DOMAIN_USER,  # 红利税「确认无需记账」（域 E；FamilyScopedMixin 含 family_id）
+    'bond_conversion_ignores': DOMAIN_USER,  # 转股候选「不是转股」忽略（#3644；FamilyScopedMixin 含 family_id）
     'entitlements': DOMAIN_USER,  # 家庭级 Pro 功能权益（含 family_id，随 user 域）
     'recurring_plans': DOMAIN_USER,  # 定投计划（#2138）：含 family_id、外键引 ledgers（同 user 域）
 }

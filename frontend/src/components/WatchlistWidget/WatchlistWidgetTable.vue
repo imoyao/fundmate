@@ -6,6 +6,7 @@ import MoneyWithRatio from "@/components/MoneyWithRatio/index.vue";
 import { pricePrecision } from "@/utils/pricePrecision";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import { IconifyIconOffline } from "@/components/ReIcon";
 
 /**
@@ -124,12 +125,21 @@ function handleItemClick(item: HomeSummaryItem) {
               <!-- compact 两行：名称 / #代码 + 类型标签。与自选页 product 列同一组件、
                    同一形态（此前用默认两行模式且额外挂了一个 AssetTypeBadge，
                    导致基金显示「基金 基」重复、股票因后端缺 type_label 完全空白）。 -->
+              <!-- 市场徽标（源 CNB #1684 四轮）：首页自选摘要与自选表同源数据，
+                   同样跨市场混排（A 股 / 港股 / 美股 / 场外基金）⇒ 判据成立 -->
               <ProductDisplay
                 compact
                 class="min-w-0 flex-1"
                 :name="item.display_name || item.symbol"
                 :symbol="item.symbol"
                 :type-label="item.type_label"
+                :badge="
+                  marketBadgeOf({
+                    symbol: item.symbol,
+                    asset_type: item.asset_type,
+                    venue: item.venue
+                  })
+                "
               />
             </div>
           </td>

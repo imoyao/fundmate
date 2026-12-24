@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""账本精灵·基金级只读工具包（#3111）。
+"""账本精灵·基金级只读工具包（#3111；#3733 增风格漂移口径与任期切分收益）。
 
 为什么单独一个模块，而不是继续堆进 ``tools.py``
 ------------------------------------------------
@@ -20,6 +20,12 @@
    ``has_data: false``。不补零、不编占位值——模型拿不到数字就只能说「没有」，
    这正是 ``_L1_DATA_TRUTH`` 要的。
 
+#3733 补的两条口径纪律（fund-guy 方法论只读落地）：
+- **QDII 排除**：第三方风格箱对海外资产映射不可靠（270042 纳指100 实测被映射成
+  「固收风格 81.28」），QDII 基金不下发主导风格与漂移序列，只回 ``qdii_excluded=true``；
+- **覆盖期 + 缺口显式**：输出带 ``coverage`` / ``gaps``（缺口写「未获取」），
+  任期收益的 ``basis`` 声明「基金区间整体收益、不归因到个人」。
+
 DB 会话走 market 域（``db_factory.market_session_factory``）：基金档案 / 净值 / 持仓 /
 风格四张表都在 market 库。引用方式必须是**模块级** ``db_factory.market_session_factory()``，
 不能 from-import（测试靠 monkeypatch 工厂，早绑定会让测试落到真实 dev 库，#1608 晚绑定守卫）。
@@ -30,11 +36,17 @@ from __future__ import annotations
 from contextlib import closing
 from typing import Any, Callable, Dict, List, Optional
 
+from sqlalchemy import func as sa_func
+
 from app.core import db_factory  # 模块级引用（#1608 晚绑定守卫）
+from app.domains.funds.models import FundStyleExposure
+from app.services.fund_diagnosis import build_fund_diagnosis
 from app.services.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund_performance import build_fund_performance
 from app.services.fund_profile import build_fund_profile
 from app.services.fund_style_service import get_fund_style_box, get_fund_style_history
+from app.services.fund_tenure_returns import build_tenure_returns
+from app.services.qdii_classifier import resolve_qdii_fund_types
 
 # 投影上限：够叙事用，又不会把 prompt 撑爆（详见各工具 docstring）
 _MAX_MANAGERS = 3
@@ -269,31 +281,104 @@ def _tool_get_fund_holdings(params: dict) -> dict:
 
 
 # ── 4. 风格箱 + 漂移 ─────────────────────────────────────────────────────
+_STYLE_BASIS = (
+    '风格占比为第三方（韭圈儿）按持仓穿透测算的月度暴露，不是基金合同的承诺；'
+    '主导风格取各时点占比最高项，占比全 0 的时点记 None；QDII 基金不纳入本口径'
+)
+
+
+def _style_coverage(db, code: str) -> Optional[dict]:
+    """风格测算数据的覆盖期（最早/最晚时点与去重时点数）；无数据返回 ``None``。"""
+    row = (
+        db.query(
+            sa_func.min(FundStyleExposure.stat_date),
+            sa_func.max(FundStyleExposure.stat_date),
+            sa_func.count(sa_func.distinct(FundStyleExposure.stat_date)),
+        )
+        .filter(FundStyleExposure.fund_code == code)
+        .first()
+    )
+    if not row or row[0] is None:
+        return None
+    return {'from': row[0].isoformat(), 'to': row[1].isoformat(), 'points': int(row[2])}
+
+
+def _switch_count(history: List[dict]) -> int:
+    """主导风格序列里相邻时点发生切换的次数（``None`` 时点不参与切换判断）。"""
+    prev = None
+    count = 0
+    for point in history:
+        cur = point.get('dominant')
+        if cur is None:
+            continue
+        if prev is not None and cur != prev:
+            count += 1
+        prev = cur
+    return count
+
+
 def _tool_get_fund_style(params: dict) -> dict:
-    """单只基金的风格箱与风格漂移信号。
+    """单只基金的风格箱与风格漂移概览（#3111 / #3733）。
 
     回答的是「**宣称风格 vs 实际持仓风格**」这一层：各风格占比是第三方（韭圈儿）
     按持仓穿透测算的，**不是基金合同的承诺**，转述时须带上来源。
 
-    ``dominant_history`` 是近 12 个时点的主导风格序列（倒序取回后翻转成时间正序），
-    只有「主导风格切换」这一层信号；``dominant_changed`` 只比较最近两个时点。
-    占比全为 0 的时点主导风格记 ``None``（不拿 0 值猜一个风格）。
+    三条口径（#3733 补齐）：
+
+    - **QDII 排除**：第三方对海外资产映射不可靠（270042 纳指100 实测被映射成
+      「固收风格 81.28」），QDII 基金一律 ``applicable=false / qdii_excluded=true``，
+      不下发主导风格与序列——否则模型会拿错误分类讲故事；
+    - **覆盖期**：``coverage`` 给最早/最晚时点与去重时点数，``switch_count`` 是近
+      ``_STYLE_HISTORY_POINTS`` 个时点内的主导风格切换次数；``dominant_history``
+      为时间正序，占比全为 0 的时点主导风格记 ``None``（不拿 0 值猜一个风格）；
+    - **缺口显式**：无数据时 ``gaps`` 写「风格测算数据未获取」，不补零。
     """
     code = params['fund_code']
     with _market_session() as db:
+        is_qdii = resolve_qdii_fund_types([code], db).get(code, False)
         box = get_fund_style_box(db, code)
         if box is None:
-            return {'fund_code': code, 'found': _fund_exists(db, code), 'has_data': False}
+            return {
+                'fund_code': code,
+                'found': _fund_exists(db, code),
+                'has_data': False,
+                'applicable': False,
+                'qdii_excluded': is_qdii,
+                'as_of': None,
+                'coverage': None,
+                'basis': _STYLE_BASIS,
+                'gaps': ['风格测算数据未获取'],
+                'source': None,
+            }
+        coverage = _style_coverage(db, code)
+        if is_qdii:
+            return {
+                'fund_code': code,
+                'found': True,
+                'has_data': True,
+                'applicable': False,
+                'qdii_excluded': True,
+                'reason': 'qdii_excluded',
+                'as_of': box.get('stat_date'),
+                'coverage': coverage,
+                'basis': _STYLE_BASIS,
+                'gaps': ['QDII 基金风格测算口径不可靠，已排除'],
+                'source': box.get('source'),
+            }
         history = get_fund_style_history(db, code, limit=_STYLE_HISTORY_POINTS)
 
     tiles = [t for t in box.get('styles') or [] if t.get('value')]
     tiles.sort(key=lambda t: t.get('value') or 0, reverse=True)
     points = list(reversed(history.get('points') or []))
+    dominant_history = [{'period': p.get('stat_date'), 'dominant': _dominant_of(p.get('styles') or {})} for p in points]
     return {
         'fund_code': code,
         'found': True,
         'has_data': True,
+        'applicable': True,
+        'qdii_excluded': False,
         'as_of': box.get('stat_date'),
+        'coverage': coverage,
         'dominant_style': box.get('dominant_style'),
         'dominant_pct': next(
             (t.get('value') for t in tiles if t.get('style_name') == box.get('dominant_style')),
@@ -303,10 +388,11 @@ def _tool_get_fund_style(params: dict) -> dict:
         'prev_dominant_style': box.get('prev_dominant_style'),
         'prev_period': box.get('prev_period'),
         'dominant_changed': box.get('dominant_changed'),
-        'dominant_history': [
-            {'period': p.get('stat_date'), 'dominant': _dominant_of(p.get('styles') or {})} for p in points
-        ],
+        'switch_count': _switch_count(dominant_history),
+        'dominant_history': dominant_history,
         'history_points': history.get('count'),
+        'basis': _STYLE_BASIS,
+        'gaps': [],
         'source': box.get('source'),
     }
 
@@ -317,12 +403,130 @@ def _dominant_of(styles: Dict[str, Any]) -> Optional[str]:
     return max(ranked, key=lambda pair: pair[1])[0] if ranked else None
 
 
+# ── 5. 任期切分收益（#3733） ─────────────────────────────────────────────
+def _tool_get_manager_tenure_returns(params: dict) -> dict:
+    """单只基金按基金经理任期切分的区间收益（#3733）。
+
+    回答「这只基金历任经理任期内基金涨了多少」——**基金区间整体收益**，不是经理
+    个人贡献：共管期段各经理共享同一段收益（``basis`` 已声明），不得归因到个人。
+    覆盖期、净值口径（acc_nav / unit_nav）与缺口（``gaps`` 写「未获取」）随响应
+    一起给出；无任期 / 无净值时不补零、不给近似值。
+    """
+    code = params['fund_code']
+    with _market_session() as db:
+        return build_tenure_returns(db, code, manager_name=params.get('manager_name'))
+
+
+# ── 6. 诊断证据卡（#1942） ─────────────────────────────────────────────────
+def _dict_of(value: Any) -> dict:
+    """子块投影：dict 原样浅拷贝；其它（None / 非映射）给空 dict——不拿 `or` 增圈复杂度。"""
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _project_diagnosis(data: dict) -> dict:
+    """诊断证据卡出参投影：保留叙事需要的阈值/证据字段，单次 ≤ 2KB。
+
+    费用的阶梯只取前 ``_MAX_FEE_TIERS`` 档（完整阶梯留给详情页）；
+    年度持有成本 / A-C 平衡的 ``available=false`` 原样保留——缺费率时必须让模型
+    如实说「暂无」，不能让它补 0 或凭常识编一个数。
+    """
+    risk = data.get('risk_snapshot') or {}
+    red = data.get('red_flags') or {}
+    bench_dev = data.get('benchmark_deviation') or {}
+    bench = bench_dev.get('benchmark') or {}
+    layers = bench_dev.get('layers') or {}
+    fee = data.get('fee_ledger') or {}
+
+    def _layer(name: str) -> Optional[dict]:
+        layer = layers.get(name)
+        return dict(layer) if isinstance(layer, dict) else None
+
+    return {
+        'fund_code': data.get('fund_code'),
+        'found': True,
+        'fund_name': data.get('fund_name'),
+        'as_of': data.get('as_of'),
+        'disclaimer': data.get('disclaimer'),
+        'risk_snapshot': {
+            k: risk.get(k)
+            for k in (
+                'available',
+                'reason',
+                'as_of',
+                'sharpe',
+                'max_drawdown',
+                'annual_return',
+                'annual_volatility',
+                'tracking_error_annual',
+                'information_ratio',
+                'risk_window',
+                'basis',
+            )
+        },
+        'red_flags': {
+            'available': red.get('available'),
+            'reason': red.get('reason'),
+            'as_of': red.get('as_of'),
+            'items': [
+                {k: item.get(k) for k in ('id', 'level', 'title', 'detail', 'checkup_label')}
+                for item in red.get('items') or []
+            ],
+            'unavailable_checks': red.get('unavailable_checks') or [],
+        },
+        'benchmark_deviation': {
+            'available': bench_dev.get('available'),
+            'reason': bench_dev.get('reason'),
+            'as_of': bench_dev.get('as_of'),
+            'benchmark': {
+                k: bench.get(k) for k in ('code', 'name', 'matched_by', 'available', 'reason', 'contract_text')
+            },
+            'position': _layer('position'),
+            'concentration': _layer('concentration'),
+            'tracking': _layer('tracking'),
+        },
+        'fee_ledger': {
+            'available': fee.get('available'),
+            'reason': fee.get('reason'),
+            'as_of': fee.get('as_of'),
+            'purchase': (fee.get('purchase') or [])[:_MAX_FEE_TIERS],
+            'redeem': (fee.get('redeem') or [])[:_MAX_FEE_TIERS],
+            'short_term_redeem': dict(fee.get('short_term_redeem') or {}),
+            'ac_balance': dict(fee.get('ac_balance') or {}),
+            'annual_cost': dict(fee.get('annual_cost') or {}),
+        },
+        'scenario': _dict_of(data.get('scenario')),
+        'caveats': data.get('caveats') or [],
+    }
+
+
+def _tool_get_fund_diagnosis(params: dict) -> dict:
+    """单只基金的诊断证据卡（#1942）：红旗 / 基准偏离三层 / 持有成本账 / 风险快照。
+
+    消费口径（模型必须原样转述，不得自行升级为结论）：
+    - 只列客观事实与阈值信号：``red_flags.items`` 的 level 是 ``high/mid/low`` 事实分级，
+      **不是**「该不该卖」的方向；不得输出「建议清仓 / 换仓 / 推荐」；
+    - 基准偏离的 position / concentration / tracking 各自带 ``available`` 与 ``reason``，
+      ``available=false`` 时不得把 ``null`` 说成 0，也不得拿别的基准顶替；
+    - ``fee_ledger.annual_cost`` / ``ac_balance`` 当前可能 ``available=false``（管理费、
+      托管费、销售服务费未入库），如实告知「暂无」即可，不要补 0 或估算；
+    - 夏普 / 最大回撤 / 跟踪误差 / 信息比率与 ``get_fund_performance`` 同源同值。
+    """
+    code = params['fund_code']
+    with _market_session() as db:
+        data = build_fund_diagnosis(db, code)
+    if data is None:
+        return {'fund_code': code, 'found': False}
+    return _project_diagnosis(data)
+
+
 # ── 注册 + 元信息 ────────────────────────────────────────────────────────
 _FUND_TOOL_FUNCS: Dict[str, Callable[[dict], dict]] = {
     'get_fund_profile': _tool_get_fund_profile,
     'get_fund_performance': _tool_get_fund_performance,
     'get_fund_holdings': _tool_get_fund_holdings,
     'get_fund_style': _tool_get_fund_style,
+    'get_manager_tenure_returns': _tool_get_manager_tenure_returns,
+    'get_fund_diagnosis': _tool_get_fund_diagnosis,
 }
 
 _FUND_CODE_SCHEMA = {'type': 'string', 'pattern': r'^\d{6}$', 'description': '6 位基金代码，如 "110011"'}
@@ -371,11 +575,53 @@ FUND_TOOLS_METADATA: List[dict] = [
     },
     {
         'name': 'get_fund_style',
-        'description': '查单只基金的风格箱与风格漂移：最新时点各风格占比（大盘/中盘/小盘 × '
+        'description': '查单只基金的风格箱与风格漂移概览：最新时点各风格占比（大盘/中盘/小盘 × '
         '成长/价值，另有港股与固收风格）、主导风格、上一时点主导风格、是否发生切换、'
-        '近 12 个时点的主导风格序列。当用户问「这只基金什么风格」「风格有没有漂移/换过风格」'
-        '「实际持仓是成长还是价值」时使用。风格占比是第三方（韭圈儿）按持仓穿透测算，'
-        '不是基金合同的承诺，转述须带来源；has_data=false 表示该基金暂无风格测算数据',
+        '近 12 个时点的主导风格序列与切换次数、数据覆盖期。当用户问「这只基金什么风格」'
+        '「风格有没有漂移/换过风格」「实际持仓是成长还是价值」时使用。风格占比是第三方'
+        '（韭圈儿）按持仓穿透测算，不是基金合同的承诺，转述须带来源；QDII 基金'
+        '（qdii_excluded=true / applicable=false）不下发风格结论；has_data=false 表示'
+        '暂无风格测算数据',
+        'parameters': {
+            'type': 'object',
+            'properties': {'fund_code': _FUND_CODE_SCHEMA},
+            'required': ['fund_code'],
+        },
+    },
+    {
+        'name': 'get_manager_tenure_returns',
+        'description': '按基金经理任期分段查单只基金的区间收益：每段任期的起止日、是否在任、'
+        '区间净值收益（%）、实际净值覆盖期与覆盖完整度（full/partial/missing）。'
+        '当用户问「历任基金经理任期内基金涨了多少」「张坤管理这只基金期间收益如何」'
+        '「按任期切分看业绩」时使用。口径：区间收益是基金在该任期内的整体收益'
+        '（共管期段各经理共享同一段，不归因到个人），净值优先累计净值 acc_nav、'
+        '不足才回退 unit_nav；gaps 写「未获取」表示数据缺口，不得用常识补齐；'
+        'has_data=false 表示暂无任期数据',
+        'parameters': {
+            'type': 'object',
+            'properties': {
+                'fund_code': _FUND_CODE_SCHEMA,
+                'manager_name': {
+                    'type': 'string',
+                    'description': '可选：只查某位基金经理（姓名需与库内一致）',
+                },
+            },
+            'required': ['fund_code'],
+        },
+    },
+    {
+        'name': 'get_fund_diagnosis',
+        'description': '查单只基金的诊断证据卡：红旗信号（经理 180 天内变更/任职未满1年、规模迷你、'
+        '高跟踪误差+负信息比率、长期跑输基准、成立不足1年、最大回撤较大）、基准偏离三层拆解'
+        '（股票仓位偏离、前十大集中度偏离、跟踪误差/信息比率/累计超额）、持有成本账'
+        '（赎回费阶梯与 7 天惩罚提醒、A/C 平衡天数、年度持有成本）、情景分布'
+        '（未来 60 个交易日的历史分布外推 p5/p50/p95 与亏损概率）以及风险快照。'
+        '当用户问「这只基金有什么风险/硬伤」「拿着有什么坑」「费率/持有成本怎么算」'
+        '「和基准比偏离多少」时使用。**排他边界**：问区间业绩与风险指标用 get_fund_performance，'
+        '问行业与重仓股用 get_fund_holdings，问风格用 get_fund_style，问经理任期收益用 '
+        'get_manager_tenure_returns；本工具只补充红旗、偏离拆解与费用账，不重复返回完整业绩表，'
+        '也不回答组合层同源集中。所有子块带 available/reason：false 时不得把 null 说成 0，'
+        '不得用通用知识补费率或基准；只陈述事实与阈值信号，不评价基金好坏、不给买卖方向或指令',
         'parameters': {
             'type': 'object',
             'properties': {'fund_code': _FUND_CODE_SCHEMA},

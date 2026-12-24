@@ -8,6 +8,7 @@
 口径与限制：
 - 官方列名「市盈率1 / 市盈率2 / 股息率1 / 股息率2」原样落库，不做主观口径命名；
 - 官方文件仅下发近约 20 个交易日 → 本任务**不计算历史分位**（缺口单开 issue）。
+#3600：adapter 把「无文件」识别为合法空返回 []，真失败抛异常；逐目标记 errors / skipped。
 """
 
 from typing import List
@@ -54,9 +55,16 @@ class IndexValuationSyncJob(SyncJob):
         codes = targets if targets else INDEX_VALUATION_TARGETS
         out: List[dict] = []
         for code in codes:
-            rows = self.adapter.fetch_index_valuation_csindex(code)
+            try:
+                rows = self.adapter.fetch_index_valuation_csindex(code)
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#3600）
+                self.stats.setdefault('errors', []).append(
+                    {'target': code, 'stage': 'csindex_valuation', 'reason': str(e)}
+                )
+                continue
             if not rows:
-                logger.info(f'指数 {code} 无官方估值文件，跳过')
+                self.stats.setdefault('skipped_targets', []).append(code)
+                logger.info(f'指数 {code} 无官方估值文件（合法空），跳过')
                 continue
             out.extend(rows)
             logger.info(f'指数 {code} 估值 {len(rows)} 条')

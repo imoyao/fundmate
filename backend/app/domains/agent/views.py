@@ -5,11 +5,10 @@
 """账本精灵对话端点（#1121 S1；S2 起服务端权威会话）.
 
 路由：POST /api/agent/chat/（尾斜杠；不在 check_api_conventions 例外清单内）
-      POST /api/agent/chat/stream/（D144 块级 SSE；同体，事件流非 JSON 信封）
+      POST /api/agent/chat/stream/（D144 块级 SSE）
       GET  /api/agent/sessions/、GET /api/agent/sessions/{session_id}/（#1719 历史栏读路径）
       DELETE /api/agent/sessions/{session_id}/（2026-11 用户反馈「历史记录无法删除」）
 三态响应：data = {type: clarify|result|error, content, data?, missing_params?, session_id}
-
 S2 契约演化（#1121 步骤卡 #4 文档化，同 PR 已同步前端 / 测试）：
 - 请求 {message, session_id?, goal?}：不再回传 session_state（状态服务端持有），
   session_id 缺省即新建（服务端生成 uuid），提供但不存在 / 越权 → 404；
@@ -27,18 +26,37 @@ from loguru import logger
 from app.core import database  # 晚绑定：属性在调用时解析（#1608）
 from app.core.auth import get_family_id
 from app.core.exceptions import SBException
-from app.core.validation import parse_body
-from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest
+from app.core.validation import parse_body, parse_query
+from app.domains.agent.schemas import (
+    AgentCancelRequest,
+    AgentChatRequest,
+    AgentFeedbackListQuery,
+    AgentFeedbackRequest,
+    AgentFeedbackWithdrawQuery,
+)
 from app.domains.ledgers.access import visible_ledger_id_set
 from app.services.ai_recognizer import (
+    agent_concurrency,
+    agent_feedback,
     agent_memory,
     cancellation,
     chat_stream,
     guards,
+    llm_free_quota,
+    llm_selection,
+    llm_user_config,
     session_purge,
     session_store,
+    turn_messages,
+    turn_regenerate,
 )
 from app.services.ai_recognizer.agent_loop import run_agent
+from app.services.ai_recognizer.capability_catalog import (
+    GROUP_LABELS,
+    build_capability_catalog,
+    catalog_summary,
+)
+from app.services.ai_recognizer.skills_bridge import skills_enabled
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
 
@@ -52,96 +70,114 @@ def _current_user_id() -> int:
 
 @agent_bp.post('/chat/', strict_slashes=False)
 def agent_chat():
-    """单轮对话：返回 clarify / result / error 三态（均含 session_id）。
-
-    闸门分工：第 1~3 道（限流 / 熔断 / token 预算）在 assert_available；
-    第 4 道（轮次上限）在 run_agent 内按 agent_session.turn_count 计数（S2 落库），
-    视图不得再计数，否则重复。会话行经请求级会话加载，提交仍归 teardown（§2.13），
-    唯一例外是 `run_agent` 的 checkpoint 回调（见该参数说明：写锁不得跨模型调用）。
-    """
+    """单轮对话：返回 clarify / result / error 三态（均含 session_id）；闸门在第 4 道前判并发。"""
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
-    guards.assert_available(user_id)
-    with database.user_session() as db:
-        session_row = session_store.load_or_create(
-            db,
-            session_id=payload.session_id,
-            user_id=user_id,
-            goal=payload.goal,
-            # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
-            first_message=payload.message,
-        )
-        out = run_agent(
-            user_input=payload.message,
-            session=session_row,
-            # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
-            # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
-            # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
-            # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
-            server_ctx={'family_id': get_family_id(), 'visible_ledger_ids': sorted(visible_ledger_id_set(db))},
-            # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
-            turn_id=payload.turn_id,
-            # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
-            thinking_mode=payload.thinking or 'auto',
-            # 本轮首个写点由 run_agent 打点、提交动作仍由**请求边界**执行（§2.13 不破例）：
-            # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
-            checkpoint=db.commit,
-        )
+    free_consumed = False
+    lease = None
+    try:
+        with database.user_session() as db:
+            selection = llm_user_config.resolve_selection(db, user_id)
+            guards.assert_available(user_id, check_budget=selection.is_system)
+            lease = agent_concurrency.acquire(user_id, payload.session_id, turn_id=payload.turn_id)
+            if selection.kind == llm_selection.OPENROUTER_FREE:
+                llm_free_quota.consume_free_quota(user_id)
+                free_consumed = True
+            session_row = session_store.load_or_create(
+                db,
+                session_id=payload.session_id,
+                user_id=user_id,
+                goal=payload.goal,
+                # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
+                first_message=payload.message,
+            )
+            # 重新生成（#3760）：摘掉最后一条、按它的用户原话重跑，旧回答进历史分支（见 turn_regenerate）
+            plan = turn_regenerate.begin(session_row, payload.regenerate_id) if payload.regenerate_id else None
+            with llm_selection.bind_selection(selection):
+                out = run_agent(
+                    user_input=plan.user_text if plan else payload.message,
+                    session=session_row,
+                    # P1：服务端权威上下文——family_id 覆盖工具候选值（D125：private 账户下
+                    # 会是过宽作用域）；visible_ledger_ids 同理（#3246/D127）；user_id 给第三方
+                    # skill 走「谁调用烧谁额度」，是内部键、模型伪造会被 apply_server_context 剔除。
+                    server_ctx={
+                        'family_id': get_family_id(),
+                        'visible_ledger_ids': sorted(visible_ledger_id_set(db)),
+                        'user_id': user_id,
+                    },
+                    # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
+                    turn_id=payload.turn_id,
+                    # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
+                    thinking_mode=payload.thinking or 'auto',
+                    # 本轮首个写点由 run_agent 打点、提交动作仍由**请求边界**执行（§2.13 不破例）：
+                    # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
+                    checkpoint=db.commit,
+                )
+            out = turn_regenerate.finish(session_row, plan, out)
+    except Exception:
+        if free_consumed:
+            llm_free_quota.refund_free_quota(user_id)
+        raise
+    finally:
+        if lease:
+            lease.release()
+    if free_consumed and out.get('type') in ('error', 'cancelled'):
+        llm_free_quota.refund_free_quota(user_id)
     return jsonify({'data': out, 'message': 'ok'})
 
 
 @agent_bp.post('/chat/stream/', strict_slashes=False)
 def agent_chat_stream():
-    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体，响应改为**事件流**。
-
-    与 ``/chat/`` 的关系：**同体不同形**——请求体、鉴权、四道闸门、权威上下文
-    全部一致，只有响应形态不同（事件流 vs JSON 信封）。``/chat/`` 保留为降级
-    路径（不支持流式的客户端 / 中间代理未放开缓冲时仍可用）。
-
-    三条纪律（详见 ``services/ai_recognizer/chat_stream.py`` 的模块注释）：
-
-    1. **上下文必须在视图里取齐**：响应体是在视图返回**之后**才被迭代的，那时
-       请求上下文已销毁（``flask.g`` 失效、请求级 DB 会话已关闭）。故 user_id /
-       family_id / 可见账户集合 / 会话归属校验全在视图里做完，工作线程只拿
-       纯值，不碰 ``flask.g``。
-    2. **闸门在响应开始前跑**：限流 / 熔断 / token 预算 / 轮次上限仍是 HTTP
-       状态码语义（429 等），不能塞进流里——流一旦开始就改不了状态码了。
-    3. **会话归属校验在流开始前**：越权 / 不存在的 session_id 一律 404（与
-       ``/chat/`` 同口径），而不是在流里报一个「会话不存在」的事件。
-
-    响应头三件套：``text/event-stream`` + ``Cache-Control: no-cache`` +
-    ``X-Accel-Buffering: no``（后者关掉 Nginx 缓冲——不加它事件会被攒成一批
-    下发，流式就退化成了「等全部写完才一次性出现」）。
-    """
+    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体不同形，闸门/归属校验在流开始前。"""
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
-    guards.assert_available(user_id)
-    with database.user_session() as db:
-        # 越权 / 不存在的会话 → 404（流开始前，与 /chat/ 同口径）
-        if payload.session_id:
-            session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
-        family_id = get_family_id()
-        visible_ledger_ids = sorted(visible_ledger_id_set(db))
-    stream = chat_stream.stream_chat_turn(
-        user_id=user_id,
-        user_input=payload.message,
-        session_id=payload.session_id,
-        goal=payload.goal,
-        turn_id=payload.turn_id,
-        # 深度思考档位（D145）：auto / fast / deep，缺省 auto
-        thinking_mode=payload.thinking or 'auto',
-        family_id=family_id,
-        visible_ledger_ids=visible_ledger_ids,
-    )
-    return Response(
-        stream,
-        content_type='text/event-stream; charset=utf-8',
-        headers={
-            'Cache-Control': 'no-cache',
-            # 关掉 Nginx 响应缓冲：缓冲会让「块级」流式退化成一次性下发
-            'X-Accel-Buffering': 'no',
-        },
-    )
+    lease = None
+    free_consumed = False
+    handed_off = False
+    try:
+        with database.user_session() as db:
+            selection = llm_user_config.resolve_selection(db, user_id)
+            guards.assert_available(user_id, check_budget=selection.is_system)
+            lease = agent_concurrency.acquire(user_id, payload.session_id, turn_id=payload.turn_id)
+            if selection.kind == llm_selection.OPENROUTER_FREE:
+                llm_free_quota.consume_free_quota(user_id)
+                free_consumed = True
+            if payload.session_id:
+                row = session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
+                if payload.regenerate_id:
+                    turn_messages.regenerate_index(row.messages, payload.regenerate_id)
+            family_id = get_family_id()
+            visible_ledger_ids = sorted(visible_ledger_id_set(db))
+        stream = agent_concurrency.LeaseStream(
+            chat_stream.stream_chat_turn(
+                user_id=user_id,
+                user_input=payload.message,
+                session_id=payload.session_id,
+                goal=payload.goal,
+                turn_id=payload.turn_id,
+                thinking_mode=payload.thinking or 'auto',
+                family_id=family_id,
+                visible_ledger_ids=visible_ledger_ids,
+                regenerate_id=payload.regenerate_id,
+                selection=selection,
+                free_consumed=free_consumed,
+            ),
+            lease,
+        )
+        resp = Response(
+            stream,
+            content_type='text/event-stream; charset=utf-8',
+            headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+        )
+        handed_off = True
+        return resp
+    except Exception:
+        if free_consumed:
+            llm_free_quota.refund_free_quota(user_id)
+        raise
+    finally:
+        if lease and not handed_off:
+            lease.release()
 
 
 @agent_bp.post('/chat/cancel/', strict_slashes=False)
@@ -181,6 +217,32 @@ def agent_chat_cancel():
     cancellation.request_cancel(session_id)
     logger.info('[agent.cancel] 收到取消请求，session={}', session_id)
     return jsonify({'data': {'session_id': session_id}, 'message': 'ok'})
+
+
+@agent_bp.get('/capabilities/', strict_slashes=False)
+def agent_capabilities():
+    """Agent 能力清单（#3742）：工具 + Skill + 连接器单一真源，注册即发现。
+
+    只读、无副作用：聚合后端已注册的能力，前端所有展示端（空态目录 / 能力抽屉 /
+    对话中浮现）都从本端点消费，不再硬编码。清单本身与用户无关，但沿用全站鉴权
+    （非白名单接口），避免未登录探测系统能力面。
+
+    不做工具调用、不触发模型。``SKILLS_ENABLED`` 关闭时剔除 Skill 条目——
+    关闭的框架不会被 Agent 加载，展示成可点卡片＝空入口；过滤放在真源，
+    前端只渲染「后端说能用的」。
+    """
+    user_id = _current_user_id()
+    skills_on = skills_enabled()
+    # user_id 只用于一条只读判断：该用户已连接哪些第三方服务（connected 字段）。
+    # 清单本身**不随连接态隐藏条目**（隐藏 = 用户不知道有这能力 = 不会去连）。
+    capabilities = build_capability_catalog(include_skills=skills_on, user_id=user_id)
+    payload = {
+        'capabilities': capabilities,
+        'group_labels': GROUP_LABELS,
+        'summary': catalog_summary(capabilities),
+        'skills_enabled': skills_on,
+    }
+    return jsonify({'data': payload, 'message': 'ok'})
 
 
 @agent_bp.get('/sessions/', strict_slashes=False)
@@ -265,3 +327,56 @@ def agent_memories_clear():
     with database.user_session() as db:
         deleted = agent_memory.clear(db, user_id=user_id)
     return jsonify({'data': {'deleted': deleted}, 'message': 'ok'})
+
+
+@agent_bp.post('/feedback/', strict_slashes=False)
+def agent_feedback_submit():
+    """消息赞踩反馈（#3758 P1）：二元、幂等 upsert、带会话归属校验.
+
+    幂等口径：同一 (user_id, message_id) 只一行——重复提交 / 换赞踩改这一行，
+    不新增行（库级唯一键保证，见 ``agent_feedback.record``）。撤销见同路径的
+    DELETE（用户 2026-12-19：误点一次就撤销不了「肯定不行」）。
+    归属校验复用 chat 的 404 口径（不泄露会话存在性）。
+    """
+    user_id = _current_user_id()
+    payload = parse_body(AgentFeedbackRequest)
+    with database.user_session() as db:
+        row = agent_feedback.record(
+            db,
+            user_id=user_id,
+            session_id=payload.session_id,
+            message_id=payload.message_id,
+            rating=payload.rating,
+        )
+        data = {'session_id': row.session_id, 'message_id': row.message_id, 'rating': row.rating}
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@agent_bp.get('/feedback/', strict_slashes=False)
+def agent_feedback_list():
+    """读回本人某会话里已表态的赞踩（刷新 / 回放历史会话后回填按钮态）.
+
+    返回 `{session_id, ratings: {message_id: rating}}` —— 整段会话一次取回，
+    不给每个按钮各查一次。归属校验与写入同口径（他人 / 不存在 404）。
+    """
+    user_id = _current_user_id()
+    payload = parse_query(AgentFeedbackListQuery)
+    with database.user_session() as db:
+        ratings = agent_feedback.ratings_for_session(db, user_id=user_id, session_id=payload.session_id)
+    return jsonify({'data': {'session_id': payload.session_id, 'ratings': ratings}, 'message': 'ok'})
+
+
+@agent_bp.delete('/feedback/', strict_slashes=False)
+def agent_feedback_withdraw():
+    """撤销本人对某条消息的赞踩（用户 2026-12-19 要求：误点一次也要能撤销）.
+
+    幂等：本来就未表态（没有那一行）返回 ``withdrawn: false`` 而不是 404——
+    撤销要的是「变成没表态」这个状态，连点第二次本就无事可做；
+    归属由 ``user_id`` 过滤收口（唯一键含 user_id，他人的行匹配不上）。
+    """
+    user_id = _current_user_id()
+    payload = parse_query(AgentFeedbackWithdrawQuery)
+    with database.user_session() as db:
+        withdrawn = agent_feedback.withdraw(db, user_id=user_id, message_id=payload.message_id)
+    data = {'message_id': payload.message_id, 'withdrawn': withdrawn}
+    return jsonify({'data': data, 'message': 'ok'})

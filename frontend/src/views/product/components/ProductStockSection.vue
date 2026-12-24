@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { assetTypeLabel, useEnumLabels } from "@/composables/useEnumLabels";
-import { getStockProfile, type StockProfileResult } from "@/api/products";
+import type { StockProfileResult } from "@/api/products";
+import { currencyLabel } from "@/utils/currency";
+import { formatPrice } from "@/utils/pricePrecision";
+import { fetchStockProfile } from "./productProfileCache";
 
 /**
  * 详情页「场内行情」区块（#1969 股票 · #1974 起 ETF · 设计 §5 / §6 品类矩阵）。
@@ -34,8 +36,10 @@ import { getStockProfile, type StockProfileResult } from "@/api/products";
  * - 行情条数不足窗口时（次新股 / 上市不满 60 个交易日）如实提示实际条数，
  *   不假装统计了整个窗口；
  * - 资料缺项逐项降级为「—」，**不用 mock 顶替**（设计 §10）；
- * - ETF 不展示「行业」：它是指数化产品，`securities.sector` 对 ETF 基本恒空，
- *   摆一行恒为「—」的字段只是噪声（不是缺数据，是这一维度对它不适用）。
+ * - 市场 / 行业不再在本卡重复：识别卡已给 `resolve.market`（A股/港股）与申万行业
+ *   （`ProductMarketContextSection compact`），本卡的 `stock-profile.market` 是交易所
+ *   （沪市/深市）、`sector` 是东财口径且常为空，两处并存会互相打脸。本卡只留币种。
+ * - 价格精度走 `formatPrice(…, assetType)`：ETF 4 位、股票 2 位，不在本卡写死 2 位。
  */
 
 const props = defineProps<{
@@ -61,13 +65,6 @@ const emptyHint = computed(() =>
   isEtf.value ? "暂无可展示的 ETF 行情" : "暂无可展示的股票行情"
 );
 
-const { ensure: ensureEnums, marketLabel } = useEnumLabels();
-
-onMounted(() => {
-  // 市场码 → 中文：真相源在后端 /enums，前端无镜像，必须等拉取完成（同 detail.vue）
-  void ensureEnums();
-});
-
 const loading = ref(false);
 const profile = ref<StockProfileResult | null>(null);
 const failed = ref(false);
@@ -85,48 +82,12 @@ const shortHistory = computed(() => {
   return !!p && p.trading_days > 0 && p.trading_days < p.window_days;
 });
 
-function formatPrice(value: number | null) {
-  return value != null ? value.toFixed(2) : DASH;
-}
-
-/** 涨跌额：正数补 `+` 号，让方向不依赖颜色也能读出（色觉障碍 / 打印场景）。 */
-function formatDelta(value: number | null) {
-  if (value == null) return DASH;
-  return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
-}
-
-/**
- * 「最新收盘」的涨跌着色类。
- *
- * 为什么现价要上色：它是本区块**最醒目的数字**（18px/600），此前却是中性色——
- * 视觉权重最高、信息量最低。行情软件通行做法是现价本身带涨跌色。
- *
- * 口径用 `change_amount`（**日**涨跌额）而不是 `change_pct`（**区间**涨跌幅）：
- * 后者分母是 60 个交易日前，用它给「今天的价格」上色等于把两个问题混为一谈。
- *
- * 缺基准（窗口内仅 1 条行情）时返回空串走中性色，而不是当 0 处理——`0` 与
- * 「无数据」在屏上必须区分得开，故 class 为空而非 `is-fall`。
- *
- * 颜色用**文字级** `--color-rise-ink / --color-fall-ink`（AA 对比度），
- * 不用图形级 `--color-rise/fall`——与 `ProductAdvisorSection` / `ProductManagerSection`
- * 同口径（见那两处的注释：文字级色板是专门为可读性维护的）。
- */
-const trendClass = computed(() => {
-  const amt = profile.value?.change_amount;
-  if (amt == null || amt === 0) return "";
-  return amt > 0 ? "is-rise" : "is-fall";
-});
-
 async function load() {
   if (!props.symbol) return;
   loading.value = true;
   failed.value = false;
   try {
-    const res = await getStockProfile({
-      symbol: props.symbol,
-      market: props.market
-    });
-    profile.value = res.data;
+    profile.value = await fetchStockProfile(props.symbol, props.market);
   } catch {
     // 未收录 / 网络异常：降级为空态，不影响详情页其余区块
     profile.value = null;
@@ -150,31 +111,12 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
     </p>
 
     <template v-else>
-      <!-- 区间行情：无行情行时整段转空态，资料项照常展示 -->
+      <!-- 最新收盘 / 当日涨跌 / 行情日期已上移到首屏识别卡的 hero 锚点（#1734）：
+           同一数字全页只出现一处，本卡只留「区间」口径（60 日窗口高低与涨跌）与基本资料。
+           区间涨跌看的是 60 日前到最新，不是当日涨跌——两项不重复。 -->
       <template v-if="hasQuote">
-        <dl class="stock-section__quote">
-          <div class="stock-section__quote-item">
-            <dt class="facts-grid__label">最新收盘</dt>
-            <dd
-              class="facts-grid__value facts-grid__value--strong"
-              :class="trendClass"
-            >
-              {{ formatPrice(profile.close) }}
-            </dd>
-          </div>
-          <div class="stock-section__quote-item">
-            <dt class="facts-grid__label">当日涨跌</dt>
-            <dd class="facts-grid__value">
-              <template v-if="profile.day_change_pct != null">
-                <RiseFallText :value="profile.day_change_pct" size="sm" />
-                <span class="stock-section__delta">{{
-                  formatDelta(profile.change_amount)
-                }}</span>
-              </template>
-              <span v-else>{{ DASH }}</span>
-            </dd>
-          </div>
-          <div class="stock-section__quote-item">
+        <dl class="facts-grid">
+          <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间涨跌</dt>
             <dd class="facts-grid__value">
               <RiseFallText
@@ -185,24 +127,17 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
               <span v-else>{{ DASH }}</span>
             </dd>
           </div>
-          <div class="stock-section__quote-item">
-            <dt class="facts-grid__label">行情日期</dt>
-            <dd class="facts-grid__value">
-              {{ profile.quote_date || DASH }}
-            </dd>
-          </div>
-        </dl>
-
-        <dl class="facts-grid">
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间最高</dt>
             <dd class="facts-grid__value">
-              {{ formatPrice(profile.high) }}
+              {{ formatPrice(profile.high, assetType) }}
             </dd>
           </div>
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间最低</dt>
-            <dd class="facts-grid__value">{{ formatPrice(profile.low) }}</dd>
+            <dd class="facts-grid__value">
+              {{ formatPrice(profile.low, assetType) }}
+            </dd>
           </div>
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间窗口</dt>
@@ -215,27 +150,14 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
 
       <p v-else class="section-footnote">暂无行情数据，区间统计不可用</p>
 
-      <!-- 基本资料：与行情独立，行情缺失也该看得到 -->
+      <!-- 基本资料只留币种：市场/行业已由识别卡承担（见组件头注释），
+           币种码经 currencyLabel 转中文，不把 CNY 原码直接排版给用户。 -->
       <dl class="facts-grid">
         <div class="facts-grid__cell">
-          <dt class="facts-grid__label">品类</dt>
-          <dd class="facts-grid__value">
-            {{ assetTypeLabel(profile.asset_type) || DASH }}
-          </dd>
-        </div>
-        <div class="facts-grid__cell">
-          <dt class="facts-grid__label">市场</dt>
-          <dd class="facts-grid__value">
-            {{ marketLabel(profile.market) || DASH }}
-          </dd>
-        </div>
-        <div class="facts-grid__cell">
           <dt class="facts-grid__label">币种</dt>
-          <dd class="facts-grid__value">{{ profile.currency || DASH }}</dd>
-        </div>
-        <div v-if="!isEtf" class="facts-grid__cell">
-          <dt class="facts-grid__label">行业</dt>
-          <dd class="facts-grid__value">{{ profile.sector || DASH }}</dd>
+          <dd class="facts-grid__value">
+            {{ currencyLabel(profile.currency) || DASH }}
+          </dd>
         </div>
       </dl>
 
@@ -256,37 +178,5 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.stock-section__quote {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-  margin: 0;
-}
-
-.stock-section__quote-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 现价随当日涨跌着色（trendClass）。
-   用**文字级** `--color-rise-ink / --color-fall-ink`（AA 对比度）而非图形级
-   `--color-rise / --color-fall` —— 与 ProductAdvisorSection / ProductManagerSection
-   同口径；图形级色是给折线 / 柱子用的，直接拿来上文字达不到 4.5:1。 */
-.stock-section__value.is-rise {
-  color: var(--color-rise-ink);
-}
-
-.stock-section__value.is-fall {
-  color: var(--color-fall-ink);
-}
-
-/* 涨跌额跟在涨跌幅后面（+1.23）：次要信息，字号与色都退一档 */
-.stock-section__delta {
-  margin-left: var(--space-1);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 </style>

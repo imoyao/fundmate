@@ -11,6 +11,8 @@ import {
 import ManagerFundList from "./mgrSection/ManagerFundList.vue";
 import ManagerHoldings from "./mgrSection/ManagerHoldings.vue";
 import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
+import ManagerRepresentative from "./mgrSection/ManagerRepresentative.vue";
+import ManagerScore from "./mgrSection/ManagerScore.vue";
 
 /**
  * 详情页「基金经理」区块（#1970 · 设计 §6 品类矩阵，#1970 扩展改版）。
@@ -35,13 +37,18 @@ import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
  *
  * 不展示 12 位哈希（设计 §6）：经理类靠「姓名 + 公司」识别，展示哈希对用户无意义。
  *
- * ## 结构（#980 拆分）
+ * ## 结构（#980 拆分，2026-12-17 重设计）
  *
  * 主文件只留取数与三态；三块内容各自成件：
- * - `mgrSection/ManagerIdentity.vue` —— 身份行 + 指标卡 + 最佳回报 + 无任期说明
- * - `mgrSection/ManagerFundList.vue` —— 任职基金列表（含在任 / 代表作徽章）
- * - `mgrSection/ManagerHoldings.vue` —— 重仓明细（含风格标签与报表口径）
+ * - `mgrSection/ManagerIdentity.vue` —— 身份行 + 风格标签（上移）+ 指标条 + 问一问他
+ * - `mgrSection/ManagerFundList.vue` —— 任职基金列表（ProductDisplay + 跳详情）
+ * - `mgrSection/ManagerHoldings.vue` —— 前十大重仓 + 报表口径（风格已上移、不再重复基金名）
  * - `mgrSection/mgrModel.ts` —— 涨跌档位、口径文案、截断判定（纯函数，可单测）
+ *
+ * 风格标签数据来自 holdings 端点，但展示上移到头部：本文件把 `holdings.style_labels`
+ * 透传给 ManagerIdentity。两个端点并发、互不阻塞；holdings 慢到时风格行只是不出现，
+ * 不拖累身份条渲染。从业年化 / 分年度业绩等字段当前契约没有，A 阶段不渲染占位数字
+ * （B 阶段接 FOF 缓存后补，见方案 §4.2 / §6）。
  */
 const props = defineProps<{
   /** 经理编码 mgr_code（12 位哈希），非姓名 */
@@ -89,7 +96,9 @@ watch(() => props.mgrCode, load, { immediate: true });
 
 <template>
   <CardBlock class="mgr-section">
-    <SectionHeader title="基金经理" />
+    <!-- 卡标题原为「基金经理」——与页头副标（品类）逐字重复（#1734 用户反馈）。
+         本卡内容其实是「画像 + 任职基金 + 前十大重仓」，改称「投资档案」。 -->
+    <SectionHeader title="投资档案" />
 
     <p v-if="loading" class="mgr-section__hint">正在读取基金经理资料…</p>
 
@@ -98,7 +107,15 @@ watch(() => props.mgrCode, load, { immediate: true });
     </p>
 
     <template v-else>
-      <ManagerIdentity :profile="profile" />
+      <ManagerIdentity
+        :profile="profile"
+        :style-labels="holdings?.style_labels ?? []"
+      />
+      <!-- 经理评分 / 画像（2026-12-22）：独立取数（GET /api/products/manager-score/），
+           走用户自己的华泰 / 天天基金通道；未连接降级为连接引导，接口失败整块不渲染，
+           不阻塞上方档案与下方任职基金 / 重仓。 -->
+      <ManagerScore :mgr-code="props.mgrCode" />
+      <ManagerRepresentative :representative="profile.representative ?? null" />
       <ManagerFundList :profile="profile" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />
     </template>
@@ -114,6 +131,6 @@ watch(() => props.mgrCode, load, { immediate: true });
 .mgr-section__hint {
   margin: 0;
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 </style>

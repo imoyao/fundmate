@@ -16,10 +16,14 @@
 - 幂等键不得随持有份额漂移。
 """
 
+import uuid
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.money import Money
+from app.domains.ledgers.models import Ledger
+from app.domains.positions.models import Position
+from app.domains.transactions.models import Transaction
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
 
 TODAY = date.today()
@@ -49,26 +53,52 @@ class _FakeAdapter:
         return []
 
 
-class _FakePosition:
-    """假持仓行：只带 _events_to_records 逐户循环用到的三个字段。"""
-
-    def __init__(self, quantity, account_name='默认证券账户', ledger_id=1):
-        self.quantity = quantity
-        self.account_name = account_name
-        self.ledger_id = ledger_id
-
-
 def _make_job(db, held='1000', reinvest=False, account_name='默认证券账户', ledger_id=1):
+    """造一只有买入流水证据的持仓行；分红 job 按除息日净份额测算（见 dividend_buy_evidence）。"""
     job = DividendSplitSyncJob(_FakeAdapter(), db)
     job.stats = {'total': 0, 'success': 0, 'skipped': 0, 'failed': 0, 'errors': []}
     # 桩打在 _position_rows 上（逐户口径下生产代码取持仓行的唯一入口）。
     # #2372 前桩打在 _position_context（家庭汇总单账户）——合并后代码不再走它，
     # 桩在那儿会绕不过去：_position_rows 直接查库，空库返回 []，一条记录都不发。
-    row = _FakePosition(
-        quantity=Money.shares_to_min_unit(Decimal(held)),
+    # 2026-12-18 起分红记账必须先有带份额买入流水（021180 闸门），故落真实持仓 + 买入流水。
+    ledger = Ledger(name=f'{account_name}-{uuid.uuid4().hex[:8]}', ledger_type='investment', family_id=1)
+    db.add(ledger)
+    db.flush()
+    symbol = f'TEST{uuid.uuid4().hex[:8]}'
+    row = Position(
+        symbol=symbol,
+        symbol_norm=f'NO_VENUE:{symbol}',
+        name='测试股',
+        market='CN_A',
+        asset_type='stock',
+        family_id=1,
+        ledger_id=ledger.id,
         account_name=account_name,
-        ledger_id=ledger_id,
+        quantity=Money.shares_to_min_unit(Decimal(held)),
+        avg_price=Money.yuan_to_price_units(Decimal('10')),
+        current_price=Money.yuan_to_price_units(Decimal('10')),
     )
+    db.add(row)
+    db.flush()
+    buy_day = RECENT - timedelta(days=30)
+    db.add(
+        Transaction(
+            position_id=row.id,
+            ledger_id=ledger.id,
+            family_id=1,
+            txn_type='buy',
+            symbol=symbol,
+            position_name='测试股',
+            account_name=account_name,
+            quantity=Money.shares_to_min_unit(Decimal(held)),
+            price=Money.yuan_to_price_units(Decimal('10')),
+            amount=Money.yuan_to_cents(Decimal('10') * Decimal(held)),
+            confirm_date=buy_day,
+            trade_date=datetime.combine(buy_day, time.min),
+            status='success',
+        )
+    )
+    db.commit()
     job._position_rows = lambda s: [row]
     job._is_reinvest = lambda s: reinvest
     return job
@@ -387,7 +417,7 @@ def test_shadow_row_yields_no_records(db, make_position):
     assert recs == []
 
 
-def test_active_plus_shadow_same_event_only_one_record(db, make_position):
+def test_active_plus_shadow_same_event_only_one_record(db, make_position, make_transaction):
     """同一标的 active + shadow 各有一行、同一分红事件 ⇒ 只出一条（来自 active 行）。
 
     修复前两行都算，shadow 那条的 ledger_id=None 又被补进另一个账本——
@@ -401,6 +431,17 @@ def test_active_plus_shadow_same_event_only_one_record(db, make_position):
         quantity=8809.02,
         avg_price=1.0,
         current_price=1.0,
+    )
+    buy_day = RECENT - timedelta(days=200)
+    make_transaction(
+        position_id=active.id,
+        ledger_id=active.ledger_id,
+        txn_type='buy',
+        quantity=8809.02,
+        price=1.0,
+        symbol='018737',
+        confirm_date=buy_day,
+        trade_date=datetime.combine(buy_day, time.min),
     )
     make_position(
         symbol='018737',

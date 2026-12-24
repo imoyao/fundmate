@@ -32,7 +32,10 @@
   容差见 ``CLEARED_OVERSOLD_TOL_UNITS``。
 
 有锚点的持仓不适用：锚点前流水本就不计入份额，全量净额 ≤ 0 是正常现象
-（``flow_disproves_position`` 内部已判 ``has_anchor``）。
+（``flow_disproves_position`` 内部已判 ``has_anchor``）。**例外（D182）**：清仓行
+只豁免 ``external`` 外部快照；``manual`` 零锚点是「批量记为已清仓」自造的基线，
+不是事实快照，不豁免——统一由 ``cleared_anchor_exempts_flow_check`` 判，勿在巡检里
+另写 ``anchor_kind`` 判断。
 
 ## 只报数、更不按流水清仓
 
@@ -60,8 +63,8 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.models.sync_log import insert_audit_row
 from app.services.reconciliation_theory import (
+    cleared_anchor_exempts_flow_check,
     flow_disproves_position,
-    has_anchor,
     net_quantity,
 )
 
@@ -89,10 +92,11 @@ ADJUSTED_HINT = (
 #: 已清仓持仓的检出形态（#3441 补盲区）：账上份额已被钳到 0，流水净额仍是负的。
 #: 不加「按账单填 0」——已经清仓，没有份额可填。
 CLEARED_OVERSOLD_HINT = (
-    '账上已经清仓，但交易记录里卖出的比买入多 {short:g} 份。'
-    '多半是漏记了买入，也可能最后那笔卖出记多了。'
-    '份额已经按清仓处理；要追平流水，去「交易记录」核对缺的那几笔买入。'
+    '账上已清仓，交易记录里卖出比买入多 {short:g} 份。'
+    '多半漏记了买入：到「交易记录」补上缺的买入；若是卖出记多了，删掉多记的卖出。'
 )
+#: 命中持仓名下还有「只有单腿」的转托管残留时的补充话术。
+ORPHAN_TRANSFER_SUFFIX = '其中一条转托管缺少配对记录，到「交易记录」删除它即可清理残留。'
 #: 「已清仓但流水仍欠份额」的容差（最小单位 = 0.0001 份），100 即 0.01 份。
 #: 存在的理由：清仓动作本身把净额钳到 0，而每笔买入份额都四舍五入到 0.0001 份，
 #: 正常尾差会累积到千分之一份量级（真库 010710 清仓后 -2.587 份、007450 仅
@@ -139,8 +143,38 @@ def scan_disproved_shares(db: Session, family_id: int) -> list[dict]:
     flows = _flows_by_position(db, family_id)
     found = _scan_active(db, family_id, flows)
     found.extend(_scan_cleared_oversold(db, family_id, flows))
+    orphan_pids = _orphan_transfer_position_ids(db, family_id)
+    for row in found:
+        if row.get('position_id') in orphan_pids:
+            hint = row.get('remedy', {}).get('hint')
+            if hint:
+                row['remedy']['hint'] = f'{hint}{ORPHAN_TRANSFER_SUFFIX}'
     _attach_adjustment_evidence(db, family_id, found)
     return found
+
+
+def _orphan_transfer_position_ids(db: Session, family_id: int) -> set[int]:
+    """只有单腿（同 link_group_id 仅 1 条）的转托管流水所在持仓 id。
+
+    这类残留多来自早期「删了一条腿」或半组落库；读侧仍会把单腿展示成转托管，
+    但重算只当普通买卖，份额对不上——巡检命中时要把这个成因说出来。
+    """
+    rows = (
+        db.query(Transaction.link_group_id, Transaction.position_id)
+        .filter(
+            Transaction.family_id == family_id,
+            Transaction.link_group_id.isnot(None),
+            Transaction.extra.like('%"transfer"%'),
+        )
+        .all()
+    )
+    counts: dict[str, int] = defaultdict(int)
+    positions: dict[str, int] = {}
+    for group_id, position_id in rows:
+        counts[group_id] += 1
+        if position_id is not None:
+            positions[group_id] = position_id
+    return {positions[gid] for gid, cnt in counts.items() if cnt == 1 and gid in positions}
 
 
 def _scan_active(db: Session, family_id: int, flows: dict[int, list[dict]]) -> list[dict]:
@@ -177,6 +211,7 @@ def _scan_active(db: Session, family_id: int, flows: dict[int, list[dict]]) -> l
                 'symbol': pos.symbol,
                 'name': pos.name,
                 'ledger_id': pos.ledger_id,
+                'account_name': pos.account_name,
                 'quantity_now': now,
                 'quantity_if_recomputed': expected,
                 'diff': round(expected - now, 4),
@@ -199,7 +234,9 @@ def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[di
     并标 ``cleared``——那是为了不让市值算出负数，代价是把「流水少记了买入」这个证据
     一起盖掉了。若只在 active 里找，就变成「越该报的越报不出来」。
 
-    有锚点的清仓行跳过：锚点口径下快照前的流水本就不该计入份额，全量净额为负是正常的。
+    锚点行的豁免判据收在 ``cleared_anchor_exempts_flow_check``（D182）：只有
+    ``external`` 外部快照才跳过（快照前流水本就不计入份额）；``manual`` 零锚点
+    是「批量记为已清仓」自造的基线，清仓没有「锚点前历史」，必须纳入巡检。
     """
     rows: list[dict] = []
     positions = (
@@ -212,7 +249,7 @@ def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[di
         txns = flows.get(pos.id)
         if not txns or not any(t['quantity'] for t in txns):
             continue
-        if has_anchor(pos):
+        if cleared_anchor_exempts_flow_check(pos):
             continue
         net_units = net_quantity(txns)
         if net_units >= -CLEARED_OVERSOLD_TOL_UNITS:
@@ -224,6 +261,7 @@ def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[di
                 'symbol': pos.symbol,
                 'name': pos.name,
                 'ledger_id': pos.ledger_id,
+                'account_name': pos.account_name,
                 'quantity_now': Money.min_unit_to_shares(pos.quantity),
                 'quantity_if_recomputed': Money.min_unit_to_shares(net_units),
                 'diff': round(Money.min_unit_to_shares(net_units - (pos.quantity or 0)), 4),

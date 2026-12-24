@@ -199,3 +199,93 @@ def test_local_row_with_trade_date_uses_it_before_confirm_date(db):
     row = _row(ledger.id, trade_date='2026-01-06')
 
     assert mark_already_recorded({ledger.id}, [row]) == 0
+
+
+def test_dividend_cash_preview_matches_old_dividend_local_row(db):
+    """#142 派息重复：库内旧口径 ``txn_type='dividend'``（459 条）与同步预览行
+    ``op_type='dividend_cash'``（新细分，39 条）键不同形 ⇒ 近重复判据整体失效。
+
+    修复口径：判重键把 ``dividend_cash`` 归一到 ``dividend``（同一笔现金分红的
+    两代写法）；``dividend_reinvest`` 不参与归一（再投会加份额，与现金分红不是
+    同一笔，拦了等于替用户删账）。日期/金额/份额判据不变。
+    """
+    ledger = _ledger(db)
+    _local(
+        db,
+        ledger,
+        txn_type='dividend',
+        symbol='OF017787',
+        asset_type='fund',
+        amount=25000,
+        quantity=0,
+        price=0,
+        trade_date=None,
+        confirm_date=date(2026, 12, 10),
+    )
+    row = _row(
+        ledger.id,
+        op_type='dividend_cash',
+        symbol='OF017787',
+        trade_date='2026-12-10',
+        confirm_date='2026-12-10',
+        amount=250.0,
+        quantity=0.0,
+    )
+
+    assert mark_already_recorded({ledger.id}, [row]) == 1
+
+
+def test_tax_preview_matches_old_tax_local_row(db):
+    """#142 另一半：库内旧口径 ``tax``（20 条）与预览行 ``dividend_tax``（205 条）。"""
+    ledger = _ledger(db)
+    _local(
+        db,
+        ledger,
+        txn_type='tax',
+        symbol='OF017787',
+        asset_type='fund',
+        amount=-1234,
+        quantity=0,
+        price=0,
+        trade_date=None,
+        confirm_date=date(2026, 12, 10),
+    )
+    row = _row(
+        ledger.id,
+        op_type='dividend_tax',
+        symbol='OF017787',
+        trade_date='2026-12-10',
+        confirm_date='2026-12-10',
+        amount=-12.34,
+        quantity=0.0,
+    )
+
+    assert mark_already_recorded({ledger.id}, [row]) == 1
+
+
+def test_dividend_reinvest_is_not_folded_into_dividend(db):
+    """红利再投与现金分红是两件事（再投加份额）：归一只限两代同形，不做语义合并。"""
+    ledger = _ledger(db)
+    _local(
+        db,
+        ledger,
+        txn_type='dividend',
+        symbol='OF019053',
+        asset_type='fund',
+        amount=10000,
+        quantity=0,
+        price=0,
+        trade_date=None,
+        confirm_date=date(2026, 12, 10),
+    )
+    row = _row(
+        ledger.id,
+        op_type='dividend_reinvest',
+        symbol='OF019053',
+        trade_date='2026-12-10',
+        confirm_date='2026-12-10',
+        amount=100.0,
+        quantity=55.56,
+    )
+
+    assert mark_already_recorded({ledger.id}, [row]) == 0

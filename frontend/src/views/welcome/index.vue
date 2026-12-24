@@ -6,15 +6,12 @@
     <!-- 顶部欢迎语（规范：docs/design/welcome-greeting-spec.md v1.2） -->
     <WelcomeGreeting
       :welcome-state="welcomeState"
-      :has-unread="hasUnread"
-      :unread-count="unreadCount"
       :unread-banner="unreadBanner"
       :user-title="userTitle"
       :greeting-text="greetingText"
       :record-days="recordDays"
       :ticker-index="tickerIndex"
       :current-home-message="currentHomeMessage"
-      @mark-read="markUnreadRead"
     />
 
     <!-- ===== 第一排：最新收益卡（2026-11-03 用户拍板：hero 换成当日收益） ===== -->
@@ -53,7 +50,11 @@
 
     <!-- ===== 第四排：财务晴雨表 + 心理账户（统一 12 列栅格 + 等宽右栏） ===== -->
     <WelcomeFinanceFeed
-      :home-feed="homeFeed"
+      :signal-items="signalItems"
+      :signal-loading="signalLoading"
+      :signal-error="signalError"
+      :signal-empty-kind="signalEmptyKind"
+      :signal-total="signalTotal"
       :mental-account-view="mentalAccountView"
       :loading="mentalAccountLoading"
       :error="mentalAccountError"
@@ -62,6 +63,7 @@
       :health-error="healthError"
       @retry="fetchDistributions"
       @retry-health="fetchFinancialHealth"
+      @retry-signal="loadSignalFeed"
     />
   </div>
 </template>
@@ -76,6 +78,7 @@ import WelcomeXirrTemperature from "./components/WelcomeXirrTemperature.vue";
 import WelcomeFinanceFeed from "./components/WelcomeFinanceFeed.vue";
 import WelcomeWatchlistSection from "./components/WelcomeWatchlistSection.vue";
 import { useWelcomeData } from "./composables/useWelcomeData";
+import { useStrategySignalFeed } from "@/composables/useStrategySignalFeed";
 
 defineOptions({
   name: "Welcome"
@@ -90,10 +93,7 @@ const {
   welcomeState,
   greetingText,
   userTitle,
-  hasUnread,
-  unreadCount,
   unreadBanner,
-  markUnreadRead,
   tickerIndex,
   currentHomeMessage,
   startTicker,
@@ -101,7 +101,6 @@ const {
   temperatureBands,
   temperatureConclusion,
   bandPillStyle,
-  homeFeed,
   mentalAccountView,
   mentalAccountLoading,
   mentalAccountError,
@@ -120,6 +119,17 @@ const {
   retryAssetLoad
 } = useWelcomeData();
 
+// 策略信号（消息中心 / 首页 / 详情页共用）：首页只取前 3 条，
+// 与上面的首屏请求并行发起，不 await 在关键路径上。
+const {
+  loading: signalLoading,
+  error: signalError,
+  items: signalItems,
+  total: signalTotal,
+  emptyKind: signalEmptyKind,
+  load: loadSignalFeed
+} = useStrategySignalFeed(3);
+
 // 资产分布饼图：echarts 实例在 WelcomeAssetBoard 内，汇总数据就绪后经其 expose 的 render 首绘
 const assetBoardRef = ref<InstanceType<typeof WelcomeAssetBoard> | null>(null);
 
@@ -136,6 +146,7 @@ usePageRefresh(() => {
   void retryAssetLoad();
   void fetchDistributions();
   void fetchFinancialHealth();
+  void loadSignalFeed();
 });
 
 // ===== 生命周期（顺序与拆分前一致：汇总 → 其余并行；ticker 清理在 composable 内） =====
@@ -150,6 +161,7 @@ onMounted(() => {
   // 财务晴雨表四项（#3165）：summary 由 fetchSummary 并行拉取，类现金占比
   // 的分母在摘要返回后由 computed 补上，不需等待顺序。
   void fetchFinancialHealth();
+  void loadSignalFeed();
   startTicker();
 });
 </script>

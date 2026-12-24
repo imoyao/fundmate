@@ -18,7 +18,7 @@ from app.models.mcp_provider import McpProvider
 from app.models.mcp_provider_action import McpProviderAction
 from app.services.mcp.tools_catalog import list_tools
 
-AUTH_TYPES = ('oauth2', 'static_token')
+AUTH_TYPES = ('oauth2', 'static_token', 'cli_login')
 _VALID_AUTH_TYPES = frozenset(AUTH_TYPES)
 
 #: 产品维护的目录常量；启动时幂等写入两张表。新增服务 / 动作只动这里。
@@ -200,7 +200,121 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
             },
         ],
     },
+    {
+        # 万得（2026-12-18，源 issue #1679）：**用户自带 Token** 的服务。
+        # 同一张 Bearer 对各 vserver 都有效（见 credentials._TOKEN_ENV 注释），
+        # 但连接页只上架 ``wind`` 一张卡（分域别名由 token_policy.credential_key 折叠）。
+        # auth 只支持粘贴 API Key：万得没有浏览器 OAuth 授权端点，不伪造一个。
+        'provider': 'wind',
+        'name': '万得',
+        'description': 'Wind 行情与基金/指数/股票数据（用你自己的 Wind Token）',
+        'icon_key': 'wind',
+        'auth_types': ['static_token'],
+        'preferred_auth_type': 'static_token',
+        'supports_sync': False,
+        'sort_order': 40,
+        'actions': [
+            {
+                'action_key': 'index_valuation',
+                'name': '指数估值',
+                'summary': '指数成份股加权 PE/PB/股息率与历史分位',
+                'capability_group': '指数数据',
+                'capability_tag': '',
+                'tool_name': 'get_index_fundamentals',
+            },
+            {
+                'action_key': 'index_kline',
+                'name': '指数日K',
+                'summary': '指数区间日K点位序列（宽基/行业指数）',
+                'capability_group': '指数数据',
+                'capability_tag': '',
+                'tool_name': 'get_index_kline',
+            },
+            {
+                'action_key': 'fund_holdings',
+                'name': '基金持仓',
+                'summary': '基金披露持仓与资产类别构成（重仓股/重仓债/FOF）',
+                'capability_group': '基金数据',
+                'capability_tag': '',
+                'tool_name': 'get_fund_holdings',
+            },
+            {
+                'action_key': 'fund_info',
+                'name': '基金档案',
+                'summary': '基金产品档案（类型风格/跟踪指数/费率/经理）',
+                'capability_group': '基金数据',
+                'capability_tag': '',
+                'tool_name': 'get_fund_info',
+            },
+            {
+                'action_key': 'stock_valuation',
+                'name': '个股基本面',
+                'summary': '个股财务与估值指标（PE/PB/成长）',
+                'capability_group': '股票数据',
+                'capability_tag': '',
+                'tool_name': 'get_stock_fundamentals',
+            },
+            {
+                'action_key': 'stock_industry',
+                'name': '个股档案',
+                'summary': '个股公司身份与分类档案（简称/板块/行业）',
+                'capability_group': '股票数据',
+                'capability_tag': '',
+                'tool_name': 'get_stock_basicinfo',
+            },
+        ],
+    },
 ]
+
+
+def _connector_entries() -> List[Dict[str, Any]]:
+    """把已注册连接器派生为目录条目（动作 = 当前已启用的只读能力）。
+
+    连接器展示元数据只登记一处：适配器字段 + ``ConnectorCapability`` 声明。新增一家
+    连接器或调整能力 tier，应用市场自动跟随，不必再改这份清单；写操作能力
+    （``read_only=False``）与未启用 tier 不进入动作面。
+    """
+    # 函数内导入：连接器包依赖 MCP 凭据层，放模块顶层容易在启动导入期互相拉起
+    from app.services.connectors import connector_names, get_connector
+    from app.services.connectors.actions import supports_account_sync
+
+    entries: List[Dict[str, Any]] = []
+    for offset, provider in enumerate(connector_names()):
+        adapter = get_connector(provider)
+        actions = [
+            {
+                'action_key': cap.key,
+                'name': cap.label,
+                'summary': cap.summary,
+                'capability_group': cap.group or cap.label,
+                'capability_tag': cap.tag,
+                'tool_name': cap.key,
+            }
+            for cap in adapter.capabilities
+            if cap.enabled
+        ]
+        entries.append(
+            {
+                'provider': adapter.provider,
+                'name': adapter.name,
+                'description': adapter.description,
+                'icon_key': adapter.icon_key or adapter.provider,
+                'auth_types': [adapter.auth_kind],
+                'preferred_auth_type': adapter.auth_kind,
+                # 对账编排已接连接器：仅当持仓能力已启用且注册了执行器才暴露「去对账」
+                'supports_sync': supports_account_sync(provider),
+                'sort_order': 30 + offset,
+                'actions': actions,
+            }
+        )
+    return entries
+
+
+def catalog_entries() -> List[Dict[str, Any]]:
+    """目录全集：静态登记（浏览器 OAuth / API Key 类）+ 连接器派生 + ETF 数据派生。"""
+    from app.services.etf_connectors.catalog import etf_catalog_entries
+
+    return [*PROVIDER_CATALOG, *_connector_entries(), *etf_catalog_entries()]
 
 
 def parse_auth_types(raw: str | None) -> List[str]:
@@ -232,7 +346,7 @@ def seed_provider_catalog() -> int:
         providers = {row.provider: row for row in db.query(McpProvider).all()}
         actions = {(row.provider, row.action_key): row for row in db.query(McpProviderAction).all()}
         changed = 0
-        for item in PROVIDER_CATALOG:
+        for item in catalog_entries():
             provider = item['provider']
             row = providers.get(provider)
             if row is None:

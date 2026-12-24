@@ -46,7 +46,7 @@ const {
         }}</span>
       </button>
     </div>
-    <span class="mode-hint">选择与您的文件来源匹配的格式</span>
+    <span class="mode-hint">已按账户类型优先排列模板，可手动更换</span>
   </div>
 </template>
 

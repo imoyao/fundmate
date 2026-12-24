@@ -392,7 +392,7 @@ job 名与 stage 名都要写（后者是查询锚点）。
 - **禁止 `any` / `Record<string, any>`** 作为 API 入参/响应类型。
 - **列表增删改成功后**必须主动清空列表缓存。
 - 禁止 Emoji，涨红跌绿必须使用语义变量。
-- **文案与信息密度、单一入口**：口径见 `frontend/design.md` 的「先删，再重排：信息密度的默认动作」与「一个数据只有一个可用入口（漏斗）」两节——改任何区块前先按那两节的删除清单过一遍（标语 / 机制套话 / 重复标签先删，删完看不懂就重排布局，而不是把字加回来），并确认同一份数据在页面上只出现一次、只带一个动作。文案另见 Voice & Content 的「反 AI 味」小节（标题不塞句子、不对界面做旁白、通用版三段式不写、不自证清白）。同一次改动要同时不劣化用户体验、开发体验与 AI Agent 使用体验（判据集中、命名可 grep、单文件可读）。
+- **文案与信息密度、单一入口**：口径见 `frontend/design.md` 的「先删，再重排：信息密度的默认动作」「口径说明放哪儿：问号悬停，不进页面正文」与「一个数据只有一个可用入口（漏斗）」三节——改任何区块前先按那两节的删除清单过一遍（标语 / 机制套话 / 重复标签先删，删完看不懂就重排布局，而不是把字加回来），并确认同一份数据在页面上只出现一次、只带一个动作。**公式式解释文字（`A = B + C`）不得常驻页面**——数字先自解释，说不清就放一枚问号悬停（`components/BasisTip`），判据 `scripts/guard_inline_formula_copy.py`（阻断）。文案另见 Voice & Content 的「反 AI 味」小节（标题不塞句子、不对界面做旁白、通用版三段式不写、不自证清白）。同一次改动要同时不劣化用户体验、开发体验与 AI Agent 使用体验（判据集中、命名可 grep、单文件可读）。
 - **页面规模只减不增**（源 #980）：`.vue` 单文件超 400 行即登记进 `scripts/vue-size-baseline.json`
   作为存量基线，此后**只能降不能涨**——基线内文件涨一行、或新增一个超阈文件，`scripts/check_vue_size.mjs`
   在 `frontend` job 直接判红（`--mode fail`），基线只接受下调（`--update-baseline` 上调会被脚本拒绝）。
@@ -1515,6 +1515,15 @@ pull 又只拉 `dev`，**哪边都拉不动对方** ⇒ **死锁，两边都不�
   - 收敛工具：`python scripts/bridge/dev_converge.py --apply`（建 rescue 分支 + 合 + 列冲突；
     **不**动 `dev`、**不**自动解冲突、**不** push）。回归网
     `backend/tests/test_dev_converge.py`（含 1 个变异探针）。详见 §18。
+- ⚠️ **有冲突不自动「以谁为准」，派给 NPC 智能体逐处判**（源 CNB #1774，2026-12-20 用户拍板；守卫 `scripts/guard_conflict_dispatch.py`）。
+  中途上线过 `machine_branch.py --resolve-conflicts ours`（整份取 CNB 侧），用户当天否掉：
+  「不能以谁的为准，这样肯定会出问题……得有一个智能体去把这个任务完成了之后再去合并」。
+  现口径：`machine_branch.py` 有冲突 ⇒ 打 `CONFLICTS=` 清单退 1 ⇒ `.cnb.yml` 的 merge-sync
+  stage 调 `scripts/bridge/ai_resolve_conflicts.py --apply` **建 CNB 本地卡 + `@` NPC**
+  （`work_mode: true`，替智能体开写权限）⇒ 智能体逐冲突块看两侧内容、判断留哪边 / 合起来、
+  开 PR 到 GitHub `dev`。幂等键 = 冲突文件清单 + 两侧 sha（同组合不重复召唤；组合变了只在原卡补评论）。
+  `@` 提及必须**行首顶格、独立成段**（列表 / 引用 / 代码块里的 `@` 不触发 NPC 事件）。
+  回归网 `scripts/tests/test_ai_resolve_conflicts.py`（13 条）。详见 `docs/dev/github-cnb-mirror.md` §32。
 - ⚠️ **`bridge/github-dev` 只能有一个写者：GitHub reconcile 写，CNB 只读探针**（2026-10-19，源 CNB #574；守卫 `scripts/guard_bridge_machine_branch_single_writer.py`）。<!-- cross-repo-ref-allow -->
   这张卡来自一张构建日志：两条 pipeline 同一天都红在 `! [rejected] … (fetch first)`，
   而它们撞的是**同一条分支被两个写者各写一份**：
@@ -1596,6 +1605,35 @@ if known:            # ← 缓存非空就直接 return，CNB 侧一个字都不
 回归网 `scripts/tests/test_dup_mirror_guard.py`（16 条，含 **3 个变异探针**，
 其中一个是拿 `git show origin/dev:` 上**修复前的真实代码**喂给守卫，确认它真的转红）。
 推导与实测命令见 `docs/dev/github-cnb-mirror.md` §20。
+
+### ⚠️ 判重被 CNB 429 打断：1523 张镜像卡只读到 2 张，52 天攒出 748 张重复卡（2026-12-18，源 CNB #1685）  <!-- cross-repo-ref-allow -->
+
+上一节（#450）治的是「缓存短路」。这里是**同一族的下一个形态**：代码里没有任何短路、
+扫描也在跑，**但扫到的东西全是失败** —— 逐张读 CNB 单卡详情抠 `GitHub 编号：#N`，
+而该接口限流 **60 次/分钟**（实测 1523 张读到第 2 张就开始 429）。旧代码对失败是 `continue`
+跳过，于是「已镜像集合」退化成缓存那 107 条 ⇒ 每轮把同一批 GitHub 卡**再建一遍**。
+
+| 形态 | 代码看起来 | 汇总数看起来 | 靠什么发现 |
+|---|---|---|---|
+| #450 缓存短路 | `if cached: return` | 每轮「✅ 新建 N 张」 | 人工盘点卡片数 |
+| #1685 扫描全失败 | **完全正确**（真在扫） | 「读到 2 张」**像正常完成** | 逐条看 `⚠️` 行才看得见 |
+
+**失败是逐条的，结论是汇总的**：汇总把 1521 条失败压成「已镜像 107 张」这个自洽数字。
+所以这条纪律是给所有「批量读取 + 汇总判定」的作业的：
+
+- **汇总口径要带上「读失败数」这一项，它非零时整个结论就不成立**（不是打印一行跳过就完了）；
+- **「读不完」的正确处置是「这一轮什么都不做」**（拒绝建卡、退非 0），不是照常动手 ——
+  缺口变成动作就**不可逆**（CNB 不支持删 issue，只能逐张关）；
+- **先问「这批数据能不能更便宜地拿到」**：逐张读详情 = 1523 次请求 / 25 分钟起；列表接口
+  （100/页）**就带 labels** ⇒ 把幂等键放一份在标签上（`gh:<N>`），16 次请求判完；
+- **外层 `exit 0` 会把判据吃掉**：`.cnb.yml` 的建卡 stage 之前最后一句是 `exit 0`，
+  脚本退 1 也照样报绿（52 天没人发现）。判据写好了还要问一句「退出码透出来了吗」。
+
+机械化：`scripts/tests/test_mirror_harvest_resilience.py`（21 条，含 4 个变异探针：
+读失败仍建卡 / 429 不重试 / 幂等键标签被挤掉 / 外层改回 `exit 0`，均实测转红）；
+存量补标签 `python scripts/bridge/github_cnb_issues.py --backfill-key-labels --apply`
+（幂等；标签已满 10 个的卡跳过 —— 满额加标签会**静默挤掉**一个原有标签）。
+推导与实测见 `docs/dev/github-cnb-mirror.md` §31。
 
 ### ⚠️ 「写了代码」≠「会跑」：分诊三周没落一张标签（源 CNB #564，2026-10-19）  <!-- cross-repo-ref-allow -->
 
@@ -1951,7 +1989,8 @@ GitHub: - Required status check "质量门禁汇总" is expected.
 - ⚠️ **两种「静默空跑」形态**（run 变绿但什么都没关，**只有看日志里的 `##[notice]` 才发现**）：
   ① 正文**只在行内代码 / 代码块里**提到关键字（讲解本机制时举 `` `Closes #123` `` 为例）—— `stripCode` 会剔除，这是**有意**的；
   ② 正文**只是用文字描述**「本 PR 带关键字」而**没有真的写下那一行** —— 实测踩过（#1684 的第一次自动运行正是此因）。
-  ⇒ 作者自查：`grep -nE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b *:? *#[0-9]+'` 有命中、且**不在代码里**，才算真写了。
+  ⇒ 作者自查：`grep -nE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b *:? *(#[0-9]+|https://github\.com/)'` 有命中、且**不在代码里**，才算真写了。
+- ⚠️ **第三种静默空跑：`Closes` 后写完整链接**（2026-12-20 实测，源 GitHub `#3801`）。本仓跨仓引用规则要求 GitHub 编号写完整链接，于是 PR 正文自然写成 `Closes https://github.com/imoyao/fundmate/issues/3801`；旧解析器只认 `#N` ⇒ 正文里「没有关键字」⇒ run 1405 报绿空跑、卡一直没自动关。解析器已收 `https://github.com/<owner>/<repo>/issues/<N>`（`/pull/<N>` 同收，指向 PR 时按自身编号排除），四处同口径：`scripts/close_linked_issues.js` / `scripts/release_readiness.py`（`closers_in` / `cross_repo_closers`） / `scripts/issue_health_scan.py`（`CLOSER_KW`）。（另含认领用的 `parseLinkedIssues`，它要把 `repo` 传给 `parseClosingKeywords`，不传时本仓完整链接被判成跨仓而丢掉——同一天实测踩到）；回归网在三份 `scripts/tests/*.test.js` 各加了一条。
 
 ### 失实信息修正纪律
 

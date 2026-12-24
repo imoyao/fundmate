@@ -41,6 +41,7 @@ export const typeColorMap: Record<string, string> = {
 export const ledgerTypeMap: Record<string, string> = {
   stock: "股票账户",
   fund: "基金账户",
+  bank: "银行账户",
   cash: "现金账户",
   general: "综合账户",
   family: "家庭账户"
@@ -81,6 +82,94 @@ export function isVenuePickable(assetType?: string | null): boolean {
   return venueOfAssetType(assetType) === VENUE_OTC;
 }
 
+/** 导入格式目录（唯一清单；顺序即无账户类型约束时的下拉顺序）。 */
+export interface ImportModeOption {
+  label: string;
+  value: string;
+  logo: string;
+}
+
+export const IMPORT_MODES: ImportModeOption[] = [
+  { label: "股票标准模板", value: "standard_stock", logo: "/logos/stock.svg" },
+  { label: "同花顺交割单", value: "ths", logo: "/logos/tonghuashun.svg" },
+  {
+    label: "招商证券交割单",
+    value: "cms_stock",
+    logo: "/logos/stock.svg"
+  },
+  {
+    label: "基金标准模板",
+    value: "standard_fund",
+    logo: "/logos/standard.svg"
+  },
+  {
+    label: "天天基金",
+    value: "tiantian_fund",
+    logo: "/logos/tiantianjijin.svg"
+  },
+  { label: "支付宝（PDF）", value: "alipay_pdf", logo: "/logos/alipay.svg" },
+  { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" },
+  {
+    label: "腾讯理财通",
+    value: "licaitong_fund",
+    logo: "/logos/tencentwm.svg"
+  }
+];
+
+/**
+ * 模板族（软联动）：只决定预选与排序，不拦截跨类型选择。
+ * - 股票账户 → 股票模板族；
+ * - 基金 / 现金 / 银行账户 → 基金模板族（银行账户可承载存款、理财、基金）；
+ * - 其余（综合/未知）→ null（无类型约束）。
+ */
+export function getTemplateGroupForLedger(
+  ledgerType?: string | null
+): "stock" | "fund" | null {
+  if (ledgerType === "stock") return "stock";
+  if (ledgerType === "fund" || ledgerType === "cash" || ledgerType === "bank")
+    return "fund";
+  return null;
+}
+
+const STOCK_TEMPLATE_VALUES = new Set(["standard_stock", "ths", "cms_stock"]);
+const FUND_TEMPLATE_VALUES = new Set([
+  "standard_fund",
+  "tiantian_fund",
+  "alipay_fund",
+  "alipay_pdf",
+  "licaitong_fund"
+]);
+
+/** 模板与账户类型是否匹配；无类型约束的账户对全部模板返回 true。 */
+export function isModeCompatibleWithLedger(
+  mode: string,
+  ledgerType?: string | null
+): boolean {
+  const group = getTemplateGroupForLedger(ledgerType);
+  if (!group) return true;
+  return group === "stock"
+    ? STOCK_TEMPLATE_VALUES.has(mode)
+    : FUND_TEMPLATE_VALUES.has(mode);
+}
+
+/**
+ * 模板下拉的选项顺序：与账户类型匹配的排前面，其余留在后面（软联动，不隐藏）。
+ * 无类型约束时保持目录原顺序。
+ */
+export function getModeOptionsForLedger(
+  ledgerType?: string | null
+): ImportModeOption[] {
+  if (!getTemplateGroupForLedger(ledgerType)) return [...IMPORT_MODES];
+  return [
+    ...IMPORT_MODES.filter(m =>
+      isModeCompatibleWithLedger(m.value, ledgerType)
+    ),
+    ...IMPORT_MODES.filter(
+      m => !isModeCompatibleWithLedger(m.value, ledgerType)
+    )
+  ];
+}
+
 export function getTemplateKeyForLedger(ledger: LedgerItem | null): string {
   if (!ledger) return "";
   switch (ledger.ledger_type) {
@@ -88,10 +177,17 @@ export function getTemplateKeyForLedger(ledger: LedgerItem | null): string {
       return "standard_stock";
     case "fund":
     case "cash":
+    case "bank":
       return "standard_fund";
     default:
       return "";
   }
+}
+
+/** 导入完成主落点：目标账户的账本详情；缺账户时返回 null，由调用方兜底流水页。 */
+export function ledgerDetailLocation(ledgerId?: number | null) {
+  if (ledgerId == null) return null;
+  return { name: "LedgerDetail", params: { id: String(ledgerId) } };
 }
 
 export function formatFileSize(bytes: number): string {

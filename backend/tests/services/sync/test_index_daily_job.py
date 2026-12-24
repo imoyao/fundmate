@@ -19,6 +19,7 @@ from app.services.sync.jobs.index_daily_job import (
     CSINDEX_INDEX_TARGETS,
     DEFAULT_TARGETS,
     KNOWN_UNLISTED,
+    OVERSEAS_INDEX_TARGETS,
     TENCENT_INDEX_TARGETS,
     WIND_INDEX_TARGETS,
     WIND_MCP_INDEX_CODES,
@@ -150,8 +151,8 @@ class TestIndexDailySyncJob:
     def job(self, db):
         adapter = MagicMock()
         adapter.fetch_index_daily.return_value = {
-            'gu_code': '881001.WI',
-            'gu_name': '万得全A',
+            'gu_code': '888888.WI',
+            'gu_name': '假想万得指数',
             'price_mode': 'anchored',
             'snapshot': {'close': 6457.3},
             'rows': [
@@ -162,13 +163,55 @@ class TestIndexDailySyncJob:
         return IndexDailySyncJob(adapter, db)
 
     def test_upsert_and_no_duplicate(self, job, db):
-        """同 (index_code, trade_date) 重跑应更新而非重复插入。"""
-        assert job.run(full_sync=True, targets=['881001.WI'])['status'] == 'success'
-        assert job.run(full_sync=True, targets=['881001.WI'])['status'] == 'success'
+        """同 (index_code, trade_date) 重跑应更新而非重复插入。
+
+        用 `888888.WI`（不在 `WIND_MCP_INDEX_CODES` 里）走**韭圈儿**路：2026-12-23 换源后
+        全部真实 `.WI` 码都归万得，若仍用 `881001.WI`，这条用例测的其实是万得路——
+        名字还在测 upsert，被测对象却换了，是最容易误导后人的那种「绿着的假覆盖」。
+        """
+        assert job.run(full_sync=True, targets=['888888.WI'])['status'] == 'success'
+        assert job.run(full_sync=True, targets=['888888.WI'])['status'] == 'success'
         assert db.query(IndexDaily).count() == 2
         row = db.query(IndexDaily).filter_by(trade_date=date(2026, 9, 8)).one()
-        assert row.index_code == '881001.WI'
+        assert row.index_code == '888888.WI'
         assert float(row.close) == 6457.3
+
+    def test_overseas_target_uses_eastmoney(self, job, db, monkeypatch):
+        """境外指数（#3851）：按 secid 走东财日线，落 `index_daily` 为 `.HK/.JP/…` 形态。"""
+        import app.services.sync.jobs.index_daily_job as mod
+
+        calls = []
+
+        def fake_series(secid, days=800, **kwargs):
+            calls.append((secid, days))
+            return ['2026-12-17', '2026-12-18'], [22000.5, 22043.6]
+
+        monkeypatch.setattr(mod, 'fetch_series_eastmoney', fake_series)
+
+        result = job.run(full_sync=False, targets=['HSI.HK'])
+
+        assert result['status'] == 'success'
+        assert calls == [('100.HSI', 800)]  # 增量取 800 自然日，按显式 secid 映射
+        rows = db.query(IndexDaily).filter(IndexDaily.index_code == 'HSI.HK').all()
+        assert [(r.trade_date.isoformat(), float(r.close)) for r in rows] == [
+            ('2026-12-17', 22000.5),
+            ('2026-12-18', 22043.6),
+        ]
+        assert rows[0].source == 'eastmoney'
+        assert rows[0].price_mode == 'raw'
+
+    def test_overseas_failure_recorded_not_silent(self, job, db, monkeypatch):
+        """东财失败（限流/断连）要进 errors，而不是悄悄当作「今天没数据」。"""
+        import app.services.sync.jobs.index_daily_job as mod
+
+        def boom(secid, days=800, **kwargs):
+            raise ValueError('东财日线取数失败 100.HSI: ConnectionError')
+
+        monkeypatch.setattr(mod, 'fetch_series_eastmoney', boom)
+        result = job.run(full_sync=False, targets=['HSI.HK'])
+
+        assert result['status'] == 'failed'  # 唯一目标失败 ⇒ 整体 FAILED（不得假绿）
+        assert result['stats']['errors'][0]['gu_code'] == 'HSI.HK'
 
     def test_partial_failure_tolerated(self, job, db):
         """单目标失败不阻断其它目标（best-effort 数据源）。
@@ -178,17 +221,17 @@ class TestIndexDailySyncJob:
         """
 
         def fake_fetch(code, months=12):
-            if code == '881001.WI':
+            if code == '888888.WI':
                 return {
-                    'gu_code': '881001.WI',
-                    'gu_name': '万得全A',
+                    'gu_code': '888888.WI',
+                    'gu_name': '假想万得指数',
                     'price_mode': 'anchored',
                     'rows': [{'trade_date': date(2026, 10, 20), 'close': 6457.3, 'ret_pct': 48.32}],
                 }
             raise RuntimeError('down')
 
         job.adapter.fetch_index_daily.side_effect = fake_fetch
-        result = job.run(full_sync=True, targets=['881001.WI', '889999.WI'])
+        result = job.run(full_sync=True, targets=['888888.WI', '889999.WI'])
         assert result['status'] == 'success', '部分失败不该天天红（红灯常态化的代价是真故障被淹没）'
         assert result['stats']['success'] == 1
         assert result['stats']['failed'] == 1
@@ -200,7 +243,7 @@ class TestIndexDailySyncJob:
     def test_all_targets_failed_marks_job_failed(self, job, db):
         """全部目标失败 ⇒ FAILED：那是数据源整体不可用，不能与「今天没数据」同形（#2475）。"""
         job.adapter.fetch_index_daily.side_effect = RuntimeError('down')
-        result = job.run(full_sync=True, targets=['881001.WI'])
+        result = job.run(full_sync=True, targets=['888888.WI'])
         assert result['status'] == 'failed'
         assert result['stats']['success'] == 0
         assert result['stats']['failed'] == 1
@@ -236,12 +279,17 @@ class TestIndexDailySyncJob:
         """
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
+        # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
+        monkeypatch.setattr(index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0]))
         # 885002.WI 走万得 MCP：不替身的话这里会真的联网（#2476 的修复点）
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
             index_daily_job_module.wind_index,
-            'fetch_index_daily',
-            lambda code, full_sync=False: [{'trade_date': date(2026, 10, 20), 'close': 7206.3199}],
+            'fetch_index_daily_many',
+            lambda codes, full_sync=False: {
+                'rows': {c: [{'trade_date': date(2026, 10, 20), 'close': 7206.3199}] for c in codes},
+                'errors': {},
+            },
         )
 
         def fake_fetch(code, months=12):
@@ -268,15 +316,20 @@ class TestIndexDailySyncJob:
         """编排队列传 ['__full__']：total 必须展开成默认清单，否则记成 total=1/success=24（#2475）。"""
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
+        # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
+        monkeypatch.setattr(index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0]))
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
             index_daily_job_module.wind_index,
-            'fetch_index_daily',
-            lambda code, full_sync=False: [{'trade_date': date(2026, 10, 20), 'close': 7206.3199}],
+            'fetch_index_daily_many',
+            lambda codes, full_sync=False: {
+                'rows': {c: [{'trade_date': date(2026, 10, 20), 'close': 7206.3199}] for c in codes},
+                'errors': {},
+            },
         )
         job.adapter.fetch_index_daily.return_value = {
-            'gu_code': '881001.WI',
-            'gu_name': '万得全A',
+            'gu_code': '888888.WI',
+            'gu_name': '假想万得指数',
             'price_mode': 'anchored',
             'rows': [{'trade_date': date(2026, 10, 20), 'close': 6457.3, 'ret_pct': 48.32}],
         }
@@ -297,15 +350,17 @@ class TestIndexDailySyncJob:
             assert gu in DEFAULT_TARGETS
         # 2026-10-01：默认清单 = 万得系（韭圈儿）+ 交易所指数（腾讯）
         # 2026-10-14（#167 基准补齐）：+ 中证专属码（腾讯源没有中证码，单开第三路）
+        # 2026-12-21（#3851）：+ 境外指数（东财日线，`.HK/.JP/.UK/.DE/.FR/.US`）
         assert DEFAULT_TARGETS == (
             [c for c, _ in WIND_INDEX_TARGETS]
             + [c for c, _ in TENCENT_INDEX_TARGETS]
             + [c for c, _ in CSINDEX_INDEX_TARGETS]
+            + [c for c, _ in OVERSEAS_INDEX_TARGETS]
         )
 
     def test_incremental_uses_12_months(self, job, db):
         """非全量跑 12 月增量；全量跑成立来（'all'）。"""
-        job.run(full_sync=False, targets=['881001.WI'])
+        job.run(full_sync=False, targets=['888888.WI'])
         assert job.adapter.fetch_index_daily.call_args[0][1] == 12
 
 
@@ -325,11 +380,17 @@ class TestWindMcpIndex:
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
             index_daily_job_module.wind_index,
-            'fetch_index_daily',
-            lambda code, full_sync=False: [
-                {'trade_date': date(2026, 10, 21), 'close': 7201.5089},
-                {'trade_date': date(2026, 10, 22), 'close': 7206.3199},
-            ],
+            'fetch_index_daily_many',
+            lambda codes, full_sync=False: {
+                'rows': {
+                    code: [
+                        {'trade_date': date(2026, 10, 21), 'close': 7201.5089},
+                        {'trade_date': date(2026, 10, 22), 'close': 7206.3199},
+                    ]
+                    for code in codes
+                },
+                'errors': {},
+            },
         )
 
         result = job.run(full_sync=True, targets=['885002.WI'])
@@ -362,11 +423,12 @@ class TestWindMcpIndex:
 
     def test_configured_but_failing_records_error(self, job, db, monkeypatch):
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
-
-        def boom(code, full_sync=False):
-            raise RuntimeError('quota exceeded')
-
-        monkeypatch.setattr(index_daily_job_module.wind_index, 'fetch_index_daily', boom)
+        # 批量入口的单只失败以 `errors` 返回（不抛整批），job 再逐条转进 stats
+        monkeypatch.setattr(
+            index_daily_job_module.wind_index,
+            'fetch_index_daily_many',
+            lambda codes, full_sync=False: {'rows': {}, 'errors': {c: 'quota exceeded' for c in codes}},
+        )
 
         result = job.run(full_sync=False, targets=['885002.WI'])
 
@@ -375,6 +437,27 @@ class TestWindMcpIndex:
         assert result['stats'].get('degraded', 0) == 0
         assert result['stats']['errors'][0]['stage'] == 'fetch_daily_wind'
         assert 'quota exceeded' in result['stats']['errors'][0]['error']
+
+    def test_batch_fetches_all_wind_codes_in_one_call(self, job, db, monkeypatch):
+        """11 只万得目标必须**一次批量取**，不是逐只调用。
+
+        逐只调用 = 建 11 次 MCP 会话（`fetch_index_daily` 内部 build_transport），
+        在每日调度里是纯浪费。2026-12-23 换源前只有 1 只目标、这个前提不成立，
+        换源后变成 11 只——本用例钉的就是「批量」这件事本身，防回归到逐只。
+        """
+        seen = []
+
+        def fake_many(codes, full_sync=False):
+            seen.append(sorted(codes))
+            return {'rows': {c: [{'trade_date': date(2026, 10, 20), 'close': 100.0}] for c in codes}, 'errors': {}}
+
+        monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
+        monkeypatch.setattr(index_daily_job_module.wind_index, 'fetch_index_daily_many', fake_many)
+
+        job.run(full_sync=False, targets=None)
+
+        assert len(seen) == 1, f'应只批量调用一次，实际 {len(seen)} 次'
+        assert set(seen[0]) == {c.strip() for c in WIND_MCP_INDEX_CODES}
 
 
 class TestBenchmarkAlignment:
@@ -434,13 +517,24 @@ class TestTencentRouting:
         job.run(full_sync=True, targets=['000300.SH'])
         assert seen['start_date'] is None, '全量应翻到源侧耗尽（start_date=None）'
 
-    def test_wind_code_still_uses_jiucaishuo(self, job, db, monkeypatch):
-        job.adapter.fetch_index_daily.return_value = {
-            'gu_code': '881001.WI',
-            'gu_name': '万得全A',
-            'price_mode': 'anchored',
-            'rows': [{'trade_date': date(2026, 9, 30), 'close': 6457.3, 'ret_pct': 48.32}],
-        }
+    def test_wind_code_no_longer_uses_jiucaishuo(self, job, db, monkeypatch):
+        """万得系**不再**走韭圈儿（2026-12-23 #4000 换源）。
+
+        原用例叫 `test_wind_code_still_uses_jiucaishuo`，断言 `source='jiucaishuo'`
+        且 `price_mode='anchored'`。换源后这两条都反了：韭圈儿给的是 normalized/anchored
+        （非真实点位、且有归一化重置接缝），万得给 `raw`。所以「仍然走韭圈儿」这个契约
+        不是放宽了，而是**被明确废止**——保留这个用例并让它继续绿，等于把已废止的契约
+        留在测试里当下一个坑。
+        """
+        monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
+        monkeypatch.setattr(
+            index_daily_job_module.wind_index,
+            'fetch_index_daily_many',
+            lambda codes, full_sync=False: {
+                'rows': {c: [{'trade_date': date(2026, 9, 30), 'close': 6457.3}] for c in codes},
+                'errors': {},
+            },
+        )
 
         def boom(*args, **kwargs):
             raise AssertionError('万得系不该走腾讯通道')
@@ -448,8 +542,9 @@ class TestTencentRouting:
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', boom)
         job.run(full_sync=False, targets=['881001.WI'])
         row = db.query(IndexDaily).one()
-        assert row.source == 'jiucaishuo'
-        assert row.price_mode == 'anchored'
+        assert row.source == 'wind'
+        assert row.price_mode == 'raw'
+        job.adapter.fetch_index_daily.assert_not_called()
 
     def test_tencent_empty_is_tolerated(self, job, db, monkeypatch):
         """腾讯取空（通道异常 / 非交易日）不得让整个 job 失败。"""

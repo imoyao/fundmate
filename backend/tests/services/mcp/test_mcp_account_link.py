@@ -54,12 +54,20 @@ def test_bind_creates_link_with_default_authority(ledger_id):
 
 def test_authority_defaults_by_group(ledger_id):
     """权威方向按组默认：自动账户 upstream / 手动账户 local（用户拍板口径）。"""
-    assert set(AUTHORITY_BY_GROUP) == {'fund_key', 'rzrq_fund_key', 'cust_id', 'manual_id', 'fund_id'}
+    assert set(AUTHORITY_BY_GROUP) == {
+        'fund_key',
+        'rzrq_fund_key',
+        'cust_id',
+        'manual_id',
+        'fund_id',
+        'connector',
+    }
     assert AUTHORITY_BY_GROUP['fund_key'] == 'upstream'
     assert AUTHORITY_BY_GROUP['rzrq_fund_key'] == 'upstream'
     assert AUTHORITY_BY_GROUP['cust_id'] == 'upstream'
     assert AUTHORITY_BY_GROUP['manual_id'] == 'local'
     assert AUTHORITY_BY_GROUP['fund_id'] == 'local'
+    assert AUTHORITY_BY_GROUP['connector'] == 'upstream'
 
 
 def test_bind_upserts_link(ledger_id, db):

@@ -14,7 +14,7 @@ import pytest
 
 from app.core.exceptions import ErrorCode, SBException
 from app.domains.agent.models import AgentSession
-from app.services.ai_recognizer import agent_loop, guards, session_store
+from app.services.ai_recognizer import agent_loop, guards, safety, session_store
 from app.services.ai_recognizer import llm as llm_mod
 from app.services.ai_recognizer.agent_loop import validate_session_state
 from app.services.ai_recognizer.tools import ToolExecutor
@@ -174,16 +174,57 @@ def test_run_agent_loop_guard_blocks_identical_tool_calls(monkeypatch):
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
     monkeypatch.setattr(agent_loop.ToolExecutor, 'run', staticmethod(lambda *a, **k: {'status': 'success', 'data': {}}))
+    # 同一提问才累计连击（换问法即清零，见 2026-12-20 CNB #1808）；此处把 repeat_tracker
+    # 阈值调高，否则第三问会先被它的「连续同问」标准话术拦掉，测不到 loop_guard。
+    monkeypatch.setattr(safety.repeat_tracker, 'threshold', 99)
     session = AgentSession(session_id='sess_loop', user_id=1)
 
-    assert agent_loop.run_agent('问一次', session)['type'] == 'result'
-    assert agent_loop.run_agent('再问一次', session)['type'] == 'result'
+    assert agent_loop.run_agent('看一下我的收益', session)['type'] == 'result'
+    assert agent_loop.run_agent('看一下我的收益', session)['type'] == 'result'
     assert session.state['loop']['fp_n'] == 2
 
     with pytest.raises(SBException) as exc:
-        agent_loop.run_agent('还问一次', session)
+        agent_loop.run_agent('看一下我的收益', session)
     assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
     assert lg.FP_STREAK_LIMIT == 3  # 拦截阈值语义钉住：第 3 轮才拦，前面两轮放行
+
+
+def test_loop_guard_exception_restores_ghost_turn(monkeypatch):
+    """2026-12-19 空回复根因：护栏在 checkpoint 之后抛，必须写回「该轮从未发生」。"""
+    from app.services.ai_recognizer import loop_guard
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return '{"action":"ask_clarification","missing_params":[]}'
+        return '收到，已更新会话。'
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    traced: list = []
+    monkeypatch.setattr(agent_loop, '_write_trace', lambda *a, **k: traced.append(k))
+    state: dict = {}
+    clarify = {'action': 'ask_clarification', 'missing_params': []}
+    loop_guard.check(state, clarify, question='又问一次')
+    loop_guard.check(state, clarify, question='又问一次')  # 连击 2 → 下一轮（同一提问）触发
+    before = [{'user': '上一问', 'assistant': '上一答'}]
+    session = AgentSession(session_id='sess_ghost', user_id=1, state=state, messages=list(before), turn_count=2)
+    committed: dict = {}
+
+    def checkpoint():
+        committed['messages'] = list(session.messages)
+        committed['turn_count'] = session.turn_count
+
+    with pytest.raises(SBException) as exc:
+        agent_loop.run_agent('又问一次', session, checkpoint=checkpoint)
+
+    assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert committed['turn_count'] == 3, '护栏触发前 checkpoint 确实提交了幽灵轮次'
+    assert committed['messages'][-1]['user'] == '又问一次'
+    assert committed['messages'][-1]['assistant'] == ''
+    assert session.turn_count == 2
+    assert session.messages == before
+    assert session.state['loop']['clar_n'] == 3, '连击计数不能被还原一起冲掉'
+    assert traced and traced[-1]['status'] == 'blocked', '拦截必须留一行 blocked trace'
+    assert traced[-1]['blocked'] is True and traced[-1]['guard_hits'] == ['loop_guard']
 
 
 # ── #1714 协作式取消 ──

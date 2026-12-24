@@ -5,6 +5,7 @@ import { ElMessageBox } from "element-plus";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import ExploreWatchlistSummaryBar from "./ExploreWatchlistSummaryBar.vue";
 import ExploreWatchlistCards from "./ExploreWatchlistCards.vue";
 import ExploreAnalysisDropdown from "./ExploreAnalysisDropdown.vue";
@@ -24,7 +25,7 @@ import { pricePrecision } from "@/utils/pricePrecision";
  *   · 站点清单 → watchlistTools.ts 纯函数
  * 本文件只留桌面表格与断点判定。
  */
-defineProps<{
+const props = defineProps<{
   rows: WatchlistRow[];
   loading: boolean;
   totalCount: number;
@@ -55,11 +56,17 @@ const emit = defineEmits<{
 }>();
 
 function handleRemoveConfirm(id: string) {
-  ElMessageBox.confirm("确定从观察列表中移除该资产吗？", "提示", {
-    confirmButtonText: "确定",
-    cancelButtonText: "取消",
-    type: "warning"
-  })
+  // #3870：确认框写清移除的是哪一个（回显资产名），按钮用「移除」而非泛化「确定」
+  const name = props.rows.find(r => String(r.id) === String(id))?.name;
+  ElMessageBox.confirm(
+    name ? `确定从观察列表移除「${name}」吗？` : "确定从观察列表移除该资产吗？",
+    "移除观察资产",
+    {
+      confirmButtonText: "移除",
+      cancelButtonText: "取消",
+      type: "warning"
+    }
+  )
     .then(() => emit("remove", id))
     .catch(() => {});
 }
@@ -113,10 +120,14 @@ function onMqChange(e: MediaQueryListEvent) {
     >
       <el-table-column label="产品" min-width="240">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮，owner 点名「别忘了探市页面」）：探市观察
+               列表跨市场混排（A 股 / ETF / 场外基金同屏），裸码分不出是股票还是基金
+               ⇒ 判据成立。row 只有 symbol + type，判不出的返空串（不猜） -->
           <ProductDisplay
             :name="row.name"
             :symbol="row.symbol"
             :type-label="getTypeLabel(row.type)"
+            :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
           />
         </template>
       </el-table-column>

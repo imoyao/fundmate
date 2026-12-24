@@ -73,8 +73,13 @@
    row-blocked：待补全 / 错误行 —— 极浅危险底 + 左侧危险色条；
    row-duplicate：重复行 —— 极浅琥珀底。
    cell-blocked / cell-missing：具体缺失单元格的左色条提示。 */
+/* #1736：底色由 danger-20 降到 danger-10。230 行待修正是常态（812 行交割单里，
+   代码未匹配就占 213），20% 红铺满整屏时红不再是「异常」而是背景；
+   降到 10% 后仍能看出「哪些行要动」，但要处理的那一行由左侧 3px 危险色条、
+   状态列「代码未匹配 / 待补全」文字 chip 与修正面板共同指出——
+   颜色只标异常，不承担唯一表意。 */
 .el-table .el-table__row.row-blocked {
-  background-color: var(--color-danger-20);
+  background-color: var(--color-danger-10);
 }
 
 .el-table .el-table__row.row-blocked td:first-child {

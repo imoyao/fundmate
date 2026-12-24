@@ -38,12 +38,15 @@ def _txn(
     trade_date=None,
     asset_type='stock',
     ledger_id=None,
+    fee=0,
 ):
     """合成一条流水（字段形态对齐 Transaction；金额已是分）。
 
     `asset_type` 默认 'stock'：分组键走 `symbol_identity(symbol, asset_type)`
     （#1662），与真实写入一致（流水快照带 asset_type）。
     `ledger_id` 默认 None：存量迁移 / 未归档持仓的流水确实没有账户归属。
+    `fee` 默认 0：2026-12-22 起盈亏扣双边手续费（D191），默认 0 让既有用例的
+    数值口径保持原样——**手续费口径的用例必须显式传 fee**，否则等于没测。
     """
     return SimpleNamespace(
         txn_type=txn_type,
@@ -56,6 +59,7 @@ def _txn(
         position_name=position_name,
         asset_type=asset_type,
         ledger_id=ledger_id,
+        fee=fee,
     )
 
 
@@ -831,3 +835,135 @@ class TestOpenCycles:
         )
         data = build_cleared_cycles(db, family_id=1)
         assert data['open_cycles'] == []
+
+
+def _159316_txns():
+    """159316（创新药 ETF）的真实 22 笔流水快照——三轮已清仓 + 一轮进行中。
+
+    来源：2026-12-22 用户本地库（账户 12 · 同花顺银河）实测导出，量与额都按库里
+    的整数形态写（份额 0.0001 份、金额与费用为分），**不要手改成"顺眼"的数字**：
+    这三轮的期望值就是用户拿券商软件逐分核对过的（见 D191）。
+    """
+    rows = [
+        ('buy', '2026-04-28', 20000000, 12700, 254000, 30),
+        ('buy', '2026-05-18', 10000000, 11300, 113000, 14),
+        ('buy', '2026-05-18', 50000000, 11350, 567500, 68),
+        ('buy', '2026-06-03', 20000000, 10300, 206000, 25),
+        ('buy', '2026-06-09', 50000000, 9650, 482500, 58),
+        ('buy', '2026-06-22', 30000000, 9500, 285000, 34),
+        ('sell', '2026-07-01', 80000000, 10000, 800000, 96),
+        ('sell', '2026-07-15', 50000000, 11970, 598500, 72),
+        ('buy', '2026-07-27', 50000000, 11300, 565000, 68),
+        ('sell', '2026-08-07', 50000000, 11510, 575500, 69),
+        ('buy', '2026-08-10', 10000000, 11780, 117800, 14),
+        ('sell', '2026-08-11', 60000000, 12000, 720000, 86),
+        ('buy', '2026-08-12', 20000000, 11600, 232000, 28),
+        ('sell', '2026-08-20', 20000000, 11980, 239600, 29),
+        ('buy', '2026-09-01', 30000000, 11470, 344100, 41),
+        ('buy', '2026-09-10', 40000000, 11160, 446400, 54),
+        ('sell', '2026-09-21', 20000000, 11880, 237600, 29),
+        ('sell', '2026-09-21', 50000000, 11850, 592500, 71),
+        ('buy', '2026-10-14', 50000000, 10550, 527500, 63),
+        ('buy', '2026-10-27', 50000000, 10000, 500000, 60),
+        ('buy', '2026-11-20', 35000000, 9600, 336000, 40),
+        ('sell', '2026-12-10', 70000000, 11000, 770000, 92),
+    ]
+    out = []
+    for txn_type, day, qty, price, amount, fee in rows:
+        txn = _txn(
+            txn_type,
+            quantity=qty,
+            amount=amount,
+            confirm_date=date.fromisoformat(day),
+            symbol='SZ159316',
+            asset_type='etf',
+            fee=fee,
+        )
+        txn.price = price
+        out.append(txn)
+    return out
+
+
+class TestFeeAndPnlBase:
+    """手续费与收益率分母（D191，源 2026-12-22 用户「清仓轮次默认不考虑手续费吗」）。
+
+    两条口径各有独立判据，**不要合成一条**：
+
+    - 盈亏：扣卖出费 + 按份额摊入的买入费（漏任一侧就会在 `test_159316_rounds...`
+      里差出几十元）；
+    - 收益率分母：峰值净投入本金，不是「本轮全部买入额」（第一轮 19082.29 vs
+      25908，差 35%，表现为 5.37% vs 3.98%）。
+    """
+
+    def test_both_side_fees_deducted(self):
+        """买 1000 元费 5、卖 1100 元费 6 → 盈亏 89 元（=1100−6−1000−5），不是 100。"""
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), fee=500),
+            _txn('sell', quantity=10_000_000, amount=110_000, confirm_date=date(2026, 2, 1), fee=600),
+        ]
+        c = compute_cleared_cycles(txns)[0]
+        assert c['realized_pnl'] == 89.0
+        # 分母含买入费：8900 / 100500 = 8.86%
+        assert c['pnl_pct'] == 8.86
+
+    def test_159316_rounds_match_broker_software(self):
+        """真实三轮：与券商软件逐分对齐（1025.66 / 75.43 / 394.05）。
+
+        这三个数不是我们算出来的，是用户拿对账单核过的期望值——改公式前先想清楚
+        为什么会让它们变。
+        """
+        cycles = compute_cleared_cycles(_159316_txns())
+        assert [c['last_sell_date'] for c in cycles] == ['2026-09-21', '2026-08-20', '2026-08-11']
+        got = [(c['realized_pnl'], c['pnl_pct']) for c in cycles]
+        assert got == [(394.05, 4.98), (75.43, 3.25), (1025.66, 5.37)]
+
+    def test_pnl_base_is_peak_net_not_total_buy(self):
+        """收益率分母 = 峰值净投入本金；用「本轮全部买入额」会把收益率压低 1.4pp。
+
+        第一轮买入额 25908 元（7/27、8/10 两笔是拿卖出回款买的，本金被重复计入），
+        真实占用峰值 19082.29 元。两条数字都要断言：前者证明展示口径未变，
+        后者证明分母没退回旧口径。
+        """
+        first = compute_cleared_cycles(_159316_txns())[-1]
+        assert first['total_buy_amount'] == 25908.0
+        assert first['total_sell_amount'] == 26940.0
+        assert first['realized_pnl'] == 1025.66
+        assert first['pnl_pct'] == 5.37
+        # 旧口径（盈亏 / 全部买入额）会得到 3.96~3.98，够不上券商的 5.37
+        assert round(first['realized_pnl'] / first['total_buy_amount'] * 100, 2) == 3.96
+
+    def test_legs_sum_equals_cycle_pnl_with_fees(self):
+        """恒等式在带费用时仍成立：逐笔各自扣了自己的卖出费与摊入的买入费。
+
+        用户点开某一轮按逐笔对账时，差一分钱都会被当成 bug——这条不成立就说明
+        周期级与 leg 级各算了一套。
+        """
+        closed, _ = _aggregate(_159316_txns(), include_legs=True)
+        first = closed[-1]
+        legs_pnl = [leg['realized_pnl'] for leg in first['legs'] if leg['realized_pnl'] is not None]
+        assert len(legs_pnl) == 4
+        assert round(sum(legs_pnl), 2) == first['realized_pnl'] == 1025.66
+        # leg 展示的「配对成本」含买入费摊销，故与 amount−fee−pnl 对得上
+        final_leg = first['legs'][-1]
+        assert final_leg['op'] == '清仓'
+        assert final_leg['fee'] == 0.86
+        assert round(final_leg['amount'] - final_leg['fee'] - final_leg['matched_cost'], 2) == final_leg['realized_pnl']
+
+    def test_open_cycle_pnl_deducts_fees(self):
+        """进行中轮次同一条公式：已落袋部分是「净额」，不是毛利。"""
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), symbol='D', fee=500),
+            _txn('sell', quantity=4_000_000, amount=48_000, confirm_date=date(2026, 2, 1), symbol='D', fee=600),
+        ]
+        _, opened = _aggregate(txns)
+        # 卖出 480 元 − 费 6 元 − (配对成本 400 元 + 摊入买入费 2 元) = 72 元
+        assert opened[0]['realized_pnl'] == 72.0
+
+    def test_pnl_pct_falls_back_and_never_divides_by_zero(self):
+        """分母退化：峰值非正回落配对成本；都非正 → None（不产出 Infinity）。"""
+        from app.services.analytics.cleared_cycle_pnl import pnl_pct
+
+        assert pnl_pct(None, {'peak_net_cents': 0}) is None
+        assert pnl_pct(100, {'peak_net_cents': 0, 'matched_cost_cents': 0, 'matched_buy_fee_cents': 0}) is None
+        assert pnl_pct(100, {'peak_net_cents': -5, 'matched_cost_cents': 1000, 'matched_buy_fee_cents': 0}) == 10.0
+        assert pnl_pct(100, {'peak_net_cents': 2000, 'matched_cost_cents': 1000, 'matched_buy_fee_cents': 0}) == 5.0

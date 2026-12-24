@@ -4,12 +4,12 @@ import { ArrowDown, ArrowUp, Close, Rank } from "@element-plus/icons-vue";
 import { useIndexBarSelection } from "@/views/asset/watchlist/composables/useIndexBarSelection";
 import { MAX_INDEX_COUNT } from "@/views/asset/watchlist/composables/indexBarModel";
 import IndexBarMotionToggle from "@/views/asset/watchlist/components/IndexBarMotionToggle.vue";
+import IndexCatalogPicker from "@/views/asset/watchlist/components/IndexCatalogPicker.vue";
 import {
   DEFAULT_INDEX_KEYS,
-  INDEX_CATALOG,
-  type IndexCatalogEntry,
-  type IndexMarketGroup
+  indexGroupLabel
 } from "@/views/asset/watchlist/composables/indexCatalog";
+import { indexCatalogByKey } from "@/views/asset/watchlist/composables/indexCatalogRemote";
 
 defineOptions({ name: "IndexPersonalizationDialog" });
 
@@ -33,23 +33,8 @@ watch(
   }
 );
 
-function entryOf(key: string): IndexCatalogEntry | undefined {
-  return INDEX_CATALOG.find(e => e.key === key);
-}
-
-const GROUP_ORDER: IndexMarketGroup[] = ["CN", "HK", "US"];
-function groupLabel(g?: IndexMarketGroup): string {
-  if (g === "CN") return "A股";
-  if (g === "HK") return "港股";
-  if (g === "US") return "美股";
-  return "";
-}
-
-const available = computed(() =>
-  INDEX_CATALOG.filter(e => !draft.value.includes(e.key))
-);
-function availableByGroup(g: IndexMarketGroup): IndexCatalogEntry[] {
-  return available.value.filter(e => e.group === g);
+function entryOf(key: string) {
+  return indexCatalogByKey.value[key];
 }
 
 /** 至少保留 1 个：最后一个不可删（避免顶栏变空） */
@@ -143,7 +128,7 @@ function save(): void {
           </span>
           <span class="picked-item__name">{{ entryOf(key)?.name }}</span>
           <span class="picked-item__group">{{
-            groupLabel(entryOf(key)?.group)
+            indexGroupLabel(entryOf(key)?.group)
           }}</span>
           <span class="picked-item__actions">
             <button
@@ -183,24 +168,7 @@ function save(): void {
       <div class="section__head">
         <span class="section__title">可选指数</span>
       </div>
-      <div v-for="g in GROUP_ORDER" :key="g" class="opt-group">
-        <div class="opt-group__label">{{ groupLabel(g) }}</div>
-        <div class="opt-chips">
-          <button
-            v-for="e in availableByGroup(g)"
-            :key="e.key"
-            type="button"
-            class="opt-chip"
-            :disabled="draftFull"
-            :title="
-              draftFull ? `已达上限 ${MAX_INDEX_COUNT} 个，请先删除一个` : ''
-            "
-            @click="addDraft(e.key)"
-          >
-            + {{ e.name }}
-          </button>
-        </div>
-      </div>
+      <IndexCatalogPicker :draft="draft" :full="draftFull" @add="addDraft" />
     </div>
 
     <!-- 显示偏好（即时生效，不参与「保存」） -->
@@ -327,53 +295,6 @@ function save(): void {
   &:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
-  }
-}
-
-.opt-group {
-  margin-bottom: 10px;
-
-  &__label {
-    margin-bottom: 6px;
-    font-size: var(--text-label);
-    color: var(--text-secondary);
-  }
-}
-
-.opt-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.opt-chip {
-  padding: 4px 12px;
-  font: inherit;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  cursor: pointer;
-  background: var(--bg-card, #fff);
-  border: 1px solid var(--border-light, #f0ebe4);
-  border-radius: var(--radius-pill, 9999px);
-  transition:
-    background-color 150ms ease,
-    color 150ms ease;
-
-  &:hover:not(:disabled) {
-    color: var(--text-primary);
-    background: var(--bg-hover, #f2ede8);
-  }
-
-  &:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring);
-  }
-
-  // 已达上限：星标头提示 + 这里直接禁用，不做 toast 打断
-  &:disabled {
-    color: var(--text-disabled, #bbb);
-    cursor: not-allowed;
-    background: var(--bg-page, #fafafa);
   }
 }
 </style>

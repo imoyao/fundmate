@@ -1,20 +1,29 @@
 <template>
   <div class="recon-stage">
-    <!-- 单组执行区（漏斗 §3.4）：返回路径 + 动作。动作唯一入口在执行区，
-         面板自身不做任何写操作；弹窗由 ReconItemAction 自包含。 -->
+    <!-- 单组执行区（漏斗 §3.4）：区块标题 + 返回路径 + 动作。动作唯一入口在执行区，
+         面板自身不做任何写操作；差异 / 重建 / 改挂的弹窗由 ReconItemAction 自包含，
+         无归属组的「核对并挂回」由本面板持有（`@reattach` 递组进来）。
+         返回控件进 `SectionHeader` 的操作槽（与「投资轨迹」的「刷新流水」同一位置）：
+         旧写法是标题下方一枚裸文字按钮，读起来像正文断了一行。 -->
     <template v-if="focusedItem">
-      <el-button
-        class="recon-stage__back"
-        size="small"
-        text
-        @click="clearFocus"
-      >
-        返回阶段列表
-      </el-button>
+      <SectionHeader title="处理动作">
+        <template #action>
+          <el-button size="small" type="primary" link @click="clearFocus">
+            <IconifyIconOffline icon="ep:arrow-left" class="mr-1" />
+            返回阶段列表
+          </el-button>
+        </template>
+      </SectionHeader>
       <ReconItemAction
         :item="focusedItem"
         @fix-dangling="emit('fixDangling', $event)"
+        @reattach="openReattach"
         @refresh="emit('refresh', $event)"
+      />
+      <UnownedReattachDialog
+        v-model="reattachVisible"
+        :group="reattachGroup"
+        @done="emit('refresh', 'dangling')"
       />
     </template>
 
@@ -27,16 +36,27 @@
         class="recon-stage__seg"
       >
         <SectionHeader :title="danglingStageHeading(seg.stage, seg.groups)">
-          <!-- 批量只出现在「重建」段且 ≥2 组：1 组走单组弹窗，不给同一数据两套入口。
-               按钮不带组数——准确的可重建组数只有预览接口知道（组内可能仍有不可重建的），
-               写一个对不上的数字比不写更糟。 -->
-          <template
-            v-if="seg.stage === 'rebuild' && seg.groups.length >= 2"
-            #action
-          >
-            <el-button size="small" @click="batchVisible = true">
+          <!-- 批量只在「重建」段 ≥2 组、或「无归属」段 ≥2 组可补建已清仓持仓时出现：
+               1 组走单组弹窗，不给同一数据两套入口。按钮不带组数——准确的组数只有
+               预览接口知道（组内可能仍有不可处理的），写一个对不上的数字比不写更糟。
+               无归属段默认仍可逐组点开抽屉处理，这里只是给多组加一键入口。 -->
+          <template v-if="hasBatchAction(seg)" #action>
+            <el-button
+              v-if="seg.stage === 'rebuild'"
+              size="small"
+              @click="batchVisible = true"
+            >
               批量重建持仓
             </el-button>
+            <el-tooltip
+              v-else
+              content="把这一阶段里可以补建已清仓持仓的组一次处理完；暂不符合条件的组会跳过并说明原因。也可以继续逐组点开处理。"
+              placement="top"
+            >
+              <el-button size="small" @click="settleBatchVisible = true">
+                批量补建已清仓持仓
+              </el-button>
+            </el-tooltip>
           </template>
         </SectionHeader>
         <p v-if="seg.stage === 'rebuild'" class="recon-stage__scene">
@@ -56,24 +76,33 @@
       v-model="batchVisible"
       @rebuilt="emit('refresh', 'rebuilt')"
     />
+    <DanglingRefSettleClearedBatchDialog
+      v-model="settleBatchVisible"
+      @settled="emit('refresh', 'dangling')"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { DanglingRefGroup } from "@/api/reconciliation";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import {
   DANGLING_STAGES,
-  groupUniqueKey
+  groupUniqueKey,
+  inspectGroupNeeds,
+  unownedOutcome
 } from "../utils/danglingRefEnrichScope";
 import { danglingStageHeading, danglingStageItem } from "../utils/reconQueue";
 import { discrepancySceneSentence } from "../utils/reconDisplay";
 import type { ReconQueueItem } from "../utils/reconQueue";
 import DomainFDanglingRefs from "./DomainFDanglingRefs.vue";
 import ReconItemAction from "./ReconItemAction.vue";
+import DanglingRefSettleClearedBatchDialog from "./DanglingRefSettleClearedBatchDialog.vue";
 import ReconRebuildBatchDialog from "./ReconRebuildBatchDialog.vue";
+import UnownedReattachDialog from "./UnownedReattachDialog.vue";
 
 defineOptions({ name: "ReconStagePanel" });
 
@@ -115,6 +144,26 @@ const focusKey = ref<string | null>(null);
 
 /** 批量重建弹窗（只有「重建」段 ≥2 组时才开得了） */
 const batchVisible = ref(false);
+/** 批量补建已清仓持仓弹窗（无归属段有 ≥2 组可补建已清仓持仓时才开得了） */
+const settleBatchVisible = ref(false);
+
+/** 无归属组里前端判为「可补建已清仓持仓」的组数（仅决定是否露批量入口，最终以后端为准） */
+function settleCandidateCount(groups: DanglingRefGroup[]): number {
+  return groups.filter(
+    g =>
+      unownedOutcome({
+        needs: inspectGroupNeeds(g.transactions),
+        netUnits: g.net_units,
+        flags: g.flags
+      }).outcome === "settle"
+  ).length;
+}
+
+function hasBatchAction(seg: StageSegment): boolean {
+  if (seg.stage === "rebuild") return seg.groups.length >= 2;
+  if (seg.stage === "unowned") return settleCandidateCount(seg.groups) >= 2;
+  return false;
+}
 const focusedItem = computed<ReconQueueItem | null>(() => {
   if (focusKey.value === null) return null;
   for (const seg of segments.value) {
@@ -134,6 +183,15 @@ function clearFocus(): void {
   if (focusKey.value === null) return;
   focusKey.value = null;
   emit("update:focusItem", null);
+}
+
+/** 核对挂回弹窗：目标持仓与份额预览都在弹窗里现算，这里只持有「给哪一组开」 */
+const reattachVisible = ref(false);
+const reattachGroup = ref<DanglingRefGroup | null>(null);
+
+function openReattach(group: DanglingRefGroup): void {
+  reattachGroup.value = group;
+  reattachVisible.value = true;
 }
 
 /** rebuild 段顶部只露一次场景句：这批流水缺的是持仓行，账本现记为 0 */
@@ -158,10 +216,6 @@ watch(segments, segs => {
 <style scoped>
 .recon-stage__seg + .recon-stage__seg {
   margin-top: var(--space-standard);
-}
-
-.recon-stage__back {
-  margin-bottom: var(--space-compact);
 }
 
 .recon-stage__scene {

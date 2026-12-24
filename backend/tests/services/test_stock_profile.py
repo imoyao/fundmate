@@ -331,6 +331,48 @@ def test_market_filter_excludes_other_market():
         assert build_stock_profile(db, '00700.HK', market='CN_HK') is not None
 
 
+def test_hk_exchange_form_resolves_contract_security_and_quotes():
+    """HK00700（watchlist/price_history 形态）要能查到 00700.HK 证券与 HK00700 行情。"""
+    _seed_security(symbol='00700.HK', name='腾讯控股', market='CN_HK')
+    # price_history 目标池存 HK00700；其 security_id 需指向一条同形态记录（外键）
+    _seed_security(symbol='HK00700', name='腾讯控股', market='CN_HK')
+    _seed_prices(symbol='HK00700', points=3, base_price=300.0)
+
+    with closing(_market_db()) as db:
+        profile = build_stock_profile(db, 'HK00700')
+
+    assert profile is not None
+    assert profile['symbol'] == '00700.HK'  # 出场沿用 securities 契约
+    assert profile['name'] == '腾讯控股'
+    assert profile['close'] == 302.0  # 行情仍按 HK00700 取到
+
+    with closing(_market_db()) as db:
+        contract_profile = build_stock_profile(db, '00700.HK')
+    assert contract_profile is not None
+    assert contract_profile['close'] == 302.0  # 契约形态入参也能取到行情
+
+
+def test_market_filter_contract_value_matches_exchange_form_stock():
+    """契约市场值要能命中存量里的交易所形态（SH/SZ/HK）——详情页南方航空实测回归。
+
+    详情页 resolve 回传的 `market` 是契约值 `CN_A`，但 `securities.market` 存量混着
+    `SH` / `SZ` 形态。此前用精确等值过滤，`SH600029`（market=SH）被判不存在 → 404 →
+    股票行情卡空态。读侧需走 `market_aliases`，与 product_identity / watchlist 同口径。
+    """
+    _seed_security(symbol='SH600029', name='南方航空', market='SH')
+
+    with closing(_market_db()) as db:
+        # resolve 传契约值 CN_A → 应命中 market=SH 的存量行
+        profile = build_stock_profile(db, 'SH600029', market='CN_A')
+        assert profile is not None
+        assert profile['name'] == '南方航空'
+        assert profile['market'] == 'SH'
+        # 交易所原形态也不回归
+        assert build_stock_profile(db, 'SH600029', market='SH') is not None
+        # 跨市场仍排除（契约值 CN_HK 不应命中 SH 行）
+        assert build_stock_profile(db, 'SH600029', market='CN_HK') is None
+
+
 def test_missing_sector_degrades_to_none():
     """行业字段缺失 → None（前端显示「—」），不为凑版面编造值。"""
     _seed_security(symbol='SZ000004', sector=None)

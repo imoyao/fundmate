@@ -135,6 +135,11 @@ def enrich_item(
     if not defer_display:
         apply_deferred_display_fields(out, item.symbol, item.asset_type, db, ctx)
     _apply_quote_and_position(out, item, db, family_id, ctx)
+    # 持仓状态**读时派生**（#3855）：写路径不再维护 `watchlist.status`（停用「持仓即自选」后
+    # 那个列只会变陈旧），故以「当前有无活跃持仓」为准：有 ⇒ HOLDING，无 ⇒ WATCHING。
+    # 与列表 `status=HOLDING` 分支（`list_holding_items` 直接读 positions）同口径。
+    stats = ctx.get_position_stats(item.symbol) if ctx else _compute_holding_stats(item.symbol, db, family_id)
+    out['status'] = 'HOLDING' if stats else 'WATCHING'
     return out
 
 
@@ -266,6 +271,7 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
             venue=params['venue'],
             search=params['search'],
             asset_types=params['asset_types'],
+            tag_ids_str=params['tag_ids_str'],
             defer_display=True,
             lite=lite,
             ctx=ctx,
@@ -323,7 +329,14 @@ def export_items_rows(db, family_id: int, params: dict) -> list:
     ``get_filtered_items_query``（与下沉前 ``**params`` 一致）。``ValueError`` 透传由视图转 400。
     """
     if params['status'] == 'HOLDING':
-        return list_holding_items(db, family_id, venue=params['venue'], search=params['search'])
+        return list_holding_items(
+            db,
+            family_id,
+            venue=params['venue'],
+            search=params['search'],
+            asset_types=params['asset_types'],
+            tag_ids_str=params['tag_ids_str'],
+        )
     if not params['status'] and not (params['symbol'] or params['market'] or params['tag_id'] or params['asset_types']):
         return build_all_items(
             db,

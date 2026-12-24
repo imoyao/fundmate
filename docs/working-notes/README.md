@@ -1,6 +1,6 @@
 # 工作备忘索引（working-notes）
 
-> 共 **156 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
+> 共 **157 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
 > 归位与归档的判断依据见 [docs-audit-2026-10-19.md](./docs-audit-2026-10-19.md)。
 > 「摘要」列是卡片开头若干字符的**机械截取**，不是结论——结论以卡片本体为准。
 
@@ -100,10 +100,11 @@
 | [concept-explainer-five-buckets-and-goals-2026-08-13](./concept-explainer-five-buckets-and-goals-2026-08-13.md) | 64 | · | 你打开多多贝，会看到两个主页面：投资概览 和 资产总览。它们说的不是同一件事，用一个比喻就通了： |
 | [ledger-detail-info-redesign-plan-2026-08-27](./ledger-detail-info-redesign-plan-2026-08-27.md) | 41 | · | 用户在使用账户详情页时发现三处体验问题，经讨论确定方向： |
 
-## 自选与探市（14 张）
+## 自选与探市（15 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
+| [alert-intraday-scan-eval-2026-12-22](./alert-intraday-scan-eval-2026-12-22.md) | 118 | — | 盘中提醒扫描评估：现状读收盘价、日跑 22:20、去重锚在行情日期；瓶颈是逐家庭 fan-out 与行情源，不是 APScheduler。结论先不做，队列条件见卡内 §4 |
 | [data-refresh-scheduling-plan-2026-09-13](./data-refresh-scheduling-plan-2026-09-13.md) | 345 | ✅ 📌 | 状态：待拍板（v2）。v1 只列现状与待决项；v2 按评审意见补了四块——① 事实核证（能查的全查了，会上只确认不争 |
 | [explore-watchlist-enhancement-2026-08-12](./explore-watchlist-enhancement-2026-08-12.md) | 211 | ✅ 📌 | - 不是必须：OCR 是便利性功能，解决「从券商/天天基金 App 截屏 → 导入自选」的录入痛点；不引入则用户手动 |
 | [explore-watchlist-replan-2026-08-08](./explore-watchlist-replan-2026-08-08.md) | 293 | ◐ 📌 | 架构要点（CLAUDE.md 确认）：localStorage（storageStore）是主数据库，Supabas |
@@ -126,12 +127,13 @@
 | [product-detail-page-design-2026-10-08](./product-detail-page-design-2026-10-08.md) | 434 | ✅ 📌 | 一套详情页体系：按品类分 URL、两个入口、Epic 汇总卡带分项子卡。 |
 | [advisor-detail-page-design-2026-10-29](./advisor-detail-page-design-2026-10-29.md) | 437 | ◐ 📌 | 投顾组合仍留在产品详情页内做区块，不新开独立页；把「持仓明细」从快照升级为「持仓 + 业绩 + 调仓」三件套，数据缺口集中在净值序列与档案字段填充率，靠「Port 加可选方法 + 新表 + 走势卡零改动点亮」的最小路径补齐 |
 
-## 前端与设计（21 张）
+## 前端与设计（22 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
 | [recon-funnel-2026-11-13](./recon-funnel-2026-11-13.md) | 109 | — | 对账中心域 F 阶段漏斗的结构 spec：同一组 `DanglingRefGroup` 原本在队列与域面板各出现一次、动作集不同（删除只有一条路能到）；改为 `danglingNextStep` 当阶段键（fill / reattach / rebuild）、队列每阶段一条聚合项、分诊卡 3→4、面板只导航、执行区唯一动作面。 |
 | [recon-funnel-visual-2026-11-13](./recon-funnel-visual-2026-11-13.md) | 173 | — | 对账中心阶段漏斗的视觉与文案实现口径：分诊卡 3→4（第 4 张「待重建持仓」的 tone/栅格/删脚注拆分）、队列标题删旁白、抽屉阶段面板只导航、组卡删四按钮只留「处理」、执行区唯一动作面与删除的语义色口径； |
+| [reconcile-workbench-audit-2026-12-22](./reconcile-workbench-audit-2026-12-22.md) | 113 | — | 对账中心不是「只有几个 bug」，而是长期叠补丁后的多域拼接体：既有真实 bug，也有一个持续制造 bug 的结构性原因——七个后端域各自扫描，前端用纯函数把原始快照硬拼成一条队列；任务契约、字段口径、可执行动作分散在各处，每加一个域就要在队列构建、抽屉、动作、文案、测试多处补分支。 |
 | [unified-import-entry-evaluation-2026-08-16](./unified-import-entry-evaluation-2026-08-16.md) | 119 | ✅ 📌 | 数据导入功能目前确实散落在四个入口，且都未进入侧边栏（showLink:false），托盘入口又默认隐藏，可发现性存 |
 | [frontend-api-reorg-2026-08-09](./frontend-api-reorg-2026-08-09.md) | 110 | ✅ | - AssetPanorama 瀑布图：initWaterfallChart（L691-780）硬编码（上期末 28 |
 | [ghost-duplicate-domain-d-frontend-2026-10-16](./ghost-duplicate-domain-d-frontend-2026-10-16.md) | 64 | ✅ | 关联：CNB duoduobei/fundmate#477 / GitHub https://github.com/ |
@@ -166,10 +168,12 @@
 | [erniao-fetcher-redesign-2026-08-01](./erniao-fetcher-redesign-2026-08-01.md) | 319 | 📌 | 日期: 2026-08-01 |
 | [mock-service-data-isolation-2026-08-30](./mock-service-data-isolation-2026-08-30.md) | 102 | · | 可以为 fundmate 引入 mock 服务来实现你的两个目标，而且绝大多数核心方案都是免费的。你的诉求其实分两层 |
 
-## AI 与Agent（10 张）
+## AI 与Agent（11 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
+| [agent-skill-integration-and-framework-evaluation-2026-12-17](./agent-skill-integration-and-framework-evaluation-2026-12-17.md) | 700 | — | 结论速览：天天基金不是本地目录按需加载，而是服务端 ttskill 网关（43 个业务包 / Agent 只见 6 个只读工具）；含 fund-guy 数据可行性、Skill 层实现规格、框架评审核实与交付形态评估 |
+| [agent-framework-migration-evaluation-2026-12-18](./agent-framework-migration-evaluation-2026-12-18.md) | 190 | — | 第二次评估：T1~T5 / S1~S4 九条触发条件逐条实测未命中，维持自写主循环；FastAPI 迁移独立评估（异步理由不成立）；三份框架中立契约落 `framework_contract.py`（消息信封 / 工具三键+三锚点 / 状态中断） |
 | [agent-guardrail-layer-design-2026-08-17](./agent-guardrail-layer-design-2026-08-17.md) | 148 | ✅ 📌 | 账本精灵（对话 Agent）要对用户账本做「查询 / 表现分析 / 行为解读 / 快速记账」。其最大风险不是技术，而 |
 | [agent-issues-2026-08-17](./agent-issues-2026-08-17.md) | 182 | ✅ 📌 | 标题：feat(guard): ai_recognizer/safety 包骨架 + L3 输出词法过滤 |
 | [win-local-pytest-env-prereqs-2026-09-27](./win-local-pytest-env-prereqs-2026-09-27.md) | 73 | ✅ | 1. .env 不入库（gitignored），CI 上没有 TURSO_DATABASE_URL → for_ap |

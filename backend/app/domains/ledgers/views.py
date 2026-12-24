@@ -42,6 +42,7 @@ from app.services.position_aggregation import (  # noqa: E402
 )
 from app.services.position_edit_service import apply_position_edit
 from app.services.transaction_service import transaction_edit_payload
+from app.services.transfer_group_service import delete_position_transactions
 
 ledgers_bp = APIBlueprint('ledgers', __name__, url_prefix='/api/ledgers')
 
@@ -207,7 +208,7 @@ def list_ledgers():
         # 归属成员称谓映射（#1173）：一次查全量贴名字，避免逐账户 join
         member_names = member_name_map(db, get_family_id())
         # 摘要统计与账户级「累计盈亏」整体下沉到 ledger_summary_payload（视图只做 HTTP 编排）
-        result = build_ledger_list_items(db, get_family_id(), ledgers, last_used_map, member_names)
+        result = build_ledger_list_items(db, get_family_id(), ledgers, last_used_map, member_names, current_user_id())
         return jsonify({'data': result, 'message': 'ok'})
 
 
@@ -554,10 +555,7 @@ def delete_ledger_position(ledger_id: int, position_id: int):
             abort(404, '持仓不存在或不属于该账户')
 
         if delete_txns:
-            db.query(Transaction).filter(
-                Transaction.position_id == position_id,
-                Transaction.ledger_id == ledger.id,
-            ).delete()
+            delete_position_transactions(db, pos, ledger_id=ledger.id, fallback_identity=False)
         db.delete(pos)
         db.flush()
         return jsonify({'message': 'ok', 'data': None})

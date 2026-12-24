@@ -40,6 +40,10 @@ title: 设计哲学与决策记录 (ADR)
 | `trade-rules.md` | 交易规则引擎决策 v1.0：买入合并校验、北交所 / 可转债规则、一手规则（100 份 vs 10 张）的判定链 | 决策基线（2026-06-13） |
 | `si-bi-qian.md` | 「四笔钱」为何要扩成「五笔钱」：期权 / 虚拟币等高波动博弈类资产的风险来源与资金管理属性不同，不能并入「长期投资」 | 结论已采纳 |
 | `account-dialog-form.md` | 账户类表单弹窗**宽度档位与滚动契约**：四个宿主（创建 / 编辑 / 导入向导建账户 / 资产录入建账户）共用 `--dialog-width-form` / `--dialog-width-compact` / `.form-dialog`；含改前量测基线与档位判定 | 已实施（2026-11-08） |
+| `import-ui-unification.md` | 导入页 UI 统一（文件导入 × 连接器流水导入）：按钮两档判定（40/32px）、状态标签共享组件、错误行补录出口、`guard_import_ui` 基线守卫 | 已实施（2026-12-16，PR #3677/3678/3679） |
+| `ocr-import-redesign-spec.md` | AI 批量导入弹窗重构规格：按 design.md v2.3.4 统一分段软按钮选中态、token 对照、单环焦点、40px 按钮与窄屏响应式；配套高保真预览 `ocr-import-redesign-preview.html` | 已实施（PR #3790/#3791） |
+| `error-row-prefill.md` | 错误行补录预填：源头是 `raw` 而非结构化字段（错误行数量为 0）、不替用户猜操作类型（避免第二套映射口径）、一次性 sessionStorage 快照（#2305 先例）、数值严格解析（0/负/非数字不带） | 设计定稿（2026-12-16，独立卡） |
+| `mcp-reconcile-ux.md` | 外部账户对账页 UX 重做：从「数据瀑布」到「行动清单」——行动序分组/一致项摘要化/行三列对齐，二次打磨删 `@` 简写、指标卡片墙收成一行、去冗余色条；附「不与 E 账户对账中心合并」的循证结论 | 已实施（2026-12-16） |
 | `reconcile-workbench-redesign.md` | 对账中心重构（第一版）：根因是信息架构按后端域编号组织 + 数据库字段直渲；按财务动作重排、P0+P1+P2 一轮做完 | 已实施（2026-11-07，PR #2974） |
 | `reconcile-workbench-redesign-v2.md` | 对账中心第二轮（用户视角）：单条待办内的上下文 / 术语 / 口径与长列表交互；右侧抽屉 + 队列分页已拍板，落地结果以 §11 为准 | 已实施（2026-11-07） |
 | `my-favrivate.md` | 自选功能设计（对话体原始稿）：自选放首页还是独立页的取舍依据、股票 / ETF / 可转债 / 指数与「基金经理」追踪的分类 | 设计输入（#807 跟踪） |
@@ -50,11 +54,20 @@ title: 设计哲学与决策记录 (ADR)
 | `allocation-governance.md` | 配置目标数据治理（#3031）：五笔钱成员边界只算可投资资产端、分母两阶段、现金归活钱、来源标记 `allocation_source`、归置规则单一真相源、G0→G6 批次与 dry-run/回滚纪律；含 222 笔账外类现金流水对账核实结论（跨账本重复 0 组，真问题是 162 行来源不可追溯） | 方案冻结（2026-11-10，[#3031](https://github.com/imoyao/fundmate/issues/3031)） |
 | `agent-tool-context-budget.md` | Agent 决策轮上下文预算：预筛实测（方舟缓存不可依赖 / DeepSeek 口径）、成本模型 `cost = r·hit + 1·miss`、工具清单 JSON→紧凑签名式（8155→5089，−37.6%）、能力全景常驻与二次注入兜底；含 24 条 GOLDEN 的 A/B（零退化）与失败尝试记录 | 方案已实现（PR #3386 / #3387） |
 | `llm-provider-adapter.md` | LLM provider 适配层：agent 档按 `AGENT_LLM_PROVIDER` 路由（DeepSeek 顶 429 停摆的 glm）、能力矩阵裁决（DeepSeek 静默忽略 thinking ⇒ 不发）、错误六类归类（为用户自带 key 预埋）；OCR 档因图片硬约束永远 ARK；llm.py 净行数 0 接线 | 方案已实现（feat/llm-provider-adapter） |
+| `llm-user-selection-byok.md` | 用户模型选择与 BYOK：OpenRouter 免费档（过滤 + 缓存 + 备用兜底）、`user_preferences` 每轮选择（`agent-model-selection`）、自定义 OpenAI 兼容厂商加密配置（SSRF 校验 / Fernet / 掩码）、每用户每日免费配额、输入区快捷选择与 `/settings/ai-model` 设置页 | 已实现（feat/llm-openrouter-byok，2026-12-19） |
 | `agent-session-continuity.md` | Agent 会话续聊：G4 轮次闸软化（超限强制压缩后续聊，不再封死会话）、loop_guard 两层确定性指纹防打转（按轮结算、is_retry 不累计）、能力全景改派生渲染（手写版已实测漏 XIRR 工具）、enum 参数渲染硬约束；长期记忆占位与三条触发条件 | 方案已实现（feat/agent-session-continuity） |
+| `strategy-config-dashboard-spec.md` | 策略配置管理看板规格：11 节（IA / 内容 / 视觉 / token / 组件 / 布局 / 交互 / 验收 / 复盘页外延 / 实现交接）；阈值实证 5pp、按钮按 design.md `--radius-sm`、vue 实现移交其他 Agent；配套 `strategy-config-dashboard-preview.html` 高保真预览 | 规格已交付，vue 实现待接手 |
+| `watchlist-quick-view-drawer-v2.md` | 自选速览抽屉 v2：提醒默认收起（生效摘要 + 展开输入）、数字四层 24/18/14/13（KPI 两格放「赚多少 / 值多少」）、五品类信息矩阵（基金回撤 / 转债条款 / 指数估值 / 组合业绩）、头部切换器与备注添加理由；9 节规格 + 5 屏高保真预览，附 e2e 契约保留清单 | 规格已交付，代码落地中（feat/quickview-drawer-v2） |
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
 | `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
+| `agent-target-resolution.md` | Agent ??????P1???????**??**???????fund/manager/index/stock/opaque/???????????? ??/??/???????????????????????????????????????????????`resolve_target` ???? + ???????????? 6 ??????`text` ????????????????? 15/MCP 160? | ????feat/agent-target-resolution?PR #3845? |
 | `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
+| `notifications-ia.md` | 站内消息四层信息架构（首页一行 / 铃铛浮层 / `/notifications` 单栏 / 落地页即详情）：`MessageSpec` 注册表把 `source_type` 升级为契约（拒绝无落地页的消息）、已读三入口且界面不出现「已读」二字、折叠 + TTL 过期在查询时派生（零迁移）、名称与代码的取名规则 | 已实施（feat/notification-ia） |
 | `strategy-behavior-metrics-redesign.md` | 卖出时机重设计：early_exit 逐笔分桶（躲过/少赚双正数）+ 总览聚合纯函数 `early_exit_split_summary`、`window_end` 基准日显性化、前端双桶方向词展示（带符号契约保留不删）、`MetricLabel` 口径解释 Teleport 浮层（单例互斥 + Escape/点外/滚动三关闭通道）、总览横条改指标卡网格；守卫基线增量申报与验收判据 7 条 | 已实现（feat/strategy-metrics-redesign，PR #3549） |
+| `user-prefs-cloud-sync.md` | 用户偏好云端同步（方案 B）：`useSyncedPreference` 骨架（本地先行 + pickNewer 合并 + 单向收敛 + 竞态守卫）、`preferenceKeys.ts` 云端键唯一登记表、四处偏好统一收口；通道两条契约（value 必须 JSON 对象、updated_at 补 +08:00 防 GMT 错位虚增 8h）与三种历史本地形态兼容 | 已实现（feat/prefs-cloud-sync，PR #3676） |
+| `overlap-compare-redesign-2026-12-16.md` | 持仓重叠度筛选与 1:1 对比抽屉重设计：入口「1:1 对比」→「重叠度分析」并放行需留意档、筛选条改决策分层+0值禁用、抽屉对决条按指标含义判优劣（方向复用 SORTABLE_METRICS）、接近阈值 5%、备注 5→2 条；循证纠正「只有一个重叠」实为金额闸门把 1176 对压进弱提醒 | 已实施（PR #3710） |
+| `explore-overview-l0-v2.md` | 探市概览 L0 改版：温度卡 featured → sm 入口卡（去冗余进度条）、新增国家队 ETF 锚点卡（护盘红/减持绿 + P1/P2 徽章 + 结论行，点击切 ?view=etf）、`GET /api/nt-signal/overview/` 只读缓存绝不回源、缓存缺失 data=null 空态 | 已实现（feat/prefs-cloud-sync，PR #3676） |
+| `strategy-diagnosis-in-notifications.md` | 策略诊断进消息流：`/notifications` 顶部「当前策略信号」区块（实时只读 `getEngineDiagnosis()`，独立三态、不入分段计数）、首页「近期动态」换实时信号并拆出 `WelcomeSignalFeed`、产品详情 `ProductSignalSection`（`nav-signal`）+ `?section=` 深链（`watch(items)` 触发，不靠延时）、消息中心 UI 对齐 §7.3/§8 并删掉无端点支撑的「标为未读」；含收录排序规则、`productRoute` 失败回退与 7 条单测判据 | 已实现（feat/notify-diagnosis-feed，2026-12-19） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

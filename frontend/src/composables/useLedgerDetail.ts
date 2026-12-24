@@ -28,6 +28,10 @@ import { usePageRefresh } from "@/composables/usePageRefresh";
 import { useLedgerOverview } from "@/composables/ledger/useLedgerOverview";
 import { useLedgerHoldings } from "@/composables/ledger/useLedgerHoldings";
 import { useLedgerPositionPortfolio } from "@/composables/ledger/useLedgerPositionPortfolio";
+import {
+  ledgerDetailTabFromQuery,
+  ledgerDetailSearchFromQuery
+} from "@/composables/ledger/ledgerDetailQuery";
 
 import type { LedgerHoldingRow, LedgerSummaryData } from "./ledger/types";
 
@@ -148,6 +152,8 @@ export interface LedgerDetailApi {
  */
 export function useLedgerDetail(): LedgerDetailApi {
   const route = useRoute();
+  const initialTab = ledgerDetailTabFromQuery(route.query.tab);
+  const initialSearch = ledgerDetailSearchFromQuery(route.query.search);
 
   const ledgerId = computed(() => route.params.id as string);
   /**
@@ -208,13 +214,15 @@ export function useLedgerDetail(): LedgerDetailApi {
     holdingsSearch,
     loadHoldings
   } = useLedgerHoldings(ledgerId);
+  if (initialSearch) holdingsSearch.value = initialSearch;
 
-  const activeTab = ref("holdings");
+  const activeTab = ref<string>(initialTab);
 
   // 交易 composable 反向绑定入口：搜索 / 全局刷新 / 删除持仓时联动交易列表
   // 用 shallowRef 避免 ref 的 UnwrapRef 把绑定对象内的 Ref<string> 等字段递归解包
   const transactionsApi = shallowRef<LedgerTransactionsBinding | null>(null);
   function bindTransactions(api: LedgerTransactionsBinding) {
+    if (initialSearch) api.transactionsSearch.value = initialSearch;
     transactionsApi.value = api;
   }
 
@@ -515,16 +523,43 @@ export function useLedgerDetail(): LedgerDetailApi {
   // 只需一行，页面全自动刷新
   usePageRefresh(handleGlobalRefresh);
 
-  // 加载优化：概览与持仓并行拉取，减少首屏等待（loading 期间显示骨架屏，见模板）
+  /**
+   * 首屏填账本列表：accountInfo 由它派生，决定右上角操作栏（编辑/归档/删除/对账/
+   * 批量迁移）能否显示；markLedgersLoaded 放行「所属组合」列的继承态判定。
+   * 二者都不属于内容区（收益日历/归因/深度分析/资金流）的挂载前置：那些组件只读
+   * summaryData.ledger_type 与路由 id（见 detail.vue showPnlSections/showDepthAnalysis）。
+   * 失败仅影响操作栏与组合列，故内部兜底、不向上抛。
+   */
+  async function loadLedgersForHeader() {
+    try {
+      const ledgerRes = await getLedgers(true);
+      ledgers.value = ledgerRes.data ?? [];
+      // 账本列表到位才算「继承态可判」：账户详情页的继承来源就是本账户的
+      // `portfolio_id`，拿不到它时不能退化成「未归属」（见 useLedgerPositionPortfolio）。
+      // 未就绪前解析走 unknown（显示「—」），到位后响应式刷新为真实归属。
+      markLedgersLoaded();
+    } catch (error) {
+      console.error("获取账本列表失败，操作栏暂不可用（其余详情正常）", error);
+    }
+  }
+
+  // 加载优化：内容区前置（概览/持仓/组合）并行拉取；与之无关的旁路数据不进 loading 等待。
+  // 真机时序（Edge, ledger 13）：原编排把销售机构(≈0.5s)与账本列表(≈3s)串行 await 在
+  // 内容前置之前，loading=false 被拖到 ≈7.8s，导致收益日历等六个分析组件到那时才挂载
+  // 发请求（批内已并行，发起时机却整段后移）。这两路都是「失败不影响主流程」的旁路：
+  // 销售机构只喂编辑弹窗下拉，账本列表只喂操作栏与组合列，均非批3组件挂载条件。
+  // 改为并行发起、不 await —— loading 只等真正决定内容区能否正确渲染的前置。
+  // #3654 重复请求修复约定：loading 仍只 true→false 翻一次，showSkeleton 阈值逻辑不变。
   onMounted(async () => {
     loading.value = true;
     // 阈值控制：200ms 后仍未完成才显示骨架屏；快速请求（<200ms）不显示，避免闪屏
     skeletonTimer = setTimeout(() => {
       showSkeleton.value = true;
     }, 200);
+    // 旁路并行发起：不 await，完成次序不影响内容区；各自内部已兜底失败。
+    void loadSalesInstitutions();
+    void loadLedgersForHeader();
     try {
-      // 销售机构候选：编辑弹窗下拉数据源（内部兜底，失败不打断主流程）
-      await loadSalesInstitutions();
       // 组合列表与概览/持仓并行：它是「所属组合」列的候选项与名称来源，
       // 晚一步不影响主数据，故不必串行等待（见 loadPortfolioContext 注释）。
       await Promise.all([
@@ -532,25 +567,12 @@ export function useLedgerDetail(): LedgerDetailApi {
         loadHoldings(),
         loadPortfolioContext()
       ]);
-      // 货基收益依赖 summary 判定账户类型，故在 summary 就绪后再拉
+      if (activeTab.value === "transactions")
+        await transactionsApi.value?.loadTransactions();
+      // 货基收益依赖 summary 判定账户类型，故在 summary 就绪后再拉。
+      // 概览用 p.moneyFundData?.today_income ?? null 读它，保留 await 避免卡片空态跳变。
       if (summaryData.value?.ledger_type === "fund")
         await loadMoneyFundIncome();
-      // 修复：首屏填充 ledgers，使 accountInfo 可解析，从而显示右上角操作栏
-      // （编辑/归档/删除/对账/批量迁移）。此前仅在点击这些按钮时才拉取，
-      // 而按钮本身又在 v-if="accountInfo" 内，形成死锁导致操作栏永不显示。
-      // 拉取失败仅影响操作栏可用性，不阻断概览/持仓等主流程，故单独兜底。
-      try {
-        const ledgerRes = await getLedgers(true);
-        ledgers.value = ledgerRes.data ?? [];
-        // 账本列表到位才算「继承态可判」：账户详情页的继承来源就是本账户的
-        // `portfolio_id`，拿不到它时不能退化成「未归属」（见 useLedgerPositionPortfolio）
-        markLedgersLoaded();
-      } catch (error) {
-        console.error(
-          "获取账本列表失败，操作栏暂不可用（其余详情正常）",
-          error
-        );
-      }
     } catch (e) {
       const err = e as { message?: string };
       ElMessage.error(err?.message || "加载失败");

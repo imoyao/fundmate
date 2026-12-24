@@ -36,26 +36,97 @@
     @closed="onClosed"
   >
     <template #header>
-      <div ref="headRef" class="pd-head" tabindex="-1">
-        <h2 class="pd-name" :title="displayName">{{ displayName }}</h2>
-        <!-- 识别信息行：顺序固定，缺失项整段不渲染（不写「—」占位） -->
-        <p v-if="metaParts.length" class="pd-meta">
-          <template
-            v-for="(part, index) in metaParts"
-            :key="`${part.kind}-${index}`"
-          >
-            <span v-if="index > 0" class="pd-meta__sep" aria-hidden="true"
-              >·</span
+      <div class="pd-head-row">
+        <div ref="headRef" class="pd-head" tabindex="-1">
+          <h2 class="pd-name" :title="displayName">{{ displayName }}</h2>
+          <!-- 识别信息行：顺序固定，缺失项整段不渲染（不写「—」占位） -->
+          <p v-if="metaParts.length" class="pd-meta">
+            <template
+              v-for="(part, index) in metaParts"
+              :key="`${part.kind}-${index}`"
             >
-            <span v-if="part.kind === 'code'" class="pd-meta__code">{{
-              part.text
-            }}</span>
-            <span v-else-if="part.kind === 'type'" class="pd-type">{{
-              part.text
-            }}</span>
-            <span v-else class="pd-meta__text">{{ part.text }}</span>
-          </template>
-        </p>
+              <span v-if="index > 0" class="pd-meta__sep" aria-hidden="true"
+                >·</span
+              >
+              <span v-if="part.kind === 'code'" class="pd-meta__code">{{
+                part.text
+              }}</span>
+              <span v-else-if="part.kind === 'type'" class="pd-type">{{
+                part.text
+              }}</span>
+              <span v-else class="pd-meta__text">{{ part.text }}</span>
+            </template>
+            <template v-if="tags.length">
+              <span
+                v-if="metaParts.length"
+                class="pd-meta__sep"
+                aria-hidden="true"
+                >·</span
+              >
+              <span
+                v-for="tag in tags"
+                :key="tag.id"
+                class="pd-tag-chip"
+                :style="{ '--tag-color': tag.color || 'var(--text-secondary)' }"
+                :title="tag.name"
+                >{{ tag.name }}</span
+              >
+            </template>
+          </p>
+        </div>
+        <!-- 连续扫读：抽屉内切换上一条 / 下一条，不关闭抽屉 -->
+        <div
+          v-if="switchIndex > 0 && switchTotal > 1"
+          class="pd-switch"
+          role="group"
+          aria-label="切换标的"
+        >
+          <button
+            class="pd-switch__btn"
+            :disabled="switchIndex <= 1"
+            aria-label="上一条"
+            title="上一条"
+            @click="emit('prev')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 4L6 8l4 4" />
+            </svg>
+          </button>
+          <span class="pd-switch__num"
+            >{{ switchIndex }} / {{ switchTotal }}</span
+          >
+          <button
+            class="pd-switch__btn"
+            :disabled="switchIndex >= switchTotal"
+            aria-label="下一条"
+            title="下一条"
+            @click="emit('next')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 4l4 4-4 4" />
+            </svg>
+          </button>
+        </div>
       </div>
     </template>
 
@@ -118,6 +189,8 @@ const props = withDefaults(
     typeLabel?: string | null;
     /** 识别信息行其余项（平台 / 主理人 / 策略），空串整段跳过 */
     meta?: string[] | null;
+    /** 头部标签胶囊（自选标签）：用各自颜色区分，不再是底部同色纯文字（#1864） */
+    tags?: { id: number; name: string; color?: string | null }[];
     /** 是否有详情页可跳；false 时 footer 不渲染按钮，只留原因文案 */
     detailAvailable?: boolean;
     /** footer 左侧说明；不可用时写原因 */
@@ -127,6 +200,9 @@ const props = withDefaults(
     disclaimer?: string | null;
     /** 本次关闭**不播**收起动画（跳详情页专用，见 `_pd.scss` 末尾） */
     instantClose?: boolean;
+    /** 头部切换器：当前序号（1-based），0 表示不渲染 */
+    switchIndex?: number;
+    switchTotal?: number;
   }>(),
   {
     name: null,
@@ -134,11 +210,14 @@ const props = withDefaults(
     assetType: null,
     typeLabel: null,
     meta: () => [],
+    tags: () => [],
     detailAvailable: true,
     detailHint: "",
     detailLoading: false,
     disclaimer: null,
-    instantClose: false
+    instantClose: false,
+    switchIndex: 0,
+    switchTotal: 0
   }
 );
 
@@ -146,6 +225,9 @@ const emit = defineEmits<{
   "update:modelValue": [value: boolean];
   /** 点击「查看详情」——跳转与取数留在调用方（要动路由 / 拉品类） */
   detail: [];
+  /** 头部切换器的上一条 / 下一条：只请求换标的，不关闭抽屉 */
+  prev: [];
+  next: [];
 }>();
 
 const displayName = computed(() => props.name || "--");

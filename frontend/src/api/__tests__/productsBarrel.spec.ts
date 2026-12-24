@@ -4,10 +4,10 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是拆分前的 21 个函数，一个不多一个不少；
- * 2. 九个子域各自只认领本域函数（防止声明被搬错模块）；
+ * 1. barrel 的运行时导出恰好是契约清单里的 24 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1），一个不多一个不少；
+ * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
- * 4. 21 个端点的 method / URL / params 逐条与拆分前一致（运行时判据）。
+ * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,10 +19,16 @@ vi.mock("@/utils/http", () => ({
 
 import * as products from "@/api/products";
 import * as advisor from "@/api/products/advisor";
+import * as bond from "@/api/products/bond";
 import * as fund from "@/api/products/fund";
+import * as fundCheckup from "@/api/products/fundCheckup";
 import * as fundRisk from "@/api/products/fundRisk";
+import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
+import * as managerCompare from "@/api/products/managerCompare";
+import * as managerDeep from "@/api/products/managerDeep";
+import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
 import * as stock from "@/api/products/stock";
@@ -47,26 +53,39 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 拆分前 `api/products.ts` 的全部函数导出（21 个，字典序）。 */
+/** 产品域契约函数导出（33 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
 const ALL_FUNCTIONS = [
+  "fetchEtfTracking",
+  "fetchIndexCatalog",
   "fetchIndexEtfCompare",
+  "fetchIndexQuotesBrief",
   "fetchIndexReturns",
+  "fetchIndexSignals",
   "fetchIndexWeights",
   "fetchProAllocation",
+  "fetchProDiagnosis",
   "fetchProInsight",
   "fetchProRisk",
   "fetchProStatus",
   "getAdvisorProfile",
+  "getBondProfile",
+  "getFundCheckup",
   "getFundHoldingsDetail",
   "getFundPerformance",
   "getFundProfile",
   "getFundRiskRanking",
   "getFundRiskTypes",
   "getIndexProfile",
+  "getIndustryProfile",
+  "getManagerCompare",
+  "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
+  "getManagerScore",
+  "getManagerTenures",
   "getProductTrend",
   "getRelatedSymbols",
+  "getStockFinancials",
   "getStockProfile",
   "getTradeTimeline",
   "resolveProduct"
@@ -74,6 +93,8 @@ const ALL_FUNCTIONS = [
 
 const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ["resolve", resolve, ["resolveProduct"]],
+  ["bond", bond, ["getBondProfile"]],
+  ["fundCheckup", fundCheckup, ["getFundCheckup"]],
   [
     "fund",
     fund,
@@ -84,14 +105,26 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     "indices",
     indices,
     [
+      "fetchEtfTracking",
+      "fetchIndexCatalog",
       "fetchIndexEtfCompare",
+      "fetchIndexQuotesBrief",
       "fetchIndexReturns",
+      "fetchIndexSignals",
       "fetchIndexWeights",
       "getIndexProfile"
     ]
   ],
-  ["stock", stock, ["getStockProfile"]],
-  ["manager", manager, ["getManagerHoldings", "getManagerProfile"]],
+  ["stock", stock, ["getStockFinancials", "getStockProfile"]],
+  ["industryProfile", industryProfile, ["getIndustryProfile"]],
+  [
+    "manager",
+    manager,
+    ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
+  ],
+  ["managerCompare", managerCompare, ["getManagerCompare"]],
+  ["managerDeep", managerDeep, ["getManagerDeepAnalysis"]],
+  ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
     trend,
@@ -101,7 +134,13 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   [
     "pro",
     pro,
-    ["fetchProAllocation", "fetchProInsight", "fetchProRisk", "fetchProStatus"]
+    [
+      "fetchProAllocation",
+      "fetchProDiagnosis",
+      "fetchProInsight",
+      "fetchProRisk",
+      "fetchProStatus"
+    ]
   ]
 ];
 
@@ -115,8 +154,21 @@ type EndpointCase = {
   expected: unknown[];
 };
 
-const call = (url: string, params?: unknown): unknown[] =>
-  params === undefined ? ["get", url] : ["get", url, { params }];
+/**
+ * 断言「method / URL / params」时用到的期望值。
+ *
+ * `config` 用于少数**显式放宽超时**的端点（如 `getManagerScore`：显式刷新要走同步上游
+ * 约 12s，全局 10s 会在取到数据前掐断）。写在这里是为了让「调用形状变了」必须显式改
+ * 这份契约，而不是被 `toHaveBeenCalledWith` 的宽松匹配静默放过。
+ */
+const call = (
+  url: string,
+  params?: unknown,
+  config?: Record<string, unknown>
+): unknown[] =>
+  params === undefined
+    ? ["get", url]
+    : ["get", url, config === undefined ? { params } : { params, ...config }];
 
 const ENDPOINTS: EndpointCase[] = [
   {
@@ -135,6 +187,14 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/index-profile/", { symbol: SYMBOL })
   },
   {
+    name: "getIndustryProfile",
+    args: [{ symbol: SYMBOL, asset_type: "stock" }],
+    expected: call("/api/products/industry-profile/", {
+      symbol: SYMBOL,
+      asset_type: "stock"
+    })
+  },
+  {
     name: "fetchIndexReturns",
     args: [SYMBOL],
     expected: call("/api/products/index-returns/", { symbol: SYMBOL })
@@ -150,6 +210,16 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/index-etf-compare/", { symbol: SYMBOL })
   },
   {
+    name: "fetchIndexSignals",
+    args: [SYMBOL],
+    expected: call("/api/products/index-signals/", { symbol: SYMBOL })
+  },
+  {
+    name: "fetchEtfTracking",
+    args: [SYMBOL],
+    expected: call("/api/products/etf-tracking/", { symbol: SYMBOL })
+  },
+  {
     name: "getFundPerformance",
     args: [CODE],
     expected: call("/api/products/fund-performance/", { code: CODE })
@@ -159,10 +229,21 @@ const ENDPOINTS: EndpointCase[] = [
     args: [CODE],
     expected: call("/api/products/fund-holdings-detail/", { code: CODE })
   },
+
   {
     name: "getStockProfile",
     args: [{ symbol: SYMBOL }],
     expected: call("/api/products/stock-profile/", { symbol: SYMBOL })
+  },
+  {
+    name: "getStockFinancials",
+    args: [{ codes: SYMBOL }],
+    expected: call("/api/stocks/financials/", { codes: SYMBOL })
+  },
+  {
+    name: "getBondProfile",
+    args: [SYMBOL],
+    expected: call("/api/products/bond-profile/", { symbol: SYMBOL })
   },
   {
     name: "getManagerProfile",
@@ -173,6 +254,33 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getManagerHoldings",
     args: [{ mgr_code: "M001" }],
     expected: call("/api/products/manager-holdings/", { mgr_code: "M001" })
+  },
+  {
+    name: "getManagerScore",
+    args: [{ mgr_code: "M001" }],
+    expected: call(
+      "/api/products/manager-score/",
+      { mgr_code: "M001" },
+      { timeout: 60000 }
+    )
+  },
+  {
+    name: "getManagerCompare",
+    args: [{ mgr_codes: "M001,M002" }],
+    expected: call("/api/products/manager-compare/", { mgr_codes: "M001,M002" })
+  },
+  {
+    name: "getManagerDeepAnalysis",
+    args: [{ mgr_code: "M001", refresh: true }],
+    expected: call("/api/products/manager-deep-analysis/", {
+      mgr_code: "M001",
+      refresh: true
+    })
+  },
+  {
+    name: "getManagerTenures",
+    args: [{ symbol: SYMBOL }],
+    expected: call("/api/products/manager-tenures/", { symbol: SYMBOL })
   },
   {
     name: "getRelatedSymbols",
@@ -206,6 +314,11 @@ const ENDPOINTS: EndpointCase[] = [
       fund_type_id: 1,
       metric: "sharpe"
     })
+  },
+  {
+    name: "fetchProDiagnosis",
+    args: [SYMBOL],
+    expected: call("/api/products/pro-diagnosis/", { symbol: SYMBOL })
   },
   {
     name: "fetchProStatus",
@@ -246,13 +359,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是拆分前的 21 个函数", () => {
+  it("运行时导出恰好是契约里的 33 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("九个子域各自只认领本域函数，合计仍是 21 个", () => {
+  it("十四个子域各自只认领本域函数，合计仍是 33 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

@@ -5,7 +5,7 @@
 （SSRF 红线，见 docs/dev/mcp-connection-management.md §7）。
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -53,6 +53,24 @@ class SyncIn(BaseModel):
     ledger_id: int = Field(..., gt=0)
 
 
+class BindLinkIn(BaseModel):
+    """绑定/换绑：上游账户 → 本地账本（连接详情抽屉的显式绑定入口）。
+
+    ``group`` 与 ``upstream_account_id`` 都是上游账户发现的真实返回，不收自由文本；
+    ``ledger_id`` 在服务层再校验家庭归属（越权 422，不给 403 泄露账本存在）。
+    同键再次提交即改绑（服务层唯一键 upsert 覆盖落点与权威方向）。
+    """
+
+    group: str = Field(..., min_length=1, max_length=30)
+    upstream_account_id: str = Field(..., min_length=1, max_length=100)
+    ledger_id: int = Field(..., gt=0)
+
+    @field_validator('group', 'upstream_account_id', mode='before')
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
 class FlowPreviewIn(BaseModel):
     """流水同步预览（#3326）：一个账户 + 一个落点账本 + 一种模式。
 
@@ -78,3 +96,13 @@ class FlowCommitIn(BaseModel):
     """
 
     rows: List[dict] = Field(..., min_length=1)
+
+
+class FlowDetailRefreshIn(BaseModel):
+    """手动重拉单笔流水详情：错误行携带的上游原始字段回传。
+
+    只收上游流水原始字段（``tradeId`` / ``tradeType`` / ``tradeTime`` 等，由预览行
+    ``raw`` 原样带回）；重拉走当前用户已连接的凭据，不收凭据本身，也没有账本落点。
+    """
+
+    trade: Dict[str, Any] = Field(..., min_length=1)

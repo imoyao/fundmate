@@ -46,21 +46,27 @@ const PRO_ALLOC_STUB = {
       name: "易方达沪深300ETF联接A",
       asset_type: "fund",
       correlation: 0.93,
-      overlap_days: 240
+      overlap_days: 240,
+      is_holding: true,
+      is_watchlisted: true
     },
     {
       symbol: "000478",
       name: "建信中证500指数增强A",
       asset_type: "fund",
       correlation: 0.61,
-      overlap_days: 238
+      overlap_days: 238,
+      is_holding: true,
+      is_watchlisted: true
     },
     {
       symbol: "000216",
       name: "华安易富黄金ETF联接A",
       asset_type: "fund",
       correlation: -0.42,
-      overlap_days: 236
+      overlap_days: 236,
+      is_holding: false,
+      is_watchlisted: true
     }
   ],
   skipped_count: 2,
@@ -106,6 +112,7 @@ async function stubProApis(
           display_name: NAME,
           in_watchlist: false,
           has_position: true,
+          has_history: true,
           source: "catalog"
         },
         message: "ok"
@@ -125,6 +132,7 @@ async function stubProApis(
             performance: { available: true, phase: 2 },
             risk: { available: true, phase: 2 },
             allocation: { available: true, phase: 3 },
+            diagnosis: { available: true, phase: 3 },
             report: { available: false, phase: 4 }
           }
         },
@@ -203,7 +211,8 @@ async function stubProApis(
             window: "1Y",
             min_overlap: 60,
             available: false,
-            reason: "家庭暂无其他持仓——持仓 ≥2 只才谈得上「是否真的分散」",
+            reason:
+              "家庭暂无其他持仓或自选——持仓或自选 ≥2 只才谈得上「是否真的分散」",
             sample_days: 243,
             basis: null,
             peers: [],
@@ -243,14 +252,14 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
     const pro = page.locator(".pro-section");
     // 状态位驱动（#2523 两态拆分后）：已开通态无介绍卡，徽标信号并入「模块进度」行
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
 
     const alloc = page.locator(".pro-alloc");
 
     // 总结句：这是本模块真正要让 user 看见的一句话
     await expect(
-      alloc.getByText(/与你其余 3 只持仓中，有 1 只相关系数 ≥ 0.8/)
+      alloc.getByText(/与你其余 3 只持仓或自选中，有 1 只相关系数 ≥ 0.8/)
     ).toBeVisible();
     await expect(alloc.getByText(/账面分散了，风险未必/)).toBeVisible();
 
@@ -283,20 +292,46 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
     const bar0 = await barOf(0).boundingBox();
     expect(bar0!.x).toBeGreaterThan(track2!.x + track2!.width / 2);
 
-    // 名称用于阅读、编码用于记录（#2400）：每行都要露出 symbol
+    // 表格化（2026-12-19）：三列表格 + 表头
+    const table = alloc.locator(".pro-alloc__table");
+    await expect(table).toBeVisible();
+    await expect(
+      table.locator("thead").getByText("标的", { exact: true })
+    ).toBeVisible();
+    await expect(table.locator("thead").getByText("相关性 ρ")).toBeVisible();
+    await expect(table.locator("thead").getByText("同期交易日")).toBeVisible();
+
+    // 名称用于阅读、编码用于记录（#2400）：产品单元格复用 ProductDisplay
     await expect(alloc.getByText("易方达沪深300ETF联接A")).toBeVisible();
-    await expect(alloc.locator(".pro-alloc__code").first()).toHaveText(
-      "110020"
+    await expect(alloc.locator(".product-code-compact").first()).toHaveText(
+      "# 110020"
     );
-    await expect(alloc.locator(".pro-alloc__code").nth(1)).toHaveText("000478");
-    await expect(alloc.locator(".pro-alloc__code").nth(2)).toHaveText("000216");
+    await expect(alloc.locator(".product-code-compact").nth(1)).toHaveText(
+      "# 000478"
+    );
+    await expect(alloc.locator(".product-code-compact").nth(2)).toHaveText(
+      "# 000216"
+    );
+
+    // 来源标识：持有 vs 自选，一眼分辨
+    await expect(rows.nth(0).locator(".pro-alloc__status")).toHaveText("持有");
+    await expect(rows.nth(1).locator(".pro-alloc__status")).toHaveText("持有");
+    await expect(rows.nth(2).locator(".pro-alloc__status")).toHaveText("自选");
+
+    // 产品单元格可点进详情页（无详情页的品类降级为纯文本）
+    await expect(rows.nth(0).locator(".pro-alloc__link")).toHaveAttribute(
+      "href",
+      /#\/fund\/110020$/
+    );
 
     // 每行的配对样本数都要出现
-    await expect(alloc.getByText("240 个同期交易日")).toBeVisible();
+    await expect(alloc.getByText("240 天")).toBeVisible();
 
-    // 诚实披露：2 只持仓因样本不足/无波动未纳入
+    // 诚实披露：2 只持仓/自选因样本不足/无波动未纳入
     await expect(
-      alloc.getByText(/另有 2 只持仓因同期交易日不足 60 天或无波动未纳入计算/)
+      alloc.getByText(
+        /另有 2 只持仓或自选因同期交易日不足 60 天或无波动未纳入计算/
+      )
     ).toBeVisible();
 
     // 脚注：口径 + 窗口样本 + caveat
@@ -319,7 +354,7 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
       alloc.getByText("这里将展示「你是否真的分散了」")
     ).toBeVisible();
     // 后端原因要透出来，而不是笼统的「暂无数据」
-    await expect(alloc.getByText(/持仓 ≥2 只才谈得上/)).toBeVisible();
+    await expect(alloc.getByText(/持仓或自选 ≥2 只才谈得上/)).toBeVisible();
     // 空态下不该有任何列表项
     await expect(alloc.locator(".pro-alloc__row")).toHaveCount(0);
   });
@@ -342,7 +377,7 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
     // pro-allocation，状态位 pro/** 仍回三模块已上线（report Phase 4）
     const pro = page.locator(".pro-section");
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
   });
 });

@@ -203,14 +203,17 @@ function onLoadMoreClick() {
 }
 
 /* 折叠态下触底加载触不到，按钮是唯一的翻页入口——所以它是真按钮：
-   可聚焦、可回车、读屏播报，而不是一段装饰文字。 */
+   可聚焦、可回车、读屏播报，而不是一段装饰文字。
+   文字色按 design.md 用 --color-primary-ink（主色文字级，白底 6.14:1），不改成白字。
+   胶囊形态沿用本项目「加载更多」既有语言；描边用同色主色文字级(6.14:1)，
+   替代原先 --border-light(1.19:1)——后者在暖白页面上轮廓融进背景、看不出可点。 */
 .txn-timeline__load-btn {
   padding: 6px 16px;
   font-size: var(--text-label);
   color: var(--color-primary-ink);
   cursor: pointer;
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--color-primary-ink);
   border-radius: var(--radius-pill);
   transition:
     background 0.15s ease,

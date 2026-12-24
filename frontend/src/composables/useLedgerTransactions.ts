@@ -2,6 +2,7 @@ import { ref, type Ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { getLedgerTransactions } from "@/api/ledger";
 import { deleteTransaction } from "@/api/transaction";
+import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
 import type { LedgerDetailApi } from "./useLedgerDetail";
 
 /** 交易行（GET /api/ledgers/{id}/transactions/ 分页 items） */
@@ -92,6 +93,43 @@ export function useLedgerTransactions(
 
   // 🔥 修复：确认删除交易
   async function confirmDeleteTxn(row: LedgerTxnRow) {
+    // 转托管腿按组删除：不能走下面的「单删一条会留幽灵持仓」提示，
+    // 后端会连同同组两腿一起删并重算两端持仓。
+    const isTransfer =
+      row.display_type === "transfer" || Boolean(row.transfer?.role);
+    if (isTransfer) {
+      const label = row.position_name || row.symbol || "该持仓";
+      try {
+        await ElMessageBox.confirm(
+          transactionDeleteConfirmText(label, { isTransfer: true }),
+          "删除整组转托管？",
+          {
+            confirmButtonText: "删除",
+            cancelButtonText: "取消",
+            type: "warning"
+          }
+        );
+      } catch {
+        return;
+      }
+      try {
+        const res = await deleteTransaction(row.id);
+        if (res?.data?.orphan_leg) {
+          ElMessage.success("已清理转托管残留，持仓已重算");
+        } else {
+          ElMessage.success(
+            `已删除整组转托管（${res?.data?.deleted_count ?? 2} 条），两端持仓已重算`
+          );
+        }
+        loadTransactions(transactionsPage.value);
+        detail.loadHoldings();
+      } catch (e: unknown) {
+        const err = e as { response?: { data?: { message?: string } } };
+        ElMessage.error(err?.response?.data?.message || "删除失败");
+      }
+      return;
+    }
+
     // 1. 查找这笔交易对应的持仓对象
     const targetPos = detail.holdingsList.value.find(
       p => p.symbol === row.symbol

@@ -173,9 +173,9 @@ def test_two_strategies_on_same_symbol_yield_two_candidates():
     """同一标的被两个策略判为 reduce ⇒ 2 条候选，`dedup_key` 不同。"""
     states = {
         ('000300', 'trend_following'): _state('hold'),
-        ('000300', 'swing'): SignalStateRow(
+        ('000300', 'swing_trading'): SignalStateRow(
             symbol='000300',
-            strategy_code='swing',
+            strategy_code='swing_trading',
             last_action='hold',
             changed_on=D0,
             last_as_of=D0,
@@ -183,13 +183,13 @@ def test_two_strategies_on_same_symbol_yield_two_candidates():
     }
     decisions = {
         ('000300', 'trend_following'): _notify_decision(),
-        ('000300', 'swing'): _notify_decision(),
+        ('000300', 'swing_trading'): _notify_decision(),
     }
     items = [
         _item(
             [
                 _signal('trend_following'),
-                _signal('swing'),
+                _signal('swing_trading'),
             ]
         )
     ]
@@ -197,22 +197,22 @@ def test_two_strategies_on_same_symbol_yield_two_candidates():
         items=items,
         decisions=decisions,
         states=states,
-        strategy_names={'trend_following': '趋势跟踪', 'swing': '波段交易'},
+        strategy_names={'trend_following': '趋势跟踪', 'swing_trading': '波段交易'},
         run_day=D1,
     )
     assert len(candidates) == 2, '两个策略必须是两条，不得被吞成一条'
     keys = {c['dedup_key'] for c in candidates}
     assert len(keys) == 2
-    assert {c['source_key'] for c in candidates} == {'000300:trend_following', '000300:swing'}
+    assert {c['source_key'] for c in candidates} == {'000300:trend_following', '000300:swing_trading'}
     assert all(c['dedup_key'].endswith('2026-11-28') for c in candidates)
     assert all(c['level'] == 'P1' for c in candidates)
     assert all(c['category'] == NotificationCategory.STRATEGY.value for c in candidates)
     assert all(c['source_type'] == NotificationSourceType.STRATEGY_SIGNAL.value for c in candidates)
-    # 标题必须带各自的策略名，否则两条消息看起来一模一样
+    # 标题必须带各自的策略名且用各自策略文案，否则两条消息看起来一模一样/张冠李戴
     titles = {c['title'] for c in candidates}
     assert titles == {
         '趋势跟踪：沪深300 跌破短期线、长期线上方',
-        '波段交易：沪深300 跌破短期线、长期线上方',
+        '波段交易：沪深300 高于区间上沿',
     }
 
 
@@ -404,3 +404,52 @@ def test_as_of_falls_back_to_run_day():
     assert sa._as_date(None, D1) == D1
     assert sa._as_date('', D1) == D1
     assert sa._as_date('2026-11-20', D1) == D0
+
+
+# ── 多策略文案（策略 × 动作）──────────────────────────────────────────────
+
+
+def test_value_investing_message_uses_valuation_basis_and_copy():
+    """价值投资消息用估值口径 + 策略文案，不继承趋势策略的「净值跌破均线」。"""
+    title, body = sa.build_signal_message(
+        name='沪深300ETF',
+        symbol='510300',
+        strategy_name='价值投资',
+        from_action='hold',
+        to_action='reduce',
+        as_of=D1,
+        facts=sa._metric_facts('value_investing', {'pe': 12.345, 'pe_percentile': 72.34}),
+        strategy_code='value_investing',
+    )
+    assert title == '价值投资：沪深300ETF 估值处于高分位'
+    assert '按 2026-11-28 的估值（PE 12.35，分位 72.3%）' in body
+    assert '由「估值处于中间分位」变为「估值处于高分位」' in body
+    assert '指数 PE 分位不低于 70%' in body
+    assert '净值跌破' not in body
+    assert '不是买卖建议' in body
+    assert len(title) <= 120 and len(body) <= 500
+
+
+def test_unknown_strategy_code_falls_back_to_contract_word_not_trend_copy():
+    """未知策略不借用趋势策略文案（避免张冠李戴），退回契约词、无解释。"""
+    assert sa._display('reduce', 'no_such_strategy') == '减仓区间'
+    assert sa._explain('reduce', 'no_such_strategy') == ''
+    title, body = sa.build_signal_message(
+        name='沪深300',
+        symbol='000300',
+        strategy_name='新策略',
+        from_action='hold',
+        to_action='reduce',
+        as_of=D1,
+        strategy_code='no_such_strategy',
+    )
+    assert title == '新策略：沪深300 减仓区间'
+    assert '跌破短期线' not in body
+
+
+def test_metric_facts_value_investing_tolerates_missing_pe():
+    assert sa._metric_facts('value_investing', {'pe': 12.3, 'pe_percentile': 20.0}) == '（PE 12.30，分位 20.0%）'
+    assert sa._metric_facts('value_investing', {'pe_percentile': 20.0}) == '（分位 20.0%）'
+    assert sa._metric_facts('value_investing', {'pe': 12.3}) == '（PE 12.30）'
+    assert sa._metric_facts('value_investing', {'pe': True, 'pe_percentile': None}) == ''
+    assert sa._metric_facts('value_investing', None) == ''

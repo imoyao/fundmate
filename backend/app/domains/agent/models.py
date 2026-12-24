@@ -13,7 +13,18 @@
   docs/working-notes/agent-dev-progress-2026-09-26.md 步骤卡 #4。
 """
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 
@@ -127,4 +138,58 @@ class AgentTrace(Base, PrimaryKeyMixin, TimestampMixin):
     blocked = Column(Boolean, nullable=False, default=False, comment='是否被护栏拦截（输入侧整轮拦截为 true）')
     guard_hits = Column(
         JSON, nullable=False, default=list, comment='命中护栏规则列表（输入侧拦截轮含命中规则；输出侧句级命中同样入列）'
+    )
+
+
+class AgentFeedback(Base, PrimaryKeyMixin, TimestampMixin):
+    """账本精灵消息赞踩反馈（#3758 P1：只做二元，不收文字原因）。
+
+    与 agent_trace 的分工：trace 记「这轮怎么答的」（工具 / 耗时 / token），本表记
+    「用户觉得答得好不好」——评估此前缺的就是这一维。**只落已给定的取值**：rating
+    是 like / dislike 的库级 CHECK，不做评分量表、不收文字原因（用户已拍板）。
+    归 user 域（含 user_id），须同步登记 DATA_DOMAIN_REGISTRY 与 docs/dev/db-data-domain.md。
+
+    唯一键 `(user_id, message_id)` 是「同一用户对同一消息只一行」的库级保证——
+    重复提交（含换赞踩）走 upsert 改这一行，不是「先查再插」（并发下会留两行）。
+    message_id 取前端 ChatMessage.id（#3757 起稳定），后端不落它、故不建 FK：
+    会话被压缩裁剪后旧消息的反馈仍要留着（它正是评估信号本身）。
+    """
+
+    __tablename__ = 'agent_feedback'
+    __table_args__ = (
+        UniqueConstraint('user_id', 'message_id', name='uq_agent_feedback_user_message'),
+        CheckConstraint("rating IN ('like', 'dislike')", name='ck_agent_feedback_rating'),
+    )
+
+    user_id = Column(Integer, nullable=False, index=True, comment='归属用户（越权校验唯一依据）')
+    session_id = Column(String(36), nullable=False, index=True, comment='所属会话 id（冗余业务键，不建 SQL FK）')
+    message_id = Column(String(64), nullable=False, comment='消息稳定 id（前端 ChatMessage.id，#3757）')
+    rating = Column(String(8), nullable=False, comment='二元评价：like / dislike')
+
+
+class UserLlmConfig(Base, PrimaryKeyMixin, TimestampMixin):
+    """用户自定义 LLM 配置（BYOK，2026-12-19）：OpenAI 兼容厂商 + 模型 + 加密 Key。
+
+    归 user 域（含 user_id），须同步登记 ``DATA_DOMAIN_REGISTRY``。Key 只存 Fernet
+    密文（``LLM_CREDENTIAL_KEY``），接口与日志只露末 4 位；Base URL 保存前经 SSRF
+    校验（https + 解析到公网地址），见 ``services/ai_recognizer/llm_user_config.py``。
+    """
+
+    __tablename__ = 'user_llm_configs'
+    __table_args__ = (UniqueConstraint('user_id', 'name', name='uq_user_llm_configs_user_name'),)
+
+    user_id = Column(
+        Integer,
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+        comment='归属用户（配置不跨用户共享）',
+    )
+    name = Column(String(40), nullable=False, comment='展示名（用户自定义标签）')
+    base_url = Column(String(300), nullable=False, comment='OpenAI 兼容根地址（https，已规范化）')
+    model_id = Column(String(128), nullable=False, comment='模型 ID（原样传给上游）')
+    api_key_cipher = Column(Text, nullable=False, comment='Fernet 密文，严禁明文落库')
+    key_version = Column(Integer, nullable=False, default=1, comment='加密密钥版本（轮换用）')
+    supports_response_format = Column(
+        Boolean, nullable=False, default=False, comment='是否支持 response_format（默认不发，避免 400）'
     )

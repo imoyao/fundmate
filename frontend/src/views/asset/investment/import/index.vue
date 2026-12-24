@@ -108,12 +108,8 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
         条记录），是否继续？
       </div>
       <template #actions>
-        <el-button size="small" type="primary" @click="restoreDraft">
-          恢复草稿
-        </el-button>
-        <el-button size="small" text @click="discardCurrentDraft">
-          丢弃
-        </el-button>
+        <el-button type="primary" @click="restoreDraft"> 恢复草稿 </el-button>
+        <el-button text @click="discardCurrentDraft"> 丢弃 </el-button>
       </template>
     </SoftBanner>
 
@@ -161,14 +157,10 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
         </button>
       </div>
       <div class="dev-jump-row">
-        <el-button size="small" @click="devJump(0)">步骤1 选账户</el-button>
-        <el-button size="small" @click="devJump(1)">步骤2 上传</el-button>
-        <el-button size="small" @click="devJump(2, withMock)"
-          >步骤3 预览</el-button
-        >
-        <el-button size="small" @click="devJump(3, withMock)"
-          >步骤4 结果</el-button
-        >
+        <el-button @click="devJump(0)">步骤1 选账户</el-button>
+        <el-button @click="devJump(1)">步骤2 上传</el-button>
+        <el-button @click="devJump(2, withMock)">步骤3 预览</el-button>
+        <el-button @click="devJump(3, withMock)">步骤4 结果</el-button>
       </div>
       <label class="dev-jump-check">
         <input v-model="withMock" type="checkbox" />

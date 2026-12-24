@@ -67,3 +67,93 @@ def test_detail_returns_series_contract(client, db):
     assert len(data['dates']) == len(data['values'])
     assert isinstance(data['zone_distribution'], dict)
     assert [zone['label'] for zone in data['zones']][:1] == ['超低温']
+
+
+# ── 持仓拥挤度（CNB `#37` / GitHub #967）─────────────────────────────────────
+
+
+def test_portfolio_crowding_card_is_anonymous_empty(client, db):
+    """匿名请求：卡在矩阵里但值为 None（不因匿名漏出任何家庭持仓读数）。"""
+    data = client.get('/api/thermometers/').json['data']
+    card = next(item for item in data['items'] if item['key'] == 'portfolio_crowding')
+    assert card['value'] is None
+    assert card['level'] == '暂无数据'
+    assert card['has_history'] is False
+    assert card['zone_scheme'] == 'generic'
+
+
+def test_portfolio_crowding_is_computed_for_logged_in_family(client, db, make_position):
+    """登录后按家庭持仓现算：行业映射 + 拥挤度分位 → 卡上的加权值。"""
+    from datetime import date
+
+    from app.domains.securities.models import SecurityIndustryMap
+    from app.domains.temperature.models import MarketMultiItem
+
+    make_position(symbol='990931', asset_type='stock', name='直持甲', quantity=10, current_price=1.0)
+    db.add(
+        SecurityIndustryMap(
+            symbol='990931', scheme='sw1', industry_code='801780', industry_name='银行', source='swsresearch'
+        )
+    )
+    db.add(
+        MarketMultiItem(
+            source='industry_crowding',
+            item_type='industry',
+            item_code='801780',
+            item_name='银行',
+            data={'crowding_pct': 77.0},
+            collected_at=date.today(),
+            stale=False,
+        )
+    )
+    db.commit()
+
+    data = client.get('/api/thermometers/', headers=AUTH).json['data']
+    card = next(item for item in data['items'] if item['key'] == 'portfolio_crowding')
+    assert card['value'] == 77.0
+    assert card['zone'] == '高温'
+    assert card['extra']['basis'] == 'crowding_pct'
+    assert card['extra']['mapped_ratio'] == 1.0
+
+
+def test_portfolio_crowding_endpoint_anonymous_returns_null(client, db):
+    """匿名：data=null（不是 401，也不造假数据）。"""
+    resp = client.get('/api/thermometers/portfolio-crowding/')
+    assert resp.status_code == 200
+    assert resp.json['data'] is None
+
+
+def test_portfolio_crowding_endpoint_logged_in_shape(client, db, make_position):
+    """登录：返回逐行业 / 集中度 / 覆盖率 / 未覆盖清单。"""
+    from datetime import date
+
+    from app.domains.securities.models import SecurityIndustryMap
+    from app.domains.temperature.models import MarketMultiItem
+
+    make_position(symbol='990932', asset_type='stock', name='直持甲', quantity=10, current_price=2.0)
+    db.add(
+        SecurityIndustryMap(
+            symbol='990932', scheme='sw1', industry_code='801780', industry_name='银行', source='swsresearch'
+        )
+    )
+    db.add(
+        MarketMultiItem(
+            source='industry_crowding',
+            item_type='industry',
+            item_code='801780',
+            item_name='银行',
+            data={'crowding_pct': 45.0},
+            collected_at=date.today(),
+            stale=False,
+        )
+    )
+    db.commit()
+
+    resp = client.get('/api/thermometers/portfolio-crowding/', headers=AUTH)
+    assert resp.status_code == 200
+    data = resp.json['data']
+    assert data['industries'][0]['code'] == '801780'
+    assert data['industries'][0]['crowding'] == 45.0
+    assert data['crowding']['value'] == 45.0
+    assert data['concentration']['top_industry'] == '银行'
+    assert data['notes']

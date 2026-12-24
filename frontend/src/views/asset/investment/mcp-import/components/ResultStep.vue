@@ -34,7 +34,9 @@
       </dl>
 
       <p v-if="result.skipped" class="result-skip-note">
-        跳过的是「本地已有同一笔」或「重复提交」——幂等生效，不是丢数据。
+        跳过的
+        {{ result.skipped }}
+        笔都是本地已有或重复提交——幂等生效，账本没多记，也没丢数据。
       </p>
 
       <div class="result-actions">
@@ -48,8 +50,14 @@
 
     <ImportFlowCard title="处理详情" class="result-main">
       <p class="result-main__lead">
-        持仓与成本已按本次导入的流水重算。「无持仓关联」的流水已记入账本，
-        但账本里还没有对应标的的持仓，可在账本页补建。
+        <template v-if="result.imported">
+          持仓与成本已按本次导入的流水重算。「无持仓关联」的流水已记入账本，
+          但账本里还没有对应标的的持仓，可在账本页补建。
+        </template>
+        <template v-else>
+          本次没有新流水写入账本。下方若有无法处理的行，核对原始信息后可人工补录；
+          否则无需改动。
+        </template>
       </p>
 
       <details v-if="result.errors.length" class="result-errors">
@@ -97,11 +105,12 @@ const emit = defineEmits<{
   "open-ledger": [];
 }>();
 
-const title = computed(() =>
-  props.result.imported > 0
-    ? `已导入 ${props.result.imported} 笔`
-    : "这批没有新的可导入流水"
-);
+const title = computed(() => {
+  if (props.result.imported > 0) return `已导入 ${props.result.imported} 笔`;
+  if (props.result.skipped > 0)
+    return `这 ${props.result.skipped} 笔本地已有，无需重复导入`;
+  return "这批没有新的可导入流水";
+});
 </script>
 
 <style scoped lang="scss">

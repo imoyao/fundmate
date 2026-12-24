@@ -3,7 +3,7 @@ import { http } from "@/utils/http";
 /** 连接管理页可见的连接字段（后端 list_connections 不含任何 token / 密文） */
 export type McpConnection = {
   provider: string;
-  auth_type: "oauth2" | "static_token";
+  auth_type: "oauth2" | "static_token" | "cli_login";
   /**
    * 是否有 refresh_token（后端只回布尔，不含内容）。
    * 凭据健康度的判据：为 true 时 access_token 过期也只是一次自动续期的事，
@@ -103,6 +103,9 @@ export type McpVerifyResult = {
   provider: string;
   tool_count: number;
   tools: { name: string; description: string }[];
+  /** 连接器校验会带回上游账户快照 / 脱敏账号摘要；MCP 服务不返回 */
+  account?: Record<string, unknown>;
+  account_summary?: Record<string, unknown>;
 };
 
 /** 校验连接：向上游握手并拉工具清单（过期 / 失效在这一步暴露成明确文案） */
@@ -110,6 +113,49 @@ export function verifyMcpConnection(provider: string) {
   return http.request<McpEnvelope<McpVerifyResult>>(
     "post",
     `/api/mcp/connections/${encodeURIComponent(provider)}/verify/`
+  );
+}
+
+// ── 扫码登录（cli_login 连接器）：发起会话 → 轮询确认状态 ──────────────────
+
+/** 发起扫码登录返回的会话信息（设备私钥只在后端，绝不回给前端） */
+export type McpCliLoginStart = {
+  provider: string;
+  session_id: string;
+  /** 授权页完整 URL（二维码内容与「在浏览器打开」兜底链接共用） */
+  verification_uri_complete: string;
+  qr_code_url: string;
+  expires_in: number;
+  expires_at: string | null;
+  /** 轮询间隔（秒），由上游下发 */
+  interval: number;
+  status: string;
+};
+
+export type McpCliLoginStatus =
+  "pending" | "connected" | "rejected" | "expired" | "revoked" | "error";
+
+/** 轮询扫码状态；status=connected 时凭据已由后端加密落库 */
+export type McpCliLoginPoll = {
+  provider: string;
+  session_id: string;
+  status: McpCliLoginStatus;
+  expires_at?: string | null;
+  expires_in?: number;
+  account_summary?: Record<string, unknown>;
+};
+
+export function startMcpCliLogin(provider: string) {
+  return http.request<McpEnvelope<McpCliLoginStart>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/cli-login/`
+  );
+}
+
+export function pollMcpCliLogin(provider: string, sessionId: string) {
+  return http.request<McpEnvelope<McpCliLoginPoll>>(
+    "get",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/cli-login/${encodeURIComponent(sessionId)}/`
   );
 }
 
@@ -129,7 +175,7 @@ export function fetchMcpTools(provider: string) {
   );
 }
 
-/** 账户绑定状态（#3315 阶段②）：null = 未绑定过 */
+/** 账户绑定状态（#3315 阶段②）：null = 未绑定过。当前 UI 语义为「默认账本」 */
 export type McpAccountLink = {
   ledger_id: number;
   ledger_name: string | null;
@@ -186,7 +232,12 @@ export type McpSyncAccount = { group: string; id: string };
 
 /** 对账行状态：顺序即展示优先级（有差异的在前，一致的压尾） */
 export type McpReconcileStatus =
-  "only_upstream" | "only_local" | "quantity_diff" | "cost_diff" | "match";
+  | "only_upstream"
+  | "only_local"
+  | "quantity_diff"
+  | "market_value_diff"
+  | "cost_diff"
+  | "match";
 
 /** 上游一侧的持仓（数值均为人类单位；缺字段为 null，不猜 0） */
 export type McpUpstreamHolding = {
@@ -229,6 +280,7 @@ export type McpReconcileCounts = {
   only_upstream: number;
   only_local: number;
   quantity_diff: number;
+  market_value_diff: number;
   cost_diff: number;
   /** 本地已清仓但还留着持仓行（只计数，不逐条列） */
   dormant_local: number;
@@ -240,6 +292,8 @@ export type McpReconcileResult = {
   wrote: false;
   tool: string;
   provider: string;
+  /** 连接器只有市值口径时为 market_value；MCP 缺省按数量+成本 */
+  compare_dimension?: "quantity" | "market_value";
   account: McpSyncAccount;
   ledger: { id: number; name: string | null };
   as_of: string;
@@ -323,6 +377,28 @@ export function unbindMcpLink(
   );
 }
 
+/** 保存默认账本：上游账户 → 本地账本（连接详情抽屉的默认账本入口）。
+ *
+ * 同键再次提交即改默认（后端唯一键 upsert 覆盖落点与权威方向）。
+ * 对账本身不要求先绑定：对账时选的账本会由后端记为默认。
+ */
+export function bindMcpLink(
+  provider: string,
+  data: { group: string; upstream_account_id: string; ledger_id: number }
+) {
+  return http.request<
+    McpEnvelope<{
+      group: string;
+      upstream_account_id: string;
+      ledger_id: number;
+      ledger_name: string | null;
+      authority: string;
+    }>
+  >("post", `/api/mcp/connections/${encodeURIComponent(provider)}/links/`, {
+    data
+  });
+}
+
 // ── 流水同步（#3326）：上游成交流水 → 预览行 → 勾选落库 ──────────────────
 //
 // 与对账的区别：对账产出「持仓对不对」的结论（不写库）；流水同步产出「具体哪几笔
@@ -335,6 +411,8 @@ export type McpFlowRow = {
   symbol: string;
   name: string;
   op_type: string;
+  /** 该行来自哪种导入方式（后端算好；opening 行只允许写进空账本） */
+  flow_mode?: "history" | "opening";
   /** 份（0 = 现金类，如派息/缴税） */
   quantity: number;
   /** 元 */
@@ -351,6 +429,8 @@ export type McpFlowRow = {
   is_duplicate: boolean;
   /** 无法映射的原因（上游新增操作名 / 日期或代码不可解析）；有值即不可导入 */
   error: string | null;
+  /** 仅错误行携带：上游原始字段（展示「这条到底是什么数据」用） */
+  raw?: Record<string, string | null>;
 };
 
 export type McpFlowPreview = {
@@ -359,6 +439,10 @@ export type McpFlowPreview = {
   provider: string;
   account: { group: string; id: string; name?: string };
   ledger: { id: number; name: string };
+  /** 对账基准时该账本是否真正为空（既无持仓行也无流水行） */
+  ledger_empty: boolean;
+  /** 本次预览的账本是期初建仓账本时回显建仓日，否则 null */
+  opening_date?: string | null;
   as_of: string;
   counts: { total: number; new: number; duplicate: number; error: number };
   rows: McpFlowRow[];
@@ -370,6 +454,62 @@ export type McpFlowCommitResult = {
   orphan_count: number;
   errors: { symbol?: string; name?: string; error: string }[];
 };
+
+/** 异步流水预览任务（后端 POST 即 202 + 快照，前端按 task_id 轮询）。
+ *
+ * 为什么异步：天天基金详情拉取 120 条 × 0.6s ≈ 70s，超过本页旧同步请求的
+ * 60s 超时 ⇒「后端成功、前端报失败」。任务落在后端，刷新/离开页面结果不丢。
+ */
+export type McpFlowPreviewTask = {
+  task_id: number;
+  status: "running" | "success" | "error";
+  /** 仅建任务响应有意义：true = 复用了同账户正在跑的任务（连点/重试） */
+  reused: boolean;
+  provider: string;
+  account: { group: string; id: string; name?: string | null };
+  ledger_id: number;
+  mode: "history" | "opening";
+  /** 已拉详情条数 / 本批总数（缓存命中的不计入，用户无感）；success 时 done = total */
+  progress: { done: number; total: number };
+  /** 仅 success 时有值，结构同 McpFlowPreview */
+  result: McpFlowPreview | null;
+  /** 仅 error 时有值（后端已脱敏的中文原因，可直接展示） */
+  error: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+/** 发起一次异步流水预览：**立即返回 202 + 任务快照**，拉数在后台线程跑。
+ *
+ * 超时只覆盖「建任务」这一瞬间（15s），不覆盖实际取数——长等待交给轮询。
+ */
+export function startFlowPreviewTask(
+  provider: string,
+  data: {
+    account: { group: string; id: string };
+    account_name?: string;
+    ledger_id: number;
+    mode: "history" | "opening";
+    as_of?: string;
+    start?: string;
+    end?: string;
+  }
+) {
+  return http.request<McpEnvelope<McpFlowPreviewTask>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/tasks/`,
+    { data, timeout: 15000 }
+  );
+}
+
+/** 查流水预览任务状态（轮询用）：含 progress；只读，超时保持全局 10s */
+export function fetchFlowPreviewTask(provider: string, taskId: number) {
+  return http.request<McpEnvelope<McpFlowPreviewTask>>(
+    "get",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/tasks/${taskId}/`
+  );
+}
 
 /** 拉流水预览（**不写库**）。
  *
@@ -392,6 +532,25 @@ export function previewMcpFlows(
     "post",
     `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/`,
     { data, timeout: 60000 }
+  );
+}
+
+/**
+ * 手动重拉单笔上游详情（错误行抽屉用）：绕过负缓存，成功覆盖缓存。
+ *
+ * 传整行 `raw`（含 tradeId/tradeType/tradeTime），后端据此精确点名一笔重拉；
+ * 返回的 detail 为 null 表示业务失败（如实展示 error），成功前端会重跑一次预览。
+ */
+export function refreshMcpFlowDetail(
+  provider: string,
+  trade: Record<string, string | null>
+) {
+  return http.request<
+    McpEnvelope<{ detail: Record<string, unknown> | null; error: string }>
+  >(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/detail/refresh/`,
+    { data: { trade }, timeout: 30000 }
   );
 }
 
@@ -468,6 +627,26 @@ export type McpLedgerSync = {
   change: { previous_as_of: string | null; total_asset: number } | null;
   capabilities: McpSyncCapability[];
 };
+
+/** 账本的导入方式策略：前端不靠 URL 猜账本状态，首屏向这里要唯一真相 */
+export type McpFlowPolicy = {
+  ledger: { id: number; name: string | null };
+  /** 真正为空：既无持仓行也无流水行（全清仓但有历史流水的账本不是空账本） */
+  ledger_empty: boolean;
+  /** 期初建仓账本的建仓日（YYYY-MM-DD）；非期初建仓账本为 null */
+  opening_date?: string | null;
+  default_mode: "opening" | "history";
+  /** 允许的导入方式：非空账本只有 history，不出现 opening */
+  modes: ("opening" | "history")[];
+};
+
+/** 读账本导入方式策略（空账本默认期初建仓；非空账本只允许历史流水） */
+export function fetchMcpFlowOptions(ledgerId: number) {
+  return http.request<McpEnvelope<McpFlowPolicy>>(
+    "get",
+    `/api/mcp/ledgers/${ledgerId}/flow-options/`
+  );
+}
 
 /** 读账本级同步概况；账本不属于当前家庭时后端 404 */
 export function fetchLedgerSync(ledgerId: number) {

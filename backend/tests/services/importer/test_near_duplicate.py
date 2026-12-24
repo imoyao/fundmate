@@ -15,6 +15,7 @@ from app.services.importer.near_duplicate import (
     drop_confirmed_duplicates,
     mark_duplicates,
 )
+from app.services.importer.preview_dedup_refresh import refresh_preview_duplicates
 
 #: 2026-06-11 那条真实旧流水：657.12 份 / 1000.01 元 / 净值 1.5200
 _OLD = dict(
@@ -74,6 +75,121 @@ def test_near_duplicate_matches_across_source_and_nav_precision(db):
     assert row['is_duplicate'] is True
     assert row['duplicate_reason'] == 'near'
     assert row['duplicate_of'] == {'id': old.id, 'confirm_date': '2025-09-24', 'amount': 1000.01}
+
+
+def test_near_duplicate_matches_dividend_cash_against_old_dividend(db):
+    """#142 派息重复（家庭级链路）：库内旧口径 ``dividend`` vs AI 导入行
+    ``dividend_cash``——归一键（:func:`mappings.dup_type_key`）两侧共用。"""
+    ledger = _ledger(db)
+    old = _existing(
+        db,
+        ledger,
+        symbol='OF017787',
+        txn_type='dividend',
+        trade_date=datetime(2026, 12, 10),
+        confirm_date=date(2026, 12, 10),
+        quantity=0,
+        price=0,
+        amount=25000,
+        import_hash='old-dividend',
+    )
+    row = _row(
+        ledger.id,
+        symbol='OF017787',
+        op_type='dividend_cash',
+        trade_date='2026-12-10',
+        confirm_date='2026-12-10',
+        amount=250.0,
+        quantity=0.0,
+        price=0,
+        import_hash='new-dividend',
+    )
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_of']['id'] == old.id
+
+
+def test_near_duplicate_matches_dividend_tax_without_symbol(db):
+    """2026-12-16 真实重复：红利税落库没存 symbol，同一份交割单重导必须被拦住。
+
+    旧判重要求 ``symbol`` 非空；红利税是「有名字、无代码」的孤儿流水，
+    于是每次重导都算新行（紫金矿业 2026-07-23 一天被写了三笔）。
+    """
+    ledger = _ledger(db, name='同花顺', ledger_type='stock')
+    old = _existing(
+        db,
+        ledger,
+        symbol=None,
+        symbol_norm='',
+        position_name='紫金矿业',
+        txn_type='dividend_tax',
+        trade_date=datetime(2026, 7, 23),
+        confirm_date=date(2026, 7, 23),
+        quantity=0,
+        price=0,
+        amount=-380,
+        import_hash='old-tax',
+    )
+    row = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        trade_date='2026-07-23',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        quantity=0.0,
+        price=0,
+        import_hash='new-tax',
+    )
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    assert row['duplicate_of']['id'] == old.id
+
+
+def test_near_duplicate_tax_consumes_local_row_once(db):
+    """同一天两笔一模一样的税只能抵掉一条旧行，第二条必须放行。"""
+    ledger = _ledger(db, name='同花顺', ledger_type='stock')
+    _existing(
+        db,
+        ledger,
+        symbol=None,
+        symbol_norm='',
+        position_name='紫金矿业',
+        txn_type='dividend_tax',
+        trade_date=datetime(2026, 7, 23),
+        confirm_date=date(2026, 7, 23),
+        amount=-380,
+        import_hash='old-tax',
+    )
+    first = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        import_hash='new-tax-1',
+    )
+    second = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        import_hash='new-tax-2',
+    )
+
+    mark_duplicates(db, 1, [first, second])
+
+    assert first['is_duplicate'] is True
+    assert second['is_duplicate'] is False
 
 
 def test_near_duplicate_ignores_trade_date_drift(db):
@@ -267,3 +383,86 @@ def test_trade_date_only_local_flow_is_matchable(db):
     assert row['is_duplicate'] is True
     assert row['duplicate_reason'] == 'near'
     assert row['duplicate_of']['id'] == txn.id
+
+
+def test_refresh_preview_duplicates_marks_row_after_code_fill(db):
+    """补码后预览判重前移：旧行是 is_duplicate=False，按新字段重判后应标重复。
+
+    2026-12-14 事故：预览阶段 symbol=UNKNOWN 判不出重复、默认勾选；用户补码后
+    前端没重判，提交时后台用新代码判出重复静默拦掉 → 成功 0 条。本测试钉住
+    「刷新后当场标重复」这个前移行为。
+    """
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    # 模拟补码后的预览行：hash_stale=True、旧 hash 是按空 symbol 算的
+    row = _row(ledger.id, import_hash='old-stale-hash')
+    row['hash_stale'] = True
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    assert len(marked) == 1
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    # 指纹按新 symbol 重算后不再是旧值，hash_stale 已消费
+    assert row['import_hash'] != 'old-stale-hash'
+    assert row['hash_stale'] is False
+
+
+def test_refresh_preview_duplicates_unmarks_when_code_cleared(db):
+    """反向：清码后（symbol 变空）原重复行应被洗回干净，不该继续挂着旧重复标。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, symbol='', is_duplicate=True, duplicate_reason='near', hash_stale=True)
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    assert marked == []
+    assert row['is_duplicate'] is False
+
+
+def test_refresh_preview_duplicates_respects_keep_override(db):
+    """用户勾保留的逃生门行：重判仍可标记，但不计入「本次新拦截」回执。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id)
+    row['keep_duplicate'] = True
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    # 2026-12-14 关闭逃生门：keep 标被清、行照常判重并计入受影响集合
+    assert row['is_duplicate'] is True
+    assert len(marked) == 1
+    assert 'keep_duplicate' not in row
+
+
+def test_finalize_preview_marks_dup_when_apply_day_differs_from_confirm_day(db):
+    """2026-12-16「预览说新增、导入 0 笔」根因回归。
+
+    天天基金基金流水的申请日 T 与确认日 T+1~T+5 常年不同：预览旧判据按
+    trade_date 精确同日认不出库内已有同笔，判「新增」默认勾选；提交闸按
+    confirm_date ±1 天认出 → 全拦，用户看到「导入 0 笔」。
+    finalize_preview 追加 near 判据后，预览当场就能把它标为重复。
+    """
+    from app.services.importer.flow_pipeline import finalize_preview
+
+    ledger = _ledger(db)
+    # 库内已有：申请日 2025-09-24、确认日 2025-09-24（旧导入）
+    txn = _existing(db, ledger, trade_date=datetime(2025, 9, 24), confirm_date=date(2025, 9, 24))
+    # 预览行：申请日漂移 2 天（上游 T 记法），确认日相同 → 旧 flow_dedup 按申请日判不出
+    row = _row(ledger.id, trade_date='2025-09-22', confirm_date='2025-09-24', import_hash='drifted-hash')
+
+    # 不带 family_id（旧行为）：只有 flow_dedup 精确同日判据，申请日漂移 → 判新增。
+    rows_old, counts_old = finalize_preview(
+        [_row(ledger.id, trade_date='2025-09-22', confirm_date='2025-09-24', import_hash='drifted-hash')],
+        ledger_id=ledger.id,
+        opening_date=None,
+    )
+    assert counts_old['new'] == 1, '旧判据应漏判（对照组，证明新增 near 判据确有必要）'
+
+    # 带 family_id：near 判据前移，申请日漂移的重复行在预览即判出。
+    rows, counts = finalize_preview([row], ledger_id=ledger.id, opening_date=None, family_id=1)
+
+    marked = [r for r in rows if r.get('is_duplicate')]
+    assert len(marked) == 1, '申请日漂移的重复行应在预览就判出'
+    assert marked[0]['duplicate_of']['id'] == txn.id
+    assert counts['new'] == 0 and counts['duplicate'] == 1

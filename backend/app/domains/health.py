@@ -19,9 +19,14 @@
 - llm：仅配置就绪状态（provider/model/endpoint，不含 key），不做实时探测；
 - mcp：各 MCP provider 的凭据就绪状态 + 最近一次失败种类（取自内部 mcp_call_logs），
   同样不做实时探测，也不回显任何 Token（#2490）。
+- data_fetch：逐 job 的抓取失败/数据陈旧（取自内部 sync_logs），只暴露 job 名与时间，
+  不回显 error_detail（本端点免登录，错误串可能含上游 URL / Token 片段）。
+- advisor_data：投顾组合数据静默停更（取自内部 advisor_portfolios / advisor_portfolio_navs），
+  只暴露组合代码 / 名称 / 日期，用于发现「同步 job 整体 success、个别组合却停更」。
 """
 
 import os
+from datetime import datetime, timedelta
 
 from apiflask import APIBlueprint
 from loguru import logger
@@ -29,6 +34,7 @@ from sqlalchemy import func, text
 
 from app.core.database import get_db, get_engine
 from app.core.time_utils import as_shanghai, now_shanghai
+from app.domains.funds.models import AdvisorPortfolio, AdvisorPortfolioNav
 from app.models.sync_log import SyncLog
 from app.services.mcp.call_log import provider_snapshot
 from app.services.mcp.credentials import is_configured, token_env_name
@@ -52,6 +58,268 @@ _SCHEDULER_HEARTBEAT_JOB = 'asset_snapshot'
 #: 其余失败（unavailable / rate_limit / bad_response）只算 ``degraded``，不拉低整体——
 #: 与 index_daily_job 同口径（#2475）：偶发抖动常态化报红，真故障反而被淹没。
 _MCP_UNHEALTHY_KINDS = frozenset({'auth', 'quota', 'billing'})
+
+# ── 数据抓取组件（单 job 失败不再被全局心跳掩盖）────────────────────────────
+# 调度心跳（`asset_snapshot`）只回答「整条链有没有跑」，回答不了「其中某个抓取 job
+# 天天失败」。实测库里 `dividend_split` 昨夜 failed、`securities_backfill` 连败，
+# 而心跳绿——状态页必须点名到 job。
+_DATA_FETCH_WINDOW_HOURS = 24
+# 只读最近若干行就够覆盖「24 小时内有失败」；避免把整张审计表拉进内存。
+_DATA_FETCH_SCAN_LIMIT = 300
+# 这些状态是「跑完了但没成功」：manual_intervention 同样是人在等处理的失败，
+# 不能因为它不是 failed 就静默。flagged/skipped/running 等不算失败。
+_DATA_FETCH_FAILURE_STATUSES = frozenset({'failed', 'error', 'manual_intervention'})
+# 仅核心日频 job 按天判陈旧。周频/月频/季频 job（fund_position / fund_style /
+# fund_manager 等）用日阈值会天天误报，故不进此表；它们的失败仍由 24h 扫描覆盖。
+_DATA_FETCH_DAILY_JOBS = (
+    'temperature',
+    'fund_nav',
+    'fund_valuation_snapshot',
+    'fund_valuation_reconcile',
+    'price_history',
+    'index_daily',
+    'position_price',
+)
+_DATA_FETCH_STALE_DAYS = _SCHEDULER_STALE_DAYS
+
+# 投顾组合净值 / 概览超过该自然日数未更新即视为停更（容纳周末 + 短假）。
+_ADVISOR_STALE_DAYS = 7
+
+
+def _fmt_job_time(iso_value: str) -> str:
+    """公开端点只给到分钟，不回显秒/时区细节（也不回显 error_detail）。"""
+    return iso_value[5:16].replace('T', ' ')
+
+
+def _data_fetch_component() -> dict:
+    """逐 job 的数据抓取健康（**只读内部 sync_logs，无实时外部调用**）。
+
+    三态口径：
+
+    ============  ==========================================================
+    ``unhealthy``  24h 内某 job 的**最后一次**运行仍是失败 → 需要人处理，拉低整体
+    ``degraded``   24h 内曾失败但已恢复，或核心日频 job 超过 3 天无成功 → 提醒
+    ``healthy``    最近 24h 无失败，且核心日频 job 都在跑
+    ``unknown``    读不到 sync_logs —— 结论不可信，不退化成 healthy
+    ============  ==========================================================
+
+    刻意**不回显** `error_detail`：本端点免登录，错误串里可能带上游 URL / Token 片段，
+    只暴露 job 名、状态与时间；完整错误留在后端日志与 sync_logs 里给维护者查。
+    """
+    now = now_shanghai()
+    try:
+        with get_db() as db:
+            recent = db.query(SyncLog).order_by(SyncLog.started_at.desc()).limit(_DATA_FETCH_SCAN_LIMIT).all()
+            success_rows = (
+                db.query(SyncLog.job_name, func.max(SyncLog.started_at))
+                .filter(SyncLog.job_name.in_(_DATA_FETCH_DAILY_JOBS), SyncLog.status == 'success')
+                .group_by(SyncLog.job_name)
+                .all()
+            )
+    except Exception as exc:  # 健康端点本身绝不应因 DB 抖动而 500
+        logger.warning(f'health: 查询数据抓取审计失败：{exc}')
+        return {
+            'status': 'unknown',
+            'window_hours': _DATA_FETCH_WINDOW_HOURS,
+            'failed_jobs': [],
+            'recovered_jobs': [],
+            'stale_jobs': [],
+            'message': f'读不到 sync_logs，本次抓取结论不可信：{exc}',
+        }
+
+    cutoff = now - timedelta(hours=_DATA_FETCH_WINDOW_HOURS)
+    by_job: dict = {}
+    for row in recent:
+        started = as_shanghai(row.started_at)
+        if started is None or started < cutoff:
+            continue
+        entry = by_job.setdefault(
+            row.job_name,
+            {'latest': None, 'last_failed_at': None, 'failures': 0},
+        )
+        if entry['latest'] is None:  # 查询结果按时间倒序，首行就是最后一次
+            entry['latest'] = row.status
+        if row.status in _DATA_FETCH_FAILURE_STATUSES:
+            entry['failures'] += 1
+            if entry['last_failed_at'] is None or started > entry['last_failed_at']:
+                entry['last_failed_at'] = started
+
+    failed_jobs = []
+    recovered_jobs = []
+    for name, entry in sorted(by_job.items()):
+        if entry['latest'] in _DATA_FETCH_FAILURE_STATUSES and entry['last_failed_at'] is not None:
+            failed_jobs.append(
+                {
+                    'job_name': name,
+                    'status': entry['latest'],
+                    'last_failed_at': entry['last_failed_at'].isoformat(),
+                    'failures_24h': entry['failures'],
+                }
+            )
+        elif entry['failures']:
+            recovered_jobs.append({'job_name': name, 'failures_24h': entry['failures']})
+
+    stale_jobs = []
+    for name, last_success in success_rows:
+        last = as_shanghai(last_success)
+        if last is not None and (now - last).days > _DATA_FETCH_STALE_DAYS:
+            stale_jobs.append({'job_name': name, 'last_success_at': last.isoformat()})
+
+    if failed_jobs:
+        status = 'unhealthy'
+        detail = '、'.join(
+            f'{item["job_name"]}（{item["status"]}，{_fmt_job_time(item["last_failed_at"])}）' for item in failed_jobs
+        )
+        message = f'最近 24 小时仍有抓取任务失败：{detail}；完整错误见后端 sync_logs'
+    elif recovered_jobs or stale_jobs:
+        status = 'degraded'
+        parts = []
+        if recovered_jobs:
+            parts.append(
+                '已恢复但 24h 内失败过：'
+                + '、'.join(f'{item["job_name"]}（{item["failures_24h"]} 次）' for item in recovered_jobs)
+            )
+        if stale_jobs:
+            parts.append(
+                '核心日频任务数据陈旧：'
+                + '、'.join(
+                    f'{item["job_name"]}（最后成功 {_fmt_job_time(item["last_success_at"])}）' for item in stale_jobs
+                )
+            )
+        message = '；'.join(parts)
+    else:
+        status = 'healthy'
+        message = '最近 24 小时无失败任务，核心日频抓取均在跑'
+
+    return {
+        'status': status,
+        'window_hours': _DATA_FETCH_WINDOW_HOURS,
+        'failed_jobs': failed_jobs,
+        'recovered_jobs': recovered_jobs,
+        'stale_jobs': stale_jobs,
+        'message': message,
+    }
+
+
+def _as_date(value):
+    """把 DB 读回的 Date / DateTime 归一为 ``date``（兼容 SQLite / 其它引擎返回类型）。"""
+    return value.date() if isinstance(value, datetime) else value
+
+
+def _advisor_data_component() -> dict:
+    """投顾组合数据静默停更巡检（**只读内部 DB，无实时外部调用**）。
+
+    背景：且慢下线 / 移除的组合（如 ZH012926 远足）仍留在 ``advisor_portfolios``，
+    相关同步 job 即使个别组合取数失败 / 被静默跳过，``sync_logs.status`` 仍是
+    ``success`` ⇒ ``data_fetch`` 组件看不到这种「单组合静默停更」。本组件直接比对
+    各 active 组合的概览 ``nav_date`` 与 ``advisor_portfolio_navs`` 最新 ``nav_date``，
+    任一维度落后参考日超过阈值即点名。
+
+    状态口径：
+
+    ============  ==========================================================
+    ``healthy``    全部 active 组合数据新鲜，且总体参考日未超过阈值
+                   （无任何带 ``nav_date`` 的 active 组合时 ``checked_portfolios=0``，
+                   ``reference_date=None``，message 说明「暂无投顾组合数据」）
+    ``degraded``   个别组合停更（任一维度落后 > 阈值），或整体参考日过于陈旧
+    ``unknown``    读不到 DB —— 结论不可信，绝不退化成 healthy
+    ============  ==========================================================
+
+    免登录端点：只暴露组合代码 / 名称 / 日期，不回显异常详情或上游 URL。
+    """
+    try:
+        with get_db() as db:
+            portfolios = (
+                db.query(AdvisorPortfolio)
+                .filter(AdvisorPortfolio.is_active.is_(True), AdvisorPortfolio.nav_date.isnot(None))
+                .all()
+            )
+            portfolio_ids = [p.id for p in portfolios]
+            nav_rows = (
+                db.query(AdvisorPortfolioNav.portfolio_id, func.max(AdvisorPortfolioNav.nav_date))
+                .filter(AdvisorPortfolioNav.portfolio_id.in_(portfolio_ids))
+                .group_by(AdvisorPortfolioNav.portfolio_id)
+                .all()
+                if portfolio_ids
+                else []
+            )
+    except Exception as exc:  # 健康端点本身绝不应因 DB 抖动而 500
+        logger.warning(f'health: 查询投顾组合数据失败：{exc}')
+        return {
+            'status': 'unknown',
+            'reference_date': None,
+            'checked_portfolios': 0,
+            'stale_portfolios': [],
+            'stale_days': _ADVISOR_STALE_DAYS,
+            'message': '读不到投顾组合数据，本次结论不可信',
+        }
+
+    nav_latest: dict = {pid: _as_date(latest) for pid, latest in nav_rows if latest is not None}
+    overview_dates = {p.id: _as_date(p.nav_date) for p in portfolios}
+    all_dates = [d for d in overview_dates.values() if d is not None] + [
+        d for d in nav_latest.values() if d is not None
+    ]
+    reference_date = max(all_dates) if all_dates else None
+
+    stale_portfolios: list = []
+    if reference_date is not None:
+        for p in portfolios:
+            overview_date = overview_dates[p.id]
+            nav_date = nav_latest.get(p.id)
+            # 任一维度停更都算停更：取更早的那个日期作为最后有效数据日
+            last_data_date = min(overview_date, nav_date) if nav_date is not None else overview_date
+            lag_days = (reference_date - last_data_date).days
+            if lag_days > _ADVISOR_STALE_DAYS:
+                stale_portfolios.append(
+                    {
+                        'code': p.code,
+                        'name': p.name,
+                        'platform': p.platform,
+                        'nav_date': overview_date.isoformat(),
+                        'nav_series_latest': nav_date.isoformat() if nav_date is not None else None,
+                        'last_data_date': last_data_date.isoformat(),
+                        'lag_days': lag_days,
+                    }
+                )
+    stale_portfolios.sort(key=lambda item: (-item['lag_days'], item['code']))
+
+    checked = len(portfolios)
+    if checked == 0 or reference_date is None:
+        return {
+            'status': 'healthy',
+            'reference_date': None,
+            'checked_portfolios': 0,
+            'stale_portfolios': [],
+            'stale_days': _ADVISOR_STALE_DAYS,
+            'message': '暂无投顾组合数据',
+        }
+
+    reference_lag = (now_shanghai().date() - reference_date).days
+    parts = []
+    if stale_portfolios:
+        listed = stale_portfolios[:3]
+        detail = '、'.join(f'{item["code"]} {item["name"]}（最后 {item["last_data_date"]}）' for item in listed)
+        if len(stale_portfolios) > 3:
+            detail += f' 等 {len(stale_portfolios)} 项'
+        parts.append(f'投顾组合数据停更：{detail}')
+    if reference_lag > _ADVISOR_STALE_DAYS:
+        parts.append(f'投顾组合数据整体未更新：参考日 {reference_date.isoformat()}（已超过 {_ADVISOR_STALE_DAYS} 天）')
+
+    if parts:
+        status = 'degraded'
+        message = '；'.join(parts)
+    else:
+        status = 'healthy'
+        message = f'投顾组合数据正常（最近更新 {reference_date.isoformat()}）'
+
+    return {
+        'status': status,
+        'reference_date': reference_date.isoformat(),
+        'checked_portfolios': checked,
+        'stale_portfolios': stale_portfolios,
+        'stale_days': _ADVISOR_STALE_DAYS,
+        'message': message,
+    }
 
 
 def _mcp_component() -> dict:
@@ -148,8 +416,8 @@ def health_check():
     """返回服务与关键组件健康状态（供监控系统 / 维护者，非终端页面）。
 
     - 应用进程存活 -> status=ok；
-    - 数据库不可达 / 调度已开启却长时间无成功运行 / MCP 需要人处理（auth / quota / billing）
-      或读不到调用审计表 -> status=degraded；
+    - 数据库不可达 / 调度已开启却长时间无成功运行 / 单个抓取 job 24h 内仍在失败 /
+      MCP 需要人处理（auth / quota / billing）或读不到调用审计表 -> status=degraded；
     - LLM 未配置、MCP 未配置 Token 为可选组件，不影响整体状态（仅功能不可用）。
     """
     components: dict = {}
@@ -284,10 +552,17 @@ def health_check():
     # ── MCP 组件（只读内部审计表；免登录端点禁止实时探测，与 llm 同口径）──
     components['mcp'] = _mcp_component()
 
-    # 整体状态：数据库不可达 / 调度明确异常 / MCP 需要人处理（auth / quota / billing）
-    # 或**读不到审计表**（结论不可信）→ degraded。MCP 的 degraded（5xx / 频控）不拉低整体，
-    # 理由见 :func:`_mcp_component`。
-    critical = (components['database'], components['scheduler'])
+    # ── 数据抓取组件（逐 job 失败可见；只读 sync_logs，与 MCP 同口径不探测外部）──
+    components['data_fetch'] = _data_fetch_component()
+
+    # ── 投顾组合数据组件（只读内部投顾表；发现「job 整体 success、单组合静默停更」）──
+    components['advisor_data'] = _advisor_data_component()
+
+    # 整体状态：数据库不可达 / 调度明确异常 / 单个抓取 job 仍在失败 /
+    # MCP 需要人处理（auth / quota / billing）或**读不到审计表**（结论不可信）→ degraded。
+    # MCP / 数据抓取的 degraded（偶发失败已恢复、数据陈旧）不拉低整体：它们需要被看见，
+    # 但不等于「必须有人立刻处理」，否则偶发抖动常态化报红，真故障反而被淹没。
+    critical = (components['database'], components['scheduler'], components['data_fetch'])
     overall = (
         'degraded'
         if any(c['status'] == 'unhealthy' for c in critical) or components['mcp']['status'] in ('unhealthy', 'unknown')

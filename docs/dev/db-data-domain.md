@@ -43,6 +43,7 @@
 | `advisor_portfolios` / `advisor_holdings` / `advisor_industry_allocs` / `advisor_adjust_histories` / `advisor_portfolio_navs` | 投顾组合公开参照与持仓/行业/调仓明细（#1167；2026-09-08 补登记，此前文档漂移）；`advisor_portfolio_navs` 是组合单位净值日序列（详情页走势图，`advisor_portfolio_nav` job + 首次查看按需补拉），公开数据、无家庭私有字段 | 参照小表，明细随组合数增长；净值表按「触达组合 × 净值日」增长（单组合十年约 2200 行） |
 | `index_constituents` | 指数成分股（#1358 / #1286；2026-09-08 补登记） | 按指数×成分，覆盖式更新 |
 | `index_catalog` | 指数名录（#1286 聚合搜索底座） | 恒定，千级，覆盖式重建 |
+| `index_aliases` | 指数名称别名（#3802）：正式名 / 加「指数」后缀的派生名 / 人工常用叫法 → 代码；读侧按 `normalized_alias` 唯一索引等值或前缀命中，不做全表扫描 | ≤ `index_catalog` 行数 × 2~3，随名录重建（覆盖式） |
 | `index_valuations` / `index_valuation_baselines` | 指数估值（#1285 官方日频近 20 日）与分位基线（#1407 乐咕月频近 5 年，滚动 PE 单列） | 按指数×日期，小表（基线约 9 指数 × 60 点） |
 | `fund_style_exposures` | 基金投资风格箱暴露明细（#2478 韭圈儿 8 分类；long 格式 = 每风格一行，保留上游原文免迁移；**append-only**，上游按月重算、断档即永久缺口故无限保留） | 按基金×风格×时点增长；每时点 8 风格合计 = 100 |
 | `fund_industry_allocs` | 基金行业配置（东财 f10/HYPZ；`scheme` 标分类体系：csrc 证监会门类 / gics GICS 板块，**两套体系语义不重叠，聚合时禁止跨体系相加**） | 按基金×报告期×行业增长；覆盖式写入（同一报告期整体替换） |
@@ -76,6 +77,7 @@
 | `notification`（notifications，#2236） | 站内通知（家庭级消息盒；`dedup_key` 去重，一天一来源一业务键至多一条） | 按家庭数 × 触发规则数 × 天增长，唯一约束天然封顶 |
 | `agent_session`（账本精灵，#1121 S2） | 服务端权威会话：状态 / 原文 / 轮次（摘要与关键信息卡同存） | 每用户每日少量行；JSON 列硬截断后单行有界 |
 | `agent_trace`（账本精灵单轮决策 trace，#1736 S4） | 每轮一行：意图 / 工具 / 脱敏参数 / 耗时 / token / 结果 / 拦截位——评估四指标与按 session 回放的唯一数据源（无 API 面，脚本直读） | 每轮 1 行，个人量级日增 < 1k 行；年增 < 50MB，暂不设清理 |
+| `agent_feedback`（账本精灵消息赞踩反馈，#3758 P1） | 二元 like/dislike：`(user_id, message_id)` 唯一（同一用户对同一消息只一行，换赞踩改这一行）；只服务评估信号，不收文字原因、不做量表 | 每用户每天 ≤ 评价条数（个人量级，日增 < 100 行），无清理计划 |
 | `agent_memory`（账本精灵跨会话长期记忆，D149） | 用户偏好与约束：回答风格 / 关注维度 / 禁令 / 自述；唯一键 `(user_id, key)`，每轮注入 prompt 的聚焦段（500 字上限） | 每用户 ≤ 20 行，随用户数线性增长；不做历史留存，删除即物理删除 |
 | `sales_institutions`（销售机构，AMAC 名录） | **被 `ledgers` 外键引用** | 恒定小表（几百~两千行），随 user 域走，避免反向跨域 FK |
 | `fund_company_observations`（基金→基金管理人观察值，2026-09-10 新增） | 导入样本侧的原始证据（含 `family_id`）：它记录「某家庭导入的样本里出现某基金、其管理人叫某某」，属用户私有数据 | 按 `(family_id, fund_code)` upsert，随导入量增长（远小于用户数×持仓数）。**归 user 域**（含 family_id）；消费方是 market 域 job `fund_company_backfill`，按 §4「应用层两步法」读取，**不做跨域 JOIN**。`funds.company_id` 仍只由 market 域写，导入路径不直写 |

@@ -4,27 +4,13 @@
   <div class="recon-item-action">
     <p v-if="isDone" class="recon-item-action__done">{{ doneText }}</p>
 
-    <!-- 域 E：补记红利税（自包含弹窗，复用 DomainEDividendTaxTable 里的同一组件） -->
-    <template v-else-if="tax">
-      <p class="recon-item-action__lead">{{ item.summary }}</p>
-      <div v-if="taxPending" class="recon-item-action__buttons">
-        <el-button type="primary" plain @click="taxVisible = true">
-          补记这笔税
-        </el-button>
-        <el-button text :loading="taxAcking" @click="ackTax">
-          确认无需记账
-        </el-button>
-      </div>
-      <p v-else class="recon-item-action__hint">
-        红利税不会超过税前分红的
-        20%，这笔更像别的品种的费用，对照交割单核对是否记错品种。
-      </p>
-      <RecordTaxDialog
-        v-model="taxVisible"
-        :item="taxRow"
-        @recorded="emit('refresh', 'tax')"
-      />
-    </template>
+    <!-- 域 E：补记红利税（自包含弹窗，已抽 TaxItemActionPanel，守 400 行体量门禁） -->
+    <TaxItemActionPanel
+      v-else-if="tax"
+      :item="item"
+      :tax-row="taxRow"
+      @refresh="emit('refresh', 'tax')"
+    />
 
     <!-- 域 F 执行区（漏斗 2026-11-13）：按 payload.stage 给唯一主动作 + 删除。
          错挂组不给「删除」（后端删除端点只认悬空流水，点了必 400）；
@@ -83,7 +69,7 @@
       <p v-if="item.stateReason" class="recon-item-action__reason">
         {{ item.stateReason }}
       </p>
-      <div v-if="actions.length" class="recon-item-action__buttons">
+      <div v-if="actions.length || discRow" class="recon-item-action__buttons">
         <el-button
           v-for="(btn, i) in actions"
           :key="i"
@@ -93,6 +79,7 @@
         >
           {{ btn.label }}
         </el-button>
+        <ReconIgnoreAction v-if="discRow" @ignore="ignoreDisc" />
       </div>
       <p
         v-else-if="item.state === 'incomplete'"
@@ -114,14 +101,14 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ElMessage } from "element-plus";
-import { ackDividendTax } from "@/api/reconciliation";
 import type {
   DiscrepancyItem,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   DanglingRefGroup,
   GhostDuplicateGroupItem,
-  GhostDuplicateIgnore
+  GhostDuplicateIgnore,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import type { DanglingStagePayload, ReconQueueItem } from "../utils/reconQueue";
@@ -132,13 +119,19 @@ import {
   discActionOf
 } from "../utils/discAction";
 import { decideDanglingAction } from "../utils/danglingRefEnrichScope";
+import {
+  dividendActionLabel,
+  dividendActionsOf,
+  type DividendActionKey
+} from "../utils/dividendAction";
 import { runUnownedPrimary } from "../composables/useUnownedReattach";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
-import RecordTaxDialog from "./RecordTaxDialog.vue";
+import TaxItemActionPanel from "./TaxItemActionPanel.vue";
 import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
 import DanglingRefRebuildDialog from "./DanglingRefRebuildDialog.vue";
 import DanglingRefMislinkDialog from "./DanglingRefMislinkDialog.vue";
 import DanglingRefSettleClearedButton from "./DanglingRefSettleClearedButton.vue";
+import ReconIgnoreAction from "./ReconIgnoreAction.vue";
 
 defineOptions({ name: "ReconItemAction" });
 
@@ -147,14 +140,21 @@ const props = defineProps<{ item: ReconQueueItem }>();
 const emit = defineEmits<{
   supplement: [row: DiscrepancyItem];
   recompute: [row: DiscrepancyItem];
-  ignore: [row: DiscrepancyItem];
+  /** #3932：忽略分本期 / 以后都不提醒两种语义，第二个参数即是否永久 */
+  ignore: [row: DiscrepancyItem, permanent?: boolean];
   fixDangling: [group: DanglingRefGroup];
   eaccountCover: [row: ReconciliationItem];
   eaccountIgnore: [row: ReconciliationItem];
   ghostIgnore: [group: GhostDuplicateGroupItem];
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
+  /** 分红证据缺口：动作 key + 原始行，判据在 utils/dividendAction.ts */
+  dividendAction: [key: DividendActionKey, row: DividendEvidenceItem];
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
+  /** 份额被流水反证：按账单清仓（流水已在抽屉轨迹里，不另开抽屉；判据在后端） */
+  clearShare: [row: ShareIntegrityItem];
+  /** 无归属组的「核对并挂回」：弹窗归域 F 阶段面板（`ReconStagePanel`）持有 */
+  reattach: [group: DanglingRefGroup];
   refresh: [key: string];
 }>();
 
@@ -167,37 +167,9 @@ const doneText = computed(() => {
 });
 
 const tax = computed(() => kind.value === "tax");
-const taxPending = computed(() => {
-  const row = (props.item.payload as { row?: DividendTaxPendingItem }).row;
-  return row?.status === "待核对";
-});
 const taxRow = computed(
   () => (props.item.payload as { row: DividendTaxPendingItem }).row
 );
-const taxVisible = ref(false);
-const taxAcking = ref(false);
-
-/** 确认「这笔确实没有税」：红利税派息时法定暂不扣缴，只有「已卖出、持股不足一年、仍没配上税」才落到这里。不记 0 元流水（0 元是「无需纳税」不是「交了 0 元」）。 */
-async function ackTax(): Promise<void> {
-  const row = taxRow.value;
-  if (!row?.dividend_on) return;
-  taxAcking.value = true;
-  try {
-    await ackDividendTax({
-      symbol: row.symbol,
-      account_name: row.account_name,
-      dividend_on: row.dividend_on,
-      reason: "确认无需记账"
-    });
-    ElMessage.success("已确认这笔无需记账");
-    emit("refresh", "tax");
-  } catch (e) {
-    const err = e as { response?: { data?: { message?: string } } };
-    ElMessage.error(err?.response?.data?.message || "确认失败，请稍后重试");
-  } finally {
-    taxAcking.value = false;
-  }
-}
 /** 域 F 阶段载荷：阶段已在 payload.stage，组件不再重算判据 */
 const danglingPayload = computed(() =>
   kind.value === "danglingStage"
@@ -239,7 +211,7 @@ function runPrimary(): void {
       onRebuild: () => {
         rebuildVisible.value = true;
       },
-      onDone: () => emit("refresh", "dangling")
+      onReattach: group => emit("reattach", group)
     });
   if (payload.stage === "reattach") {
     emit("fixDangling", payload.groups[0]!);
@@ -262,6 +234,11 @@ const discRow = computed<DiscrepancyItem | null>(() =>
     ? (props.item.payload as { row: DiscrepancyItem }).row
     : null
 );
+/** #3932：把「是否永久」透传给父级；行由这里持有，组件不碰写路径 */
+function ignoreDisc(permanent: boolean): void {
+  if (discRow.value) emit("ignore", discRow.value, permanent);
+}
+
 const discAction = computed(() =>
   discRow.value ? discActionOf(discRow.value) : null
 );
@@ -287,11 +264,9 @@ const actions = computed(() => {
             if (discActionEvent(action) === "recompute") emit("recompute", row);
             else emit("supplement", row);
           }
-        },
-        {
-          label: "忽略这条",
-          run: () => emit("ignore", row)
         }
+        // #3932：「忽略」不在这里作为普通按钮——它有本期/永久两种语义，
+        // 统一交给 ReconIgnoreAction（下拉 + 永久二次确认），见下方模板
       ];
     }
     case "eaccount":
@@ -335,6 +310,21 @@ const actions = computed(() => {
             )
         }
       ];
+    case "dividend": {
+      const row = (item.payload as { row: DividendEvidenceItem }).row;
+      return dividendActionsOf(row, !!item.undoable).map(key => ({
+        label: dividendActionLabel(row, key),
+        run: () => emit("dividendAction", key, row)
+      }));
+    }
+    case "share": {
+      const row = (item.payload as { row: ShareIntegrityItem }).row;
+      // 流水已在抽屉「投资轨迹」里，不需要再开一个抽屉；oversold_cleared 已清仓，
+      // 只有其余两态才可能「账单确认已没有这只」，给清仓入口。
+      return row.flow_state === "oversold_cleared"
+        ? []
+        : [{ label: "按账单清仓", run: () => emit("clearShare", row) }];
+    }
     case "orphan":
       return item.state === "ready"
         ? [{ label: "确认归入账本", run: () => emit("fixOrphan", item) }]

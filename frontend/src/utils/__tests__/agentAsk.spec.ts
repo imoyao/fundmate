@@ -71,6 +71,41 @@ describe("agentAsk 纯函数（#1764 单一真相源）", () => {
       agentAskHint({ symbol: "023887", name: "某某混合A", from: "watchlist" })
     ).toBe("已带上 某某混合A（023887）上下文");
   });
+
+  it("manager 分支往返还原（经理上下文不被归一成 watchlist）", () => {
+    expect(
+      parseAgentAskQuery({
+        symbol: "MGR_717C44D674BF",
+        name: "董辰",
+        from: "manager"
+      })
+    ).toEqual({
+      symbol: "MGR_717C44D674BF",
+      name: "董辰",
+      from: "manager"
+    });
+  });
+
+  it("manager 预填问「任职回报/回撤」，不带 MGR_ 哈希（对用户无意义）", () => {
+    const prefill = agentAskPrefill({
+      symbol: "MGR_717C44D674BF",
+      name: "董辰",
+      from: "manager"
+    });
+    expect(prefill).toContain("董辰");
+    expect(prefill).toContain("任职回报");
+    expect(prefill).not.toContain("MGR_");
+  });
+
+  it("manager 轻提示是「基金经理 {名}」而非代码", () => {
+    expect(
+      agentAskHint({
+        symbol: "MGR_717C44D674BF",
+        name: "董辰",
+        from: "manager"
+      })
+    ).toBe("已带上基金经理 董辰 上下文");
+  });
 });
 
 function src(relFromSrc: string): string {
@@ -90,6 +125,9 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
   );
   const inventoryPage = src("views/asset/inventory/index.vue");
   const agentPage = src("views/agent/index.vue");
+  const managerIdentity = src(
+    "views/product/components/mgrSection/ManagerIdentity.vue"
+  );
 
   it("自选表操作列有「问这个」按钮且回调到 actions.askAbout", () => {
     expect(watchlistRenderer).toContain('"问这个"');
@@ -121,5 +159,12 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
     expect(agentPage).toContain("ElMessage.info(agentAskHint(ctx))");
     // lay-content 以 fullPath 为 router-view key：摘 query 会重挂载清空会话（#1764 踩过）
     expect(agentPage).not.toMatch(/route[Rr]outer\.replace/);
+  });
+
+  it("经理头部有「问这个」出口且 from=manager（接线防回退）", () => {
+    expect(managerIdentity).toContain('aria-label="问这个：基金经理"');
+    expect(managerIdentity).toContain("agentAskQuery({");
+    expect(managerIdentity).toContain('from: "manager"');
+    expect(managerIdentity).toContain('name: "AgentChat"');
   });
 });

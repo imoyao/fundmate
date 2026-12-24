@@ -119,7 +119,7 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 
 #### 5.8.3 fee_ratios（基金费率关联表）
 
-关联基金与费率规则，存储具体费率值。关键字段：fund_code、fee_type（purchase/redeem/management）、rate（费率百分比）、fee_amount（固定金额，与 rate 互斥）、purchase_rule_id、redeem_rule_id。**精度规范**（v4.4）：`rate` 改为 `DECIMAL(10,6)`，`fee_amount` 改为 Integer 存储分。
+关联基金与费率规则，存储具体费率值。关键字段：fund_code、fee_type（purchase/redeem/management/custody/sales_service）、rate（费率百分比；场外运作费用与申购/赎回同为百分数口径，写库除以 100）、fee_amount（固定金额，与 rate 互斥）、purchase_rule_id、redeem_rule_id。**精度规范**（v4.4）：`rate` 改为 `DECIMAL(10,6)`，`fee_amount` 改为 Integer 存储分。
 
 **设计要点**：
 
@@ -325,7 +325,7 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 |------|------|----------|
 | `market_single_values` | 单值指标（综合温度、恐贪指数、股债性价比、成交额等） | **永久** |
 | `market_composites` | 复合指标（集思录估值指标、自算估值分位、二鸟说手抄报） | **1 年** |
-| `market_multi_items` | 多维列表数据（乖离率、行业拥挤度、板块资金流） | **1 年** |
+| `market_multi_items` | 多维列表数据（乖离率、行业拥挤度、热门赛道拥挤度、Wind 估值） | **1 年** |
 
 ### 5.15 分红与股息（新增，源 #872 / 决策 D41）
 

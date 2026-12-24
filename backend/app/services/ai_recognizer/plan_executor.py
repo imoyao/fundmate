@@ -12,17 +12,37 @@
 评估用例与全部 run_agent 单测行为不变。
 """
 
+import json
 from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import time_scope
+from app.services.ai_recognizer import skills_bridge, time_scope, tool_errors
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 MAX_STEPS = 4
 _REF_KEY = '$from_step'
-_TOOL_NAMES = frozenset(m['name'] for m in TOOLS_METADATA)
+
+
+class _SkillStepSentinel:
+    """skill 步骤在 outputs 里的占位：不产出可被 ``$from_step`` 引用的数据。"""
+
+
+_SKILL_SENTINEL = _SkillStepSentinel()
+
+
+def _tool_names() -> frozenset:
+    """工具白名单必须在**执行时**读注册表，不能 import 期冻结。
+
+    WHY（2026-12-16 实测）：MCP 工具（如 ``get_stock_basicinfo``）由
+    ``tool_budget.select_tools`` 在首决策轮经 ``ensure_mcp_tools`` 懒加载进
+    ``TOOLS_METADATA``；模型在 prompt 里看得见它、plan 选了它，但 import 期
+    快照里没有它，于是被这里误判「不在白名单」，连错两轮、整轮 0 步成功。
+    注册表是运行时权威源，实时读才能与「模型看见的工具面」一致。
+    """
+    return frozenset(m['name'] for m in TOOLS_METADATA)
+
 
 #: **话语级**参数：只在提出这一问的那一轮里有意义，跨轮续用即错。
 #:
@@ -39,6 +59,8 @@ PLAN_INSTRUCTION = (
     '仍用 action=execute_tool，但改输出 plan 数组，不要输出 tool_name。\n'
     '每步形如 {"tool":"清单里的 name","tool_params":{...},"params_from":<更早步骤序号,可选>}；'
     '按依赖顺序排列，最多 ' + str(MAX_STEPS) + ' 步，每步 tool 必须取自上面的工具清单。\n'
+    '工具名只能用清单里的 name（注册名），中文短标签只是展示名、不要当工具名提交；'
+    '引用 path 必须按被引用工具实际返回的字段写，不确定就用工具说明里的字段名，不要凭印象猜。\n'
     '后一步需要前一步的结果时，把该参数值写成引用占位对象 '
     '{"$from_step":0,"path":"rows.0.symbol"}（path 用点号分隔，数字表示数组下标），'
     'params_from 写被引用的步骤序号。占位**必须是一个 JSON 对象**：不要写成字符串、'
@@ -62,11 +84,13 @@ PLAN_INSTRUCTION = (
 
 
 def primary_tool(action: dict) -> Optional[str]:
-    """取主工具名：单工具取 tool_name，多步取首步 tool（供日志 / 错误 / trace 兜底）。"""
+    """取主工具名：单工具取 tool_name，多步取首个 tool 步骤（供日志 / 错误 / trace 兜底）。"""
     steps = action.get('plan')
-    if isinstance(steps, list) and steps and isinstance(steps[0], dict):
-        name = steps[0].get('tool')
-        return name if isinstance(name, str) else None
+    if isinstance(steps, list) and steps:
+        for step in steps:
+            if isinstance(step, dict) and isinstance(step.get('tool'), str):
+                return step['tool']
+        return None
     name = action.get('tool_name')
     return name if isinstance(name, str) else None
 
@@ -139,11 +163,20 @@ def _valid_steps(plan: Any):
         return None, 'plan 必须是数组'
     if len(plan) > MAX_STEPS:
         return None, f'plan 最多 {MAX_STEPS} 步'
+    skill_steps: set[int] = set()
     for i, step in enumerate(plan):
         if not isinstance(step, dict):
             return None, f'第 {i + 1} 步必须是映射'
+        if step.get('type') == 'skill':
+            err = _check_skill_step(step, i, skill_steps)
+            if err:
+                return None, err
+            skill_steps.add(i)
+            continue
+        if 'type' in step:
+            return None, f'第 {i + 1} 步未知步骤类型：{step.get("type")!r}'
         tool = step.get('tool')
-        if tool not in _TOOL_NAMES:
+        if tool not in _tool_names():
             return None, f'第 {i + 1} 步工具不在白名单：{tool!r}'
         raw_params = step.get('tool_params')
         # 不用 `or {}`：空 list / 空串 / 0 这类 falsy 非映射会被它静默吞成合法值
@@ -152,15 +185,37 @@ def _valid_steps(plan: Any):
         ref = step.get('params_from')
         if ref is not None and (isinstance(ref, bool) or not isinstance(ref, int) or ref < 0 or ref >= i):
             return None, f'第 {i + 1} 步 params_from 必须引用更早步骤'
+        if ref is not None and ref in skill_steps:
+            return None, f'第 {i + 1} 步 params_from 不得引用 skill 步骤（skill 不产出数据引用）'
     return plan, None
+
+
+def _check_skill_step(step: dict, index: int, skill_steps: set[int]) -> Optional[str]:
+    """校验 plan 里的 ``{"type": "skill", "skill_name": ...}`` 步骤（#3731）。"""
+    if 'tool' in step or 'params_from' in step:
+        return f'第 {index + 1} 步 skill 步骤不得声明 tool / params_from'
+    if skill_steps:
+        return 'plan 最多 1 个 skill 步骤（同轮最多加载 1 个 Skill）'
+    decision = skills_bridge.validate_plan_skill(step.get('skill_name'))
+    if not decision.ok:
+        return f'第 {index + 1} 步 skill 不可用：{decision.reject_hint}'
+    return None
 
 
 def _dig(obj: Any, path: str) -> Any:
     """按 a.b.0.c 取嵌套值；路径不存在即抛错，绝不静默补 None（防把缺失当 0）。"""
     cur = obj
+    if cur is _SKILL_SENTINEL:
+        raise ValueError('skill 步骤不产出数据引用，只能引用 tool 步骤')
     if not path:
         return cur
     for part in str(path).split('.'):
+        if isinstance(cur, str):
+            # ETF/连接器/MCP 工具把结果序列化成 JSON 字符串返回；不先解码就取不到字段
+            try:
+                cur = json.loads(cur)
+            except ValueError:
+                pass
         if isinstance(cur, dict) and part in cur:
             cur = cur[part]
         elif isinstance(cur, (list, tuple)) and part.isdigit() and int(part) < len(cur):
@@ -205,6 +260,24 @@ def _resolve(value: Any, outputs: list) -> Any:
     return value
 
 
+def _arg_norm_trace_params(params: dict, note: Any) -> dict:
+    """入参规范化 note（#3801）展平为 trace 参数标量键。
+
+    ``agent_loop._redact_params`` 对非标量值只做 ``str()`` 截断，嵌套 dict 会糊成
+    一行且容易超截断；故按 ``arg_norm_*`` 扁平键落库，便于复盘改写前后与多候选。
+    """
+    if not isinstance(note, dict) or not note.get('status'):
+        return params
+    out = dict(params or {})
+    out['arg_norm_status'] = str(note['status'])
+    for key in ('code', 'name', 'before', 'after', 'result_check', 'reason'):
+        if note.get(key):
+            out[f'arg_norm_{key}'] = str(note[key])
+    if note.get('candidates'):
+        out['arg_norm_candidates'] = '; '.join(str(c) for c in note['candidates'])
+    return out
+
+
 def _plan_payload(steps: list, pending: Optional[dict] = None) -> dict:
     """trace 结构；``pending`` 是**失败的那一步**（未成功但已尝试）。
 
@@ -232,7 +305,7 @@ def execute(
     run = runner or ToolExecutor.run
     plan, err = _valid_steps(action.get('plan'))
     if err:
-        return {'status': 'error', 'msg': f'plan 非法：{err}'}
+        return {'status': 'error', 'msg': f'plan 非法：{err}', 'err_kind': tool_errors.INVALID}
     if plan is None:
         tool = primary_tool(action)
         return run(tool, _strip_zero_arg(tool, merged_params), server_ctx=server_ctx)
@@ -240,7 +313,21 @@ def execute(
     outputs: list = []
     trace_steps: list = []
     data_steps: list = []
+    skill_meta: list = []
     for i, step in enumerate(plan):
+        if step.get('type') == 'skill':
+            decision = skills_bridge.validate_plan_skill(step.get('skill_name'))
+            if not decision.ok:
+                failed = {'tool': f'skill:{step.get("skill_name")}', 'params': {}, 'status': 'error'}
+                return {
+                    'status': 'error',
+                    'msg': f'第 {i + 1} 步 skill 不可用：{decision.reject_hint}',
+                    'err_kind': tool_errors.INVALID,
+                    '_plan': _plan_payload(trace_steps, failed),
+                }
+            skill_meta.append(skills_bridge.skill_trace_fields(decision.skill))
+            outputs.append(_SKILL_SENTINEL)  # 占位对齐下标；不产出可引用数据
+            continue
         tool = step['tool']
         raw_params = step.get('tool_params') or {}
         # 首步沿用 collected_params（既有工作内存语义）；后续步只认模型给的结构
@@ -253,12 +340,16 @@ def execute(
             return {
                 'status': 'error',
                 'msg': f'第 {i + 1} 步参数注入失败：{exc}',
+                'err_kind': tool_errors.INVALID,
                 '_plan': _plan_payload(trace_steps, failed),
             }
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
+        step_norm = out.get('_arg_norm')
         if out.get('status') != 'success':
             # 保留 out 的 err_kind：丢掉它会让 DBUSY（争锁）退化成 INTERNAL，
             # 用户拿到的文案就从「稍等重试」变成「记录到日志」——分级在这一层断链
+            if step_norm:
+                failed = {**failed, '_arg_norm': step_norm}
             return {
                 **out,
                 'status': 'error',
@@ -272,13 +363,22 @@ def execute(
             step_payload['time_scope'] = out['time_scope']
         data_steps.append(step_payload)
         # trace 只记模型给的结构占位，不记注入后的真实数值
-        trace_steps.append({**failed, 'status': 'result'})
+        step_trace = {**failed, 'status': 'result'}
+        if step_norm:
+            step_trace['_arg_norm'] = step_norm
+        trace_steps.append(step_trace)
+    if skill_meta and trace_steps:
+        # skill 命中信息并入最后一条 tool trace 的参数 JSON（AgentTrace 无独立 skill 列）
+        trace_steps[-1]['params'] = {**trace_steps[-1]['params'], **skill_meta[0]}
     logger.info('[agent.plan] ok steps={} tools={}', len(plan), [s['tool'] for s in data_steps])
-    return {
+    out = {
         'status': 'success',
         'data': {'steps': data_steps},
         '_plan': {'tools': [s['tool'] for s in data_steps], 'trace_steps': trace_steps},
     }
+    if skill_meta:
+        out['_skills'] = skill_meta
+    return out
 
 
 def _description_of(name: Optional[str]) -> str:
@@ -350,7 +450,7 @@ def write_traces(
             intent='execute_tool',
             status=status,
             tool_name=tool_name,
-            tool_params=tool_params,
+            tool_params=_arg_norm_trace_params(tool_params, result.get('_arg_norm')),
             latency_ms=latency_ms,
             tokens=tokens,
             guard_hits=guard_hits,
@@ -363,7 +463,7 @@ def write_traces(
             intent='execute_tool',
             status=step.get('status', status),
             tool_name=step['tool'],
-            tool_params=step['params'],
+            tool_params=_arg_norm_trace_params(step['params'], step.get('_arg_norm')),
             latency_ms=latency_ms if last else None,
             tokens=tokens if last else 0,
             guard_hits=guard_hits if last else [],

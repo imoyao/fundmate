@@ -65,8 +65,14 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录：本地零请求，必须早于 price_history（按 securities.symbol 查映射）
+            'hk_security',
             'price_history',
             'index_daily',
+            # 万得系指数档案（月度）：补详情页「发布日期/样本数」空壳
+            'index_wind_profile',
+            # #3817：指数名录整体重建（月度），搜索/自选/详情页的引用底座
+            'index_catalog',
             'position_price',
             'advisor_portfolio',
             # #2817：投顾组合净值序列（详情页走势底数），紧跟持仓快照之后
@@ -74,8 +80,18 @@ class TestLoadConfig:
             'fund_position',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
+            # 2026-12-18 ETF 连接器第二批批量入库
+            'index_earning_forecast',
+            'fund_risk_ext',
+            'capital_flow_daily',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
@@ -83,6 +99,18 @@ class TestLoadConfig:
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            # 国家队信号订阅：外部 T+1 源 → 站内提醒，排在快照之前
+            'nt_signal',
+            # 源 CNB #1684：自选提醒扫描（此前只挂 GET 端点、前端零调用方 ⇒ 永不触发）
+            'watchlist_alert',
+            # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            # #1941：季频规模史（持仓∪自选池逐只 F10，限量；独立开关，默认启用）
+            'fund_scale_history',
+            'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -104,12 +132,15 @@ class TestLoadConfig:
         assert crons['nav_backfill'] == ds.DEFAULT_NAV_BACKFILL_CRON
         assert crons['price_history'] == ds.DEFAULT_PRICE_HISTORY_CRON
         assert crons['index_daily'] == ds.DEFAULT_INDEX_DAILY_CRON
+        assert crons['index_wind_profile'] == ds.DEFAULT_INDEX_WIND_PROFILE_CRON
+        assert crons['index_catalog'] == ds.DEFAULT_INDEX_CATALOG_CRON
         assert crons['position_price'] == ds.DEFAULT_POSITION_PRICE_CRON
         assert crons['advisor_portfolio'] == ds.DEFAULT_ADVISOR_CRON
         assert crons['advisor_portfolio_nav'] == ds.DEFAULT_ADVISOR_NAV_CRON
         assert crons['fund_position'] == ds.DEFAULT_FUND_HOLDING_CRON
         assert crons['fund_style'] == ds.DEFAULT_FUND_STYLE_CRON
         assert crons['market_asset_daily'] == ds.DEFAULT_MARKET_ASSET_DAILY_CRON
+        assert crons['fund_leaderboard'] == ds.DEFAULT_FUND_LEADERBOARD_CRON
         assert crons['industry_pbroe'] == ds.DEFAULT_INDUSTRY_PBROE_CRON
         assert crons['index_valuation'] == ds.DEFAULT_INDEX_VALUATION_CRON
         assert crons['convertible_bond'] == ds.DEFAULT_CONVERTIBLE_BOND_CRON
@@ -203,16 +234,32 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录：自有开关，关 advisor 不影响它；早于 price_history
+            'hk_security',
             'price_history',
             'index_daily',
+            # 万得系指数档案：自有开关，不随 index_daily 一起关
+            'index_wind_profile',
+            # #3817：指数名录整体重建（月度），搜索/自选/详情页的引用底座
+            'index_catalog',
             'position_price',
             # #2817：净值序列是**独立 job**，关掉 advisor_portfolio 不影响它
             'advisor_portfolio_nav',
             'fund_position',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
+            # 2026-12-18 ETF 连接器第二批批量入库
+            'index_earning_forecast',
+            'fund_risk_ext',
+            'capital_flow_daily',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
@@ -220,6 +267,16 @@ class TestLoadConfig:
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            'nt_signal',
+            'watchlist_alert',
+            # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            # #1941：季频规模史（持仓∪自选池逐只 F10，限量；独立开关，默认启用）
+            'fund_scale_history',
+            'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             'asset_snapshot',
         ]
 
@@ -252,18 +309,44 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录有自有开关，不随 price_history 一起关；排在快照之前
+            'hk_security',
+            # 万得系指数档案有自有开关，不随 index_daily 一起关
+            'index_wind_profile',
+            # #3817：指数名录有自有开关，不随 index_daily 一起关
+            'index_catalog',
             # #2817：上面关掉的是 advisor_portfolio，净值序列 job 有自己的开关，仍在列表里
             'advisor_portfolio_nav',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
+            # 2026-12-18 ETF 连接器第二批批量入库
+            'index_earning_forecast',
+            'fund_risk_ext',
+            'capital_flow_daily',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            'nt_signal',
+            'watchlist_alert',
+            # #3716：三项季度 job 有各自开关，未被上面关掉，仍在列表里（排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            # #1941：季频规模史有独立开关，未被上面关掉，仍在列表里
+            'fund_scale_history',
+            'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -289,9 +372,19 @@ class TestLoadConfig:
         cfg = ds.load_config({})
         for name in (
             'market_asset_daily',
+            # 榜单快照是单次 HTTP 整体拉取，套目标池会变成静默空跑
+            'fund_leaderboard',
             'industry_pbroe',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
+            # 2026-12-18 ETF 连接器第二批批量入库
+            'index_earning_forecast',
+            'fund_risk_ext',
+            'capital_flow_daily',
             'convertible_bond',
             'fund_valuation_reconcile',
         ):
@@ -489,6 +582,22 @@ class TestCatchUpTargets:
                 'periodic_review',
                 # #2225 P1：休市日照跑「靠前一日净值发生跃迁」，不能等开盘才提醒
                 'strategy_signal',
+                # 源 CNB #1684：周末 fund_nav 补上一交易日净值后，自选提醒的依据才就绪
+                'watchlist_alert',
+                # #1941：季频规模史与上面季度窗口同理——撞周末/节假日整日跳过要 stale
+                # 一整个季度；按 (fund_code, report_date) 幂等覆盖，休市空跑只是几次 F10 请求
+                'fund_scale_history',
+                # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
+                # 下一窗口要等 3 个月——四项幂等，故休市照跑
+                'fund_manager',
+                'fund_scale',
+                'manager_tenure',
+                # #3718：黑马候选季度预计算同样幂等，休市照跑（撞周末不漏一整个季度）
+                'blackhorse_candidate',
+                # #3817：指数名录月度重建——撞周末/节假日整日跳过要等 2 个月，且整体重建幂等
+                'index_catalog',
+                # 万得系指数档案同为月度 1 日，撞周末需照跑
+                'index_wind_profile',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True
@@ -724,6 +833,81 @@ class TestSingleInstanceLock:
             ds.shutdown_daily_scheduler()
 
         assert ds.get_daily_scheduler() is None
+
+
+class TestInterpreterExitShutdown:
+    """解释器退出期不得再向已关闭的线程池提交任务（2026-12-23 实机崩溃回归）。"""
+
+    def test_exit_hook_runs_before_python_exit_and_unregisters(self, tmp_path):
+        import concurrent.futures.thread as cf_thread
+        import threading
+
+        scheduler = ds.DailyScheduler(_config(lock_file=tmp_path / 'exit1.lock'))
+        assert scheduler.start() is True
+        try:
+            atexits = threading._threading_atexits
+            # `threading._register_atexit` 包装为 partial(func)，LIFO 执行 ⇒ 索引越大越早执行
+            pool_exit_idx = next(i for i, c in enumerate(atexits) if getattr(c, 'func', c) is cf_thread._python_exit)
+            hook_idx = next(i for i, c in enumerate(atexits) if getattr(c, 'func', c) is scheduler._exit_hook)
+            assert hook_idx > pool_exit_idx
+
+            # 直接调用钩子：停调度、置停止位、摘除钩子
+            hook = scheduler._exit_hook
+            hook()
+            assert scheduler.running is False
+            assert scheduler._stopping is True
+            assert all(getattr(c, 'func', c) is not hook for c in threading._threading_atexits)
+        finally:
+            scheduler.shutdown()
+
+    def test_stopping_flag_blocks_new_job_and_catch_up(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ds, 'run_sync_job', lambda *a, **k: pytest.fail('停止期不得跑 job'))
+        scheduler = ds.DailyScheduler(_config(lock_file=tmp_path / 'exit2.lock'))
+        scheduler._stopping = True
+
+        scheduler._run_job(ds.DailyJobSpec('fund_nav', '30 21 * * *', 'fund', '净值'))
+        scheduler._startup_catch_up()
+
+    def test_subprocess_exit_with_busy_pool_has_no_submit_after_shutdown(self, tmp_path):
+        """真子进程复现：主线程立即退出，池内仍有 2.5s 任务占住非 daemon 工作线程。
+
+        修复前：`_python_exit` 把 None 放进队列，空闲 worker 退出时把 `executor._shutdown`
+        置 True，而 daemon 的 APScheduler 线程仍活着，1s 后 `startup_catch_up` 到点提交即炸。
+        """
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        backend_dir = Path(ds.__file__).resolve().parents[2]
+        lock_file = tmp_path / 'subproc.lock'
+        code = (
+            'import sys, time, logging\n'
+            'logging.basicConfig(level=logging.ERROR, stream=sys.stderr)\n'
+            'from pathlib import Path\n'
+            'import app.services.daily_scheduler as ds\n'
+            'cfg = ds.load_config({})\n'
+            "cfg = __import__('dataclasses').replace("
+            '    cfg, jobs=(), checks=(), run_on_start=True, startup_delay_seconds=1,'
+            f'    mcp_catalog_enabled=False, lock_file=Path({str(lock_file)!r}))\n'
+            's = ds.DailyScheduler(cfg)\n'
+            'assert s.start() is True\n'
+            "s._scheduler._executors['default']._pool.submit(time.sleep, 2.5)\n"
+            'sys.exit(3)\n'
+        )
+        import os
+
+        env = {**os.environ, 'PYTHONPATH': str(backend_dir)}
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            cwd=str(backend_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        output = (proc.stdout or '') + (proc.stderr or '')
+        assert proc.returncode == 3, f'子进程异常退出：{proc.returncode}\n{output}'
+        assert 'cannot schedule new futures' not in output, output
 
 
 # ── 状态输出 ────────────────────────────────────────────────────────────

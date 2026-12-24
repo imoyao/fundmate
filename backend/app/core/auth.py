@@ -65,7 +65,13 @@ PUBLIC_PREFIXES = (
 # - /api/thermometers（温度计矩阵）：公共温度人人可看；「哪个温度计和我的产品
 #   有关」与跨档提醒必须有家庭身份。**不能放 PUBLIC_PREFIXES**——那里一律匿名，
 #   登录用户也拿不到绑定，功能等于砍半。
-OPTIONAL_AUTH_PREFIXES = ('/api/products/resolve', '/api/feedlog-token', '/api/thermometers')
+OPTIONAL_AUTH_PREFIXES = (
+    '/api/products/resolve',
+    # / 自选体检：私有持仓/自选在登录后才返回，匿名访问给诚实空态（#3724）
+    '/api/products/fund-checkup',
+    '/api/feedlog-token',
+    '/api/thermometers',
+)
 # 免登录精确路径
 # - logout：允许无有效 token 也返回成功（由前端清理本地会话）
 # - auth/resolve：登录前的"标识→邮箱"解析，帮助 Supabase 完成用户名登录（D10）
@@ -73,6 +79,7 @@ PUBLIC_EXACT = (
     '/api/auth/logout',
     '/api/auth/resolve',
     '/api/mcp/oauth/callback/',  # 浏览器回调无 JWT；一次性 state 负责归属校验
+    '/api/mcp/connectors/cli-callback/',  # 扫码授权页跨域回调应答（只回执不落库）
 )
 
 _WRITE_METHODS = ('POST', 'PUT', 'PATCH', 'DELETE')

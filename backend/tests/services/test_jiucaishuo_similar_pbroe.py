@@ -198,8 +198,10 @@ def test_parse_industry_pbroe_negative_roe_kept():
 
 
 def test_parse_industry_pbroe_empty_raises():
-    with pytest.raises(ValueError, match='pbroe'):
+    """空 series 必须抛错；错误文案用正式业务名，不得把上游端点 slug 泄进日志。"""
+    with pytest.raises(ValueError, match='行业 PB-ROE（industry_pbroe）') as exc:
         JiucaishuoAdapter.parse_industry_pbroe({'code': 0, 'data': {'series': []}})
+    assert 'pbroe-sg2' not in str(exc.value)
 
 
 def test_pbroe_job_saves_snapshot(db, monkeypatch):

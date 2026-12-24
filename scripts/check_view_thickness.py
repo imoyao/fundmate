@@ -218,8 +218,18 @@ BASELINE: dict[str, dict[str, int]] = {
     # `max_func` 三项实测不动（2/0/39），唯 lines 277 → 343（+66 = 2 个端点 + as_of 解析器
     # 与哨兵）。**400 与 404 必须分开**：服务层用 `ValueError` 表达「组合不存在」，
     # 若把 as_of 解析也塞进同一个 try 里，拼错日期会显示成「组合没了」。
+    # 2026-12-21 D184 重取（**新增端点**，非放宽）：基金域加 `GET /funds/<code>/nav/resolve/`
+    # ——净值解析的唯一读入口（当日或之前最近一条）。视图侧只「解析 date + 非法日期 → 400/1001
+    # + 调服务 + 信封」，解析链（库内精确 / ≤date / 一次远程窗口）与载荷组装全在
+    # `services/fund_nav_resolve`，故 `orm_queries` / `commits` / `max_func` 三项实测不动（2/0/39），
+    # 唯 lines 343 → 366（+23 = 1 个端点含 docstring）。**取不到返回 data:null、绝不编价格**：
+    # 历史实现的 1.0 兜底把 1000 元记成 1000 份（006717 事故，见 decisions.md D184）。
+    # 2026-12-22 #3922 重取（**新增端点**，非放宽）：再加一个 `POST /funds/nav/resolve/`
+    # （批量净值解析）。视图只做「解析 date + 非法 mode → 400/1001 + 调服务 + 信封」，
+    # 解析链（库内 / 东财窗口 / 新浪兜底 / 限额 / 负缓存）全在 `services/fund_nav_resolve`，
+    # 故 orm_queries / commits / max_func 三项实测不动（2/0/39），唯 lines 366 → 390。
     "backend/app/domains/funds/views.py": {
-        "lines": 343,
+        "lines": 390,
         "orm_queries": 2,
         "commits": 0,
         "max_func": 39,
@@ -289,9 +299,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 顺序由回归网锁定）。净增 10 行 = 调用移位 + 口径注释；`orm_queries` 10 /
     # `commits` 0 不动，`max_func` 42 → 46（get_ledger_summary 分支重构）。
     # 按 `--report` 实测回写。
+    # 2026-12-24 收紧（#4017）：delete_ledger_position 改调 transfer_group_service
+    # 删流水，视图内少 1 条 db.query（lines 682→680、orm_queries 10→9）。
     "backend/app/domains/ledgers/views.py": {
-        "lines": 682,
-        "orm_queries": 10,
+        "lines": 680,
+        "orm_queries": 9,
         "commits": 0,
         "max_func": 46,
     },
@@ -306,8 +318,19 @@ BASELINE: dict[str, dict[str, int]] = {
     # services/market_history_service 内完成）——视图仍是「解析参数 → 调 service → 信封」，
     # 实测 orm_queries / commits 均为 0，max_func 21 → 34、lines 85 → 124，增长全部
     # 来自新端点的签名与口径 docstring（含错误码 400/404/503 的说明）。
+    # 2026-12-16 qiangungun guide 只读出口（+17）：行业投资分 / 周度信号两个薄 API，
+    # 纯调 service（orm_queries/commits/max_func 均不变）；契约说明下沉到 service docstring。
+    # 2026-12-16 基金池优选榜单只读出口（+21）：GET /api/market/fund-pool/ 仍是薄编排
+    # （get_db → resolve_fund_pool → 信封），读库与 stale 判定全在 service，
+    # orm_queries/commits/max_func 三项不变。
+    # 2026-12-17 #3718 黑马候选池只读出口（+24）：GET /api/market/blackhorse-candidates/
+    # 仍是薄编排（get_db → resolve_blackhorse_candidates → 信封），查询/stale/空态口径
+    # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
+    # 2026-12-20 中欧财富股债性价比只读出口（+12）：GET /api/market/qiangungun-stockbond/
+    # 仍是薄编排（get_db → get_latest_stockbond → 信封），查询/stale/历史序列口径
+    # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
     "backend/app/domains/market/views.py": {
-        "lines": 124,
+        "lines": 198,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 34,
@@ -408,9 +431,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # （**+8 = 端点编排 +18 − 下沉 −25 + 净空行**），orm_queries 1 / commits 0 不动，
     # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
     # 不把无关端点也拆掉凑净零：同类改动属另一件事（同 2026-10-29 判例）。
+    # 2026-12-24 收紧（#4017）：流水写入与查询下沉 service，视图少 1 条 db.query（lines 311→307、orm_queries 1→0）。
     "backend/app/domains/positions/views.py": {
-        "lines": 311,
-        "orm_queries": 1,
+        "lines": 307,
+        "orm_queries": 0,
         "commits": 0,
         "max_func": 47,
     },
@@ -454,11 +478,39 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-31 收紧（**非放宽**）：`product_trend` 的「降级品类」docstring 更正口径
     # （指数有独立 `index_daily` 分支，不再误列为「无序列数据源」），顺手把同段说明压到
     # 原有行数——lines 639 → 638，`orm_queries` / `commits` / `max_func` 不动（0/0/30）。
+    # 2026-12-14 #3625 收紧 638 → 637：走势叠加层的「累计分红折算」不在视图层做，
+    # 编排下沉到 `services.trade_timeline.build_trade_timeline_for_request`（market 域取
+    # 分红序列 + user 域取流水），视图只留 `_is_authenticated` 判定 + 调服务 + ValueError→400。
+    # 明细浮动成因（不手工倒推）：import 由两行合成一行、服务调用改单行后净减 1 行。
+    # 2026-12-16 形态二「市场背景」（**新增端点**，非放宽）：给 products 加
+    # `GET /api/products/industry-profile/`（标的申万一级归属，股票/ETF 直查 sw1、
+    # 指数经成分股聚合），视图侧只有「parse_query + 调 product_industry_profile +
+    # 信封」；裸码对齐、覆盖率披露、「非指数官方行业权重」口径与空态全在 services，
+    # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report`
+    # 实测回写：products 637 → 656。
+    # 2026-12-17 重取（#3719，**新增端点**，非放宽）：给 products 加只读
+    # `GET /api/products/manager-tenures/`（净值图经理任期色带；按 code 返回任期段，
+    # 本地优先 + fundfof 缺口兜底），视图侧只有「parse_query + 调
+    # services.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
+    # 失败降级、共管/在任判定全在 services，`orm_queries` / `commits` / `max_func`
+    # 仍为 **0 / 0 / 30**。按 `--report` 实测回写：products 656 → 672。
+    # 2026-12-22 重取（**新增端点**，非放宽）：给 products 加只读
+    # `GET /api/products/manager-score/`（经理详情页评分/画像，走用户通道）——
+    # 视图侧只有「parse_query + 调 services.manager.manager_score.build_manager_score +
+    # 信封」，用户连接门控、缓存优先、上游归一化、持久化/历史追加全在 services；
+    # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report` 实测回写：
+    # products 672 → 701。
+    # 2026-12-23 经理深度分析 S3/S4（#4000 同批）：701 → 799 / max_func 30 → 35。
+    # 增量是**两个新端点**（GET 深度分析 + POST/DELETE 市值档认定）的入参解析与组信封：
+    # 分析编排全在 `services/manager/manager_deep_analysis`，认定的读写与留痕降级在
+    # `services/manager/manager_cap_tier_override`（含「建议档取不到不挡保存」的 try/except，
+    # 视图侧不留异常分支）。`orm_queries` / `commits` 仍为 **0 / 0** —— 视图不碰库，
+    # 两个域各自开会话再调服务，跨域不 join。
     "backend/app/domains/products/views.py": {
-        "lines": 638,
+        "lines": 799,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 30,
+        "max_func": 35,
     },
     # 2026-10-16：#2255 收敛合并带入 CNB 域 D 对账（duoduobei/fundmate#477/#486）代码，225→311 重取基线（守卫自述「确因合并需要重取基线」场景）
     # 2026-10-19：#541 域 E 由「只读列表」扩为「列表 + 补记」，311→390 重取基线。
@@ -476,12 +528,19 @@ BASELINE: dict[str, dict[str, int]] = {
     #   按正解把整段「份额换算 + 产品名 + 品种」下沉到
     #   `services/reconciliation_query.serialize_discrepancies`，视图只留入参解析与信封；
     #   实测回写 378→358，其余三维不动（只减不增）。
+    # 2026-12-22 #3872：新增 `DELETE /discrepancies/<id>/ignore/`（撤销忽略）。为不撑厚视图，
+    #   顺带把「忽略」的状态写入 + 审计（原在视图里直接掌 ORM）下沉到新文件
+    #   `services/reconciliation_ignore.py`，两个 handler 只留入参解析 + 调服务 + 404；
+    #   另抽 `_json_body()` 收掉四处重复的判空。实测 358→342、query 1→0、max_func 48→30。
     "backend/app/domains/reconciliation/views.py": {
-        "lines": 358,
-        "orm_queries": 1,
+        "lines": 342,
+        "orm_queries": 0,
         "commits": 0,
-        "max_func": 48,
+        "max_func": 30,
     },
+    # 2026-12-20：合并后 views.py 取的是 GitHub 侧 25 行 / max_func 7 的那份
+    #   （2f7297b58 把 #3817 的 `page` 注释压回 docstring 一行、`page` 内联进调用），
+    #   故基线回落到 25 / 7（`test_view_thickness_guard` 要求基线与实测**贴合**）。
     "backend/app/domains/search/views.py": {
         "lines": 25,
         "orm_queries": 0,
@@ -636,11 +695,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的正是「别再加薄端点」）：4 个既有端点在原调用里补 `visible_ledger_id_set(db)` 实参，
     # 过滤在 `transaction_service` 的 `_filtered_transaction_query` 单点收口，视图只多一行
     # import。orm_queries / commits / max_func 三维实测不动（1 / 0 / 25）。
+    # 2026-12-24 收紧（#4017）：业务编排下沉 service（lines 105→98、max_func 25→18）。
     "backend/app/domains/transactions/views.py": {
-        "lines": 105,
+        "lines": 98,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 25,
+        "max_func": 18,
     },
     "backend/app/domains/usage/views.py": {
         "lines": 68,
@@ -649,7 +709,7 @@ BASELINE: dict[str, dict[str, int]] = {
         "max_func": 27,
     },
     "backend/app/domains/users/views.py": {
-        "lines": 137,
+        "lines": 129,
         "orm_queries": 5,
         "commits": 0,
         "max_func": 35,
@@ -670,12 +730,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：清仓「特别关注」的条件判定
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到
     # `services/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
-    # lines 622 → 606（orm_queries 14 / max_func 53 不动）。
+    # lines 622 → 570（orm_queries 14 / max_func 53 不动）。
+    # #1864：`/trends/` 取数下沉到 `services/watchlist_trends.py`（裸码 / 场所判据），
+    # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /
+    # 14→12 query / 53→46 max_func。
     "backend/app/domains/watchlist/views.py": {
-        "lines": 606,
-        "orm_queries": 14,
+        "lines": 570,
+        "orm_queries": 12,
         "commits": 0,
-        "max_func": 53,
+        "max_func": 46,
     },
 }
 

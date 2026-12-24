@@ -102,7 +102,7 @@ export async function findDuplicateSell(
 export function duplicateSellMessage(hit: DuplicateSellHit): string {
   return (
     `这笔卖出可能已经记过了：流水 #${hit.id}（${hit.day} ${hit.symbol ?? "无代码"} ` +
-    `${hit.shares} 份 @ ${hit.price} 元）。` +
+    `${hit.shares} 份 · 成交价 ¥${hit.price}）。` +
     "重复录入会把同一笔卖出记两遍，导致持仓与盈亏失真。请确认是否真的要再记一笔。"
   );
 }

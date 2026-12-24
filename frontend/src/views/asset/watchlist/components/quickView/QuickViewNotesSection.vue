@@ -23,10 +23,20 @@ const emit = defineEmits<{
 <template>
   <DrawerSection title="备注">
     <template #action>
-      <el-button text size="small" @click="item && emit('edit-notes', item)">
+      <el-button
+        class="pd-sec__action-btn"
+        size="small"
+        @click="item && emit('edit-notes', item)"
+      >
         编辑
       </el-button>
     </template>
+
+    <!-- 添加理由与备注是「我当时怎么想的」，比元信息更值得先读 -->
+    <p v-if="item?.add_reason" class="wqv-reason">
+      <span class="wqv-reason__label">添加理由</span>
+      <span class="wqv-reason__text">{{ item.add_reason }}</span>
+    </p>
 
     <p v-if="item?.notes" class="wqv-note">{{ item.notes }}</p>
     <p v-else class="wqv-note wqv-note--empty">暂无备注</p>
@@ -36,6 +46,27 @@ const emit = defineEmits<{
 </template>
 
 <style scoped lang="scss">
+.wqv-reason {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin-bottom: var(--space-2);
+}
+
+.wqv-reason__label {
+  flex: none;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-tertiary-ink);
+}
+
+.wqv-reason__text {
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
 .wqv-note {
   margin: 0;
   font-size: var(--text-label);

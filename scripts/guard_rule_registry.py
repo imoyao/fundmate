@@ -101,6 +101,18 @@ NON_COMMIT_STAGES = ('commit-msg', 'push')
 #   stage  : pre-commit 时的钩子阶段（默认默认阶段）
 #   covered: 该判据**已知不覆盖**的形态（登记时必须非空——写「无」也算一次思考）
 RULE_REGISTRY: dict[str, dict[str, str]] = {
+    'scripts/guard_reconcile_noop_pr.py': {
+        'rule': '自动对账的桥分支与 dev 无内容差时，不推送 / 不开 PR，并清理旧 PR 与桥分支',
+        # 源 PR #3988（2026-12-23）：`dev-reconcile.yml` 每天重开一张「差集为 0」的机器 PR，
+        # 唯一「冲突」是 `docs/spec/api.md` 自动段的计数（364 vs 366）。没有判据就每天长一张，
+        # 只能靠人手工关；而「不新开」不等于「关旧的」，两者都要机械钉住。
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_reconcile_noop_pr.py',
+        'covered': (
+            '只读工作流定义：不判 GitHub 侧是否真的关成了 PR / 删成了分支，也不判桥分支该不该存在。'
+            '冲突怎么解仍交人工 / 智能体逐块判（仓规：有冲突不自动「以谁为准」）。'
+        ),
+    },
     'scripts/guard_watchlist_active_scope.py': {
         'rule': 'watchlist 的「当前持仓」查询必须统一走 active_holdings()（023887 / 防「改了一半」）',
         # 源 023887：自选页把 E账户 `shadow` 镜像行算进持仓（84,282.0222 份 /
@@ -344,10 +356,24 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         ),
     },
     'scripts/guard_a11y_interaction.py': {
-        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click）',
+        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click / 口径 tooltip 必须认 focus）',
         'runner': 'ci',
         'tests': 'scripts/tests/guard_a11y_interaction.test.js',
-        'covered': '只认三类可机械识别形态；键盘陷阱、焦点顺序测不出',
+        'covered': '只认可机械识别形态（含 tabindex 元素的 tooltip 缺 focus 触发）；键盘陷阱、焦点顺序测不出',
+    },
+    'scripts/guard_of_prefix.py': {
+        'rule': '场外基金 `OF.` 前缀只在唯一剥离入口出现（库内永远裸 6 位码）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_of_prefix.test.js',
+        'covered': '只判字面量前缀判断与字符串拼接；「把裸码加上前缀再存」的动态写法判不出，'
+        '由 `core/venues.py` 的 venue 归一与审计脚本兜。豁免文件名单本身也被守卫（不存在即红）',
+    },
+    'scripts/guard_inline_formula_copy.py': {
+        'rule': '页面上不许常驻「公式式解释文字」（A = B + C 这类），只留数字与标签 + 问号悬停',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_inline_formula_copy.test.js',
+        'covered': '只判「可见文本里的等式 + 运算符」；纯文字解释（非公式）判不出，由 review 看。'
+        '悬停插槽 / title / aria-label / 注释全放行（那些本来就是悬停文案）',
     },
     'scripts/guard_control_clip.py': {
         'rule': '容器不得裁切控件 / 不得用 padding 撑热区',
@@ -369,6 +395,19 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'runner': 'ci',
         'tests': 'scripts/tests/test_rule_registry_guard.py',
         'covered': '只判「登记 / 引擎 / 生命周期 / 预算」四件事；规则内容对不对仍要靠人',
+    },
+    'scripts/guard_symbol_identity_keys.py': {
+        'rule': '按 symbol 分组必须用身份键（transaction_identity），不许读字面量（D193）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_guard_symbol_identity_keys.py',
+        'covered': (
+            '只判「分组键是不是字面量」这一条结构形态：同行出现 .symbol / getattr(..., \'symbol\') '
+            '+ 分组语境（key= / setdefault / grouped[ / defaultdict / .add()）、且不含 '
+            'symbol_norm / transaction_identity / symbol_key ⇒ 红。'
+            '不判 identity 本身算得对不对（那是 core.symbol_utils 的事，由 backend 测试覆盖）；'
+            '不扫 services 之外的模块；允许名单里的 8 处（持仓/名录/表无 asset_type/持久化 ack）'
+            '只保证「写了理由且文件存在」，不保证理由成立——那仍要靠 review'
+        ),
     },
     'scripts/guard_service_size.py': {
         'rule': 'services / core 层模块体量 / 复杂度软闸门（防 #2873 类上帝模块复发）',
@@ -668,6 +707,18 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': (
             '不判「作业有没有真跑成功」与「结论对不对」；'
             '不判 `<<: *anchor` 之外的动态拼接（如用环境变量拼出脚本路径）'
+        ),
+    },
+    'scripts/guard_conflict_dispatch.py': {
+        'rule': '跨仓冲突必须派给 NPC 智能体逐个判断，不得以某侧为准一键合',
+        # 源 CNB #1774（用户 2026-12-20 否掉了「整份取一侧自动解」）：
+        # 有冲突 ⇒ 建卡 + @ NPC（工作模式）⇒ 智能体逐冲突块判断该留哪边 / 合起来 ⇒ 开 PR。
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_guard_conflict_dispatch.py',
+        'covered': (
+            '只判静态接线：.cnb.yml 有没有「以谁为准」的一键合、有没有真的调派活脚本、'
+            'machine_branch 有没有打 CONFLICTS= 清单、@ 是否顶格；'
+            '不判 NPC 有没有把活干完（那要联网看卡状态，PR 门禁不该依赖外网）'
         ),
     },
     'scripts/guard_cnb_script_task_python.py': {

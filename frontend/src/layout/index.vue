@@ -100,7 +100,7 @@
     <!-- 外观设置抽屉 -->
     <LaySetting />
     <!-- 全局快速记账入口 -->
-    <QuickFab @open="showTransactionDrawer = true" />
+    <QuickFab @open="openQuickEntry" />
     <TransactionDrawer
       v-model="showTransactionDrawer"
       @submitted="onTransactionSubmitted"
@@ -124,6 +124,7 @@ import {
   computed,
   onMounted,
   onBeforeMount,
+  onBeforeUnmount,
   defineComponent
 } from "vue";
 import {
@@ -145,8 +146,14 @@ import BackTopIcon from "@/assets/svg/back_top.svg?component";
 import { QuickFab, TransactionDrawer } from "@/components/QuickEntry";
 import { isQuickEntryHidden } from "@/constants/fab";
 import { useQuickEntryHotkey } from "@/composables/useQuickEntryHotkey";
+import { useNotificationPush } from "@/composables/useNotificationPush";
+import { emitter } from "@/utils/mitt";
 
 const appWrapperRef = ref();
+// 站内提醒（应用内弹窗）：挂在 Layout 这一处，全站只跑一份轮询。
+// 偏好（开关 / 静音类别 / 间隔）走云端 user_preferences，设置中心在 /settings/notifications。
+useNotificationPush();
+
 const { isDark } = useDark();
 const { layout } = useLayout();
 const isMobile = deviceDetection();
@@ -160,11 +167,18 @@ const showTransactionDrawer = ref(false);
 const isGlobalFabHidden = computed(() =>
   isQuickEntryHidden(route.path, route.meta?.hideQuickEntry)
 );
-// 「记一笔」快捷键（N 单键）：FAB 被 hideQuickEntry 隐藏的页面（自选等）靠它保留入口；
-// 未隐藏的页面同样可用（与 FAB 并存）。首次进入隐藏页会自动提示一次，见 composable 注释。
-useQuickEntryHotkey(() => {
+// 「记一笔」唯一打开动作：FAB、N 快捷键、自选页常驻按钮（#3869 emitter）三条入口共用。
+// 统一 set true（非 toggle）——抽屉已开时重复触发不会关闭；快捷键另有 hasOpenOverlay 守卫
+// 在抽屉开着时不抢键。三条入口走同一函数，杜绝「两个打架」。
+function openQuickEntry() {
   showTransactionDrawer.value = true;
-}, isGlobalFabHidden);
+}
+// FAB 被 hideQuickEntry 隐藏的页面（自选等）靠 N 快捷键 + 页头常驻按钮保留入口；
+// 未隐藏的页面三者并存。首次进入隐藏页的快捷键提示见 composable 注释。
+useQuickEntryHotkey(openQuickEntry, isGlobalFabHidden);
+// #3869：自选页「记一笔」按钮经 emitter 请求打开（页面不直接持有 layout 的抽屉状态）
+emitter.on("open-quick-entry", openQuickEntry);
+onBeforeUnmount(() => emitter.off("open-quick-entry", openQuickEntry));
 const onTransactionSubmitted = () => {
   // 记账成功后，可以在这里触发全局的资产刷新
   // 例如调用 store 中的 action 来更新仪表盘数据

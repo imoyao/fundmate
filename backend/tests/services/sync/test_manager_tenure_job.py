@@ -206,10 +206,15 @@ def test_job_is_covered_by_schedule_tables():
     assert 'manager_tenure' in scheduled | unscheduled, 'job 未登记进调度覆盖表'
 
 
-def test_unscheduled_entry_documents_real_reason():
-    """留在「明确不调度」表里必须写清理由与实际频率（表头就是这么要求的）。"""
-    _, unscheduled = _scheduled_and_unscheduled_names()
-    assert 'manager_tenure' in unscheduled, '本 job 是逐只 HTTP，不该进每日调度'
+def test_quarterly_scheduled_with_fund_pool():
+    """#3716：本 job 已从「不调度」改为季度排期，且必须限持仓∪自选池。
+
+    逐只 F10（每只一次 HTTP）不能进每日调度，但季度 1 次 + target_kind='fund'
+    限量是可以的；放任 targets 为空则静默跳过、绝不自动放大到全库。
+    """
+    scheduled, unscheduled = _scheduled_and_unscheduled_names()
+    assert 'manager_tenure' in scheduled, '本 job 应已排进季度调度'
+    assert 'manager_tenure' not in unscheduled, '已排期，不能同时登记为「不调度」'
 
 
 # ---------------------------------------------------------------------------
@@ -343,6 +348,50 @@ def test_keeps_multiple_segments(app):
         (date(2018, 9, 5), date(2026, 5, 22), False),
         (date(2026, 5, 23), None, True),
     ]
+
+
+def test_writes_all_segments_from_single_fetch(app):
+    """#3733：adapter 一次抓到多段 → **全部**落库（此前只落 ``find_tenure`` 的单段）。
+
+    实测张坤在 005827 有两段任期（2018-09-05~2026-05-22 与 2026-05-23~至今），
+    旧实现只取在任段，历史段被丢弃 → 任期切分收益永远缺前任那段。
+    """
+    fund_id, mgr_id = _seed_rel()
+    adapter = _StubTenureAdapter(
+        {
+            FUND_CODE: [
+                _segment(start=date(2018, 9, 5), end=date(2026, 5, 22)),
+                _segment(start=date(2026, 5, 23), end=None),
+            ]
+        }
+    )
+    with closing(db_factory.market_session_factory()()) as db:
+        result = _make_job(adapter, db).run(full_sync=True, targets=[FUND_CODE])
+
+    assert result['stats']['tenure']['inserted'] == 2
+    assert result['stats']['tenure']['matched'] == 2
+    assert _tenures(fund_id, mgr_id) == [
+        (date(2018, 9, 5), date(2026, 5, 22), False),
+        (date(2026, 5, 23), None, True),
+    ]
+
+
+def test_dedupes_same_start_segment_keeps_active(app):
+    """上游同一 ``start_date`` 出现两条 → 只落一行（优先在任段），不撞唯一键。"""
+    fund_id, mgr_id = _seed_rel()
+    adapter = _StubTenureAdapter(
+        {
+            FUND_CODE: [
+                _segment(start=date(2020, 1, 1), end=date(2024, 12, 31)),
+                _segment(start=date(2020, 1, 1), end=None),
+            ]
+        }
+    )
+    with closing(db_factory.market_session_factory()()) as db:
+        result = _make_job(adapter, db).run(full_sync=True, targets=[FUND_CODE])
+
+    assert result['stats']['tenure']['inserted'] == 1
+    assert _tenures(fund_id, mgr_id) == [(date(2020, 1, 1), None, True)]
 
 
 def test_new_active_segment_demotes_old_current(app):

@@ -49,6 +49,7 @@
     - 查看状态：`pdm run scheduler --status`（只读，不动数据）。
 """
 
+import atexit
 import os
 import sys
 import threading
@@ -101,10 +102,20 @@ ENV_NAV_ENABLED = 'SCHEDULER_NAV_ENABLED'
 ENV_NAV_CRON = 'SCHEDULER_NAV_CRON'
 ENV_PRICE_HISTORY_ENABLED = 'SCHEDULER_PRICE_HISTORY_ENABLED'
 ENV_PRICE_HISTORY_CRON = 'SCHEDULER_PRICE_HISTORY_CRON'
+ENV_HK_SECURITY_ENABLED = 'SCHEDULER_HK_SECURITY_ENABLED'
+ENV_HK_SECURITY_CRON = 'SCHEDULER_HK_SECURITY_CRON'
 ENV_POSITION_PRICE_ENABLED = 'SCHEDULER_POSITION_PRICE_ENABLED'
 ENV_POSITION_PRICE_CRON = 'SCHEDULER_POSITION_PRICE_CRON'
 ENV_INDEX_DAILY_ENABLED = 'SCHEDULER_INDEX_DAILY_ENABLED'
 ENV_INDEX_DAILY_CRON = 'SCHEDULER_INDEX_DAILY_CRON'
+# 万得系指数档案（发布机构/基期/基点/成份数）：补详情页「发布日期/样本数」空壳。
+ENV_INDEX_WIND_PROFILE_ENABLED = 'SCHEDULER_INDEX_WIND_PROFILE_ENABLED'
+ENV_INDEX_WIND_PROFILE_CRON = 'SCHEDULER_INDEX_WIND_PROFILE_CRON'
+# 指数名录（#3817）：此前只登记在 _NOT_SCHEDULED（「月度 / 手动」），实际从无自动执行——
+# 实测本地库停在 2026-09-12，而万得静态名录 #2217 于 2026-10-16 合入，三个月无人回填，
+# 「搜不到万得指数」由此而来。准静态不等于可以不跑，故给月度 cron 真正排期。
+ENV_INDEX_CATALOG_ENABLED = 'SCHEDULER_INDEX_CATALOG_ENABLED'
+ENV_INDEX_CATALOG_CRON = 'SCHEDULER_INDEX_CATALOG_CRON'
 ENV_ADVISOR_ENABLED = 'SCHEDULER_ADVISOR_ENABLED'
 ENV_ADVISOR_CRON = 'SCHEDULER_ADVISOR_CRON'
 ENV_ADVISOR_NAV_ENABLED = 'SCHEDULER_ADVISOR_NAV_ENABLED'
@@ -126,6 +137,17 @@ ENV_DIVIDEND_SPLIT_ENABLED = 'SCHEDULER_DIVIDEND_SPLIT_ENABLED'
 ENV_DIVIDEND_SPLIT_CRON = 'SCHEDULER_DIVIDEND_SPLIT_CRON'
 ENV_ORPHAN_BACKFILL_ENABLED = 'SCHEDULER_ORPHAN_BACKFILL_ENABLED'
 ENV_ORPHAN_BACKFILL_CRON = 'SCHEDULER_ORPHAN_BACKFILL_CRON'
+# #3716：基金经理画像数据季度回填。三项此前都注册在编排器、登记为「季度/手动」
+# 却从未真正排期（真库实测 managers 4309 行仅 14 行有规模/任期）。现将它们纳入
+# 季度 cron，避免再次出现「看起来做了、数据却永不自动更新」。
+ENV_FUND_MANAGER_ENABLED = 'SCHEDULER_FUND_MANAGER_ENABLED'
+ENV_FUND_MANAGER_CRON = 'SCHEDULER_FUND_MANAGER_CRON'
+ENV_FUND_SCALE_ENABLED = 'SCHEDULER_FUND_SCALE_ENABLED'
+ENV_FUND_SCALE_CRON = 'SCHEDULER_FUND_SCALE_CRON'
+ENV_MANAGER_TENURE_ENABLED = 'SCHEDULER_MANAGER_TENURE_ENABLED'
+ENV_MANAGER_TENURE_CRON = 'SCHEDULER_MANAGER_TENURE_CRON'
+ENV_FUND_SCALE_HISTORY_ENABLED = 'SCHEDULER_FUND_SCALE_HISTORY_ENABLED'
+ENV_FUND_SCALE_HISTORY_CRON = 'SCHEDULER_FUND_SCALE_HISTORY_CRON'
 ENV_VALUATION_ENABLED = 'SCHEDULER_VALUATION_ENABLED'
 ENV_VALUATION_CRON = 'SCHEDULER_VALUATION_CRON'
 # --- B2（agent MCP 工具桥）：MCP 工具采样目录刷新。**不是**编排器 SyncJob（无目标池、
@@ -153,6 +175,38 @@ ENV_PERIODIC_REVIEW_CRON = 'SCHEDULER_PERIODIC_REVIEW_CRON'
 # `SCHEDULER_SIGNAL_ALERT_MAX_FAMILIES`（默认 2000），与 cron 注册无关。
 ENV_SIGNAL_ALERT_ENABLED = 'SCHEDULER_SIGNAL_ALERT_ENABLED'
 ENV_SIGNAL_ALERT_CRON = 'SCHEDULER_SIGNAL_ALERT_CRON'
+# 国家队信号订阅（fundfof T+1 外部源）：数据收盘后生成，次日早间扫最稳妥（错开夜间
+# 净值/快照梯队）；源不可达时 job 内静默跳过。家庭上限由 job 读
+# `SCHEDULER_NT_SIGNAL_MAX_FAMILIES`，与 cron 注册无关。
+ENV_NT_SIGNAL_ENABLED = 'SCHEDULER_NT_SIGNAL_ENABLED'
+ENV_NT_SIGNAL_CRON = 'SCHEDULER_NT_SIGNAL_CRON'
+# 自选提醒扫描（源 CNB #1684）：纯本地（读库内行情与规则）写站内通知，零外部请求；
+# 必须晚于当日行情落库（净值 21:30 / 现价 22:15）——它判断的就是「按今天这份价」。
+# 家庭数上限由 job 自己读 `SCHEDULER_WATCHLIST_ALERT_MAX_FAMILIES`（默认 2000）。
+ENV_WATCHLIST_ALERT_ENABLED = 'SCHEDULER_WATCHLIST_ALERT_ENABLED'
+ENV_WATCHLIST_ALERT_CRON = 'SCHEDULER_WATCHLIST_ALERT_CRON'
+# 基金池优选榜单（探市页）：第三方 13 榜整体拉取，一次 HTTP、不逐标的、不吃目标池。
+# 外部源自身可一键关停（FUND_LEADERBOARD_ENABLED）；这里是调度层开关。
+ENV_FUND_LEADERBOARD_ENABLED = 'SCHEDULER_FUND_LEADERBOARD_ENABLED'
+ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
+# #3718：黑马候选池预计算（季度，逐人打 fundfof 任期接口）。外部源自身的
+# `BLACKHORSE_FUNDOF_ENABLED` 可一键停；这里是调度层开关。
+ENV_BLACKHORSE_CANDIDATE_ENABLED = 'SCHEDULER_BLACKHORSE_CANDIDATE_ENABLED'
+ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
+# 2026-12-18 第一批 ETF 数据连接器批量入库。target_kind=None：目标池由 job 自策展
+# （华泰 500/日、易方达 500/日，限量绝不扫全市场），不吃用户持仓/自选池。
+ENV_ETF_PCF_DAILY_ENABLED = 'SCHEDULER_ETF_PCF_DAILY_ENABLED'
+ENV_ETF_PCF_DAILY_CRON = 'SCHEDULER_ETF_PCF_DAILY_CRON'
+ENV_INDEX_EARNING_FORECAST_ENABLED = 'SCHEDULER_INDEX_EARNING_FORECAST_ENABLED'
+ENV_INDEX_EARNING_FORECAST_CRON = 'SCHEDULER_INDEX_EARNING_FORECAST_CRON'
+ENV_FUND_RISK_EXT_ENABLED = 'SCHEDULER_FUND_RISK_EXT_ENABLED'
+ENV_FUND_RISK_EXT_CRON = 'SCHEDULER_FUND_RISK_EXT_CRON'
+ENV_CAPITAL_FLOW_DAILY_ENABLED = 'SCHEDULER_CAPITAL_FLOW_DAILY_ENABLED'
+ENV_CAPITAL_FLOW_DAILY_CRON = 'SCHEDULER_CAPITAL_FLOW_DAILY_CRON'
+ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
+ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
+ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
+ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -195,9 +249,23 @@ DEFAULT_PERIODIC_REVIEW_CRON = '45 21 * * *'
 # 又**必须早于资产快照 23:45**：快照锁「当日最终账面值」，而本 job 只读净值、不改账面值，
 # 插在它前面既不影响口径，也不会让两条 job 抢同一个 DB 会话。
 DEFAULT_SIGNAL_ALERT_CRON = '45 22 * * *'
+# 国家队信号订阅：fundfof dashboard 为 T+1（收盘后生成），次日早间扫一次即可捕捉
+# 新异动；排在晨间类 job 之间，错开净值梯队。零写账面值，只读订阅表 + 写通知。
+DEFAULT_NT_SIGNAL_CRON = '50 8 * * *'
+# 自选提醒扫描（到价 / 单日跌幅 / 回撤）：**必须晚于净值与现价落库**
+# （fund_nav 21:30 → position_price 22:15），否则判的是昨天的价；又**早于资产快照 23:45**。
+# 取 22:20，错开现有梯队（22:00 / 22:15 / 22:30 / 22:35 / 22:45）。
+DEFAULT_WATCHLIST_ALERT_CRON = '20 22 * * *'
+# 基金池优选榜单：源端为日更第三方榜单，晚间净值陆续落库后抓一次（21:50，错开 21:30
+# fund_nav 与 22:00 投顾组合）；不逐标的，单次请求换全部 13 榜。休市日照跑——榜单本身
+# 周末也可能更新，stale 交给读侧按 as_of 判断。
+DEFAULT_FUND_LEADERBOARD_CRON = '50 21 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
+# 港股名录补录（纯本地零请求）：必须早于 price_history 17:30 —— price_history 按
+# securities.symbol 查映射，港股没有名录记录就被静默跳过。17:00 跑，缺口当天即补。
+DEFAULT_HK_SECURITY_CRON = '0 17 * * *'
 # 持仓现价回写（#1104）：净值走 daily_worth、场内走 price_history，故**必须晚于两者**。
 # 与投顾组合（22:00）错开 15 分钟，避免两个 job 同时抢同一个 DB 会话与磁盘。
 DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
@@ -206,6 +274,18 @@ DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
 # A 股 15:00 收盘、腾讯日线盘后即出，排在 17:30 场内日线之后、20:00 温度计之前：
 # 与两者都无依赖关系，只是错开 DB 会话与外部请求窗口（同一出口同时打两路易成突发指纹）。
 DEFAULT_INDEX_DAILY_CRON = '0 18 * * *'
+# 万得系指数档案：**每月一次，不进每日**。发布机构/基期/基点几乎不变，成份数按季度
+# 调样，日更等于每天打 18 次 Wind MCP 换同一批数据（额度是真实成本）。排在指数名录
+# （每月 1 日 03:30）之后 5 分钟：名录重建新增/下架的万得码，下一次档案补取即覆盖。
+# 月度触发日撞周末/节假日照跑（与 index_catalog 同口径，见 REST_DAY_JOB_NAMES）。
+DEFAULT_INDEX_WIND_PROFILE_CRON = '35 3 1 * *'
+# 指数名录（#3817）：**每月一次，不进每日**。名录是三源（新浪 / 中证 / 国证）+ 万得静态行
+# 的整体重建，条目日变更量极小（新发指数按周/月出），每日跑等于每天打三次上游换同一批数据；
+# 但「准静态」不等于「不用跑」——它此前只登记在 _NOT_SCHEDULED，结果三个月无人执行，
+# 万得系 18 条静态名录（#2217）始终没进库，用户搜「万得全A」零命中。
+# 选每月 1 日 03:30：与其它月度 job（基金风格箱 2 日 22:30 / 经理 1、4、7、10 月 02:05）错开，
+# 且排在当日行情类 job 之前——名录是它们的引用基础。
+DEFAULT_INDEX_CATALOG_CRON = '30 3 1 * *'
 # 投顾组合：排在净值之后——且慢调仓快照带当日净值占比，且调仓多发生在盘后，
 # 排在净值前会用到前一日口径。且慢官方调仓（`/alfa/v1/graphql`）由本 job 一并抓，
 # 快照推导只作为计划型组合（`LONG_WIN` 等）的降级路径。
@@ -247,6 +327,13 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 # 18:20 指数估值：中证官方收盘后约 1 小时下发，排在 index_daily(18:00) 之后
 # 拉当日日线，再取同日估值，避免拿到「昨日日线 + 今日估值」的错配口径。
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
+# ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
+DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
+DEFAULT_INDEX_EARNING_FORECAST_CRON = '0 18 * * sun'  # 周频，预测值不天天变
+DEFAULT_FUND_RISK_EXT_CRON = '0 18 * * mon-fri'
+DEFAULT_CAPITAL_FLOW_DAILY_CRON = '0 20 * * mon-fri'
+DEFAULT_ETF_INDEX_VALUATION_CRON = '0 17 * * mon-fri'
+DEFAULT_FUND_DIVIDEND_CRON = '0 9 * * 1'
 # 21:00 可转债条款：集思录收盘后更新，排在 fund_nav(21:30) 之前，
 # 让「强赎计数」与当日净值同晚就绪（#1393 的列依赖它）。
 DEFAULT_CONVERTIBLE_BOND_CRON = '0 21 * * *'
@@ -258,6 +345,28 @@ DEFAULT_DIVIDEND_SPLIT_CRON = '45 21 * * *'
 # 回填看到的是当天最终状态，不会因「持仓尚未建好」把本可挂上的流水留在孤儿态。
 # 错开 30 分钟同样是为了不与fund_position 抢 DB 会话（与 position_price 的错峰同理）。
 DEFAULT_ORPHAN_BACKFILL_CRON = '30 23 * * *'
+
+# #3716：基金经理画像三项季度回填。错开在每季度首月（1/4/7/10 月）2 号凌晨依次跑：
+# fund_manager（单次 HTTP 拿全市场经理档案）→ fund_scale（单次 HTTP 全市场规模）
+# → manager_tenure（持仓∪自选池逐只 F10，限量）。选 2 号而非 1 号，给跨月/跨季
+# 的源侧数据发布留一天缓冲；三项均登记进 REST_DAY_JOB_NAMES —— 季度触发日若撞
+# 周末/节假日，skip_non_trading_day 会整日跳过，一年就漏掉一次，故必须休市照跑。
+DEFAULT_FUND_MANAGER_CRON = '5 2 2 1,4,7,10 *'
+DEFAULT_FUND_SCALE_CRON = '20 2 2 1,4,7,10 *'
+# #3982：任期回填**每日**跑（其余两项仍季度）——基金经理变更事件的唯一判据就是
+# `manager_tenures` 落没落库，季度刷新会让「换经理」晚 3 个月才被看见。仍按持仓∪自选限量。
+DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
+# #3718：黑马候选池季度预计算，排在同一季度窗口最后（50 2 2 1,4,7,10 *），
+# 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
+# 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
+DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
+# #1941：季频规模史（`fund_scale_history`）季度回填。**东财 F10 `gmbd` 一次请求给全史**，
+# 但仍是逐只（持仓∪自选实测 ~240 只 ⇒ ≈2–4 分钟），故按目标池限量、不每日跑
+# （季报数据一年只变 4 次）。取季度窗口最末（`50 2 2 1,4,7,10 *` 之后 `55`）：
+# 让 #3716 三项先把「基金 / 经理 / 规模」的当期数据补齐，本 job 补时序；
+# 也与 `fund_scale`（单次 HTTP 全市场规模，20 2 2）错开，不与它抢 DB 会话。
+# 休市照跑（`REST_DAY_JOB_NAMES`）：季度窗口 3 个月才一次，撞周末整日跳过就再等 3 个月。
+DEFAULT_FUND_SCALE_HISTORY_CRON = '55 2 2 1,4,7,10 *'
 
 # backend/ 目录（app/services/daily_scheduler.py → parents[2]）
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -370,6 +479,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '净值缺失流水回填（pending_nav → 官方净值到位后重算份额/成本并清标记）',
     ),
     (
+        # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股，零外部请求。
+        # 必须早于 price_history（17:30）——后者按 securities.symbol 查映射，港股
+        # 无名录记录就被静默跳过。job 自扫目标池、不吃 resolve_targets()，target_kind=None。
+        'hk_security',
+        ENV_HK_SECURITY_ENABLED,
+        ENV_HK_SECURITY_CRON,
+        DEFAULT_HK_SECURITY_CRON,
+        None,
+        '港股名录补录（本地持仓+自选反推，零请求；早于行情）',
+    ),
+    (
         # 场内日线（#1104）：本机调度原先**不含**本 job，股票行情只靠 CI 每天跑一次，
         # 且增量写死「昨天→今天」没有任何自愈能力——结果持仓股票的最后行情停在 8/28，
         # 自选页最新价只能回落到导入快照。现增量已改为缺口回补（见 PriceHistorySyncJob）。
@@ -394,6 +514,28 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_DAILY_CRON,
         None,
         '指数日线（万得系 + 交易所宽基，增量自愈；#275 / #861）',
+    ),
+    (
+        # 万得系指数档案：target_kind=None——目标池是 index_catalog 里 source='wind'
+        # 的条目（job 自己查），与持仓/自选无关。尚缺 Token 时 job 记 degraded 跳过，
+        # 不制造假故障。月度覆盖快照（基期/基点/成份数变化极慢），排在名录重建之后。
+        'index_wind_profile',
+        ENV_INDEX_WIND_PROFILE_ENABLED,
+        ENV_INDEX_WIND_PROFILE_CRON,
+        DEFAULT_INDEX_WIND_PROFILE_CRON,
+        None,
+        '万得系指数档案（发布机构/基期/基点/成份数，补详情页空壳）',
+    ),
+    (
+        # 指数名录（#3817）：target_kind=None——目标池是三源 + 万得静态名录的**全量重建**，
+        # 与持仓/自选无关。准静态但必须跑：此前只登记在 _NOT_SCHEDULED 里「月度 / 手动」，
+        # 实际三个月无人执行，万得系 18 条静态名录（#2217）从未进库 ⇒ 搜不到「万得全A」。
+        'index_catalog',
+        ENV_INDEX_CATALOG_ENABLED,
+        ENV_INDEX_CATALOG_CRON,
+        DEFAULT_INDEX_CATALOG_CRON,
+        None,
+        '指数名录（三源合并 + 万得静态名录，整体重建；搜索/自选/详情页的引用底座）',
     ),
     (
         # 持仓现价回写（#1104）：把 daily_worth 的确认净值写回 positions.current_price，
@@ -469,6 +611,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         None,
         '探市大类资产日频快照（overview 读库优先的库源；#1460）',
     ),
+    (
+        # 基金池优选榜单快照：target_kind=None——一次 HTTP 整体拉取 13 榜（约 24KB），
+        # 不吃 fund/stock 目标池，也不是逐标的回填（不入 SYMBOL_BACKFILL_JOBS）。
+        # 失败/关停时保留旧快照，读侧用 stale 表达新鲜度，不造数。
+        'fund_leaderboard',
+        ENV_FUND_LEADERBOARD_ENABLED,
+        ENV_FUND_LEADERBOARD_CRON,
+        DEFAULT_FUND_LEADERBOARD_CRON,
+        None,
+        '基金池优选：第三方 13 榜每日快照（整体拉取；探市页读库即回）',
+    ),
     # 行业 PB-ROE（#2481）：target_kind=None —— 目标池是「全行业矩阵」而非
     # fund/stock 代码池（一次请求拿申万一级全部行业），套 resolve_targets()
     # 只会拿到不相干的代码。日频快照落 market_composites，探市读库即回。
@@ -489,6 +642,56 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_VALUATION_CRON,
         None,
         '指数估值 PE / 股息率（中证官方；历史分位本期仍不提供；#1397）',
+    ),
+    # 2026-12-18 ETF 数据连接器：系统 Key 抓公开市场数据，目标池 job 自策展限量。
+    (
+        'etf_pcf_daily',
+        ENV_ETF_PCF_DAILY_ENABLED,
+        ENV_ETF_PCF_DAILY_CRON,
+        DEFAULT_ETF_PCF_DAILY_CRON,
+        None,
+        'ETF 申赎成份清单（华泰柏瑞 PCF 17 字段，工作日收盘后）',
+    ),
+    (
+        'etf_index_valuation',
+        ENV_ETF_INDEX_VALUATION_ENABLED,
+        ENV_ETF_INDEX_VALUATION_CRON,
+        DEFAULT_ETF_INDEX_VALUATION_CRON,
+        None,
+        '指数估值增强（华泰 PE/PB/PS/PCF 与历史分位，同日原地补列）',
+    ),
+    (
+        'fund_dividend',
+        ENV_FUND_DIVIDEND_ENABLED,
+        ENV_FUND_DIVIDEND_CRON,
+        DEFAULT_FUND_DIVIDEND_CRON,
+        None,
+        '公开基金分红档案（易方达公告事实，周频回填；非用户到账流水）',
+    ),
+    # 2026-12-18 ETF 连接器第二批（系统 Key；目标池 job 自策展限量）
+    (
+        'index_earning_forecast',
+        ENV_INDEX_EARNING_FORECAST_ENABLED,
+        ENV_INDEX_EARNING_FORECAST_CRON,
+        DEFAULT_INDEX_EARNING_FORECAST_CRON,
+        None,
+        '指数盈利预测（华泰 EPS/营收/归母净利 + 同比，周频估值锚）',
+    ),
+    (
+        'fund_risk_ext',
+        ENV_FUND_RISK_EXT_ENABLED,
+        ENV_FUND_RISK_EXT_CRON,
+        DEFAULT_FUND_RISK_EXT_CRON,
+        None,
+        '第三方风险指标（华宝 Alpha/Beta/夏普，独立表不污染自有快照）',
+    ),
+    (
+        'capital_flow_daily',
+        ENV_CAPITAL_FLOW_DAILY_ENABLED,
+        ENV_CAPITAL_FLOW_DAILY_CRON,
+        DEFAULT_CAPITAL_FLOW_DAILY_CRON,
+        None,
+        '指数资金流日频（华宝主力净流入，百万元；南方 ETF 路待路径实测）',
     ),
     # 可转债条款（#1400 / #1393）：target_kind=None —— 目标池是「在库的可转债」，
     # 按 symbol 覆盖式 upsert，不是持仓+自选池（只抓持仓会漏掉自选里的转债）。
@@ -546,6 +749,85 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '策略状态跃迁预警（纯本地：读当日净值写站内提醒 + 状态快照；#2225 P1）',
     ),
     (
+        # 国家队信号订阅：target_kind=None —— 目标池是订阅表（user 域），不是代码池。
+        # 外部 T+1 源（fundfof），共享拉一次后逐家庭扫描；只读订阅表 + 写通知，不改账面值，
+        # 排在晨间（08:50）。源不可达时 job 内静默跳过，不阻塞调度。
+        'nt_signal',
+        ENV_NT_SIGNAL_ENABLED,
+        ENV_NT_SIGNAL_CRON,
+        DEFAULT_NT_SIGNAL_CRON,
+        None,
+        '国家队宽基申赎信号订阅（fundfof T+1 源 → 站内提醒；逐家庭扫描）',
+    ),
+    (
+        # 自选提醒扫描（源 CNB #1684）：target_kind=None —— 目标池是**家庭表**（user 域），
+        # 不是 fund/stock 代码池。纯本地（读库内行情 + 规则）写站内通知，零外部请求。
+        # 此前扫描只挂在 `GET /api/watchlist/alerts/`（前端无调用方）⇒ 规则存得进却永不
+        # 触发；这条 job 把它真跑起来。幂等由 `refresh_alerts` 的 dedup_key 兜底。
+        'watchlist_alert',
+        ENV_WATCHLIST_ALERT_ENABLED,
+        ENV_WATCHLIST_ALERT_CRON,
+        DEFAULT_WATCHLIST_ALERT_CRON,
+        None,
+        '自选提醒扫描（纯本地：到价 / 单日跌幅 / 回撤 → 站内提醒；源 CNB #1684）',
+    ),
+    # --- #3716：基金经理画像三项，季度 cron（此前只登记「不调度」却从未真正排期）---
+    # 排在资产快照之前：快照须保持末位（当日账面值拍在其他 job 全部落库之后）。
+    (
+        # 单次 HTTP 拿全市场经理档案（适配器进程内缓存），target_kind=None →
+        # targets=None → job 取库内全部基金代码逐只内存过滤，回填 4309 位经理的
+        # sum_scale/best_return/appointment_date（只补 NULL，不覆盖已有值）。
+        'fund_manager',
+        ENV_FUND_MANAGER_ENABLED,
+        ENV_FUND_MANAGER_CRON,
+        DEFAULT_FUND_MANAGER_CRON,
+        None,
+        '基金经理档案季度回填（规模/最佳回报/任职日，单次 HTTP 全市场；#3716）',
+    ),
+    (
+        # 单次 HTTP 拿全市场规模列表（≈37s / 6976 只），target_kind=None，
+        # 只更新库内已存在的基金、不新建，覆盖式写当期值。
+        'fund_scale',
+        ENV_FUND_SCALE_ENABLED,
+        ENV_FUND_SCALE_CRON,
+        DEFAULT_FUND_SCALE_CRON,
+        None,
+        '基金规模季度回填（全市场单次 HTTP，覆盖已入库基金；#3716）',
+    ),
+    (
+        # #1941：季频规模史（逐只 F10 `gmbd`，一次请求给全史）。target_kind='fund' →
+        # 持仓∪自选池；job 侧 MAX_TARGETS=500 硬上限、`__full__` / 空池显式跳过，
+        # **绝不自动放大到全库**（3 万只 ≈ 3 万次请求）。季度 cron：季报数据一年 4 次。
+        'fund_scale_history',
+        ENV_FUND_SCALE_HISTORY_ENABLED,
+        ENV_FUND_SCALE_HISTORY_CRON,
+        DEFAULT_FUND_SCALE_HISTORY_CRON,
+        'fund',
+        '基金季频规模史（份额/净资产/申赎，持仓∪自选池逐只 F10，限量；#1941）',
+    ),
+    (
+        # 任期逐只 F10（每只一次 HTTP），target_kind='fund' → 持仓∪自选池
+        # （真库实测去重 208 只、覆盖 256 位经理）。job 侧 targets 为空时静默跳过，
+        # 绝不自动放大到全库——漏斗的「候选黑马」扩池属后续卡，本期按关注池限量。
+        'manager_tenure',
+        ENV_MANAGER_TENURE_ENABLED,
+        ENV_MANAGER_TENURE_CRON,
+        DEFAULT_MANAGER_TENURE_CRON,
+        'fund',
+        '基金经理任期回填（持仓∪自选池逐只 F10，限量；#3716；#3982 起每日跑，事件提醒依赖它）',
+    ),
+    (
+        # #3718：黑马候选池，target_kind=None —— 候选由 job 自扫本地经理表按
+        # 规模/入行年限粗筛（最多 400 位），不是持仓∪自选代码池；也不吃 fund/etf
+        # 目标。排在 #3716 三项之后，读的正是它们刚补齐的规模/任职日。
+        'blackhorse_candidate',
+        ENV_BLACKHORSE_CANDIDATE_ENABLED,
+        ENV_BLACKHORSE_CANDIDATE_CRON,
+        DEFAULT_BLACKHORSE_CANDIDATE_CRON,
+        None,
+        '黑马经理候选池季度预计算（fundfof 任期年化 + 规模门槛，探市只读缓存；#3718）',
+    ),
+    (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
         # （家庭/账户两级当日账面值 + 当日货基收益），零外部请求。
         # 纳回本机每日调度的理由（实测，2026-10-21）：此前 D21 把它排除在外、
@@ -596,13 +878,9 @@ _NOT_SCHEDULED: Dict[str, Tuple[str, str]] = {
     ),
     'fund_list': ('全库列表型：同上；且东财/天天源对全库频抓敏感（限流）', '月度 / 手动'),
     'fund_detail_enrich': ('逐只详情（基金经理/费率/持仓等），成本高、日变更量小', '月度'),
-    'fund_manager': ('基金经理任期变更，季报级披露', '季度 / 事件驱动'),
-    # #2082：任期只存在于天天基金 F10 经理页，**每只基金一次 HTTP**（而基金数量在
-    # 34812 量级）。进每日调度等于每天把核心池挨个打一遍上游，故明确留在本表；
-    # 需要时按目标池手动跑：`pdm run sync --job manager_tenure --full-sync --targets <codes>`。
-    'manager_tenure': ('逐只基金抓 F10 经理任期（每只一次 HTTP），且季报级才变', '季度 / 手动（按目标池）'),
+    # #3716：fund_manager / fund_scale / manager_tenure 三项已从本表移入 _JOB_TEMPLATES，
+    # 以季度 cron 真正排期（此前只在本表登记「季度/手动」却从未跑起来，等于数据永不更新）。
     'fund_company_backfill': ('基金公司主数据回填；覆盖率演进慢，且与 #1386 遗留同源', '月度'),
-    'fund_scale': ('全库规模单次换全市场（__full__）；逐只抓是限流炸弹（#1403）', '季度 / 手动'),
     # #1440：全市场晨星星级评级。东财评级总汇页单次 HTTP 即全市场（3.1MB / 18,568 只），
     # 但**晨星评级本身按月调整**（季度生效、官方 lastUpdate 约 10 天一次），
     # 日跑 99.9% 的行无变化——只满足「用户看得见」不满足「日变」，按 #1934 判据留本表。
@@ -610,7 +888,7 @@ _NOT_SCHEDULED: Dict[str, Tuple[str, str]] = {
     'fund_rating': ('晨星评级按月调整（日跑无变化）；单次 HTTP 即全市场，周频足够', '周频 CI / 手动'),
     'fund_type': ('基金分类映射，日变更量极小', '月度'),
     'index_constituents': ('指数成分股，季报级调整', '季度'),
-    'index_catalog': ('指数名录（基准/跟踪映射），准静态', '月度 / 手动'),
+    # #3817：index_catalog 已移入 _JOB_TEMPLATES（每月 1 日 03:30），已从本表移除。
     # #1981：行业分类映射。申万一级每年调整、证监会门类偶有修订，映射近乎静态——
     # 每日重刷 31 个请求换不到新信息，故与 index_constituents 同判：用户看得见
     # （penetration 行业分布直接展示）但数据日不变，不进每日调度。
@@ -818,6 +1096,30 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 净值，若本 job 休市日不跑，周五的跃迁要等到周一才判。`as_of` 幂等保证补跑
         # 不产生重复消息（同一份净值第二轮直接跳过）。
         'strategy_signal',
+        # 自选提醒扫描（源 CNB #1684）：休市日**照跑**——周末 `fund_nav` 补上一交易日净值后，
+        # 提示的依据才刚就绪；`dedup_key` 按行情日期 / 周锚点去重，补跑不会重复写消息。
+        'watchlist_alert',
+        # 季频规模史（#1941）：与上面那个季度窗口同理——季度触发日撞周末/节假日时
+        # 若整日跳过，数据要 stale 一整个季度。该 job 幂等（按 (fund_code, report_date)
+        # 覆盖式写），休市日空跑只是几次 F10 请求。
+        'fund_scale_history',
+        # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
+        # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
+        # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，
+        # 故登记为休市照跑，保证季度 cron 无论落在哪天都触发。
+        'fund_manager',
+        'fund_scale',
+        'manager_tenure',
+        # #3718：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
+        # 下一次窗口要等 3 个月。候选池按 (mgr_id, as_of) 幂等覆盖，休市空跑也只是
+        # 一次粗筛查库，故休市照跑。
+        'blackhorse_candidate',
+        # #3817：指数名录每月 1 日 03:30 整体重建。月度触发日撞周末/节假日时若跳过，
+        # 要等 2 个月才有下一次窗口（「月度 / 手动」三个月没人跑就是这么漂的）。
+        # 名录重建幂等（整体覆盖 + 白名单快照回填 + 三源全空跳过），休市照跑。
+        'index_catalog',
+        # 万得系指数档案同月度 1 日，触发日撞周末需照跑（否则要等 2 个月）。
+        'index_wind_profile',
     }
 )
 
@@ -977,6 +1279,8 @@ class DailyScheduler:
         self._scheduler = None
         self._lock_fd: Optional[int] = None
         self._started = False
+        self._stopping = False
+        self._exit_hook = None
 
     @property
     def running(self) -> bool:
@@ -992,8 +1296,10 @@ class DailyScheduler:
         try:
             self._scheduler = self._build_scheduler()
             self._register_jobs(self._scheduler)
+            self._stopping = False
             self._scheduler.start()
             self._started = True
+            self._install_exit_hook()
         except Exception:
             # 启动失败必须还锁，否则「一次失败」会永久占住单实例名额直到进程退出
             self._release_leader_lock()
@@ -1004,6 +1310,8 @@ class DailyScheduler:
 
     def shutdown(self, wait: bool = False) -> None:
         """停止调度器并释放单实例锁。"""
+        self._stopping = True
+        self._uninstall_exit_hook()
         if self._scheduler is not None:
             try:
                 self._scheduler.shutdown(wait=wait)
@@ -1014,6 +1322,49 @@ class DailyScheduler:
         self._release_leader_lock()
 
     # ── 内部 ──
+
+    def _install_exit_hook(self) -> None:
+        """挂「先于线程池关闭」的退出钩子，防解释器退出期向已关闭线程池提交任务。
+
+        背景（2026-12-23 实机事故）：`flask run --debug` 的 stat 重载器改文件即 `sys.exit(3)`，
+        而 BackgroundScheduler 是 daemon 线程、APScheduler 自身不注册退出钩子。解释器退出时
+        `threading._shutdown()` 先跑 `_threading_atexits`（含 `concurrent.futures._python_exit`
+        关池），**后**于普通 `atexit`；旧进程在关池后仍活着几分钟，`startup_catch_up` 到点
+        触发即抛 `RuntimeError: cannot schedule new futures after shutdown`。
+        在 `self._scheduler.start()`（已建好默认 ThreadPoolExecutor、已注册 `_python_exit`）
+        之后调 `threading._register_atexit`：利用其 LIFO 顺序，我们的钩子先于关池执行。
+        """
+        if self._exit_hook is not None:
+            return
+
+        def _hook() -> None:
+            try:
+                self.shutdown(wait=False)
+            except Exception:  # noqa: BLE001 - 解释器收尾阶段绝不再向外抛
+                pass
+
+        try:
+            register = getattr(threading, '_register_atexit', None)
+            if register is not None:
+                register(_hook)
+            else:  # pragma: no cover - 非 CPython 实现兜底
+                atexit.register(_hook)
+        except RuntimeError:
+            # 解释器已置 _SHUTTING_DOWN，拒绝新注册；直接标记停止，不再跑新任务
+            self._stopping = True
+            return
+        self._exit_hook = _hook
+
+    def _uninstall_exit_hook(self) -> None:
+        """摘除本实例的退出钩子，避免显式 shutdown 后钩子滞留引用旧实例。"""
+        hook, self._exit_hook = self._exit_hook, None
+        if hook is None:
+            return
+        atexits = getattr(threading, '_threading_atexits', None)
+        if isinstance(atexits, list):
+            # `threading._register_atexit` 用 `functools.partial(func)` 包装后追加
+            atexits[:] = [c for c in atexits if getattr(c, 'func', c) is not hook]
+        atexit.unregister(hook)
 
     def _acquire_leader_lock(self) -> bool:
         locked, fd = acquire_lock(self.config.lock_file)
@@ -1083,6 +1434,8 @@ class DailyScheduler:
             )
 
     def _run_job(self, spec: DailyJobSpec) -> None:
+        if self._stopping:
+            return
         if self.config.skip_non_trading_day and is_rest_day():
             if not runs_on_rest_day(spec.job_name):
                 logger.info(f'[每日调度] {spec.job_name} 跳过：今天休市（无新数据可抓）')
@@ -1099,6 +1452,8 @@ class DailyScheduler:
             logger.warning(f'[每日调度] {spec.job_name} 未成功：status={status} {result.get("error") or ""}')
 
     def _startup_catch_up(self) -> None:
+        if self._stopping:
+            return
         # 休市日不再整体跳过：回补型 job 仍要补上一个交易日的缺口（#2016）。
         # 「该补哪些」交给 catch_up_targets 按 runs_on_rest_day 过滤，此处不重复判断。
         now = datetime.now(ZoneInfo(self.config.timezone))

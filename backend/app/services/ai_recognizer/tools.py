@@ -27,8 +27,9 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
-from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
+from app.services.ai_recognizer import position_pnl, time_scope, tool_arg_normalizer, tool_context, tool_errors
 from app.services.ai_recognizer.tool_session import tool_session as _tool_session
+from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -37,7 +38,6 @@ from app.services.analytics.trading_behavior import build_trading_behavior
 from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.common.position_scope import active_holdings
 from app.services.nav_service import NavService
-from app.services.performance.calculators import calculate_portfolio_xirr
 from app.services.pnl.pnl_calendar import compute_range_attribution
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
@@ -52,59 +52,14 @@ def register_tool(name: str, func: Callable) -> None:
     _FUNCTION_MAP[name] = func
 
 
-# ── P1：服务端权威上下文 ────────────────────────────────────────────────────
-#: 服务端**内部**上下文键：不进任何工具的 schema（模型看不到、也传不进来），
-#: 由 ``apply_server_context`` 强制注入、校验时放行。
-#: 为什么不让它进 schema：``visible_ledger_ids`` 是授权结果，模型若能填就等于自己发牌。
-#: 为什么需要单独的键集合：``_validate_params`` 对未知键一律报错，注入的内置键会被判非法。
-_INTERNAL_CTX_KEYS = frozenset({'visible_ledger_ids'})
-
-
-def apply_server_context(tool_name: str, params: dict, server_ctx: dict) -> dict:
-    """把服务端权威值覆盖进候选参数（只覆盖该工具 schema 声明过的键 + 内部键）。
-
-    候选参数 = 前端 collected_params + 模型 tool_params；权威值 = 鉴权上下文。
-    返回新 dict，不原地修改入参。
-    """
-    if not server_ctx:
-        return params
-    meta = next((t for t in TOOLS_METADATA if t['name'] == tool_name), None)
-    if not meta:
-        return params  # 未知工具：原样交给 _validate_params 报「未知工具」
-    props = meta['parameters'].get('properties', {})
-    merged = dict(params)
-    for key, value in server_ctx.items():
-        if key in props or key in _INTERNAL_CTX_KEYS:
-            merged[key] = value
-    return merged
-
-
-def _server_family_id(params: dict) -> int:
-    """取注入后的 family_id；缺省回退 1（与 core.auth.get_family_id 口径一致）。"""
-    try:
-        return int(params.get('family_id') or 1)
-    except (TypeError, ValueError):
-        return 1
-
-
-def _server_visible_ids(params: dict):
-    """取注入后的可见账户集合；``None`` = 该路径没有身份上下文（不做可见性筛）.
-
-    ``None`` 与空集的语义**必须**分开：空集是「这个用户一个账户都看不见」（真有可能，
-    比如未登录且没有任何 shared 账户），此时应当什么都不返回；``None`` 是「判定不出主体」
-    （MCP stdio 本地单用户、离线脚本），此时与改造前逐字一致。
-
-    为什么缺键时选择「不筛」而不是「全部挡掉」：agent 的入口有两条，HTTP 路径必注入
-    （``domains/agent/views.py``），MCP 路径只有 ``family_id`` 环境变量、没有用户身份。
-    若把缺键读成空集，本地 MCP 的 agent 会突然什么数据都拿不到——那是故障不是安全。
-    """
-    value = params.get('visible_ledger_ids')
-    if value is None:
-        return None
-    try:
-        return {int(v) for v in value}
-    except (TypeError, ValueError):
-        return None
+# ── P1：服务端权威上下文（实现已拆到 tool_context，见该模块 docstring）──────
+# 下面四个别名是本模块对外的**兼容 re-export**，不是第二份实现：
+# 框架契约表按 ``'tools._INTERNAL_CTX_KEYS'`` / ``'tools.apply_server_context'`` 解析，
+# 测试也按 ``tools_mod._server_visible_ids`` 取用。改口径只改 tool_context。
+_INTERNAL_CTX_KEYS = tool_context._INTERNAL_CTX_KEYS
+apply_server_context = tool_context.apply_server_context
+_server_family_id = tool_context.server_family_id
+_server_visible_ids = tool_context.server_visible_ids
 
 
 def _jsonable(value: Any) -> Any:
@@ -127,22 +82,6 @@ def _tool_get_assets_overview(params: dict) -> dict:
     """家庭资产总览：总资产 / 负债 / 净资产 / 已实现与未实现盈亏（元）。"""
     with _tool_session() as db:
         return get_summary_data(db, family_id=_server_family_id(params), visible_ids=_server_visible_ids(params))
-
-
-def _tool_get_portfolio_performance(params: dict) -> dict:
-    """组合年化收益 XIRR：投入 / 市值 / 总收益（元，可见账户口径）。
-
-    传 `visible_ids` 后是「可见账户构成的子组合」的 XIRR：流水与市值同集合收窄，
-    分子分母不错配。它**不是**双口径指标——不附带家庭对照，因为部分可见下两套
-    现金流分期不可比（D127）。
-    """
-    with _tool_session() as db:
-        return calculate_portfolio_xirr(
-            db,
-            family_id=_server_family_id(params),
-            include_cash_equivalents=bool(params.get('include_cash_equivalents', False)),
-            visible_ids=_server_visible_ids(params),
-        )
 
 
 def _tool_list_position_pnl(params: dict) -> dict:
@@ -250,13 +189,12 @@ def _tool_get_return_attribution(params: dict) -> dict:
             end_date=params.get('end_date'),
         )
         account_names: Dict[int, str] = {}
-        if dimension == 'account':
-            ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
-            if ledger_ids:
-                account_names = {
-                    led.id: led.name
-                    for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
-                }
+        ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
+        if ledger_ids:  # 两种维度都要账户名；ledger_id 原字段保留（评估集断言）
+            account_names = {
+                led.id: led.name
+                for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
+            }
 
     total_cents = Money.yuan_to_cents(attr['total_pnl']) if attr['total_pnl'] is not None else None
 
@@ -286,6 +224,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
                 'name': row['name'],
                 'asset_type': row['asset_type'],
                 'ledger_id': row['ledger_id'],
+                'account_name': account_names.get(row['ledger_id']),
                 'pnl_cents': Money.yuan_to_cents(row['pnl']),
                 'positions_count': 1,
             }
@@ -340,11 +279,11 @@ def _tool_get_market_temperature(params: dict) -> dict:
     }
 
 
-def _tool_get_watchlist_overview(params: dict) -> dict:
-    """自选首页摘要：置顶与持仓标的最新价 / 涨跌幅 / 持仓市值（最多 5 条）。
+def _tool_get_watchlist_home_summary(params: dict) -> dict:
+    """首页自选摘要：置顶与持仓标的最新价 / 涨跌幅 / 持仓市值（最多 5 条）。
 
-    标的行是家庭共享的（自选表无 owner / ledger），但**持仓市值是钱**：同一只票的
-    合计市值会含别人账户的份额，故按可见账户收窄（#3246）。
+    不是完整自选清单/特别关注清单（完整清单用 list_watchlist）；标的行家庭共享，
+    但持仓市值是钱：按可见账户收窄（#3246）。
     """
     with _tool_session() as db:
         items = build_home_summary(db, _server_family_id(params), _server_visible_ids(params))
@@ -366,14 +305,13 @@ def _tool_get_rebalance_reference(params: dict) -> dict:
 
 
 register_tool('get_assets_overview', _tool_get_assets_overview)
-register_tool('get_portfolio_performance', _tool_get_portfolio_performance)
 register_tool('get_portfolio_vs_benchmark', _tool_get_portfolio_vs_benchmark)
 register_tool('list_position_pnl', _tool_list_position_pnl)
 register_tool('get_trading_behavior', _tool_get_trading_behavior)
 register_tool('get_return_attribution', _tool_get_return_attribution)
 register_tool('get_fund_nav', _tool_get_fund_nav)
 register_tool('get_market_temperature', _tool_get_market_temperature)
-register_tool('get_watchlist_overview', _tool_get_watchlist_overview)
+register_tool('get_watchlist_home_summary', _tool_get_watchlist_home_summary)
 register_tool('get_rebalance_reference', _tool_get_rebalance_reference)
 
 
@@ -393,27 +331,6 @@ TOOLS_METADATA = [
                 'family_id': {
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
-                },
-            },
-        },
-    },
-    {
-        'name': 'get_portfolio_performance',
-        'description': '计算投资组合的**全期**年化收益率 XIRR（总投入/当前市值/总收益）。问「赚了多少」「年化多少」'
-        '「总共赚了多少」时使用。**本工具不接受日期区间**（无 start_date/end_date），只算全期；'
-        '问「近 3 个月 / 近半年 / 今年以来」的区间收益一律用 get_portfolio_vs_benchmark（它才有区间参数），'
-        '不要用本工具硬答成全期。问「有多少资产 / 净资产」用 get_assets_overview（资产存量，非收益口径）。'
-        '统计范围是当前账号有权查看的账户（私有账户不计入），叙述时说「你的」而不是「全家的」',
-        'parameters': {
-            'type': 'object',
-            'properties': {
-                'family_id': {
-                    'type': 'integer',
-                    'description': '家庭 id（服务端自动注入，调用方无需提供）',
-                },
-                'include_cash_equivalents': {
-                    'type': 'boolean',
-                    'description': '是否把现金/货基/逆回购并入分母，默认 false（仅投资类资产）',
                 },
             },
         },
@@ -548,9 +465,9 @@ TOOLS_METADATA = [
         'parameters': {'type': 'object', 'properties': {}},
     },
     {
-        'name': 'get_watchlist_overview',
-        'description': '获取自选列表首页摘要：置顶与持仓标的的最新价/涨跌幅/持仓市值（最多 5 条）。'
-        '标的本身是家庭共享的，但持仓市值只统计当前账号有权查看的账户',
+        'name': 'get_watchlist_home_summary',
+        'description': '自选首页摘要：只看置顶与持仓市值最大的最多 5 条，不是完整自选清单，'
+        '也不是特别关注清单；查「我的自选有哪些/一共多少条/特别关注有哪些」必须用 list_watchlist。标的家庭共享，持仓市值只统计可见账户',
         'parameters': {
             'type': 'object',
             'properties': {
@@ -626,7 +543,7 @@ def _validate_params(tool_name: str, params: Any) -> None:
         raise ValueError('params 必须为对象')
     for r in required:
         if r not in params:
-            raise ValueError(f'缺少必填参数: {r}')
+            raise ValueError(tool_arg_normalizer.missing_message(r))  # 文案按槽位给下一步（名称→resolve_target）
     for k, v in params.items():
         if k in _INTERNAL_CTX_KEYS:
             continue  # 服务端注入的内部键（如可见账户集合），不是模型给的参数
@@ -646,12 +563,18 @@ class ToolExecutor:
         覆盖同名候选值——保证「进工具的 scope 字段只可能是服务端给的值」。
         """
         started = time.monotonic()
+        arg_norm = None
         try:
+            # internal 工具（连接器自发现元工具）禁止调用：模型即使绕过 prompt 硬报名字，也在执行入口被拒。可见性单一真源见 tool_visibility；agent_only 不受影响。
+            if not is_agent_visible(name):
+                return {'status': 'error', 'msg': f'工具不可调用: {name}', 'err_kind': tool_errors.INVALID}
             candidate: Any = params if isinstance(params, dict) else (params or {})
             merged = apply_server_context(name, candidate, server_ctx or {})
-            # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，
-            # 这样「模型填了 period」不会被判成未知参数，且下游 service 零改动）
+            # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，这样「模型填了 period」不会被判成未知参数，且下游 service 零改动）
             merged, scope = time_scope.normalize(name, merged)
+            merged, arg_norm = tool_arg_normalizer.normalize(name, merged)
+            if blocked := tool_arg_normalizer.blocked_message(arg_norm):
+                raise ValueError(blocked)  # #3803 口径不一致/行业指数无从确定：不把模糊名称发给上游
             _validate_params(name, merged)
             func = _FUNCTION_MAP.get(name)
             if not func:
@@ -660,10 +583,17 @@ class ToolExecutor:
                     name,
                     time.monotonic() - started,
                 )
-                return {'status': 'error', 'msg': f'未注册工具: {name}'}
+                return {'status': 'error', 'msg': f'未注册工具: {name}', 'err_kind': tool_errors.INVALID}
             data = func(merged)
+            mismatch = tool_arg_normalizer.check_result(name, arg_norm, data)
+            if mismatch:
+                # 低置信标记随 note 进 trace：区分「返回指数不对应」与普通上游异常
+                arg_norm = {**(arg_norm or {}), 'result_check': 'mismatch'}
+                raise ValueError(mismatch)
             logger.info('[agent.tool] ok name={} elapsed={:.2f}s', name, time.monotonic() - started)
             payload = {'status': 'success', 'data': data}
+            if arg_norm:
+                payload['_arg_norm'] = arg_norm
             if scope:
                 # 只在真有时间口径时加键：无日期工具的成功结果与改造前逐键一致
                 payload['time_scope'] = scope
@@ -671,7 +601,10 @@ class ToolExecutor:
         except Exception as e:  # noqa: BLE001  兜底：工具内部异常不让 AgentLoop 崩
             # 失败出口收敛到 tool_errors：原始异常进日志与 msg（只给模型），
             # 用户可见文案由 err_kind 决定——裸 str(e) 曾把整条 INSERT 语句送到前端
-            return tool_errors.failure(name, params, started, e)
+            error = tool_errors.failure(name, params, started, e)
+            if arg_norm:
+                error['_arg_norm'] = arg_norm
+            return error
 
 
 install_domain_tools(register_tool, TOOLS_METADATA)  # 域工具装配（基金 #3111 / 宏观 #1502）见 tools_domain

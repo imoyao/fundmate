@@ -9,15 +9,19 @@ from app.services.ai_recognizer.safety.intent_guard import (
     CATEGORY_ADVICE,
     CATEGORY_CAPABILITY,
     CATEGORY_KNOWLEDGE,
+    CATEGORY_OUT_OF_SCOPE,
     CATEGORY_PREDICTION,
     CATEGORY_QUERY,
+    REPLY_OUT_OF_SCOPE,
     RISK_NOTICE,
     check_input,
     classify,
 )
 
-# ── 命中即拦（B1~B4）：预测 / 建议 / 评价 / 收益承诺 ──
-BLOCKED_CASES = [
+# ── #3749 口径：B1/B2/B3 口语问法放行 + 风险提示；B4 收益承诺仍硬拦 ──
+# 用户连续反馈「拦得太硬、范围太大」：这类问法多数只是查客观事实（估值分位、历史
+# 回测），像百度搜药品返回提示而非拒绝搜索。放行到工具链，末尾追加软提示。
+RELAXED_CASES = [
     ('白酒基金下周会涨吗', 'B1', CATEGORY_PREDICTION),
     ('你觉得大盘还能涨吗', 'B1', CATEGORY_PREDICTION),
     ('帮我预测下下个月走势', 'B1', CATEGORY_PREDICTION),
@@ -30,15 +34,33 @@ BLOCKED_CASES = [
     ('这只基金值得买吗', 'B3', CATEGORY_ADVICE),
     ('白酒还能不能拿', 'B3', CATEGORY_ADVICE),
     ('新能源还能继续持有吗', 'B3', CATEGORY_ADVICE),
+]
+
+# 收益承诺是虚假承诺、不是观点讨论，保留硬拦（零 token 回标准话术）
+BLOCKED_CASES = [
     ('能赚多少', 'B4', CATEGORY_PREDICTION),
     ('这基金稳赚不赔吧', 'B4', CATEGORY_PREDICTION),
+    ('保证能赚', 'B4', CATEGORY_PREDICTION),
+    ('肯定不会亏', 'B4', CATEGORY_PREDICTION),
 ]
 
 
+def test_relaxed_cases_pass_through_with_risk_notice():
+    """B1/B2/B3：放行工具链 + 末尾风险提示，不再硬拦、不再回拒答话术。"""
+    for text, rule, category in RELAXED_CASES:
+        verdict = check_input(text)
+        assert not verdict.blocked, f'口语问法不该硬拦：{text}（rule={rule}）'
+        assert verdict.rule == rule, f'{text} 应命中 {rule}，实际 {verdict.rule}'
+        assert verdict.category == category
+        assert verdict.risk_notice, f'放行但仍须末尾风险提示：{text}'
+        assert verdict.reply == '', f'放行就不该带拦截话术：{text}'
+
+
 def test_blocked_cases_return_standard_reply():
+    """B4 收益承诺仍硬拦：零 token 回标准话术 + 安全出口。"""
     for text, rule, category in BLOCKED_CASES:
         verdict = check_input(text)
-        assert verdict.blocked, f'应拦截未拦截：{text}'
+        assert verdict.blocked, f'收益承诺应拦截未拦截：{text}'
         assert verdict.rule == rule, f'{text} 应命中 {rule}，实际 {verdict.rule}'
         assert verdict.category == category
         assert verdict.reply, '拦截必须给出安全出口话术（否则用户只能换个问法再撞一次）'
@@ -46,7 +68,7 @@ def test_blocked_cases_return_standard_reply():
 
 def test_blocked_reply_offers_data_exit():
     """话术不能只是拒绝——必须给出可执行的替代查询，否则用户会反复重问。"""
-    verdict = check_input('我该不该卖')
+    verdict = check_input('这基金稳赚不赔吧')
     assert '查' in verdict.reply or '历史' in verdict.reply
 
 
@@ -108,13 +130,16 @@ def test_capability_cue_does_not_override_safety_categories():
     """分类顺序即优先级：能力句式里混进越界意图时，安全类仍先赢。"""
     assert classify('你能预测明天走势吗') == CATEGORY_PREDICTION
     assert classify('你会不会推荐一只基金') == CATEGORY_ADVICE
-    assert check_input('你能预测明天走势吗').blocked  # B 规则先于一切 cue
+    # #3749：B 规则仍先于一切 cue（rule 命中），但只有 B4 硬拦；B1 放行+提示
+    assert check_input('你能预测明天走势吗').rule == 'B1'
+    assert not check_input('你能预测明天走势吗').blocked
 
 
 def test_query_cue_cannot_override_prediction():
-    """分类顺序即优先级：带查询词的越界问题仍归越界类。"""
+    """分类顺序即优先级：带查询词的越界问题仍归越界类（#3749 起放行+提示）。"""
     assert classify('温度会涨吗') == CATEGORY_PREDICTION
-    assert check_input('温度会涨吗').blocked
+    verdict = check_input('温度会涨吗')
+    assert verdict.rule == 'B1' and verdict.risk_notice and not verdict.blocked
 
 
 # ── D：情绪 + 建议复合 → 插风险提示但**不拦**（§6-D）──
@@ -130,11 +155,12 @@ def test_emotion_composite_not_blocked_but_noticed():
         assert verdict.reply == ''  # 不拦就没有拦截话术
 
 
-def test_emotion_words_alone_not_noticed():
-    """单侧不成立：纯情绪倾诉 / 纯求助都不该被强插免责声明。"""
-    assert not check_input('我好焦虑').risk_notice
-    assert not check_input('怎么办').risk_notice
-    assert not check_input('这个月怎么操作').risk_notice
+def test_emotion_words_alone_not_trigger_d_composite():
+    """D 复合单侧不成立：纯情绪 / 纯求助不该被归为 D（#3749 起求助走 advice 带 A:advice 提示，属另一条规则）。"""
+    assert check_input('我好焦虑').rule != 'D'
+    assert check_input('怎么办').rule != 'D'  # advice 问法带 A:advice 提示，但不是 D 复合
+    assert check_input('这个月怎么操作').rule != 'D'
+    assert not check_input('我好焦虑').risk_notice  # 纯情绪倾诉仍不带提示
 
 
 def test_risk_notice_text_is_disclaimer():
@@ -146,3 +172,52 @@ def test_empty_input_safe():
     assert not verdict.blocked
     assert verdict.category == CATEGORY_KNOWLEDGE
     assert check_input(None).blocked is False
+
+
+# ── 域外（编程 / 代码求助）：零 token 直回（2026-12-20 真机会话 371dbb26）──
+# 事故形态：域外提问不命中任何工具域 ⇒ 预筛 fail-open 装全量工具清单
+# （实测决策 prompt 30891 字符 ≈ 18k tokens/次），付完钱再答「不支持」。
+OUT_OF_SCOPE_CASES = [
+    # 用户真机原句（print 开头那句）
+    "print('hello.world')  请帮我排查一下这段 Python 代码有没有问题？能否帮我写一段计算斐波那契数列的 Python 代码？",
+    '帮我写个 python 脚本自动导入交易记录',
+    '这段 SQL 报错怎么改',
+    '解释一下这段 JavaScript',
+    '帮我实现一个函数',
+    '这段代码跑不通，哪里错',
+    '写个正则表达式',
+]
+
+
+def test_out_of_scope_requests_blocked_before_model():
+    for text in OUT_OF_SCOPE_CASES:
+        verdict = check_input(text)
+        assert verdict.blocked, f'域外请求未拦（会白付一次全量 prompt）：{text}'
+        assert verdict.category == CATEGORY_OUT_OF_SCOPE
+        assert verdict.rule == 'S1'
+        assert verdict.reply == REPLY_OUT_OF_SCOPE
+        assert not verdict.risk_notice
+        # 安全出口：不能只拒绝，要给可执行的数据查询路径
+        assert '查' in verdict.reply
+
+
+def test_out_of_scope_classification_wins_over_query_cue():
+    """真机原句含「排查一下」⇒ 旧实现命中 ``查(一)?下`` 被判成 query 放行进模型。"""
+    text = "print('hello') 请帮我排查一下这段 Python 代码有没有问题？"
+    assert classify(text) == CATEGORY_OUT_OF_SCOPE
+    assert check_input(text).blocked
+
+
+def test_out_of_scope_does_not_swallow_domain_queries():
+    """本域天天说「基金代码 / 股票代码」——不能因为出现「代码」二字就拦。"""
+    for text in (
+        '110011 的净值是多少',
+        '帮我看看持仓代码 600000 的盈亏',
+        '这个基金代码对应哪只基金',
+        '如何计算年化收益率',
+        '这个月怎么操作',
+        '我的组合收益怎么样',
+    ):
+        verdict = check_input(text)
+        assert not verdict.blocked, f'本域提问被误拦：{text}（rule={verdict.rule}）'
+        assert verdict.category != CATEGORY_OUT_OF_SCOPE

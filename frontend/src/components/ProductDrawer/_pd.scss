@@ -34,6 +34,52 @@
   }
 
   /* ── 头部（§3） ── */
+  .pd-head-row {
+    display: flex;
+    flex: 1;
+    gap: var(--space-2);
+    align-items: flex-start;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .pd-switch {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+    align-items: center;
+  }
+
+  .pd-switch__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+
+    &:hover:not([disabled]) {
+      background: var(--bg-soft);
+    }
+
+    &[disabled] {
+      color: var(--text-tertiary-ink);
+      opacity: 0.5;
+    }
+  }
+
+  .pd-switch__num {
+    min-width: 48px;
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary-ink);
+    text-align: center;
+  }
+
   .pd-head {
     min-width: 0;
     outline: none;
@@ -69,6 +115,20 @@
     opacity: 0.6;
   }
 
+  /* 自选标签胶囊：用标签自身颜色描边 + 淡底，和中性品类胶囊区分（#1864） */
+  .pd-tag-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding: 1px var(--space-2);
+    font-size: var(--text-label);
+    line-height: 1.4;
+    color: var(--tag-color);
+    background: color-mix(in srgb, var(--tag-color) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tag-color) 35%, transparent);
+    border-radius: var(--radius-pill);
+  }
+
   /* 品类胶囊：中性色（--bg-soft + --text-secondary + --radius-pill）。
      刻意不复用 `AssetTypeBadge`：那是**渠道类别**徽章，颜色来自渠道色板
      （getLedgerColor(channel_category)），装「混合型 / 投顾组合」会落到渠道默认色上。 */
@@ -102,6 +162,20 @@
     align-items: baseline;
     font-size: var(--text-label);
     color: var(--text-tertiary-ink);
+  }
+
+  /* 带标签的锚点（场外基金：当前净值 / 当日涨跌幅）——裸数字补文字说明（#1864） */
+  .pd-anchor__labeled {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: baseline;
+  }
+
+  .pd-anchor__label {
+    font-size: var(--text-label);
+    font-weight: 400;
+    color: var(--text-secondary);
   }
 
   /* 锚点数字 24/600：MoneyDisplay size-lg 自带 24px，但字重是 500 */
@@ -144,6 +218,117 @@
     font-weight: 400;
     color: var(--text-tertiary-ink);
     text-align: right;
+  }
+
+  /* 区块头「可执行」胶囊动作（调整 / 编辑）：与纯文本标题拉开层级（#1864）。
+     软按钮 + 微凸起阴影，不用实底主按钮（避免与抽屉 footer 的唯一出口撞色）。 */
+  .pd-sec__action-btn.el-button {
+    height: 28px;
+    padding: 0 var(--space-3);
+    color: var(--text-primary);
+    background: var(--bg-card);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-raised);
+    transition:
+      background-color 0.2s,
+      box-shadow 0.2s,
+      border-color 0.2s;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--brand-700);
+      background: var(--brand-100);
+      border-color: var(--brand-300);
+      box-shadow: var(--shadow-float);
+    }
+  }
+
+  /* ── 数字层级第二档（18/600）：每抽屉最多两格，只放关键数 ── */
+  .pd-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-compact);
+
+    @include bp.below("sm") {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .pd-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-compact);
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+  }
+
+  .pd-kpi__label {
+    font-size: var(--text-label);
+    color: var(--text-tertiary-ink);
+  }
+
+  .pd-kpi__value {
+    font-size: var(--text-num-strong);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    color: var(--text-primary);
+
+    /* MoneyDisplay 自带 14px；KPI 统一继承 18/600，不另造第四种数字字号之外的档 */
+    .money-display,
+    .money-display .number {
+      font-size: inherit;
+      font-weight: inherit;
+    }
+  }
+
+  .pd-kpi__value--rise {
+    color: var(--color-rise-ink);
+  }
+
+  .pd-kpi__value--fall {
+    color: var(--color-fall-ink);
+  }
+
+  .pd-kpi__sub {
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary-ink);
+  }
+
+  /* ── 品类信息分区：底色区分，不加描边（避免卡片套卡片） ── */
+  .pd-partition {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-compact);
+    padding: var(--space-compact);
+    margin-top: var(--space-2);
+    background: var(--bg-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  .pd-partition__title {
+    font-size: var(--text-label);
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  /* 资金流 / 当日盈亏的方向色：A 股习惯，红=正 / 绿=负 */
+  .pd-fact__value--rise {
+    color: var(--color-rise-ink);
+  }
+
+  .pd-fact__value--fall {
+    color: var(--color-fall-ink);
+  }
+
+  .pd-fact__note {
+    font-size: var(--text-label);
+    line-height: 1.5;
+    color: var(--text-tertiary-ink);
   }
 
   /* ── 键值网格：两列、单元无边框无底色（§4） ── */

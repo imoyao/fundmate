@@ -101,6 +101,9 @@ def test_decision_system_prompt_exposes_plan_instruction():
     assert '不要凭空猜测任何数值' in sys_prompt
     # 时间口径按步声明：少这句，模型会把 period 只写在首步，后续步静默落到「全期」
     assert '按步各自声明' in sys_prompt and '不会替你传递时间窗' in sys_prompt
+    # #3829：中文标签被当工具名、引用路径凭印象猜，曾让解析成功的内码喂不进下一步
+    assert '注册名' in sys_prompt and '不要当工具名提交' in sys_prompt
+    assert '引用 path 必须按被引用工具实际返回的字段写' in sys_prompt
 
 
 # ── 判据 2：多步执行与代码侧参数注入 ──────────────────────────────────────
@@ -130,6 +133,60 @@ def test_plan_runs_steps_in_order_and_injects_real_value():
     assert [name for name, _ in seen] == [T1, T2]
     assert seen[1][1]['symbol'] == '000001', '引用占位没有被上一步真实数值替换'
     assert [s['tool'] for s in result['data']['steps']] == [T1, T2]
+
+
+def test_plan_injects_manager_personal_code_from_resolve_alias():
+    """#3829：解析成功的 personalCode 必须能被 plan 第二步引用，不再报「引用路径不可解析」。"""
+    assert _tool_exists(T1) and _tool_exists(T2)
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        if name == T1:
+            return _out(
+                {
+                    'resolved': '101005205',
+                    'personalCode': '101005205',
+                    'resolvedPersonalCodes': ['101005205'],
+                }
+            )
+        return _out({'ok': True, 'personalCodes': params.get('personalCodes')})
+
+    plan = [
+        {'tool': T1, 'tool_params': {}},
+        {
+            'tool': T2,
+            'tool_params': {'personalCodes': {'$from_step': 0, 'path': 'personalCode'}},
+            'params_from': 0,
+        },
+    ]
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'success'
+    assert seen[1][1]['personalCodes'] == '101005205', '引用别名 personalCode 未注入第二步'
+
+
+def test_plan_injects_field_from_json_string_tool_data():
+    """工具返回 JSON 字符串（ETF/连接器/MCP 工具的真实形态）时，引用也能注入下一步。"""
+    assert _tool_exists(T1) and _tool_exists(T2)
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        if name == T1:
+            return _out(json.dumps({'resolved': '101005205', 'personalCode': '101005205'}))
+        return _out({'ok': True, 'personalCodes': params.get('personalCodes')})
+
+    plan = [
+        {'tool': T1, 'tool_params': {}},
+        {
+            'tool': T2,
+            'tool_params': {'personalCodes': {'$from_step': 0, 'path': 'personalCode'}},
+            'params_from': 0,
+        },
+    ]
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'success'
+    assert seen[1][1]['personalCodes'] == '101005205', 'JSON 字符串返回的字段未被注入第二步'
 
 
 def test_injected_value_never_lands_in_trace_params():
@@ -267,6 +324,30 @@ def test_forward_ref_in_params_is_rejected():
     plan = [{'tool': T1}, {'tool': T2, 'tool_params': {'symbol': {'$from_step': 1, 'path': 'x'}}}]
     result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
     assert result['status'] == 'error' and '引用步骤越界' in result['msg']
+
+
+def test_lazily_registered_tool_passes_whitelist(monkeypatch):
+    """懒加载工具（MCP / connector）在 import 后才进注册表，校验必须认它。
+
+    2026-12-16 实测 bug：``get_stock_basicinfo`` 由首决策轮的 ensure_mcp_tools
+    注册进 TOOLS_METADATA，模型在 prompt 里看得见、plan 选了它，但 _TOOL_NAMES
+    是 import 期快照，把它误判「不在白名单」。这里模拟同样的时机差。
+    """
+    late = 'tool_registered_after_import'
+    monkeypatch.setattr(
+        plan_executor,
+        'TOOLS_METADATA',
+        [*TOOLS_METADATA, {'name': late, 'description': 'late', 'parameters': {'properties': {}, 'required': []}}],
+    )
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append(name)
+        return _out()
+
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': [{'tool': late}]}, {}, None, runner)
+    assert result['status'] == 'success', result
+    assert seen == [late]
 
 
 def test_missing_ref_path_is_reported_not_silently_none():

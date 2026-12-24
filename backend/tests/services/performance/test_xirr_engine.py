@@ -92,6 +92,29 @@ class TestGenerateCashflows:
             (dt.date(2025, 4, 1), 500.0),
         ]
 
+    def test_dividend_old_code_counts_as_inflow(self):
+        """红利再投拆出的『分红入账』旧码 dividend 必须算流入（#013883）。
+
+        红利再投落两笔：`dividend`（分红入账）+ `buy`（按净值申购）。此前产品级
+        inflow_types 只认 dividend_cash，旧码 dividend 被整笔丢弃，导致再投
+        「只出不进」——total_invested 虚增、total_return 被压低（013883 实测
+        3883.97 vs 支付宝 5608.09，差 1724.10 正是两笔再投分红）。
+        本用例断言 dividend 以正号进入现金流。
+        """
+        txn = [
+            MockTransaction(dt.date(2025, 1, 1), BusinessType.BUY.code, 100000),  # 申购 1000 元
+            MockTransaction(dt.date(2025, 2, 1), 'dividend', 8000),  # 分红入账 80 元（旧码）
+            MockTransaction(dt.date(2025, 2, 1), BusinessType.BUY.code, 8000),  # 再投申购 80 元
+            MockTransaction(dt.date(2025, 6, 1), BusinessType.SELL.code, 120000),  # 卖出 1200 元
+        ]
+        cf = generate_cashflows(txn, current_value=0)
+        # 分红 +80 与再投 −80 同日一进一出，净额对年化无影响，但两笔都在时间线上
+        assert (dt.date(2025, 2, 1), 80.0) in cf
+        assert (dt.date(2025, 2, 1), -80.0) in cf
+        # 累计收益口径：流入合计含分红 → 总收回 1280，投入 1080，收益 200
+        assert sum(a for _, a in cf if a > 0) == 1280.0
+        assert sum(abs(a) for _, a in cf if a < 0) == 1080.0
+
 
 class TestXirr:
     def test_simple_xirr(self):

@@ -122,9 +122,11 @@ interface StubOpts {
   /** 后端返回的该标的流水总数（决定折叠 / 展开 / 部分披露三态） */
   txnTotal?: number;
   /**
-   * 是否「当前持有」。交易记录区块的挂载条件就是它（清仓用户去账本看完整流水），
-   * 所以要测这一块必须为 true；其余用例保持 false —— 持仓区块一并挂载会引入
-   * 与本批拆分无关的取数，出问题时分不清是谁的锅。
+   * 是否「有交易历史」。交易记录 / 清仓轮次两块的挂载条件是 `has_history`
+   * （#2104 起口径是「有没有过流水」，不再看 `has_position`：清仓用户仍要看得到
+   * 自己的流水），所以要测这一块必须为 true；其余用例保持 false —— 持仓区块
+   * （`has_position`，本桩里同值）一并挂载会引入与本批拆分无关的取数，
+   * 出问题时分不清是谁的锅。
    */
   hasPosition?: boolean;
 }
@@ -164,6 +166,7 @@ async function stubDetailApis(
           display_name: NAME,
           in_watchlist: false,
           has_position: hasPosition,
+          has_history: hasPosition,
           source: "catalog"
         },
         message: "ok"
@@ -174,12 +177,43 @@ async function stubDetailApis(
     new RegExp(HOST_API.source + "products/fund-performance/"),
     route => route.fulfill({ status: 200, json: { data: perf, message: "ok" } })
   );
+  // 走势卡在 has_position=true 时拉交易时间线叠加（#2171）。`summary` 必须给全：
+  // `useProductTrend` 直接读 `timeline.summary.first_trade_date`——缺 summary 会抛
+  // TypeError（页面未捕获异常，pageerror 夹具零容忍）。此前本桩只给了
+  // `{symbol, contributions: []}`，因为门控失效时走势叠加路径一直没被跑到。
   await page.route(
     new RegExp(HOST_API.source + "products/trade-timeline/"),
     route =>
       route.fulfill({
         status: 200,
-        json: { data: { symbol: SYMBOL, contributions: [] }, message: "ok" }
+        json: {
+          data: {
+            symbol: SYMBOL,
+            points: [],
+            cost_line: [],
+            contributions: [],
+            profit_line: [],
+            summary: {
+              buy_count: 0,
+              sell_count: 0,
+              dividend_count: 0,
+              total_buy_amount_yuan: 0,
+              total_sell_amount_yuan: 0,
+              total_fee_yuan: 0,
+              total_dividend_yuan: 0,
+              total_invested_yuan: 0,
+              realized_pnl_yuan: 0,
+              first_trade_date: null,
+              last_trade_date: null,
+              current_quantity: 0,
+              current_cost_yuan: 0,
+              current_avg_cost_yuan: null,
+              ignored_count: 0,
+              ignored_types: {}
+            }
+          },
+          message: "ok"
+        }
       })
   );
   await page.route(new RegExp(HOST_API.source + "positions/"), route =>

@@ -40,6 +40,27 @@ export interface LedgerItem {
 }
 
 /**
+ * 账户的上游绑定（账户卡片「上游同步」角标）。
+ *
+ * 与「连接器支持账户同步」不是一回事：后者是所有使用者的能力声明（8 家里只有
+ * 同花顺投资账本 / 天天基金为真），本类型描述的是**这一本账**绑了哪个上游账户——
+ * 没有绑定就是 `null`，卡片不渲染角标。只下发当前用户自己的绑定。
+ */
+export interface LedgerSyncLink {
+  /** 上游服务 provider 名（`ttfund` / `tzzb`） */
+  provider: string;
+  /** 上游服务中文名（后端下发，前端不维护映射） */
+  provider_name: string;
+  /** 上游账户组键（`connector` / `fund_key` 等原文） */
+  group: string;
+  /** 组的中文名（如「连接器账户」） */
+  group_label: string;
+  upstream_account_id: string;
+  /** 最近一次成功同步的时刻（ISO）；`null` = 绑定过但还没同步过 */
+  last_synced_at: string | null;
+}
+
+/**
  * 账户**列表项**：账面字段 + 后端按 `ledger_type` 现算的摘要统计。
  *
  * 摘要字段全部可选，因为它们是 `LedgerService.attach_ledger_summary` 按类型**择一**
@@ -78,6 +99,11 @@ export interface LedgerListItem extends LedgerItem {
   buy_fee?: number;
   /** 累计盈亏（元）= `pnl + realized_pnl − buy_fee`，与卡片上两个数字逐分可加 */
   total_pnl?: number;
+  /**
+   * 上游绑定（2026-12-21）：本账绑定的上游账户与其最近同步时刻；`null` = 没绑过。
+   * 卡片据此渲染「上游同步」角标——**不要**用连接器目录的 `supports_sync` 冒充它。
+   */
+  sync_link?: LedgerSyncLink | null;
 }
 
 /**

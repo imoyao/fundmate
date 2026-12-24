@@ -29,7 +29,15 @@ export default [
     component: () => import("@/views/explore/index.vue"),
     meta: {
       title: "探市",
-      showLink: false, // 不在菜单中显示
+      // 2026-12-16 接入侧栏常驻入口：showLink 只管「进不进菜单」，与
+      // requiresAuth / 全屏布局无关（守卫按 to.path 放行，见 router/index.ts:259）。
+      // 点菜单项走 SidebarLinkItem 的站内 router-link → push('/explore') →
+      // 离开 Layout 进入全屏探市页；isRemaining('/explore') 命中不生成标签。
+      showLink: true,
+      icon: "ep:compass",
+      // 顶级 rank 显式钉在账本精灵(4)之后：概览0/资产1/自选2/记账3/账本精灵4/
+      // 探市5，error(9) 不可见。不写会靠 ascending 的数组序兜底，位置随模块顺序漂移。
+      rank: 5,
       requiresAuth: false // 探市免登录（D4），与 /temperature 写法统一（#822）
     }
   },
@@ -133,6 +141,44 @@ export default [
         component: () => import("@/views/mcp-connections/index.vue"),
         meta: {
           title: "数据连接",
+          hidden: true
+        }
+      }
+    ]
+  },
+  // 通知设置（站内提醒设置中心，2026-12-18；2026-12-19 统一 shell §13；
+  // 2026-12-22 §14 单路由页签，源 CNB #1877）——
+  // 面板已并进 `/notifications`（组件内页签），本地址保留为 **redirect**：
+  // 它是既有书签与外部链接的落点（`/settings/` 语义的直达地址），删掉等于 404。
+  // `?tab=settings` 入站寻址 ⇒ 落到「通知设置」那一页（`?tab=` 只读不写）。
+  {
+    path: "/settings/notifications",
+    name: "NotificationSettingsParent",
+    component: Layout,
+    // router-orphan-allow: 纯重定向历史别名（面板已并入 /notifications 单路由），
+    // 站内零入链是设计使然 —— 它存在的唯一目的是承接旧书签与既有跳转。
+    redirect: "/notifications?tab=settings",
+    meta: {
+      title: "通知设置",
+      hidden: true
+    }
+  },
+  {
+    path: "/settings/ai-model",
+    name: "AiModelSettingsParent",
+    component: Layout,
+    redirect: "/settings/ai-model",
+    meta: {
+      title: "AI 模型",
+      hidden: true
+    },
+    children: [
+      {
+        path: "/settings/ai-model",
+        name: "AiModelSettings",
+        component: () => import("@/views/ai-model/index.vue"),
+        meta: {
+          title: "AI 模型",
           hidden: true
         }
       }

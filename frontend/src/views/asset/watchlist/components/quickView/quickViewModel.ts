@@ -1,4 +1,8 @@
 import type { WatchlistItem } from "@/api/watchlist";
+import type {
+  AlertBatchOperation,
+  WatchlistAlertType
+} from "@/api/watchlistAlerts";
 import type { AdvisorAdjustItem } from "@/api/funds";
 import { advisorOpTone, advisorRatioText } from "@/utils/advisorAdjust";
 
@@ -150,4 +154,143 @@ export function unwrap<T>(res: unknown): T | null {
   if (!res) return null;
   const r = res as { data?: unknown };
   return ((r.data ?? res) as T) ?? null;
+}
+
+/* ------------------------- 速览抽屉「提醒」区纯逻辑 ------------------------- */
+
+/** 抽屉提醒表单草稿（四类规则：到价×2 与幅度×2） */
+export interface QuickAlertDraft {
+  priceUp: { enabled: boolean; value: number };
+  priceDown: { enabled: boolean; value: number };
+  pct: { enabled: boolean; value: number };
+  drawdown: { enabled: boolean; value: number };
+}
+
+/** 只取一份值快照：脏判定靠它做基线，不把响应式代理塞进比较 */
+export function snapshotAlertDraft(draft: QuickAlertDraft): QuickAlertDraft {
+  return {
+    priceUp: { enabled: draft.priceUp.enabled, value: draft.priceUp.value },
+    priceDown: {
+      enabled: draft.priceDown.enabled,
+      value: draft.priceDown.value
+    },
+    pct: { enabled: draft.pct.enabled, value: draft.pct.value },
+    drawdown: {
+      enabled: draft.drawdown.enabled,
+      value: draft.drawdown.value
+    }
+  };
+}
+
+/** 表单相对基线是否被改过（改回原值应重新变干净：没改就不该能点保存） */
+export function isAlertDraftDirty(
+  draft: QuickAlertDraft,
+  baseline: QuickAlertDraft | null
+): boolean {
+  if (!baseline) return false;
+  return (
+    draft.priceUp.enabled !== baseline.priceUp.enabled ||
+    draft.priceUp.value !== baseline.priceUp.value ||
+    draft.priceDown.enabled !== baseline.priceDown.enabled ||
+    draft.priceDown.value !== baseline.priceDown.value ||
+    draft.pct.enabled !== baseline.pct.enabled ||
+    draft.pct.value !== baseline.pct.value ||
+    draft.drawdown.enabled !== baseline.drawdown.enabled ||
+    draft.drawdown.value !== baseline.drawdown.value
+  );
+}
+
+/**
+ * 把「表单草稿 + 详情」翻译成一次批量请求的 ops 列表。
+ *
+ * 分流口径逐条对齐此前的逐条保存实现（只把执行方式换成批量）：
+ * - 到价（PRICE_UP / PRICE_DOWN）：启用 → upsert active；停用且既有规则仍 active → patch 停用；
+ * - 幅度（CHANGE_PCT / DRAWDOWN）：启用 → upsert active；停用且既有规则 → 仅当仍 active 才 patch；
+ *   无既有规则且家庭默认开着 → upsert 一条停用规则，否则会被家庭默认重新点亮；
+ * - patch 只传 is_active：后端 update_alert 本来就不改阈值，带上 threshold_value 属无谓触发。
+ *
+ * 为什么 upsert 用业务键而不是自选行 id：规则归属是 `symbol|market|venue|asset_type`，
+ * 自选行只是入口之一（#3854），删自选不应带走规则。
+ */
+export function buildQuickViewAlertOps(args: {
+  draft: QuickAlertDraft;
+  item: {
+    symbol: string;
+    market?: string;
+    venue?: string | null;
+    asset_type?: string | null;
+  };
+  rules: Array<{
+    id: number;
+    alert_type: string;
+    is_active: boolean;
+  }>;
+  effective: Record<
+    "CHANGE_PCT" | "DRAWDOWN",
+    {
+      is_enabled: boolean;
+      threshold_value: number;
+      source: "item" | "family" | "off";
+    }
+  >;
+}): AlertBatchOperation[] {
+  const { draft, item, rules, effective } = args;
+  const ops: AlertBatchOperation[] = [];
+
+  const upsert = (
+    alert_type: WatchlistAlertType,
+    threshold_value: number,
+    is_active: boolean
+  ): AlertBatchOperation => ({
+    op: "upsert",
+    symbol: item.symbol,
+    ...(item.market ? { market: item.market } : {}),
+    ...(item.venue ? { venue: item.venue } : {}),
+    ...(item.asset_type ? { asset_type: item.asset_type } : {}),
+    alert_type,
+    threshold_value,
+    is_active
+  });
+
+  const ruleOf = (type: WatchlistAlertType) =>
+    rules.find(rule => rule.alert_type === type);
+
+  const collectPrice = (
+    type: WatchlistAlertType,
+    state: { enabled: boolean; value: number }
+  ) => {
+    if (state.enabled) {
+      ops.push(upsert(type, state.value, true));
+      return;
+    }
+    const existing = ruleOf(type);
+    if (existing && existing.is_active !== false) {
+      ops.push({ op: "patch", id: existing.id, is_active: false });
+    }
+  };
+
+  const collectMagnitude = (type: "CHANGE_PCT" | "DRAWDOWN") => {
+    const state = type === "CHANGE_PCT" ? draft.pct : draft.drawdown;
+    if (state.enabled) {
+      ops.push(upsert(type, state.value, true));
+      return;
+    }
+    const existing = ruleOf(type);
+    if (existing) {
+      if (existing.is_active !== false) {
+        ops.push({ op: "patch", id: existing.id, is_active: false });
+      }
+      return;
+    }
+    const eff = effective[type];
+    if (eff.source === "family" && eff.is_enabled) {
+      ops.push(upsert(type, eff.threshold_value, false));
+    }
+  };
+
+  collectPrice("PRICE_UP", draft.priceUp);
+  collectPrice("PRICE_DOWN", draft.priceDown);
+  collectMagnitude("CHANGE_PCT");
+  collectMagnitude("DRAWDOWN");
+  return ops;
 }

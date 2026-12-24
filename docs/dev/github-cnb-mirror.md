@@ -3138,3 +3138,132 @@ mock 掉 git 等于把最该验的东西替掉。覆盖：两侧一致、dry-run
 - **加一条定时命令，要同时问「手动通道有吗」。** 两条通道跑不同命令 = 两边各自报绿（#171 的形态）。  <!-- cross-repo-ref-allow -->
 - **未实测的部分写进配置里。** §30.3 的 rc=3 与「构建身份能否推 dev」都标着「未实测」，
   比写成既有事实便宜 —— 后者会让下一个人照着假前提排查。
+
+---
+
+## 31. 判重被 CNB 429 打断：1523 张镜像卡只读到 2 张，52 天攒出 748 张重复卡（源 CNB #1685，2026-12-18）  <!-- cross-repo-ref-allow -->
+
+§20（#450）治的是「缓存短路」：`if cached: return`。这一节是**同一族的下一个形态** ——
+代码里没有任何短路，扫描真的在跑，**但扫到的东西全是失败**。
+
+### 31.1 现场
+
+2026-12-18 的 cron 构建（`cnb-8gd-1ka1n3kn5`）日志：
+
+```text
+🔍 CNB 侧 1573 张卡中有镜像卡 1523 张，逐张读取 GitHub 编号…
+  ⚠️ 读取 CNB #1634 失败，跳过：HTTP Error 429: Too Many Requests
+  …（连续 1521 张全 429，只有 2 张读到）
+```
+
+后果：「已镜像集合」退化成状态文件缓存里那 107 条 ⇒ GitHub open 的 66 张里 **27 张**判成
+「没建过」⇒ 每轮新建 27 张。**52 天，748 张多余的重复卡**，同一 GitHub 编号最多 53 张；
+CNB open issue 838 张里只有 80 个不同的 GitHub 编号。连带状态回流也失效
+（`mirror_state_sync` 同一个限流下 traceback），**28 张「GitHub 已关但 CNB 还开着」**。
+
+### 31.2 为什么没有任何信号（与 §20 的差别）
+
+| 形态 | 代码看起来 | 汇总数看起来 | 靠什么发现 |
+|---|---|---|---|
+| §20 缓存短路 | `if cached: return` ← review 一眼看不出错 | 每轮「✅ 新建 N 张」 | 人工盘点 CNB 卡片数 |
+| §1685 扫描全失败 | **完全正确**（真的在扫） | 「读到 2 张」**看起来像正常完成** | 只能去看每一条 `⚠️` 行 |
+
+**失败是逐条的，而结论是汇总的** —— 汇总把 1521 条失败压成了「已镜像 107 张」这个自洽数字。
+这与 #171「拿不到 ≠ 没有」是同一句话，但这次的隐蔽性强得多：**旧代码对失败是 `continue` 跳过**，
+它甚至没有撒谎，它只是没报错。
+
+### 31.3 为什么必须撞限流（不是「调大重试就好」）
+
+CNB 单卡详情接口实测：**60 次/分钟**（响应头 `X-Ratelimit-Limit: 60` /
+`X-Ratelimit-Remaining` / `X-Ratelimit-Reset: 59.4s`；429 状态码 + `errcode: 8`）。
+1523 张卡逐张读 ⇒ **最少 25 分钟**，而且这期间任何别的作业共享同一把 token，
+必然把窗口打满。实测：连续 250 次请求，第 69 次起全 429。
+
+⇒ **正路不是「等一等」，是「别逐张读」**：列表接口（100/页，1575 张卡 ≈ 16 次请求）
+**会返回 labels**，把幂等键放一份在标签上（`gh:<N>`）就够了。
+
+### 31.4 修法（四条，一起才成立）
+
+1. **幂等键标签化**：`build_labels()` 必挂 `gh:<N>`（排在里程碑/原标签**之前** —— 被
+   10 个上限截掉就等于退回逐张读正文）；`harvest_existing()` **标签优先**，只有没标签的
+   存量卡才回落读详情。列表 16 次请求 → 判重结束。
+2. **存量补标签**：`python scripts/bridge/github_cnb_issues.py --backfill-key-labels --apply`
+   （默认 dry-run；幂等；**标签已满 10 个的卡跳过** —— 实测满额加标签会**静默挤掉**一个原有标签）。
+3. **「读不到」必须拒绝建卡**：`harvest_existing(..., failures=[...])` 把读失败的卡号记账，
+   `run()` 见到非空就打印理由并**退 1，一张都不建**。这是 #171 的失败态纪律搬到了判重上 ——
+   缺口一旦变成动作就**不可逆**（CNB 不支持删 issue，只能逐张关）。
+4. **429 退避重试 + 主动节流**：`cnb_api()` 撞 429 按 `X-Ratelimit-Reset` 等（拿不到头就
+   指数退避，**不能读成「不用等」**），重试用尽才抛；平时按 1.05s 间隔节流。
+   同一条路也让 `mirror_state_sync.mirrored_cards()` / `check_duplicate_mirrors.collect()`
+   不再逐张读 1524 张详情。
+
+### 31.5 外层 `exit 0` 把判据吃掉
+
+`github_cnb_issues.py` 早就打印「结论不可信」并退非 0，但 `.cnb.yml` 的建卡 stage
+**最后一句是 `exit 0`** ⇒ 每轮都在重复建卡，构建却连续 52 天报绿。判据写成什么样都没用：
+退出码在上一层被吞了。两处建卡 stage（`dev:` 的 cron、`$:` 的 push）都改成 `exit $rc`。
+
+> 这与 §21 / #517「自检从未真正跑过却报绿」是同一个根因：**失败态被吞**。
+
+### 31.6 验收（实测）
+
+- 判重走标签时**零次详情请求**（`get_cnb_issue` 不被调用）；
+- 有读取失败 ⇒ `run()` 退 1 且不建卡（回归网钉住，含回退探针）；
+- 429 按 `X-Ratelimit-Reset` 退避；重试用尽才抛；
+- `.cnb.yml` 的建卡 stage 不以 `exit 0` 收尾；
+- 存量 1524 张镜像卡补上 `gh:<N>` 标签（`--backfill-key-labels`）。
+
+回归网：`scripts/tests/test_mirror_harvest_resilience.py`（21 条，含 4 个变异探针）。
+
+---
+
+## 32. 有冲突**不自动以谁为准**，派给 NPC 智能体逐处判（源 CNB #1774，2026-12-20）  <!-- cross-repo-ref-allow -->
+
+### 32.1 这一版推翻的口径（别再走回去）
+
+2026-12-20 上午上线过 `machine_branch.py --resolve-conflicts ours`：两侧 `dev` 撞了同一批文件
+就**整份取 CNB 侧**自动解掉、继续往 GitHub 推（PR imoyao/fundmate#3810）。用户当天否掉：
+
+> 「不能说以谁的为准，这样肯定会出问题的……得有一个智能体去把这个任务完成了之后再去合并。」
+
+⇒ **整份取一侧**已撤掉（`--resolve-conflicts` / `RESOLVE_MODES` / `AUTO_RESOLVED=` 一并移除）。
+有冲突时回到「一个字节都不推」的退 1 —— 但**不再停在原地等人**，而是派活。
+
+### 32.2 现口径：建卡 + `@` NPC（工作模式）
+
+| 步骤 | 谁做 | 产物 |
+|---|---|---|
+| 有冲突 | `machine_branch.py`（merge-sync） | 打 `CONFLICTS=<文件清单>` 并退 1，**什么都不推** |
+| 派活 | `.cnb.yml` 的 merge-sync stage（rc=1 分支） | 调 `scripts/bridge/ai_resolve_conflicts.py --apply` |
+| 建卡 | 该脚本 | CNB 本地卡（`work_mode: true`）+ 卡面 `@npc/WorkBuddyCode(deepseek-v4.1-flash)` |
+| 解冲突 | **NPC 智能体** | 逐冲突块看两侧内容 → 判断留哪边 / 合起来 → 推分支 + GitHub PR |
+
+四条容易踩的细节：
+
+1. **`work_mode: true` 必须带**：不带只有读权限，智能体改不了代码（`api.PostIssueForm.work_mode`）。
+2. **`@` 提及必须行首顶格、独立成段**：列表 / 引用 / 代码块里的 `@` 不触发 NPC 事件
+   （CNB 文档《NPC 事件》），写成 `- @npc/...` 就白召唤了。
+3. **幂等键 = 冲突文件清单 + 两侧 sha**：同组合 ⇒ 不再重复召唤；组合变了 ⇒ 只在**原卡**补一条评论，
+   不新建第二张卡（否则每 push 一次多一张卡）。
+4. **卡面写清「不能以谁的为准」**：卡面里刻着「逐个冲突块判断该留哪边 / 把两份合起来」，
+   并刻意不出现 `--ours` / `checkout --ours` 字样（`test_script_never_touches_worktree_or_picks_a_side` 钉着）。
+
+### 32.3 判据与回归网
+
+- `scripts/guard_conflict_dispatch.py`（并入 `ci.yml` 的 `scripts_test`，阻断）：① `.cnb.yml` 不得出现
+  以谁为准的一键合（`--resolve-conflicts` / `checkout --ours` / `checkout --theirs` / `-X ours`）；
+  ② 活跃分支段**真的调**派活脚本（本仓踩过「写了、测了、从不执行」，见 §22）；③ `machine_branch.py`
+  有冲突时必须打 `CONFLICTS=`；④ 派活脚本自己不解冲突、`@` 行首顶格。
+- 回归网 `scripts/tests/test_guard_conflict_dispatch.py`（12 条，含 4 个回退探针：改回
+  `--resolve-conflicts ours` / 删派活调用 / 删 `CONFLICTS=` / 把 `@` 塞进列表，均实测转红）；
+  `scripts/tests/test_ai_resolve_conflicts.py`（13 条：卡面/评论的 `@` 独立成段、幂等键随组合变、
+  同 key 不重复召唤、组合变了只在原卡补评论、缺 token/空清单退 2）。
+- 边界：**不判 NPC 有没有把活干完**（那要联网看卡状态，PR 门禁不该依赖外网）；**不判冲突解得对不对**
+  （那是 review 的活）。这一步把「停住等人」变成「有人可派」，**不代表冲突自动消失**。
+
+### 32.4 现场取数与排障
+
+- 冲突清单从 `machine_branch.py` 的 stdout 取：
+  `conflicts=$(sed -n 's/^CONFLICTS=//p' /tmp/merge-sync.out | tail -1)`（不在 shell 里再抄一份）。
+- 卡建出来了但没召唤成功 ⇒ 先看 `@` 是否被写进了列表 / 代码块；再看是否带了 `work_mode: true`。
+- 建卡返回 0 但构建仍红（退 1）是**预期**：冲突这件事不会因为派了活就消失，红是它在的信号。

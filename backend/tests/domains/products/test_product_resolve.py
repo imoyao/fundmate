@@ -31,7 +31,7 @@ RESOLVE_URL = '/api/products/resolve/'
 
 # 本文件会读写的 symbol（跨用例必须清干净，见 _isolate_product_rows）
 # '159857' / 'SZ159857'：裸码误判 fund 的回归用例（页面传裸码、持仓存带前缀写法）
-_TEST_SYMBOLS = ('SZ000001', 'SZ159915', 'SH601899', '159857', 'SZ159857')
+_TEST_SYMBOLS = ('SZ000001', 'SZ159915', 'SH601899', '159857', 'SZ159857', 'HK00700', '00700.HK')
 
 
 @pytest.fixture(autouse=True)
@@ -252,6 +252,39 @@ def test_resolve_etf_from_security_type(client):
 
     assert resp.status_code == 200
     assert resp.get_json()['data']['asset_type'] == 'etf'
+
+
+def test_resolve_hk_exchange_form_from_security_catalog(client):
+    """港股：watchlist 侧 HK00700 → securities 契约 00700.HK，目录反查不退化成未知品类。"""
+    _seed_security(symbol='00700.HK', name='腾讯控股')
+
+    resp = client.get(RESOLVE_URL, query_string={'symbol': 'HK00700'}, headers={'X-User-Id': '1'})
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['asset_type'] == 'stock'
+
+
+# ── 6b. 可转债：#1864 起开放详情页，resolve 必须认得出 bond 身份 ──────────
+def test_resolve_bond_from_convertible_bond_terms(client):
+    """可转债条款表命中 → asset_type=bond（#1864 白名单放行后的身份链路）。
+
+    详情页骨架早就有（识别卡 / 持仓 / 走势 / 交易 / 集思录外链卡），此前只差
+    `DETAIL_ASSET_TYPES` 白名单；后端这一侧的身份判定本来就在
+    `_infer_asset_type_from_catalog` 里认 `convertible_bond_terms`。
+    """
+    from app.domains.securities.models import ConvertibleBondTerm
+
+    with closing(db_factory.market_session_factory()()) as db:
+        if db.query(ConvertibleBondTerm.id).filter(ConvertibleBondTerm.symbol == 'SH113050').first() is None:
+            db.add(ConvertibleBondTerm(symbol='SH113050', bond_code='113050', name='测试转债'))
+            db.commit()
+
+    resp = client.get(RESOLVE_URL, query_string={'symbol': 'SH113050'}, headers={'X-User-Id': '1'})
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['asset_type'] == 'bond'
 
 
 # ── 7. 持仓行也能作为身份来源（无自选时）──────────────────────────────

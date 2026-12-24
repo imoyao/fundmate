@@ -30,26 +30,24 @@
       <span class="portfolio-card__purpose">{{
         item.purpose || "未设定目的"
       }}</span>
-      <el-popconfirm
-        title="确定删除此组合？关联账户将自动解绑。"
-        confirm-button-text="删除"
-        cancel-button-text="取消"
-        @confirm="emit('delete', item.id)"
-        @click.stop
+      <el-button
+        text
+        size="small"
+        class="portfolio-card__delete"
+        aria-label="删除此组合"
+        @click.stop="confirmVisible = true"
       >
-        <template #reference>
-          <el-button
-            text
-            size="small"
-            class="portfolio-card__delete"
-            aria-label="删除此组合"
-            @click.stop
-          >
-            <IconifyIconOffline icon="ep:delete" />
-          </el-button>
-        </template>
-      </el-popconfirm>
+        <IconifyIconOffline icon="ep:delete" />
+      </el-button>
     </header>
+
+    <!-- #3861：删除确认从轻量 popconfirm 升级为对话框，写清「解绑但持仓仍在」 -->
+    <PortfolioDeleteDialog
+      :visible="confirmVisible"
+      :portfolio-name="item.name"
+      @update:visible="confirmVisible = $event"
+      @confirm="onConfirmDelete"
+    />
 
     <!-- 主指标：持仓市值（label 在上，数字独占一行承载视觉重量） -->
     <div class="portfolio-card__metric">
@@ -124,8 +122,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import PortfolioDeleteDialog from "./PortfolioDeleteDialog.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import ValuationSourceBadge from "@/components/ValuationSourceBadge/index.vue";
 import type { PortfolioItem } from "@/api/portfolio";
@@ -143,6 +142,14 @@ const emit = defineEmits<{
   (e: "open", id: number): void;
   (e: "delete", id: number): void;
 }>();
+
+/** 删除确认对话框显隐（#3861：由 popconfirm 升级为对话框，确认不可逆后果） */
+const confirmVisible = ref(false);
+
+function onConfirmDelete() {
+  confirmVisible.value = false;
+  emit("delete", props.item.id);
+}
 
 /** 达成率文案（整数百分比；数字不封顶、条封顶的口径见 portfolioCardModel） */
 const progressText = computed(() =>

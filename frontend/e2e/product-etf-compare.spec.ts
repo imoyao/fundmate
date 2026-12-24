@@ -156,6 +156,7 @@ async function stubBackend(
               display_name: "沪深300",
               in_watchlist: false,
               has_position: false,
+              has_history: false,
               source: "catalog"
             },
             message: ""

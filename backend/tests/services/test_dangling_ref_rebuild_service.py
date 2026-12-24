@@ -663,3 +663,40 @@ def test_rebuild_rejects_batch_mixing_multiple_products(db, ledger):
     assert '2 个不同标的' in plan['block_reason']
     # 写入路径复用同一份 plan：预览说不可重建，真写也必须拒绝且不留痕
     _assert_rejected(db, lambda: svc.rebuild_position(db, _FAMILY, [t1.id, t2.id], confirm=True), '不同标的')
+
+
+def test_rebuild_accepts_mixed_symbol_forms_of_same_fund(db, ledger):
+    """组内同时有 ``011341`` 与旧写法 ``SZ011341``：身份键相同，不是「含多个标的」。
+
+    旧 ``_resolve_symbol_and_name`` 按字面量收集 symbol 得到两个值，把同标的组判成
+    「这批流水含多个标的」拒绝（真库 2026-12-19）；建出的持仓必须落规范写法。
+    """
+    name = '博时战略新材料主题混合C'
+    buy = _mk_txn(
+        db,
+        ledger.id,
+        symbol='SZ011341',
+        position_name=name,
+        asset_type='fund',
+        shares=100,
+        price_yuan=1.2,
+    )
+    buy2 = _mk_txn(
+        db,
+        ledger.id,
+        symbol='011341',
+        position_name=name,
+        asset_type='fund',
+        shares=50,
+        price_yuan=1.0,
+    )
+
+    plan = svc.public_plan(svc.plan_rebuild(db, _FAMILY, [buy.id, buy2.id]))
+
+    assert plan['rebuildable'] is True
+    assert plan['symbol'] == '011341'
+    result = svc.rebuild_position(db, _FAMILY, [buy.id, buy2.id], confirm=True)
+    db.flush()
+    pos = db.query(Position).filter(Position.id == result['position_id']).one()
+    assert pos.symbol == '011341'
+    assert pos.symbol_norm == 'OTC:011341'

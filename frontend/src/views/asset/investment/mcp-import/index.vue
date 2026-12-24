@@ -41,9 +41,7 @@
     <SoftBanner v-if="!target" variant="warning" icon="ep:warning">
       这个地址缺少参数（连接 / 上游账户 / 账本），所以不知道该往哪个账本导。
       <template #actions>
-        <el-button size="small" @click="backToConnections"
-          >回到连接页</el-button
-        >
+        <el-button @click="backToConnections">回到连接页</el-button>
       </template>
     </SoftBanner>
 
@@ -51,9 +49,7 @@
       <SoftBanner v-if="errorText" variant="danger" icon="ep:circle-close">
         {{ errorText }}
         <template #actions>
-          <el-button size="small" @click="backToConnections">
-            去重新授权
-          </el-button>
+          <el-button @click="backToConnections"> 去重新授权 </el-button>
         </template>
       </SoftBanner>
 
@@ -62,9 +58,15 @@
         :mode="mode"
         :range="range"
         :loading="loading"
+        :preview-done="previewTaskDone"
+        :preview-total="previewTaskTotal"
+        :policy="policy"
+        :policy-loading="policyLoading"
+        :policy-error="policyError"
         @update:mode="setMode"
         @update:range="setRange"
         @load="load"
+        @retry-policy="loadPolicy"
       />
 
       <PreviewStep
@@ -78,13 +80,16 @@
         :visible-total="visibleTotal"
         :checked-count="checkedRows.length"
         :committing="committing"
-        :only-importable="onlyImportable"
+        :view-filter="viewFilter"
+        :refreshing-key="refreshingKey"
+        :refreshed-key="refreshedKey"
         @toggle="toggleRow"
         @toggle-page="togglePage"
         @update:page="setPage"
-        @update:only-importable="setOnlyImportable"
+        @update:view-filter="setViewFilter"
         @back="backToScope"
         @commit="commit"
+        @refresh-detail="refreshDetail"
       />
 
       <ResultStep
@@ -99,9 +104,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getLedgers } from "@/api/ledger";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import ImportSteps from "@/views/asset/investment/import/components/ImportSteps.vue";
 import { parseReconcileEntry, entryToQuery } from "../mcpSyncEntry";
@@ -124,30 +128,7 @@ const entry = computed(() =>
   parseReconcileEntry(route.query as Record<string, unknown>)
 );
 
-/** 空账本从对账页跳来时带 `state=empty`，首屏直接给「期初建仓」 */
 const target = computed(() => entry.value);
-const defaultMode = route.query.state === "empty" ? "opening" : "history";
-
-/** 账本名按 id 现查：链接只带 ledger=12，直接显示「账本 #12」不是用户要的名称 */
-const ledgerName = ref("");
-watch(
-  entry,
-  async value => {
-    if (!value) {
-      ledgerName.value = "";
-      return;
-    }
-    try {
-      const res = await getLedgers(true);
-      ledgerName.value =
-        res.data?.find(item => item.id === value.ledgerId)?.name ?? "";
-    } catch {
-      // 账本名只是页面上下文，取不到就回退 id，不阻断导入
-      ledgerName.value = "";
-    }
-  },
-  { immediate: true }
-);
 
 const {
   step,
@@ -156,9 +137,15 @@ const {
   loading,
   committing,
   preview,
+  previewDone: previewTaskDone,
+  previewTotal: previewTaskTotal,
+  policy,
+  policyLoading,
+  policyError,
+  loadPolicy,
   checked,
   page,
-  onlyImportable,
+  viewFilter,
   pageRows,
   pageCount,
   visibleTotal,
@@ -166,12 +153,19 @@ const {
   result,
   errorText,
   load,
+  refreshDetail,
+  refreshingKey,
+  refreshedKey,
+  stopPolling,
   commit,
   restart,
   toggleRow,
   togglePage,
-  setOnlyImportable
-} = useFlowImport(() => target.value, defaultMode);
+  setViewFilter
+} = useFlowImport(() => target.value);
+
+// 离开页面时停止轮询（后端任务继续，不丢结果），避免组件卸载后定时器空转。
+onUnmounted(stopPolling);
 
 range.value = defaultFlowRange();
 
@@ -194,7 +188,9 @@ const accountLabel = computed(() =>
   entry.value ? entry.value.accountName || entry.value.account.id : "—"
 );
 const targetLabel = computed(() =>
-  entry.value ? ledgerLabel(ledgerName.value, entry.value.ledgerId) : "—"
+  entry.value
+    ? ledgerLabel(policy.value?.ledger.name, entry.value.ledgerId)
+    : "—"
 );
 const subtitle = computed(() => {
   if (!entry.value) return "缺少入口参数";
@@ -258,7 +254,8 @@ function openLedger(): void {
   gap: var(--space-1);
   align-items: center;
   margin: var(--space-1) 0 0;
-  font-size: var(--text-label);
+  font-size: var(--text-small);
+  line-height: 1.6;
   color: var(--text-secondary);
 }
 
@@ -274,7 +271,10 @@ function openLedger(): void {
 
 .flow-head__arrow {
   margin: 0 var(--space-1);
-  font-size: 0.85em;
+
+  /* 箭头是标点不是内容：相对缩小走 %（85% == 0.85em，视觉等价），
+     em 是 R2 守卫的基线口子、% 是本仓惯用法，见 ImportSteps 同款处理 */
+  font-size: 85%;
   color: var(--text-disabled);
 }
 

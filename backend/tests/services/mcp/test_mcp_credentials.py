@@ -161,6 +161,7 @@ def expired_then_fresh(monkeypatch):
     def fake_refresh(provider, user_id):
         state['refresh_calls'] += 1
         state['expired'] = False
+        return 'fresh-token'  # 刷新直接交出新 token（2026-12-19 契约）
 
     monkeypatch.setattr(uc, 'load_credential', fake_load)
     monkeypatch.setattr(uc, '_refresh_credential', fake_refresh)
@@ -168,8 +169,31 @@ def expired_then_fresh(monkeypatch):
 
 
 def test_expired_user_token_is_refreshed_once_then_reread(expired_then_fresh):
+    """刷新一次即返回新 token：不再重读库（重读曾是「刷新成功却报失效」的现场）。"""
     assert resolve_token('tzzb', DataScope.USER_PRIVATE, user_id=4) == 'fresh-token'
     assert expired_then_fresh['refresh_calls'] == 1  # 只刷一次，不递归
+
+
+def test_refreshed_token_is_used_without_rereading_storage(expired_then_fresh, monkeypatch):
+    """刷新后的 token 必须直接来自刷新返回值，**不允许**再读一次库。
+
+    判据是行为而非实现：刷新已成功，即便此刻读库仍返回过期凭据（旧快照 / identity
+    map 的真实形态），结果也必须是新 token —— 否则用户会看到「刚刷新成功，
+    验证却说授权失效，再点一次又好了」。
+    """
+    from app.services.mcp import user_credentials as uc
+
+    real_load = uc.load_credential
+
+    def stale_load(user_id, provider, allow_expired=False):
+        # 模拟「写已提交，但本请求的读路径仍看到旧行」：首次判断过期，之后永远旧值
+        if allow_expired:
+            return real_load(user_id, provider, allow_expired=True)
+        raise McpAuthError('授权已过期，请重新连接', provider=provider)
+
+    monkeypatch.setattr(uc, 'load_credential', stale_load)
+
+    assert resolve_token('tzzb', DataScope.USER_PRIVATE, user_id=4) == 'fresh-token'
 
 
 def test_expired_without_refresh_token_does_not_try_refresh(monkeypatch):

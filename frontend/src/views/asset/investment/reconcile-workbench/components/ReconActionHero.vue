@@ -1,7 +1,7 @@
 <template>
   <!--
     主行动引导（首屏第一块）：只回答「我现在能做什么」。
-    - 有 ready：给全量一键 CTA + 要你判断的次级引导；
+    - 有 ready：给全量确认处理 CTA + 待核对的次级引导；
     - 无 ready 有 judge：给判断引导（此时分段已自动落到 judge）；
     - 全空：给清空态，不堆三张统计卡。
     导入交割单是动作入口，不是待办，统一收口在本区，不进待办队列。
@@ -17,10 +17,10 @@
       <div class="recon-action-hero__main">
         <h2 class="recon-action-hero__title">
           <template v-if="readyCount > 0"
-            >有 {{ readyCount }} 件能一键处理</template
+            >有 {{ readyCount }} 件待确认</template
           >
           <template v-else-if="judgeCount > 0">
-            有 {{ judgeCount }} 件需要你判断
+            有 {{ judgeCount }} 件待核对
           </template>
           <template v-else>对账中心已清空</template>
         </h2>
@@ -37,9 +37,10 @@
           v-if="readyCount > 0"
           class="recon-action-hero__cta"
           type="primary"
+          :disabled="disabled"
           @click="emit('batch')"
         >
-          一键处理 {{ readyCount }} 件
+          确认处理 {{ readyCount }} 件
         </el-button>
         <!-- 全空态兜底：ready/judge 均为 0 时没有待办可做，这里给直达导入页 -->
         <el-button
@@ -49,9 +50,8 @@
         >
           导入交割单
         </el-button>
-      </div>
-      <!-- 次级入口：有真实待办时导入不占主 CTA，改为文字链常驻（全空态主 CTA 已是导入） -->
-      <div class="recon-action-hero__shortcuts">
+        <!-- 次级入口：有真实待办时导入不占主 CTA，改为同行文字链
+             （全空态主 CTA 已是导入，故此处不重复）。不新起一行——web 右侧放得下且更顺手。 -->
         <button
           v-if="readyCount > 0 || judgeCount > 0"
           type="button"
@@ -61,17 +61,21 @@
           导入交割单
         </button>
       </div>
+      <!-- 后台刷新未完成：列表可以先看，确认处理要先等最新数据（#3963） -->
+      <p v-if="disabled && readyCount > 0" class="recon-action-hero__judge">
+        正在核对最新数据，确认处理稍后可用。
+      </p>
       <p
         v-if="readyCount > 0 && judgeCount > 0"
         class="recon-action-hero__judge"
       >
-        还有 {{ judgeCount }} 件需要你判断，
+        还有 {{ judgeCount }} 件待核对，
         <button
           type="button"
           class="recon-action-hero__judge-link"
           @click="emit('goJudge')"
         >
-          去看要你判断
+          去核对
         </button>
       </p>
     </template>
@@ -82,17 +86,19 @@
 defineOptions({ name: "ReconActionHero" });
 
 defineProps<{
-  /** 能一键处理的件数（全量，不受任务筛选影响） */
+  /** 待确认的件数（全量，不受任务筛选影响） */
   readyCount: number;
-  /** 需要你判断的件数（全量） */
+  /** 待核对的件数（全量） */
   judgeCount: number;
   loading: boolean;
+  /** 快照已上屏、后台还在刷（#3963）：数量可以是旧的，动作必须先等刷新完成 */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
-  /** 一键处理全部 ready 项 */
+  /** 确认处理全部 ready 项 */
   batch: [];
-  /** 切到「要你判断」分段 */
+  /** 切到「待核对」分段 */
   goJudge: [];
   /** 直达导入交割单页面（全空态为主 CTA，其余态为次级文字链） */
   goImport: [];
@@ -145,13 +151,6 @@ const emit = defineEmits<{
   color: var(--text-secondary);
 }
 
-.recon-action-hero__shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-}
-
 .recon-action-hero__shortcut,
 .recon-action-hero__judge-link {
   padding: 0;
@@ -162,6 +161,12 @@ const emit = defineEmits<{
   background: transparent;
   border: none;
   border-bottom: 1px dashed currentcolor;
+}
+
+/* 并入 __main 后与 CTA 同一基线组，避免虚线下划线随 baseline 抬高 */
+.recon-action-hero__shortcut {
+  flex: none;
+  align-self: center;
 }
 
 .recon-action-hero__shortcut:hover,

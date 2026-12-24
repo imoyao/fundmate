@@ -475,6 +475,23 @@ def test_负收益率在物化读里仍是负零(db, make_position, make_transac
     )
     for d, v in navs:
         _add_nav(db, '000001', d, v)
+    # D98：补一行 0 余额现金 —— 没有现金行时 `rate` 必须回 None（缺数据不造分母），
+    # 而本用例要钉的是「−0.0 而非 0.0」，分母必须成立。
+    from app.core.asset_types import MAJOR_CATEGORY_CASH
+    from app.domains.assets.models import Asset
+
+    db.add(
+        Asset(
+            family_id=1,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=0,
+            currency='CNY',
+            status='active',
+            start_date=dt.date(2020, 1, 1),
+        )
+    )
+    db.commit()
 
     start, end = '2026-01-04', '2026-01-10'
     reference = _full_recompute(db, start, end)  # 清表 + 现算 + 落库

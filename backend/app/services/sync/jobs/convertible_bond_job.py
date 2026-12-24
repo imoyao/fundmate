@@ -10,6 +10,7 @@
 
 按 `symbol` 覆盖式 upsert（条款变化即整行更新）。**动态**强赎 / 下修计数（自算、
 含取整规则）为后期项，本 job 不做。
+#3600：三源 [] = 合法空、异常 = 真失败；逐源捕获记 errors，继续合并其余源。
 """
 
 from datetime import date, datetime
@@ -81,9 +82,21 @@ class ConvertibleBondSyncJob(SyncJob):
         # 正股）打底，强赎数据（集思录 bond_cb_redeem_jsl：现价/强赎触发价·比/天计数/
         # 强赎状态/到期日/剩余规模）以非空值覆盖；条款增强（东财 RPT_BOND_CB_LIST：
         # 正股 PB/条款原文）再覆盖一层。仅有单侧来源的也落库，保证名录完整。
-        basic = {b['bond_code']: dict(b) for b in self.adapter.fetch_convertible_bond_basic()}
-        redeem = self.adapter.fetch_convertible_bond_redeem()
-        enhanced = list(self.adapter.fetch_convertible_bond_terms())
+        def safe_fetch(method: str) -> List[dict]:
+            try:
+                return list(getattr(self.adapter, method)())
+            except Exception as e:  # noqa: BLE001 - 单源失败不拖垮其余两源（#3600）
+                self.stats.setdefault('errors', []).append(
+                    {'target': method, 'stage': 'convertible_bond_fetch', 'reason': str(e)}
+                )
+                return []
+
+        basic = {b['bond_code']: dict(b) for b in safe_fetch('fetch_convertible_bond_basic') if b.get('bond_code')}
+        redeem = safe_fetch('fetch_convertible_bond_redeem')
+        enhanced = safe_fetch('fetch_convertible_bond_terms')
+        # 三源都空且没有任何异常才是「合法空」；真失败已记 errors，不能同时记 skipped。
+        if not basic and not redeem and not enhanced and not self.stats.get('errors'):
+            self.stats.setdefault('skipped_targets', []).append('convertible_bond_sources')
 
         merged: Dict[str, dict] = dict(basic)
         for group in (redeem, enhanced):

@@ -31,6 +31,7 @@ from app.services.mcp.user_credentials import (
     list_connections,
     load_credential,
     pkce_pair,
+    save_cli_login_credential,
     save_oauth_token,
     save_static_token,
     validate_token_endpoint,
@@ -62,8 +63,8 @@ def two_users(db):
 
 
 def test_auth_types_cover_browser_and_api_key():
-    """浏览器 OAuth 与用户粘贴 API Key 必须同时 supported（契约用例）。"""
-    assert set(AUTH_TYPES) == {'oauth2', 'static_token'}
+    """浏览器 OAuth、用户粘贴 API Key 与 CLI 扫码登录必须同时 supported（契约用例）。"""
+    assert set(AUTH_TYPES) == {'oauth2', 'static_token', 'cli_login'}
 
 
 def test_static_token_roundtrip_without_plaintext(keys, two_users):
@@ -218,6 +219,40 @@ def test_resolve_token_without_connection_never_uses_system_token(keys, two_user
     assert 'system-token-must-not-leak' not in excinfo.value.user_message
 
 
+def test_expired_message_points_at_the_action_the_user_can_actually_take(keys, two_users):
+    """过期文案必须按认证方式给出**用户真能做的动作**。
+
+    此前一律「请更新 Token」：浏览器授权 / 扫码登录的用户手里没有 Token 可更新，
+    照着提示做只会更困惑（2026-12-19 反馈）。API Key 无过期概念（``expires_at``
+    恒 None），故只有 oauth2 / cli_login 两种过期形态。
+    """
+    user_id, _ = two_users
+    save_oauth_token(
+        user_id,
+        'qieman',
+        access_token='expired-access',
+        refresh_token=None,  # 无 refresh：过期即无解，只能重授权
+        expires_in=-60,
+        token_endpoint='https://stargate-partner.yingmi.com/oauth/token',
+    )
+    save_cli_login_credential(
+        user_id,
+        'ttfund',
+        access_token='expired-cli-access',
+        refresh_token=None,
+        expires_in=-60,
+    )
+
+    with pytest.raises(McpAuthError) as oauth_exc:
+        load_credential(user_id, 'qieman')
+    assert '重新授权' in oauth_exc.value.user_message
+    assert 'Token' not in oauth_exc.value.user_message
+
+    with pytest.raises(McpAuthError) as cli_exc:
+        load_credential(user_id, 'ttfund')
+    assert '重新扫码' in cli_exc.value.user_message
+
+
 def test_delete_and_list_never_expose_secret(keys, two_users):
     """断开即删行；列表只给可展示字段，不给密文 / token。
 
@@ -288,3 +323,89 @@ def test_credential_write_commits_before_request_ends(keys, two_users, app):
                 .count()
             )
         assert visible == 1
+
+
+# ── 分域别名折叠（#1679）───────────────────────────────────────────────────
+def test_wind_domain_alias_writes_to_the_wind_card(keys, two_users):
+    """``wind_stock`` 的写入落 ``wind`` 那一行（用户只连一张卡）。"""
+    from app.services.mcp.user_credentials import list_connections
+
+    user_id, _ = two_users
+    save_static_token(user_id, 'wind_stock', 'user-wind-token')
+
+    providers = [row['provider'] for row in list_connections(user_id)]
+    assert providers == ['wind'], '分域别名不该在连接列表里造出第二张卡'
+    assert load_credential(user_id, 'wind_stock').token == 'user-wind-token', '读回来也认别名'
+    assert load_credential(user_id, 'wind').token == 'user-wind-token'
+
+
+def test_deleting_wind_card_clears_every_domain(keys, two_users):
+    """断开万得一张卡 ⇒ 四个域一起失效（同一个凭据行）。"""
+    from app.services.mcp.user_credentials import delete_credential
+
+    user_id, _ = two_users
+    save_static_token(user_id, 'wind', 'user-wind-token')
+
+    assert delete_credential(user_id, 'wind_index') is True
+    assert load_credential(user_id, 'wind') is None
+
+
+# ── 刷新后重读可见性（2026-12-19 真机事故）────────────────────────────────
+#
+# 现象（用户实测日志）：且慢连接校验偶发「连接失败，请更换 Key」，**再点一次就好**。
+# 日志里 ``POST /oauth/token`` 返回 200 后 43ms 即 400，其间没有任何上游 MCP 请求
+# ⇒ 失败发生在本地凭据读取，不是上游拒绝。
+#
+# 根因：``user_token_with_refresh`` 在同一请求内先读旧凭据判过期（请求级共享 Session
+# 把该行载入 identity map 并持有 WAL 读快照），随后 ``oauth.refresh`` 经**另一条连接**
+# 写入新 token 并提交，再回来重读时复用的仍是那个 Session ⇒ 读到的还是过期行。
+# 刷新明明成功，用户却被告知授权失效。修复是双向的：读路径用独立短会话
+# （``_session_for_read``），且刷新直接返回新 token、不再重读。
+
+
+def test_refresh_result_is_visible_in_same_request(keys, two_users, app, monkeypatch):
+    """同一请求内：凭据过期 → 刷新成功 → 取到的必须是新 token。"""
+    from app.services.mcp import oauth
+
+    user_id, _ = two_users
+    save_oauth_token(
+        user_id,
+        'qieman',
+        access_token='stale-token',
+        refresh_token='rt-1',
+        expires_in=-60,
+        token_endpoint='https://stargate-partner.yingmi.com/oauth/token',
+    )
+
+    def fake_refresh(provider, uid):
+        save_oauth_token(
+            uid,
+            provider,
+            access_token='fresh-token',
+            refresh_token='rt-2',
+            expires_in=3600,
+            token_endpoint='https://stargate-partner.yingmi.com/oauth/token',
+        )
+        return 'fresh-token'
+
+    monkeypatch.setattr(oauth, 'refresh', fake_refresh)
+
+    with app.test_request_context('/api/mcp/connections/qieman/verify/'):
+        assert resolve_token('qieman', DataScope.USER_PRIVATE, user_id=user_id) == 'fresh-token'
+
+
+def test_credential_read_does_not_share_request_session(keys, two_users, app):
+    """读凭据必须用独立会话：请求级会话里读到的旧快照不得影响刷新后的可见性。
+
+    判据：在请求上下文里先读一次（把行载入共享会话），再经另一条连接改写，
+    第二次读必须看到新值。
+    """
+    user_id, _ = two_users
+    save_static_token(user_id, 'qieman', 'first-key')
+    assert load_credential(user_id, 'qieman').token == 'first-key'
+
+    with app.test_request_context('/api/mcp/connections/qieman/verify/'):
+        # 请求内先读一次：若读路径复用请求级会话，这一读就把旧行钉在 identity map 上
+        assert load_credential(user_id, 'qieman').token == 'first-key'
+        save_static_token(user_id, 'qieman', 'second-key')
+        assert load_credential(user_id, 'qieman').token == 'second-key'

@@ -1,7 +1,21 @@
 # -*- coding: utf-8 -*-
-"""akshare 适配器 —— 指数域：成分股、名录与估值。"""
+"""akshare 适配器 —— 指数域：成分股、名录与估值。
+
+#3600：``[]`` 仅表示「无覆盖」，真失败抛 ``SBException`` 由 job 记 errors。
+"""
 
 from typing import List
+
+from app.core.exceptions import ErrorCode, SBException
+
+
+def _fetch_error(source: str, code: str, exc: Exception) -> SBException:
+    """把上游异常包成统一的数据源异常（保留原始错误文本供 job 记 errors）。"""
+    return SBException(
+        code=ErrorCode.DATA_SOURCE_ERROR.code,
+        message=f'{source} 获取失败 {code}: {exc}',
+        status_code=503,
+    )
 
 
 class AkshareIndexMixin:
@@ -10,7 +24,8 @@ class AkshareIndexMixin:
     def fetch_index_constituents_csindex(self, index_code: str) -> List[dict]:
         """中证系指数成分（ak.index_stock_cons_csindex）。
 
-        返回 [{symbol, stock_name, index_name}]；非 csindex 系列指数会抛错，由 Job 回退 sina。
+        返回 [{symbol, stock_name, index_name}]；非中证系「无文件」返回 ``[]`` 回退 sina，
+        其余异常抛 ``SBException``。
         """
         from app.core.akshare_lazy import get_akshare
 
@@ -30,8 +45,19 @@ class AkshareIndexMixin:
                 )
             return out
         except Exception as e:
-            self.logger.warning(f'csindex 成分获取失败 {index_code}: {e}')
-            return []
+            if self._is_no_coverage_error(e):
+                self.logger.info(f'csindex 无 {index_code} 成分文件，回退 sina')
+                return []
+            raise _fetch_error('csindex 成分', index_code, e) from e
+
+    @staticmethod
+    def _is_no_coverage_error(exc: Exception) -> bool:
+        """404 / 空 Excel = 合法空；其余（网络 / 列名变更）是真故障。"""
+        if '404' in str(exc):
+            return True
+        from pandas.errors import EmptyDataError
+
+        return isinstance(exc, EmptyDataError)
 
     def fetch_index_constituents_sina(self, index_code: str) -> List[dict]:
         """新浪指数成分（ak.index_stock_cons），csindex 系列缺失时的回退。
@@ -57,8 +83,7 @@ class AkshareIndexMixin:
                 )
             return out
         except Exception as e:
-            self.logger.warning(f'sina 成分获取失败 {index_code}: {e}')
-            return []
+            raise _fetch_error('sina 成分', index_code, e) from e
 
     def fetch_index_catalog(self) -> List[dict]:
         """新浪指数名录（ak.index_stock_info），#1286/#1365 聚合搜索底座之三源之一。
@@ -175,8 +200,10 @@ class AkshareIndexMixin:
                 )
             return out
         except Exception as e:
-            self.logger.warning(f'中证指数估值获取失败 {index_code}: {e}')
-            return []
+            if self._is_no_coverage_error(e):
+                self.logger.info(f'中证指数 {index_code} 无官方估值文件（合法空）')
+                return []
+            raise _fetch_error('中证指数估值', index_code, e) from e
 
     # 乐咕乐股侧的中文 symbol → 裸 6 位码（#1407 分位基线）。
     # 2026-10-11 实测（akshare 1.18.91）：这 9 个宽基 PE/PB 双成功；深证成指 / 创业板指 /
@@ -201,8 +228,8 @@ class AkshareIndexMixin:
         （窗口是产品口径，不属于数据源层）。只取「滚动市盈率」单列——#1407 拍板的
         分位口径，其余 7 个口径列（等权 / 静态 / 中位数…）不落库，避免口径堆砌。
 
-        乐咕返回月频（月末采样），**不是日频**；无覆盖的 symbol 会抛 KeyError，
-        由本方法吞掉返回空列表，Job 静默跳过。
+        乐咕返回月频（月末采样），**不是日频**；无覆盖 KeyError → ``[]`` 合法空，
+        其余异常抛 ``SBException``。
         """
         from app.core.akshare_lazy import get_akshare
 
@@ -233,8 +260,10 @@ class AkshareIndexMixin:
                 )
             return out
         except Exception as e:
-            self.logger.warning(f'乐咕乐股指数 PE 获取失败 {index_code}({name}): {e}')
-            return []
+            if isinstance(e, KeyError):
+                self.logger.info(f'乐咕对 {index_code}({name}) 无覆盖（合法空）')
+                return []
+            raise _fetch_error('乐咕乐股指数 PE', index_code, e) from e
 
     def fetch_index_catalog_cni(self) -> List[dict]:
         """国证指数官网全量名录（ak.index_all_cni），#1365 三源合并之国证源。

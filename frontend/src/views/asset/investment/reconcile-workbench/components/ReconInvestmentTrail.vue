@@ -11,10 +11,22 @@
       <div>
         <h3 class="recon-trail__title">这个产品的投资轨迹</h3>
         <p class="recon-trail__hint">
-          账本：{{ ledgerName }} · 最近 {{ rows.length }} 笔交易
+          账本：{{ ledgerName }} · 共 {{ total }} 笔，已显示
+          {{ rows.length }} 笔
         </p>
       </div>
-      <el-button size="small" text @click="load">刷新流水</el-button>
+      <div class="recon-trail__actions">
+        <el-button
+          v-if="canAddBuy"
+          size="small"
+          type="primary"
+          plain
+          @click="goManualBuy"
+        >
+          补记买入流水
+        </el-button>
+        <el-button size="small" text @click="load">刷新流水</el-button>
+      </div>
     </div>
 
     <div v-if="loading" class="recon-trail__loading" role="status">
@@ -43,6 +55,11 @@
         @delete="onDelete"
       />
       <p class="recon-trail__tip">{{ tipText }}</p>
+      <div v-if="hasMore" class="recon-trail__more">
+        <el-button size="small" text :loading="loadingMore" @click="loadMore">
+          加载更多（还有 {{ total - rows.length }} 笔）
+        </el-button>
+      </div>
     </template>
 
     <div v-else class="recon-trail__empty">
@@ -67,7 +84,10 @@ import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import TransactionTable from "@/components/TransactionTable/index.vue";
-import type { TransactionRow } from "@/components/TransactionTable/model";
+import {
+  isTransferRow,
+  type TransactionRow
+} from "@/components/TransactionTable/model";
 import { getLedgerTransactions } from "@/api/ledger";
 import { getTransactions } from "@/api/transactions";
 import { deleteTransaction } from "@/api/transaction";
@@ -75,6 +95,10 @@ import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
 import type { TxnRecordLike } from "@/views/asset/ledgers/components/transactionEdit/transactionEditModel";
 import TransactionEditDialog from "@/views/asset/ledgers/components/TransactionEditDialog.vue";
+import {
+  buildErrorPrefill,
+  saveErrorPrefill
+} from "@/views/asset/investment/mcp-import/components/errorPrefill";
 import { useReconLedger } from "../composables/useReconLedger";
 import { trailEditBlockReason } from "../utils/reconDrawer";
 
@@ -85,6 +109,8 @@ const props = defineProps<{
   ledgerId: number | null;
   /** 产品名（删除确认文案里点明是哪只，避免删错）；头部已展示，代码兜底 */
   productName?: string | null;
+  /** 持仓资产类型：带出正确表单口径后预填「补记买入流水」 */
+  assetType?: string | null;
 }>();
 
 /** 改完 / 删完通知外层：持仓已按剩余流水重算，差异卡与队列卡都过期了 */
@@ -92,9 +118,14 @@ const emit = defineEmits<{ changed: [] }>();
 
 const router = useRouter();
 const { ensure, nameOf } = useReconLedger();
+const PAGE_SIZE = 50;
 const rows = ref<TransactionRow[]>([]);
+const total = ref(0);
 const loading = ref(false);
+const loadingMore = ref(false);
 const error = ref("");
+/** 后端 total 已全部取回时不再显示「加载更多」；避免点一下发一个空请求 */
+const hasMore = computed(() => rows.value.length < total.value);
 
 const ledgerName = computed(() => nameOf(props.ledgerId));
 /** 真正没归属的行：底部说明据此分叉，不再对整屏无条件承诺「可以直接编辑」 */
@@ -125,43 +156,101 @@ function toRows(raw: unknown[]): TransactionRow[] {
   });
 }
 
-/** 两种信封都兼容：{data:[...]} / {data:{items:[...]}}，取不到就当空态 */
-function extract(raw: unknown): unknown[] {
+/** 两种信封都兼容：{data:[...],total} / {data:{items:[...],total}}，取不到就当空态 */
+function extract(raw: unknown): { list: unknown[]; count: number } {
   const payload = (raw as Record<string, unknown>) ?? {};
   const data = (payload.data ?? payload) as unknown;
-  if (Array.isArray(data)) return data;
+  if (Array.isArray(data)) {
+    return { list: data, count: Number(payload.total ?? data.length) };
+  }
   const wrapped = (data ?? {}) as Record<string, unknown>;
   const list = wrapped.items ?? wrapped.list ?? wrapped.rows;
-  return Array.isArray(list) ? list : [];
+  return {
+    list: Array.isArray(list) ? list : [],
+    count: Number(wrapped.total ?? payload.total ?? 0)
+  };
 }
 
+/** 按页码取一页：有账本走账本接口，没账本走全局接口。两种信封 total 位置不同，extract 统一收口。 */
+async function fetchPage(
+  page: number
+): Promise<{ list: unknown[]; count: number }> {
+  const raw = props.ledgerId
+    ? await getLedgerTransactions(props.ledgerId, {
+        page,
+        per_page: PAGE_SIZE,
+        search: props.symbol ?? undefined
+      })
+    : await getTransactions({
+        symbol: props.symbol ?? undefined,
+        page,
+        per_page: PAGE_SIZE
+      });
+  return extract(raw);
+}
+
+/** 首次加载 / 切换标的：重置到第 1 页，替换全部行 */
 async function load(): Promise<void> {
   if (!props.symbol) {
     rows.value = [];
+    total.value = 0;
     return;
   }
   loading.value = true;
   error.value = "";
   try {
-    const raw = props.ledgerId
-      ? await getLedgerTransactions(props.ledgerId, {
-          page: 1,
-          per_page: 50,
-          search: props.symbol
-        })
-      : await getTransactions({ symbol: props.symbol, per_page: 50 });
-    rows.value = toRows(extract(raw));
+    const { list, count } = await fetchPage(1);
+    rows.value = toRows(list);
+    total.value = count;
   } catch {
     // 流水取不到不该拖垮整个抽屉：给一句人话 + 重试，下面的处理动作照常可用
     rows.value = [];
+    total.value = 0;
     error.value = "交易流水暂时没加载出来，可以重试，也可以去账本详情页对照。";
   } finally {
     loading.value = false;
   }
 }
 
+/** 加载更多：追加下一页，不丢已显示的行；并发/已取尽时直接返回 */
+async function loadMore(): Promise<void> {
+  if (loadingMore.value || !hasMore.value) return;
+  loadingMore.value = true;
+  try {
+    const nextPage = Math.floor(rows.value.length / PAGE_SIZE) + 1;
+    const { list, count } = await fetchPage(nextPage);
+    rows.value = [...rows.value, ...toRows(list)];
+    total.value = count;
+  } catch {
+    error.value = "更多流水没加载出来，可以再点一次。";
+  } finally {
+    loadingMore.value = false;
+  }
+}
+
 function goImport(): void {
   void router.push("/inventory/investment/import");
+}
+
+/** 购买产物有资产类型即可直达带账户/产品预填的手动记账页（#3961） */
+const canAddBuy = computed(() => Boolean(props.symbol && props.assetType));
+
+function goManualBuy(): void {
+  if (!props.symbol) return;
+  saveErrorPrefill(
+    buildErrorPrefill({
+      source: "reconcile",
+      opName: "买入",
+      ledgerId: props.ledgerId,
+      symbol: props.symbol,
+      name: props.productName ?? "",
+      assetType: props.assetType ?? undefined,
+      tradeDate: "",
+      error: ""
+    }),
+    window.sessionStorage
+  );
+  void router.push("/investment/manual");
 }
 
 /* ── 行内编辑 / 删除 ──────────────────────────────────────────────
@@ -200,10 +289,11 @@ async function onDelete(row: unknown): Promise<void> {
   if (txn.id == null) return;
 
   const label = props.productName || props.symbol || "该产品";
+  const isTransfer = isTransferRow(txn) || Boolean(txn.transfer_group);
   try {
     await ElMessageBox.confirm(
-      transactionDeleteConfirmText(label),
-      "删除这笔交易？",
+      transactionDeleteConfirmText(label, { isTransfer }),
+      isTransfer ? "删除整组转托管？" : "删除这笔交易？",
       { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
     );
   } catch {
@@ -211,8 +301,17 @@ async function onDelete(row: unknown): Promise<void> {
   }
 
   try {
-    await deleteTransaction(txn.id);
-    ElMessage.success("交易已删除，持仓已重算");
+    const res = await deleteTransaction(txn.id);
+    const deletedCount = res?.data?.deleted_count ?? 1;
+    if (res?.data?.orphan_leg) {
+      ElMessage.success("已清理转托管残留，持仓已重算");
+    } else if (deletedCount > 1) {
+      ElMessage.success(
+        `已删除整组转托管（${deletedCount} 条），两端持仓已重算`
+      );
+    } else {
+      ElMessage.success("交易已删除，持仓已重算");
+    }
     await load();
     emit("changed");
   } catch (e) {
@@ -257,6 +356,13 @@ watch(
   color: var(--text-primary);
 }
 
+.recon-trail__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .recon-trail__hint {
   margin: 4px 0 0;
   font-size: var(--text-label);
@@ -281,5 +387,11 @@ watch(
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
+}
+
+.recon-trail__more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-2);
 }
 </style>

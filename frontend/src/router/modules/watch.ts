@@ -77,6 +77,42 @@ const WatchRouteConfig = {
         showLink: true,
         keepAlive: true
       }
+    },
+    {
+      // 自选体检深度页（2026-12-17 重构）：替代自选页内下拉事实卡。
+      // 入口走自选页顶部图标区的「自选体检」按钮，不进侧边栏——
+      // 保持导航简洁，从自选上下文一个点击直达。
+      path: "/asset/fund-checkup",
+      name: "AssetFundCheckup",
+      component: () => import("@/views/asset/fund-checkup/index.vue"),
+      meta: {
+        title: "自选体检",
+        icon: "ep:data-analysis",
+        rank: 204,
+        showLink: false,
+        keepAlive: true
+      }
+    },
+    {
+      // 提醒规则（源 CNB #1684；2026-12-19 并入消息中心统一 shell §13；
+      // 2026-12-22 §14 单路由页签，源 CNB #1877）。
+      // 面板已并进 `/notifications`（组件内页签），本地址保留为 **redirect**：
+      // 它是外部书签与站内入口（自选页「提醒中心」按钮 / 速览抽屉）的落点，删掉等于 404。
+      // 带 `?tab=alerts` 入站寻址 ⇒ 落到「提醒规则」那一页（`?tab=` 只读不写）。
+      path: "/asset/alert-center",
+      // router-orphan-allow: 纯重定向历史别名，站内零入链是设计使然（面板已并入
+      // /notifications 单路由）；它存在的唯一目的是承接旧书签与既有跳转。
+      name: "AssetAlertCenter",
+      redirect: to => ({
+        path: "/notifications",
+        query: { ...to.query, tab: "alerts" }
+      }),
+      meta: {
+        title: "提醒规则",
+        icon: "ep:bell",
+        rank: 205,
+        showLink: false
+      }
     }
   ]
 };

@@ -18,7 +18,7 @@ defineProps<{
   <div class="pro-section__intro">
     <div class="pro-section__intro-head">
       <span class="pro-section__intro-name">高级洞察 Pro</span>
-      <span class="pro-section__intro-hint">开通后陆续解锁四大模块</span>
+      <span class="pro-section__intro-hint">开通后陆续解锁五大模块</span>
     </div>
 
     <div class="pro-section__grid">
@@ -139,6 +139,6 @@ defineProps<{
 
 /* 未上线模块整体降权：描述文字降到辅助级，让已上线模块承担视觉主体（#2303） */
 .pro-module--pending .pro-module__desc {
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 </style>

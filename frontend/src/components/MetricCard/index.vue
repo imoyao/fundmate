@@ -7,7 +7,9 @@
     - value: 主数字（number | string | null）
     - unit:  单位/符号（如 "%"、"亿"、"°"），默认小字，与大数字同行
     - level: 等级文案，传给 TemperatureLevelBadge（如 "偏低"/"正常"）
-    - caption: 副文案（如更新时间、说明）
+    - caption: 副文案（如更新时间、口径短语）
+    - tip: 口径解释（可选）。**口径说明不再铺在副文案里**（owner 2026-12-21：
+      页面上的解释性文字已经太多）——放这里，标题旁出一枚问号，悬停/聚焦才给一句。
     - featured: 放大主数字（用于核心指标）
     - valueColor: 主数字颜色覆盖（可选，默认 --text-primary；见 props JSDoc 的取舍说明）
     - loading/empty 状态由调用方控制，这里只负责空值展示 "--"
@@ -15,10 +17,28 @@
 <template>
   <div class="metric-card" :class="{ 'metric-card--featured': featured }">
     <div class="metric-card__title-row">
-      <span class="metric-card__title">{{ title }}</span>
+      <span class="metric-card__title-group">
+        <span class="metric-card__title">{{ title }}</span>
+        <el-tooltip
+          v-if="tip"
+          :content="tip"
+          placement="top"
+          :trigger="['hover', 'focus']"
+        >
+          <span
+            class="metric-card__tip"
+            tabindex="0"
+            role="img"
+            :aria-label="tip"
+          >
+            <IconifyIconOffline icon="ep:question-filled" />
+          </span>
+        </el-tooltip>
+      </span>
       <TemperatureLevelBadge
         v-if="level"
         :level="level"
+        :tone="levelTone || undefined"
         :size="featured ? 'md' : 'sm'"
         class="metric-card__badge"
       />
@@ -39,6 +59,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { Icon as IconifyIconOffline } from "@iconify/vue";
 import TemperatureLevelBadge from "@/components/TemperatureLevelBadge/index.vue";
 
 const props = withDefaults(
@@ -47,7 +68,15 @@ const props = withDefaults(
     value?: number | string | null;
     unit?: string;
     level?: string;
+    /**
+     * 等级徽章色调：缺省按 level 文本推断（偏低/低估→绿，偏高/高估→红，其余→暖沙金）。
+     * 供「P1/P2」这类非温度语义的等级显式指定色调（如国家队锚点卡：护盘红/减持绿），
+     * 传了即覆盖文本推断；不传时行为与旧版完全一致。
+     */
+    levelTone?: "low" | "mid" | "high";
     caption?: string;
+    /** 口径解释：只在问号悬停/聚焦时出现，不进页面正文 */
+    tip?: string;
     featured?: boolean;
     /**
      * 主数字颜色，默认 `--text-primary`（中性暖黑）。
@@ -65,7 +94,9 @@ const props = withDefaults(
     value: null,
     unit: "",
     level: "",
+    levelTone: "" as "low" | "mid" | "high",
     caption: "",
+    tip: "",
     featured: false,
     valueColor: ""
   }
@@ -112,6 +143,13 @@ const displayValue = computed(() => {
     justify-content: space-between;
   }
 
+  &__title-group {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+  }
+
   &__title {
     font-size: var(--text-label);
     font-weight: 500;
@@ -156,6 +194,25 @@ const displayValue = computed(() => {
 
   &__badge {
     flex-shrink: 0;
+  }
+
+  /* 口径问号：与 SectionHeader 同一枚 ep:question-filled、同一套三级文字色，
+     不抢标题权重；cursor: help 明确「可悬停」。键盘可聚焦（#1838）。 */
+  &__tip {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-label);
+
+    /* 与 SectionHeader.__info 同一枚问号、同一档文字色（--text-tertiary-ink
+       白底 5.34:1；--text-tertiary 只有 3.69:1，作正文不足 4.5:1） */
+    color: var(--text-tertiary-ink);
+    cursor: help;
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+      border-radius: 50%;
+    }
   }
 
   &__caption {

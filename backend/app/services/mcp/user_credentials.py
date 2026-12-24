@@ -42,11 +42,13 @@ from app.core.database import user_session
 from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.user_mcp_credential import UserMcpCredential
-from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
+from app.services.mcp.errors import McpAuthError, McpUserTokenMissing, display_name
+from app.services.mcp.token_policy import credential_key
 
-#: 本表支持的认证方式。CLI 登录型（天天基金 ttskill）**不进本表**——
-#: 它的登录态在 CLI 进程手里，写一行「已连接」是假连接（设计文档 §1.3）。
-AUTH_TYPES = ('oauth2', 'static_token')
+#: 本表支持的认证方式：浏览器 OAuth2 / 用户粘贴 API Key / CLI 扫码登录（cli_login）。
+#: 三者的 access_token 都在 ``cipher_text`` 的 ``token`` 字段；cli_login 额外保存
+#: 设备私钥与 session_id（``UserCredential.extra``），刷新策略由连接器自己负责。
+AUTH_TYPES = ('oauth2', 'static_token', 'cli_login')
 
 #: 允许写入 token_endpoint 的域名白名单（SSRF 边界）。
 #: 新增服务必须在这里显式登记 https 域名，不接受用户自带 URL。
@@ -80,6 +82,8 @@ class UserCredential:
     expires_at: Optional[datetime] = None
     token_endpoint: Optional[str] = None
     key_version: int = 1
+    #: cli_login 的设备私钥 / upstream session_id / 脱敏账号摘要等额外字段（repr=False）
+    extra: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def current_key_version() -> int:
@@ -205,27 +209,32 @@ def save_credential(
     refresh_token: Optional[str] = None,
     expires_at: Optional[datetime] = None,
     token_endpoint: Optional[str] = None,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> UserMcpCredential:
     """按 ``(user_id, provider)`` upsert 一份加密凭据。
 
     ``auth_type`` 必须是 :data:`AUTH_TYPES` 之一；``static_token`` 不带 refresh / 过期，
-    传了也忽略（避免 API Key 被误当成会过期的 OAuth token）。
+    传了也忽略（避免 API Key 被误当成会过期的 OAuth token）。``extra`` 合并进明文
+    JSON（用于 cli_login 的设备私钥等），不允许覆盖 ``token`` / ``refresh_token``。
     """
     if auth_type not in AUTH_TYPES:
         raise ValueError(f'不支持的认证方式 {auth_type!r}（支持：{", ".join(AUTH_TYPES)}）')
     if not token or not token.strip():
         raise ValueError('凭据不能为空')
+    provider = credential_key(provider)  # 分域别名折叠到用户实际连的那张卡（wind_* → wind）
     if not provider or len(provider) > 50:
         raise ValueError('provider 非法')
 
     version = current_key_version()
     endpoint = validate_token_endpoint(token_endpoint, provider) if auth_type == 'oauth2' else None
-    payload: Dict[str, Any] = {'token': token.strip()}
+    payload: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in ('token', 'refresh_token')}
+    payload['token'] = token.strip()
     cipher = encrypt_payload(payload, version)
     # refresh_token 单独加密：刷新时不必解密 access_token，
     # 也让「只有 access 泄漏」的场景不至于连长期凭据一起丢。
+    can_refresh = auth_type in ('oauth2', 'cli_login')
     refresh_cipher = (
-        encrypt_payload({'refresh_token': refresh_token}, version) if auth_type == 'oauth2' and refresh_token else None
+        encrypt_payload({'refresh_token': refresh_token}, version) if can_refresh and refresh_token else None
     )
 
     with _session_for_write() as db:
@@ -245,11 +254,11 @@ def save_credential(
         row.auth_type = auth_type
         row.cipher_text = cipher
         row.refresh_cipher = refresh_cipher
-        row.expires_at = expires_at if auth_type == 'oauth2' else None
+        row.expires_at = expires_at if can_refresh else None
         row.token_endpoint = endpoint
         row.key_version = version
         row.status = 'active'
-        row.last_refreshed_at = _naive_now() if auth_type == 'oauth2' else None
+        row.last_refreshed_at = _naive_now() if can_refresh else None
         row.last_error_kind = None
         db.flush()
         return row
@@ -282,6 +291,65 @@ def save_static_token(user_id: int, provider: str, api_key: str) -> UserMcpCrede
     return save_credential(user_id, provider, auth_type='static_token', token=api_key)
 
 
+def save_cli_login_credential(
+    user_id: int,
+    provider: str,
+    *,
+    access_token: str,
+    refresh_token: Optional[str] = None,
+    device_private_key_pem: str = '',
+    device_public_key: str = '',
+    session_id: str = '',
+    account_summary: Optional[Dict[str, Any]] = None,
+    expires_in: Optional[int] = None,
+) -> UserMcpCredential:
+    """扫码登录完成后的写入口（cli_login）：access/refresh 与设备私钥同库加密。
+
+    设备私钥必须与 access_token 同生命周期保存：后续每次 skill invoke 都要用
+    它做 Ed25519 请求签名，丢了等价于凭据失效。
+    """
+    expires_at = _naive_now() + timedelta(seconds=expires_in) if expires_in else None
+    extra = {
+        'device_private_key_pem': device_private_key_pem,
+        'device_public_key': device_public_key,
+        'session_id': session_id,
+    }
+    if account_summary:
+        extra['account_summary'] = account_summary
+    return save_credential(
+        user_id,
+        provider,
+        auth_type='cli_login',
+        token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+        extra=extra,
+    )
+
+
+@contextmanager
+def _session_for_read() -> Iterator[Any]:
+    """读路径的会话：**独立短会话，读完即关**——不并入请求级共享会话。
+
+    WHY（2026-12-19 真机事故：且慢 verify 偶发「授权已失效，请更新 Token」，
+    再点一次又好了）：verify 在**同一个请求**里先 ``load_credential`` 判过期
+    （请求级 Session 把该 ORM 行载入 identity map，并可能持有一个 WAL 读快照），
+    过期后 ``_refresh_credential`` 经 :func:`_session_for_write` 用**另一条连接**
+    写入新 token 并提交；回到 ``user_token_with_refresh`` 再读时，``user_session()``
+    复用的还是同一个请求级 Session —— identity map 直接返回旧对象（WAL 下读快照
+    同样看不到刚提交的写）⇒ 重读仍是「已过期」⇒ 刷新明明成功却报授权失效。
+    2026-12-19 用户实测：日志里 ``POST /oauth/token`` 200 后 43ms 即 400，
+    其间无任何上游 MCP 请求。
+
+    与写路径同一条原则：凭据的读写不与请求事务共享快照。
+    """
+    db = user_session_factory()()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
 def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
     """读凭据的认证方式（纯列值，不解密、不看过期）。
 
@@ -290,9 +358,10 @@ def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
     无凭据返回 ``None``——调用方据此回落 provider 默认端点。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
-    with user_session() as db:
+    with _session_for_read() as db:
         row = (
             db.query(UserMcpCredential.auth_type)
             .filter(
@@ -306,6 +375,23 @@ def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
         return row[0] if row else None
 
 
+#: 凭据过期后**用户真正能做的动作**（按认证方式区分）。
+#:
+#: 模板统一写「请更新 Token」会误导浏览器授权 / 扫码登录的用户：他们手里没有
+#: Token 可更新，唯一出路是点卡片上的「重新授权」/「重新扫码」（2026-12-19 反馈）。
+_EXPIRED_ACTION = {
+    'oauth2': '请点「重新授权」恢复连接',
+    'cli_login': '请点「重新扫码」恢复连接',
+    'static_token': '请更新 API Key 后重新连接',
+}
+
+
+def _expired_message(provider: str, auth_type: str) -> str:
+    """过期文案：说清「该点哪个按钮」，而不是一律要求换 Token。"""
+    action = _EXPIRED_ACTION.get(auth_type, '请重新连接')
+    return f'{display_name(provider)}授权已过期，{action}'
+
+
 def load_credential(user_id: Any, provider: str, allow_expired: bool = False) -> Optional[UserCredential]:
     """按 ``(user_id, provider)`` 读凭据；不存在返回 ``None``。
 
@@ -314,11 +400,16 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
     让上层决定是刷新还是提示用户重连。
     ``allow_expired=True`` 仅供刷新编排读取 refresh_token：access_token 过期后
     refresh_token 仍然有效，若过期即抛错，刷新链路自己就取不到凭据（死锁）。
+
+    读走 :func:`_session_for_read`（独立短会话）：刷新写入发生在另一条连接上，
+    若复用请求级共享 Session，identity map / 旧 WAL 读快照会让「刷新后重读」
+    仍拿到过期凭据（见该函数 docstring 的事故记录）。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
-    with user_session() as db:
+    with _session_for_read() as db:
         row = (
             db.query(UserMcpCredential)
             .filter(
@@ -342,7 +433,11 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
             refresh = refresh_data.get('refresh_token')
 
         if row.expires_at and row.expires_at <= _naive_now() and not allow_expired:
-            raise McpAuthError('授权已过期，请重新连接', provider=provider)
+            raise McpAuthError(
+                '授权已过期，请重新连接',
+                provider=provider,
+                message=_expired_message(provider, row.auth_type),
+            )
 
         return UserCredential(
             provider=row.provider,
@@ -352,6 +447,7 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
             expires_at=row.expires_at,
             token_endpoint=row.token_endpoint,
             key_version=row.key_version,
+            extra={k: v for k, v in data.items() if k not in ('token', 'refresh_token')},
         )
 
 
@@ -386,27 +482,32 @@ def user_token_with_refresh(user_id: Any, provider: str) -> str:
 
     供 ``credentials.resolve_token`` 的用户私有分支使用（它是所有用户私有调用的
     唯一入口，也是刷新的唯一触发点）。
+
+    刷新成功后**直接用返回值**，不再重读库：重读这一步曾让「刷新成功」变回
+    「授权已失效」（旧快照 / identity map 拿到过期行，见 :func:`_session_for_read`）。
+    读取路径已隔离会话，重读本应也能读到新值；少一次查询，也少一个失败面。
     """
     try:
         return user_token(user_id, provider)
     except McpAuthError:
-        # 只捞「可能靠刷新解决」的情况：有 refresh_token 才刷
+        # 只捞「可能靠刷新解决」的情况：有 refresh_token 才刷；cli_login 的刷新
+        # 协议由连接器自己负责，不走进 OAuth refresh()。
         expired = load_credential(user_id, provider, allow_expired=True)
-        if expired is None or not expired.refresh_token:
+        if expired is None or expired.auth_type != 'oauth2' or not expired.refresh_token:
             raise
-        _refresh_credential(provider, user_id)
-        return user_token(user_id, provider)
+        return _refresh_credential(provider, user_id)
 
 
-def _refresh_credential(provider: str, user_id: Any) -> None:
+def _refresh_credential(provider: str, user_id: Any) -> str:
     """局部导入 ``oauth``：它模块级依赖本模块，放在文件顶部会成环。"""
     from app.services.mcp.oauth import refresh
 
-    refresh(provider, user_id)
+    return refresh(provider, user_id)
 
 
 def delete_credential(user_id: int, provider: str) -> bool:
     """断开连接：物理删除（不留 revoked 残行，避免管理页出现幽灵连接）。"""
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     with _session_for_write() as db:
         deleted = (
             db.query(UserMcpCredential)
@@ -449,6 +550,30 @@ def list_connections(user_id: int) -> list[Dict[str, Any]]:
             }
             for row in rows
         ]
+
+
+def connected_providers(user_id: Any) -> frozenset:
+    """该用户已连接（``status='active'``）的卡片 provider 集合 —— **只读状态列，不解密**。
+
+    能力目录的 ``connected`` 字段读它（能力卡据此给「去连接」入口）。把卡片别名
+    折叠后返回（``wind_*`` 一并算 ``wind`` 已连接）；不可解析的 user_id 返回空集
+    （不猜「已连」）。
+    """
+    uid = _coerce_user_id(user_id)
+    if uid is None:
+        return frozenset()
+    with user_session() as db:
+        rows = (
+            db.query(UserMcpCredential.provider)
+            .filter(
+                and_(
+                    UserMcpCredential.user_id == uid,
+                    UserMcpCredential.status == 'active',
+                )
+            )
+            .all()
+        )
+    return frozenset(credential_key(row[0]) for row in rows if row and row[0])
 
 
 def pkce_pair() -> Tuple[str, str]:

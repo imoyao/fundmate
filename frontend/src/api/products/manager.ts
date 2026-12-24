@@ -56,6 +56,72 @@ export interface ReturnDisplay {
   basis: string;
 }
 
+/** 分年度业绩单行（见基行事 FOF MCP；小数，0.09 = 9%） */
+export interface ManagerAnnualRow {
+  year: number;
+  /** 该年度年化收益（小数，红涨绿跌由前端令牌决定） */
+  annual_yield: number;
+  /** 该年度最大回撤（源端为负，如 -0.06；展示取绝对值） */
+  max_drawdown: number | null;
+  /** 该年度累计收益（小数） */
+  return_rate: number | null;
+}
+
+/**
+ * 见基行事 FOF 画像（B 阶段按需懒加载；字段缺失一律 null/空，前端降级为「—」）。
+ *
+ * 出处契约：FOF 数据展示必须在显著位置原样保留
+ * 「数据来源：见基行事MCP（fundfof.com）」——由页脚来源行承担（见 design.md §5.8）。
+ */
+export interface ManagerFofProfile {
+  /** 从业年限（上游 experience_time，如董辰 5.99） */
+  fof_experience_years: number | null;
+  /** 在管规模（亿元，由上游 net_value 元换算） */
+  fof_scale_yi: number | null;
+  /** 实际在管基金数 */
+  fof_fund_count: number | null;
+  /** 履历原文（back_ground），替换设计稿自拟定性判断 */
+  fof_bio: string | null;
+  /** 分年度业绩（红涨绿跌柱图数据） */
+  fof_annual: ManagerAnnualRow[];
+  /**
+   * 任职以来年化 = (∏(1+annual_yield_i))^(1/n)−1，n = 收益覆盖年数（运行时算，
+   * 非从业年限）。分母口径见 design 文档 §4.2；与上「从业年限」窗口不同，勿混用。
+   */
+  fof_tenure_annualized: number | null;
+  /** 数据出处 / 上游更新时间 / 各块数据报告期（生命周期元数据） */
+  fof_source: string | null;
+  fof_updated_at: string | null;
+  fof_as_of: Record<string, string> | null;
+}
+
+/**
+ * 经理代表作（#1864 · 后端 `manager-profile` 出参 `representative`）。
+ *
+ * 口径（owner 2026-12-21 拍板）：在任满 1 年 · 权益类优先 · 按任期年化挑选；
+ * 年化差 ≤3 个百分点时独立管理优先。**`basis` 只放进问号悬停提示，不铺在页面上**
+ * （用户明确说过不要页面上的解释性文字）。
+ *
+ * 无合格在任段时后端给 `null` —— 前端**不渲染这一格**，不写「—」、不硬凑一只。
+ */
+export interface ManagerRepresentative {
+  fund_code: string;
+  fund_name: string;
+  /** 基金类型（大类名，如「股票型」「债券型」）；类型未收录为 null */
+  fund_type: string | null;
+  start_date: string | null;
+  /** 任期天数（口径透明） */
+  tenure_days: number;
+  /** 任期年化（小数，0.12 = 12%）；净值不足两点时为 null（不编数） */
+  annualized_return: number | null;
+  /** 当前时点是否共管（在任经理数 > 1） */
+  is_co_managed: boolean;
+  /** 人工手标的代表作标记（真实库几乎全 0） */
+  is_classic: boolean;
+  /** 口径原文 —— 只喂给问号悬停 */
+  basis: string;
+}
+
 export interface ManagerProfileFund {
   fund_code: string;
   name: string;
@@ -108,6 +174,148 @@ export interface ManagerProfileResult {
   /** **已列出条目中**的在任数（受 fund_limit 截断，不是全量在任数） */
   active_fund_count: number;
   funds: ManagerProfileFund[];
+  /** 代表作（#1864）；`null` = 无合格在任段，前端不渲染该格 */
+  representative?: ManagerRepresentative | null;
+  /** 见基行事 FOF 画像（B 阶段；平铺字段，缺失时全部为 null/空，A 阶段行为不变） */
+  fof_experience_years?: number | null;
+  fof_scale_yi?: number | null;
+  fof_fund_count?: number | null;
+  fof_bio?: string | null;
+  fof_annual?: ManagerAnnualRow[];
+  fof_tenure_annualized?: number | null;
+  fof_source?: string | null;
+  fof_updated_at?: string | null;
+  fof_as_of?: Record<string, string> | null;
+}
+
+/** 华泰经理评分单维（7 条并列记录之一） */
+export interface ManagerScoreDimension {
+  /** 稳定 key：overall / profitability / stability / stock_selection / timing / risk_control / individual */
+  key: string;
+  /** 完整中文名（综合评分 / 盈利能力 / 业绩稳定性 / 选股能力 / 择时能力 / 风险控制 / 个人能力） */
+  label: string;
+  /** 同类基金池百分位（0~100，越高越靠前；各维度同类池大小不同，不可跨维比较绝对差距） */
+  percent: number;
+  /** 同类排名（1 起；上游 top） */
+  rank: number | null;
+  /** 同类池总数（上游 num） */
+  peer_count: number | null;
+}
+
+/** 华泰经理评分 payload（通道：华泰柏瑞ETF；底层数据商：恒生聚源） */
+export interface HtbrScorePayload {
+  provider: "htbr";
+  channel: string;
+  vendor: string;
+  /** 上游数据截止日 YYYY-MM-DD */
+  as_of: string | null;
+  /** 口径，如「全部基金」 */
+  type_name: string | null;
+  dimensions: ManagerScoreDimension[];
+}
+
+/** 天天基金风险指标单格（1/3/5 年等窗口） */
+export interface TtfundRiskCell {
+  value: number;
+  rank: number | null;
+  rank_total: number | null;
+  end_date: string | null;
+}
+
+/** 天天基金经理档案（归一化子集） */
+export interface TtfundProfileBlock {
+  start_date: string | null;
+  experience_years: number | null;
+  education: string | null;
+  profile_summary: string | null;
+  current_fund_count: number | null;
+  total_fund_count: number | null;
+  /** 在管规模（亿元） */
+  total_aum_yi: number | null;
+  representative_fund_code: string | null;
+  representative_fund_name: string | null;
+  representative_fund_type: string | null;
+  representative_fund_return_1y: number | null;
+  representative_fund_manage_return: number | null;
+}
+
+/** 天天基金业绩概览（数值均为百分数，如 6.01 = 6.01%） */
+export interface TtfundPerformanceBlock {
+  annualized_return: number | null;
+  best_return_since_inception: number | null;
+  win_rate_vs_benchmark: number | null;
+  ytd_return: number | null;
+  return_3y: number | null;
+  return_5y: number | null;
+}
+
+/** 天天基金画像 payload */
+export interface TtfundPayload {
+  provider: "ttfund";
+  manager_id: string | null;
+  manager_name: string | null;
+  company: string | null;
+  as_of: string | null;
+  profile: TtfundProfileBlock;
+  performance: TtfundPerformanceBlock;
+  risk_metrics: Record<string, Record<string, TtfundRiskCell>>;
+  risk_disclaimer: string | null;
+}
+
+/** 单源状态：未连接 / 需重新授权 / 有数据 / 无数据 / 调用失败 */
+/**
+ * 单源状态。
+ *
+ * `pending`（2026-12-23）：该经理还没有任何快照，后端已在**后台**向上游取数
+ * （华泰 resolve + image、天天基金画像合计约 12s，远超前端 10s 超时）。
+ * 前端收到 pending 时不要报错、也不要让用户点重试——按 2.5s 轮询直到变成
+ * `ok` / `empty` / `error` / `auth_required`。
+ */
+export type ManagerScoreStatus =
+  "ok" | "pending" | "not_connected" | "auth_required" | "empty" | "error";
+
+/** 经理评分 / 画像单源结果（华泰 / 天天基金各一条） */
+export interface ManagerScoreSource {
+  provider: "htbr" | "ttfund";
+  label: string;
+  /** 当前用户是否已连接该数据源 */
+  connected: boolean;
+  /** 数据连接页卡片 key（未连接时拼「去连接」地址） */
+  connect_card: string;
+  status: ManagerScoreStatus;
+  message: string | null;
+  payload: HtbrScorePayload | TtfundPayload | null;
+  as_of: string | null;
+  fetched_at: string | null;
+}
+
+/** 经理评分 / 画像聚合结果（`GET /api/products/manager-score/`） */
+export interface ManagerScoreResult {
+  mgr_code: string;
+  name: string;
+  sources: ManagerScoreSource[];
+}
+
+/**
+ * 经理评分 / 画像（详情页「经理评分」区块）。
+ *
+ * 数据走**用户自己的通道**（华泰柏瑞 ETF / 天天基金），未连接时该源
+ * `status='not_connected'`、不返回数据；已连接时后端优先读本地持久化快照，
+ * `refresh=true` 才重拉一次（「刷新」按钮）。
+ *
+ * ⚠️ 超时放宽到 60s：显式刷新走同步上游（两次华泰调用 + 一次天天基金，
+ * 实测约 12s），全局默认 10s 会在取到数据前就把请求掐掉（2026-12-23）。
+ * 首访不需要这么长的等待——那条路径后端直接回 `status='pending'`。
+ */
+export function getManagerScore(params: {
+  mgr_code: string;
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerScoreResult>>(
+    "get",
+    "/api/products/manager-score/",
+    { params, timeout: 60000 }
+  );
 }
 
 /** 基金经理资料。入参是 mgr_code 而非姓名（库内重名，姓名不是唯一键）。 */
@@ -131,6 +339,18 @@ export interface ManagerHoldingRow {
   ratio: number | null;
   /** 持仓市值（万元） */
   market_value: number | null;
+  /**
+   * 占净值比的环比变化（百分点，本期 − 上一期）；不可比时 `null`。
+   * 跨口径也成立（`ratio` 两期同定义），但「上期没这只」不等于清仓，见 `delta_key`。
+   */
+  ratio_delta: number | null;
+  /**
+   * 环比定性：`add` 增持 / `reduce` 减持 / `hold` 持平 / `new` 新进 / `null` 不可判。
+   *
+   * ⚠️ `null` **不是**「持平」：季报只披露前十大，上期不在名单里也可能只是掉出前十。
+   * 只有上一期是**全量披露**时才会给 `new`。
+   */
+  delta_key: "add" | "reduce" | "hold" | "new" | null;
 }
 
 /**

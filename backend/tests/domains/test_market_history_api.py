@@ -52,7 +52,9 @@ def test_history_endpoint_unknown_asset_404(client):
 
 
 def test_history_endpoint_unavailable_asset_404(client):
-    resp = client.get('/api/market/asset/sh932000/history/')
+    # 用仍在软占位的品种（比特币）：中证2000 自 #3817 起已可通过东财取到日线，
+    # 不再是「不可得资产」，拿它断言 404 会变成误报。
+    resp = client.get('/api/market/asset/BTC/history/')
     assert resp.status_code == 404
 
 

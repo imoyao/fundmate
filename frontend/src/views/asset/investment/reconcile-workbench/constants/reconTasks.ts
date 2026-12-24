@@ -8,8 +8,8 @@
  *
  * ## 分段 vs 状态
  * - `ReconQueueState`：队列项**内部**状态（后端 fixable / block_reason / status
- *   翻译而来），仍是四值；`incomplete` 只是「要你判断」的一种成因，不单独成段。
- * - `ReconQueueSegment`：用户能选的**展示分段**，只有三档（能一键处理 / 要你判断 /
+ *   翻译而来），仍是四值；`incomplete` 只是「待核对」的一种成因，不单独成段。
+ * - `ReconQueueSegment`：用户能选的**展示分段**，只有三档（待确认 / 待核对 /
  *   已处理）。`incomplete` 折叠进 judge 段（判据见 `utils/reconQueue.ts#segmentOf`）。
  *
  * ⚠️ 本文件只管展示元数据与映射，不持有数据、不推导状态。
@@ -59,12 +59,12 @@ export const RECON_QUEUE_SEGMENTS: readonly {
 }[] = [
   {
     value: "ready",
-    label: "能一键处理",
+    label: "待确认",
     hint: "系统已把归属算清楚，确认一次即可完成。"
   },
   {
     value: "judge",
-    label: "要你判断",
+    label: "待核对",
     hint: "对着交割单核一下，决定按哪边记，或补上缺的那一笔。"
   },
   {

@@ -1,13 +1,10 @@
 <!-- frontend/src/views/explore/index.vue -->
 <!--
-  探市页（免登录沙盒，站点唯一市场入口，D4）。
-
-  方案 D（2026-09-12）：原独立温度计页收敛为本页「深度」档，页内以胶囊 Tab 切换
-  「概览 / 深度 / 行业情绪」，档位与 ?view= 查询参数双向同步。
-
-  本文件**只做编排**（#980）：档位切换收口在 usePanelSwitch，数据与列表行为收口在
-  useExploreWatchlist，温度数据收口在 useTemperatureOverview（单例），
-  三块提示卡片（转化区 / 已登录引导 / 大类资产入口）拆成 exploreView/ 下的片段组件。
+  探市页（免登录沙盒，站点唯一市场入口，D4）。方案 D：原独立温度计页收敛为档位切换，
+  档位与 ?view= 查询参数双向同步（usePanelSwitch）；旧 ?view=emotion 回落深度档，
+  2026-12-16 新增 ?focus=emotion|asset 区块深链、映射收口在 resolveFocus。
+  本文件只做编排（#980）：档位切换在 usePanelSwitch，观察列表在 useExploreWatchlist，
+  温度在 useTemperatureOverview，提示卡片拆成 exploreView/ 下的片段组件。
 -->
 <template>
   <div class="explore-page">
@@ -19,10 +16,13 @@
       @logo-click="onLogoClick"
     />
 
-    <!-- 页面统一页头（PageHeaderBar）：H1 + 副标题 + 数据更新时间胶囊。
+    <!-- 页面统一页头（PageHeaderBar）：副标题 + 数据更新时间胶囊。
+         H1「探市」视觉隐藏（hide-title）但保留语义：页面身份已由上方 MarketHeader 的
+         badge「探市」表达，再显示 32px 大标题会重复（owner 2026-12-16 反馈）。
          更新时间与「综合温度」卡同源（temperature/overview 的 updated_at），不另取一份。 -->
     <PageHeaderBar
       title="探市"
+      hide-title
       subtitle="汇总市场温度、行业冷热与指数快照，辅助判断当前的布局方向"
       :updated-at="headerUpdatedAt"
     />
@@ -43,6 +43,7 @@
       <ExploreTemperatureDashboard
         :gauge-visible="activePanel === 'overview'"
         @go-detail="switchPanel('detail')"
+        @go-etf="switchPanel('etf')"
       />
 
       <!-- 添加/观察栏（仅未登录渲染） -->
@@ -77,7 +78,7 @@
       <!-- 已登录：引导去自选页（探市只做展示与观察，管理能力收敛到登录后的自选） -->
       <!-- 可关闭且关闭后永久生效（localStorage）——避免常驻提示反复打扰 -->
       <ExploreAuthGuide
-        v-if="isAuthenticated && !authGuideDismissed"
+        v-if="isAuthenticated && !authGuidePref.dismissed"
         @watchlist="goToWatchlist"
         @dismiss="dismissAuthGuide"
       />
@@ -106,14 +107,32 @@
     />
 
     <!-- ============================================================ -->
-    <!-- 行业情绪档：韭圈儿行业恐贪快照（#2479，与深度档平级）          -->
+    <!-- 国家队ETF 档：汪汪队宽基ETF份额跟踪（funddb 主源 + da.cony.fun 兜底） -->
     <!-- ============================================================ -->
-    <ExploreIndustryEmotionPanel
-      v-if="emotionMounted"
-      v-show="activePanel === 'emotion'"
-      id="panel-emotion"
+    <ExploreNationalTeamEtfPanel
+      v-if="etfMounted"
+      v-show="activePanel === 'etf'"
+      id="panel-etf"
       role="tabpanel"
-      aria-labelledby="panel-tab-emotion"
+      aria-labelledby="panel-tab-etf"
+    />
+
+    <!-- 基金池优选档：第三方公开榜单只读呈现，首次进入才挂载 -->
+    <ExploreFundPoolPanel
+      v-if="fundpoolMounted"
+      v-show="activePanel === 'fundpool'"
+      id="panel-fundpool"
+      role="tabpanel"
+      aria-labelledby="panel-tab-fundpool"
+    />
+
+    <!-- 黑马候选档：季度预计算缓存只读呈现，首次进入才挂载 -->
+    <ExploreBlackhorsePanel
+      v-if="blackhorseMounted"
+      v-show="activePanel === 'blackhorse'"
+      id="panel-blackhorse"
+      role="tabpanel"
+      aria-labelledby="panel-tab-blackhorse"
     />
 
     <!-- ============================================================ -->
@@ -134,7 +153,8 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useLocalStorage } from "@vueuse/core";
+import { PREFERENCE_KEYS } from "@/api/preferenceKeys";
+import { useSyncedPreference } from "@/composables/useSyncedPreference";
 import MarketHeader from "@/components/MarketHeader/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageFooter from "@/components/PageFooter/index.vue";
@@ -147,13 +167,15 @@ import { useAuthState } from "@/composables/useAuthState";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import ExploreTemperatureDashboard from "./components/ExploreTemperatureDashboard.vue";
 import ExploreDetailPanel from "./components/ExploreDetailPanel.vue";
-import ExploreIndustryEmotionPanel from "./components/ExploreIndustryEmotionPanel.vue";
+import ExploreNationalTeamEtfPanel from "./components/ExploreNationalTeamEtfPanel.vue";
 import { useExploreWatchlist } from "./composables/useExploreWatchlist";
-import { usePanelSwitch } from "./exploreView/usePanelSwitch";
+import { usePanelSwitch, resolveFocus } from "./exploreView/usePanelSwitch";
 import ExplorePanelSwitch from "./exploreView/ExplorePanelSwitch.vue";
 import ExploreConvBanner from "./exploreView/ExploreConvBanner.vue";
 import ExploreAuthGuide from "./exploreView/ExploreAuthGuide.vue";
 import ExploreAssetEntry from "./exploreView/ExploreAssetEntry.vue";
+import ExploreFundPoolPanel from "./exploreView/ExploreFundPoolPanel.vue";
+import ExploreBlackhorsePanel from "./exploreView/ExploreBlackhorsePanel.vue";
 
 defineOptions({
   name: "ExplorePage"
@@ -163,24 +185,56 @@ defineOptions({
 const { isAuthenticated } = useAuthState();
 
 /**
- * 登录后引导条（「已登录，可前往自选页管理资产」）可手动关闭，关闭后永久生效。
- * 用 localStorage 持久化；key 带版本号——将来文案/引导目标改版时递增 v2，
- * 老用户的关闭状态自然失效，会重新看到一次新提示。
+ * 登录后引导条（「已登录，可前往自选页管理资产」）可手动关闭，关闭后不再打扰。
+ *
+ * 2026-12-15 上云（方案 B）：banner 是**登录后才显示**的，身份在服务端，
+ * 「我看过」却记在浏览器里——磁盘紧张时 Chromium 驱逐站点存储，关闭态丢失，
+ * 用户就反复被打扰（这就是 banner「频繁出现」的根因）。现在走
+ * useSyncedPreference：本地 localStorage 缓存（同步首读不闪现）+
+ * 云端 user_preferences（key 见 api/preferenceKeys.ts 登记表），
+ * 关闭动作即双写，换设备/换浏览器/本地被驱逐都不再复发。
+ *
+ * 本地键保留旧版 `explore:auth-guide-dismissed:v1`（裸布尔按 ts=0 兼容读取，
+ * 老用户已关闭的状态无感迁移）；云端键不带版本段，语义重置时才加 -v2。
  */
 const AUTH_GUIDE_DISMISS_KEY = "explore:auth-guide-dismissed:v1";
-const authGuideDismissed = useLocalStorage<boolean>(
-  AUTH_GUIDE_DISMISS_KEY,
-  false
-);
+
+/** 偏好值形态：user_preferences 通道契约要求 JSON 对象（标量会被 422 拒收），
+ *  故关闭态包一层 `{ dismissed }` 而不是裸布尔。 */
+interface AuthGuidePref {
+  dismissed: boolean;
+}
+
+const {
+  value: authGuidePref,
+  save: saveAuthGuidePref,
+  load: loadAuthGuidePref
+} = useSyncedPreference<AuthGuidePref>({
+  cloudKey: PREFERENCE_KEYS.EXPLORE_AUTH_GUIDE_DISMISSED,
+  localKey: AUTH_GUIDE_DISMISS_KEY,
+  store: "localStorage",
+  // 信封值 = { dismissed }；旧版 useLocalStorage 写的裸布尔兼容读取（ts=0，
+  // 云端有值必胜，云端无值则迁移上云）
+  normalize: raw => {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const d = (raw as AuthGuidePref).dismissed;
+      return typeof d === "boolean" ? { dismissed: d } : null;
+    }
+    if (typeof raw === "boolean") return { dismissed: raw };
+    return null;
+  },
+  defaultValue: { dismissed: false }
+});
+void loadAuthGuidePref();
 const dismissAuthGuide = () => {
-  authGuideDismissed.value = true;
+  saveAuthGuidePref({ dismissed: true });
 };
 
 const route = useRoute();
 const router = useRouter();
 
 // ================================================================
-// 档位切换：概览 / 深度 / 行业情绪，与 ?view= 查询参数双向同步（见 usePanelSwitch）
+// 档位切换：概览 / 深度 / 国家队ETF / 基金池优选，与 ?view= 双向同步（见 usePanelSwitch）
 // ================================================================
 const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 
@@ -196,14 +250,18 @@ const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 const detailMounted = ref(activePanel.value === "detail");
 
 /**
- * 「行业情绪」档同样用懒挂载（emotionMounted）：它只打一个轻量端点，但用户从不进
- * 该档就不该产生这次请求；首次进入才挂载、之后常驻只切显示（v-show）。
+ * 「国家队ETF」档同样懒挂载（etfMounted）：它要打第三方公开源（funddb 每日看板 + da.cony.fun
+ * 兜底），用户不进该档就不该产生这些跨域请求；首次进入才挂载、之后常驻只切显示（v-show）。
  */
-const emotionMounted = ref(activePanel.value === "emotion");
+const etfMounted = ref(activePanel.value === "etf");
+const fundpoolMounted = ref(activePanel.value === "fundpool");
+const blackhorseMounted = ref(activePanel.value === "blackhorse");
 
 watch(activePanel, val => {
   if (val === "detail") detailMounted.value = true;
-  if (val === "emotion") emotionMounted.value = true;
+  if (val === "etf") etfMounted.value = true;
+  if (val === "fundpool") fundpoolMounted.value = true;
+  if (val === "blackhorse") blackhorseMounted.value = true;
 });
 
 // ================================================================
@@ -286,10 +344,46 @@ const onLogoClick = () => {
   router.push(isAuthenticated.value ? "/welcome" : "/explore");
 };
 
+/**
+ * 区块深链定位（2026-12-16 场景融合）：`?focus=emotion|asset` 让系统侧一点
+ * 直达深度档的具体区块。同时兼容旧 `?view=emotion`（2026-12-15 恐贪并入深度档
+ * 前的链接）——它等价于 focus=emotion。
+ *
+ * 深度档懒挂载（detailMounted）可能晚一帧，故与 goAssetOverview 同款双次定位：
+ * nextTick + requestAnimationFrame，scrollIntoView 幂等，落空一次还有第二次。
+ */
+const scrollToFocus = (anchorId: string) => {
+  const scroll = () =>
+    document.getElementById(anchorId)?.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+  nextTick(() => {
+    scroll();
+    requestAnimationFrame(scroll);
+  });
+};
+
+const applyFocus = () => {
+  // 旧链接优先兼容：?view=emotion 归一到 detail 后由这里定位到情绪区块
+  const raw = route.query.view === "emotion" ? "emotion" : route.query.focus;
+  const target = resolveFocus(raw);
+  if (!target) return;
+  if (target.panel === "detail") assetAutoExpand.value = false;
+  switchPanel(target.panel);
+  scrollToFocus(target.anchorId);
+};
+
 // ================================================================
 // 生命周期
 // ================================================================
-onMounted(startRealtime);
+onMounted(() => {
+  startRealtime();
+  applyFocus();
+});
+
+// 同页 query 变化（如从系统标签带 ?focus= 进来、或在页内改 URL）也重新定位
+watch(() => route.query.focus, applyFocus);
 </script>
 
 <style lang="scss" scoped>

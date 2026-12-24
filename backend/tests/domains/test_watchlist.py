@@ -1173,6 +1173,65 @@ class TestHoldingGroupRealPositions:
         resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'q': '0014'})
         assert {d['symbol'] for d in resp.get_json()['data']} == {'001414'}
 
+    def test_holding_group_tag_filter(self, client, db, make_position):
+        """持仓分组标签筛选生效：只留挂了所选标签的持仓行（与其余分组同口径）。"""
+        make_position(
+            symbol='SH600519',
+            name='茅台',
+            asset_type='stock',
+            market='SH',
+            account_name='华泰',
+            quantity=100,
+            avg_price=18,
+            current_price=18,
+        )
+        make_position(
+            symbol='HK00700',
+            name='腾讯',
+            asset_type='stock',
+            market='HK',
+            account_name='富途',
+            quantity=200,
+            avg_price=3,
+            current_price=3.1,
+        )
+        db.add_all(
+            [
+                WatchlistItem(symbol='SH600519', market='SH', status='HOLDING'),
+                WatchlistItem(symbol='HK00700', market='HK', status='HOLDING'),
+            ]
+        )
+        db.commit()
+        maotai_id = db.query(WatchlistItem).filter_by(symbol='SH600519').one().id
+        tencent_id = db.query(WatchlistItem).filter_by(symbol='HK00700').one().id
+        core_id = _post(client, '/api/watchlist/tags/', {'name': '核心'}).get_json()['data']['id']
+        watch_id = _post(client, '/api/watchlist/tags/', {'name': '观察'}).get_json()['data']['id']
+        _post(client, f'/api/watchlist/items/{maotai_id}/tags/{core_id}/', {})
+        _post(client, f'/api/watchlist/items/{tencent_id}/tags/{watch_id}/', {})
+
+        # 无标签条件：两行都在（基线）
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING'})
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519', 'HK00700'}
+
+        # 单选标签：只留茅台
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': core_id})
+        assert resp.status_code == 200
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519'}
+
+        # 多选标签 OR 语义：两行都在
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': f'{core_id},{watch_id}'})
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519', 'HK00700'}
+
+        # 导出同口径：导出当前筛选只含被选标签的行
+        resp = client.get('/api/watchlist/items/export/', query_string={'status': 'HOLDING', 'tag_ids': core_id})
+        assert resp.status_code == 200
+        assert b'SH600519' in resp.data
+        assert b'HK00700' not in resp.data
+
+        # 非法格式与其余分支一样回 400
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': 'x'})
+        assert resp.status_code == 400
+
     def test_holding_group_search_by_name(self, client, db, make_position):
         """持仓分组 / 全部视图支持按名称（非代码）搜索，命中持仓完整列表中的产品（#1244）"""
         make_position(
@@ -1949,6 +2008,34 @@ class TestTrends:
         assert resp.status_code == 200
         assert resp.get_json()['data'] == {}
 
+    def test_trends_otc_fund_bare_code(self, client, db):
+        """场外基金走**裸 6 位码**（#1864）：此前只认 `OF.` 前缀 ⇒ daily_worth 一次没查。
+
+        自选表存裸码、前端传裸码 → 前缀 filter 永远匹配不到 → 走势列恒 `--`。
+        这里钉住「裸码能出序列，且键就是传入的 symbol」。
+        """
+        from app.domains.funds.models import DailyWorth
+
+        db.add(WatchlistItem(symbol='001414', market='CN_A', asset_type='fund', venue='OTC', status='WATCHING'))
+        today = date.today()
+        for i, nav in enumerate([1.10, 1.11, 1.12]):
+            db.add(
+                DailyWorth(
+                    fund_code='001414',
+                    date=today - timedelta(days=2 - i),
+                    unit_nav=nav,
+                    acc_nav=nav,
+                )
+            )
+        db.commit()
+
+        resp = _get(client, '/api/watchlist/trends/', {'symbols': '001414', 'days': 90})
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        assert data['001414'] == [1.10, 1.11, 1.12]
+        # 键是调用方 symbol，不再拼 OF. 前缀（前端按 symbol 回查）
+        assert not any(k.startswith('OF.') for k in data)
+
 
 class TestNameSnapshot:
     """名称快照（#1508）：创建时落库 → 读取端优先 → 缺失回退，端到端。
@@ -2128,6 +2215,19 @@ class TestResolveItemDisplayName:
         db.commit()
         assert resolve_item_display_name(item, db) == 'SZ999999'
 
+    def test_hk_exchange_form_resolves_to_contract_security_name(self, db):
+        """港股代码形态差：watchlist 存 HK00700，securities 契约存 00700.HK。"""
+        from app.domains.securities.models import Security
+
+        db.add(Security(symbol='00700.HK', name='腾讯控股', market='CN_HK', type='stock', currency='HKD'))
+        db.commit()
+
+        assert resolve_display_name('HK00700', db) == '腾讯控股'
+        # 契约形态入参幂等，不能因转换而查不到
+        assert resolve_display_name('00700.HK', db) == '腾讯控股'
+        # 未命中仍诚实回退代码
+        assert resolve_display_name('HK99999', db) == 'HK99999'
+
 
 class TestBiasProviderWatchlistProducts:
     """get_user_products(include_watchlist=True) 的回归（#1508 顺带修复）。
@@ -2200,3 +2300,161 @@ class TestWatchlistAssetTypeConstraint:
             {'symbol': 'SH600519', 'venue': 'EXCHANGE'},
         )
         assert resp.status_code == 200
+
+
+# ─────────────── #3817 P3：自选行指数价格链路 ───────────────
+class TestWatchlistIndexQuote:
+    """指数加进自选后「最新价 / 涨跌幅」必须非空（此前恒 `—`）。
+
+    根因：自选行取价按 symbol 原样查 `price_history` / `daily_worth`，而指数点位在
+    `index_daily` 存数据源原生形态（`000300.SH` / `881001.WI`）⇒ 两条链路都查不到。
+    本用例走**真实 HTTP 端点**（列表 + 首页摘要），不只测服务函数。
+    """
+
+    def _seed_index_daily(self, db, code: str, closes):
+        from app.domains.indices.models import IndexDaily
+
+        for i, close in enumerate(closes):
+            db.add(
+                IndexDaily(
+                    index_code=code,
+                    trade_date=date.today() - timedelta(days=i),
+                    close=close,
+                    source='jiucaishuo',
+                )
+            )
+        db.commit()
+
+    def test_wind_index_watchlist_row_has_price_and_change(self, client, db):
+        """万得全A（881001）→ index_daily `881001.WI`：列表行最新价/涨跌幅非空。"""
+        self._seed_index_daily(db, '881001.WI', [5000.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': '881001', 'name': '万得全A', 'asset_type': 'index'})
+
+        resp = _get(client, '/api/watchlist/items/')
+        assert resp.status_code == 200
+        row = next(d for d in resp.get_json()['data'] if d['symbol'] == '881001')
+        assert row['current_price'] == 5000.0
+        assert row['change_pct'] == 25.0
+        assert row['price_as_of'] == date.today().isoformat()
+
+    def test_exchange_index_watchlist_row_has_quote(self, client, db):
+        """沪深300（SH000300）→ index_daily `000300.SH`：同样接得上。"""
+        self._seed_index_daily(db, '000300.SH', [4100.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': 'SH000300', 'name': '沪深300', 'asset_type': 'index'})
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'SH000300')
+        assert row['current_price'] == 4100.0
+        assert row['change_pct'] == 2.5
+
+    def test_index_without_daily_stays_none(self, client, db):
+        """名录里有、点位还没回补 → 仍 None（显 `—`），不编造数字。"""
+        _post(client, '/api/watchlist/items/', {'symbol': 'CSI930950', 'name': '偏股基金', 'asset_type': 'index'})
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'CSI930950')
+        assert row['current_price'] is None
+        assert row['change_pct'] is None
+
+    def test_batch_prefetch_and_single_path_agree(self, client, db):
+        """批量预取（BatchContext）与逐行 `compute_latest_quote` 必须同口径。
+
+        两条路径分叉时，列表页与详情/首页会显示不同价——比缺失更贵的错。
+        """
+        from app.services.watchlist_service import compute_latest_quote
+
+        self._seed_index_daily(db, '881001.WI', [5000.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': '881001', 'name': '万得全A', 'asset_type': 'index'})
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == '881001')
+        single = compute_latest_quote(db, '881001')
+        assert row['current_price'] == round(single['close'], 4)
+        assert row['change_pct'] == single['change_pct']
+
+
+class TestFundTypeAndManagerDisplay:
+    """列表行补基金小类名与经理展示字段（源 CNB #1864）。
+
+    - `fund_type`：此前只有 `type_label`（大类「基金」），抽屉里看不出股票型 / 混合型；
+    - 经理行：此前只有 `manager_company`，代表作 / 从业年限 / 最佳回报在别处或没有。
+    两条都必须**逐行路径与批量预取同口径**（列表页走批量 ctx）。
+    """
+
+    def test_fund_row_carries_fund_type_subclass(self, client, db):
+        from app.domains.funds.models import Fund, FundType
+
+        ftype = FundType(name='混合型-偏股')
+        db.add(ftype)
+        db.flush()
+        db.add(Fund(fund_code='001414', name='国联鑫起点混合C', fund_type_id=ftype.id))
+        db.commit()
+        db.add(WatchlistItem(symbol='001414', market='CN_A', asset_type='fund', venue='OTC', status='WATCHING'))
+        db.commit()
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == '001414')
+        assert row['fund_type'] == '混合型-偏股'
+        # 大类标签保持不变（前端缺 fund_type 时回退它）
+        assert row['type_label'] == '基金'
+
+    def test_fund_type_missing_stays_none(self, client, db):
+        """名录未收录 / 未同步类型 ⇒ 字段 None（前端回退大类标签，不编造）。"""
+        db.add(WatchlistItem(symbol='009999', market='CN_A', asset_type='fund', venue='OTC', status='WATCHING'))
+        db.commit()
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == '009999')
+        assert row['fund_type'] is None
+
+    def test_non_fund_row_has_no_fund_type(self, client, db):
+        db.add(WatchlistItem(symbol='SH600519', market='SH', asset_type='stock', venue='EXCHANGE', status='WATCHING'))
+        db.commit()
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'SH600519')
+        assert row['fund_type'] is None
+
+    def test_manager_row_carries_representative_and_tenure(self, client, db):
+        from app.domains.funds.models import Fund, FundManager, Manager
+
+        company = FundCompany(code='YFD', name='易方达基金管理有限公司')
+        db.add(company)
+        db.flush()
+        mgr = Manager(
+            mgr_code='abcd1234efgh',
+            name='张坤',
+            company_id=company.id,
+            appointment_date=date(2012, 5, 1),
+            best_return=43.59,
+        )
+        db.add(mgr)
+        db.flush()
+        fund = Fund(fund_code='005827', name='易方达蓝筹精选混合')
+        db.add(fund)
+        db.flush()
+        db.add(FundManager(fund_id=fund.id, mgr_id=mgr.id, is_classic=True))
+        db.commit()
+
+        _post(client, '/api/watchlist/items/', {'symbol': 'MGR_abcd1234efgh', 'asset_type': 'manager'})
+        row = next(
+            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_ABCD1234EFGH'
+        )
+        assert row['manager_representative_funds'] == ['易方达蓝筹精选混合']
+        assert row['manager_best_return_display'].startswith('+')
+        # 从业年限是「X 年…」展示文本（库内是起始日，换算收口在 tenure_display）
+        assert '年' in row['manager_tenure_display']
+
+    def test_manager_without_data_degrades_honestly(self, client, db):
+        """经理没有代表作 / 无任职起始日 ⇒ 空列表 / None，不写 0 不编数。"""
+        db.add(Manager(mgr_code='ffff00001111', name='无数据经理'))
+        db.commit()
+        _post(client, '/api/watchlist/items/', {'symbol': 'MGR_ffff00001111', 'asset_type': 'manager'})
+
+        row = next(
+            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_FFFF00001111'
+        )
+        assert row['manager_representative_funds'] == []
+        assert row['manager_tenure_display'] is None
+        assert row['manager_best_return_display'] is None
+
+    def test_non_manager_row_has_empty_manager_fields(self, client, db):
+        db.add(WatchlistItem(symbol='SH600519', market='SH', asset_type='stock', venue='EXCHANGE', status='WATCHING'))
+        db.commit()
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'SH600519')
+        assert row['manager_representative_funds'] == []
+        assert row['manager_tenure_display'] is None

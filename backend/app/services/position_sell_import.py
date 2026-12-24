@@ -21,15 +21,23 @@
 「没归位」——导入回执里的「孤立 N 笔」凭空虚高，用户以为卖出没挂上持仓。
 """
 
+from datetime import datetime
 from typing import NamedTuple, Optional
 
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from app.core.money import Money
 from app.domains.positions.models import Position
+from app.services.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
 from app.services.position_orphan_flows import (
     _create_cash_transfer_transaction,
     _create_orphan_transaction,
+)
+from app.services.position_sell_oversell import (
+    is_full_redemption,
+    sell_beyond_holding,
+    snap_full_redemption,
 )
 from app.services.position_write_support import (
     _find_position_by_identity,
@@ -55,6 +63,12 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
         # 与「清仓误计」区分开——那是两个不同语义。
         _create_cash_transfer_transaction(db, data, 'sell')
         return SellOutcome(position=None, is_orphan=True)
+
+    if asset_type in _BALANCE_ONLY_ASSET_TYPES:
+        # balance-only 品类（投顾组合 #3647 / 银行理财）没有份额，通用卖出路径
+        # 按份额扣必然撞「持仓数量不足」转孤儿流水 → 买入侧已加的
+        # market_value_override 没人扣，账面市值虚高。改按金额扣减市值。
+        return _process_balance_sell(db, data)
 
     symbol = data.get('symbol', '')
     qty = data.get('quantity', 0)
@@ -83,6 +97,11 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
             )
 
     if existing:
+        # 全仓赎回的「尘埃」：账单反推的份额比账面少零点几个百分点时，原路径会**扣得动**
+        # （不抛错），于是留下一笔永远清不掉的残留，页面上仍显示「持有」。判据与容差依据见
+        # `position_sell_oversell.is_full_redemption`；这里必须先判，不能等 prepare_sell 抛错。
+        if is_full_redemption(Money.shares_to_min_unit(qty or 0), int(existing.quantity or 0)):
+            return SellOutcome(position=snap_full_redemption(db, data, existing), is_orphan=False)
         try:
             position = PositionService.process_sell_or_withdraw(
                 db,
@@ -96,6 +115,9 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
                     'fee': data.get('fee', 0.0),
                     'notes': data.get('notes', ''),
                     'import_hash': data.get('import_hash'),
+                    # 来源透传（#1232 决策 11）：内层字典此前漏了 source，普通卖出导入的
+                    # 流水一律落成 manual（跨来源判重/来源筛选随之失真）
+                    'source': data.get('source') or '',
                     'family_id': _resolve_family_id(data),
                 },
                 skip_lot_check=True,
@@ -105,9 +127,12 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
         except ValueError as e:
             if '持仓数量不足' not in str(e):
                 raise
-            logger.warning(f'持仓 {existing.symbol} 数量不足，转为孤儿交易')
+            # 账面份额不足以覆盖这笔卖出：**仍然按账单份额落账并清仓**，不再降级成孤儿。
+            # 孤儿不参与任何持仓派生 ⇒ 份额一点不减 ⇒ 页面永远显示「还持有」。
+            # 判据与留痕见 `position_sell_oversell`（含「为什么这里可以清仓」）。
+            return SellOutcome(position=sell_beyond_holding(db, data, existing), is_orphan=False)
 
-    # 无持仓或数量不足，统一创建孤儿流水
+    # 没有匹配到持仓才创建孤儿流水
     _create_orphan_transaction(
         db,
         data,
@@ -118,6 +143,74 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
         notes=data.get('notes') or ('卖出' if data.get('op_type') == 'sell' else '取出'),
     )
     return SellOutcome(position=None, is_orphan=True)
+
+
+def _process_balance_sell(db: Session, data: dict) -> SellOutcome:
+    """balance-only 品类（投顾组合 / 银行理财）的导入卖出：按金额扣减市值。
+
+    balance 持仓份额恒 0（``_BALANCE_ONLY_ASSET_TYPES`` 的共同点是拿不到公开净值，
+    落成 nav 模式市值恒 0，见 position_buy_command 模块注释），通用卖出路径按
+    份额扣必然撞「持仓数量不足」转孤儿流水——买入侧往 ``market_value_override``
+    加的钱没人扣，账面市值虚高（#3647 实测场景：理财通组合买卖对录）。
+
+    口径：卖出金额直接从 ``market_value_override`` 扣（地板 0，不留负市值）；
+    成本基准不动——balance 持仓的盈亏由流水口径计算（summary_service 已按
+    balance 特判），扣成本会把盈亏算成双份。市值扣到 0 也不清仓：结清语义
+    （含审计 action）属银行理财二期范畴，这里只做「钱出去了」这一件事。
+
+    没匹配到持仓时与通用路径一致落孤儿流水（entry_status='orphan'）。
+    """
+    symbol = data.get('symbol', '')
+    name = (data.get('name') or data.get('position_name') or '').strip()
+
+    existing = None
+    if symbol:
+        existing = _find_position_by_identity(db, data, symbol=symbol)
+    if existing is None and name:
+        # 与通用路径同款兜底：balance 品类导入行同样可能只带名称（#1920 口径）
+        existing = _find_position_by_identity(db, data, name=name, active_only=True)
+
+    if existing is None:
+        _create_orphan_transaction(
+            db,
+            data,
+            txn_type=data.get('op_type', 'sell'),
+            quantity=0,
+            price=0,
+            amount=abs(data.get('net_amount') or data.get('amount') or 0),
+            notes=data.get('notes') or ('卖出' if data.get('op_type') == 'sell' else '取出'),
+        )
+        return SellOutcome(position=None, is_orphan=True)
+
+    from app.services.trading import TransactionService  # noqa: PLC0415  与通用路径同款延迟导入
+
+    # 金额口径：`_build_import_data` 不带 `amount` 键，卖出金额在 `net_amount`
+    # （record.net_amount 缺省回退 record.amount，见 orchestrator_parse 侧赋值）
+    amount = data.get('net_amount') or data.get('amount') or 0
+    amount_cents = Money.yuan_to_cents(abs(amount))
+    existing.market_value_override = max(0, (existing.market_value_override or 0) - amount_cents)
+    existing.value_override_at = datetime.now()
+    TransactionService.create(
+        db=db,
+        position_id=existing.id,
+        symbol=existing.symbol,
+        txn_type=data.get('op_type', 'sell'),
+        trade_date=data.get('trade_date'),
+        confirm_date=data.get('confirm_date'),
+        asset_type=_get_asset_type(data),
+        quantity=0,
+        price=0,
+        fee=Money.yuan_to_cents(data.get('fee', 0) or 0),
+        amount=amount_cents,
+        ledger_id=data.get('ledger_id'),
+        status='success',
+        position_name=data.get('name', ''),
+        account_name=data.get('account_name', ''),
+        notes=data.get('notes') or ('卖出' if data.get('op_type') == 'sell' else '取出'),
+        import_hash=data.get('import_hash'),
+        family_id=_resolve_family_id(data),
+    )
+    return SellOutcome(position=existing, is_orphan=False)
 
 
 def process_orphan_sell_or_withdraw(db: Session, data: dict) -> Optional[Position]:

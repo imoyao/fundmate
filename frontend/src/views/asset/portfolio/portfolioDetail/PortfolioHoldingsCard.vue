@@ -5,6 +5,7 @@ import SectionHeader from "@/components/SectionHeader/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import PnlDualLine from "@/components/PnlDualLine/index.vue";
 import RealtimeEstimateToggle from "@/components/RealtimeEstimateToggle/index.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
@@ -22,6 +23,7 @@ import {
 // 这个坑只在一处写清楚，避免两个页面各写一份 `!row.portfolio_id` 而把现金标成「随账户」。
 import { isInheritedFromLedger } from "@/views/asset/inventory/portfolioAssignModel";
 import PortfolioTableEmpty from "./PortfolioTableEmpty.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 
 /**
  * 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估）。
@@ -33,7 +35,10 @@ defineOptions({ name: "PortfolioHoldingsCard" });
 
 const props = defineProps<{
   holdings: PortfolioHolding[];
+  /** 持仓接口失败（#3860）：置位时渲染错误态而非「暂无持仓」 */
+  error?: boolean;
 }>();
+const emit = defineEmits<{ retry: [] }>();
 
 const HOLDINGS_PAGE_SIZE = 20;
 
@@ -107,8 +112,16 @@ onMounted(() => void ensureEnums());
         />
       </template>
     </SectionHeader>
+    <!-- #3860：接口失败给错误态 + 重试，不静默成「暂无持仓」 -->
+    <ErrorState
+      v-if="error"
+      kind="error"
+      message="持仓明细加载失败"
+      hint="请检查网络后重试"
+      @retry="emit('retry')"
+    />
     <el-table
-      v-if="holdings.length"
+      v-else-if="holdings.length"
       :data="pagedHoldings"
       stripe
       size="default"
@@ -117,10 +130,12 @@ onMounted(() => void ensureEnums());
     >
       <el-table-column label="产品信息" min-width="230">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：组合持仓跨市场混排 ⇒ 判据成立 -->
           <ProductDisplay
             :name="row.name || ''"
             :symbol="row.symbol || ''"
             :type-label="row.type_label || ''"
+            :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
           />
         </template>
       </el-table-column>

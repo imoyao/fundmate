@@ -47,12 +47,22 @@ def bare_code(symbol: str) -> str:
     return ''.join(ch for ch in (symbol or '') if ch.isdigit())
 
 
+#: 场外基金在**外部入参**里的前缀形态（`OF.004369` / `OF004369`）。
+#: 库内一律裸 6 位码（见 `core/venues.py` 的存储约定与 D35），这里只负责在边界剥掉它。
+OTC_PREFIX = 'OF'
+
+
 def strip_exchange_prefix(symbol: str) -> str:
     """剥掉**已存在**的交易所前缀 / 后缀（`SZ004369` → `004369`、`510300.SH` → `510300`）。
 
     只做「去前缀」，**不做任何交易所推断**（那是 `market_of_cn_a_code` 的职责）。
     场外（OTC）的存储约定是裸码，故 OTC 归一化必须调用它 —— 否则已经带前缀的脏输入
     （如历史库里误存的 `SZ004369`）会被原样写回去，永远清不掉。
+
+    `OF.` / `OF` 前缀（场外基金的外部入参形态，如 `OF.004369`、`OF004369`）在这里一并剥掉：
+    它是**唯一**的剥离点（#1864）。此前只有 `product_trend` / `trade_timeline_values` /
+    前端 `externalLinks` 三处各自 `startswith('OF.')`，而本函数不认 ⇒ 同一个 `OF.004369`
+    从别的入口进来就原样落库成不合规行，审计脚本才抓得到。`OF.0063` 这类非 6 位码不动。
     """
     s = (symbol or '').strip().upper()
     if len(s) > 6 and s[:2] in EXCHANGE_PREFIXES:
@@ -60,7 +70,15 @@ def strip_exchange_prefix(symbol: str) -> str:
     elif len(s) > 7 and s[-3] == '.':
         s = s[:-3]
     # 分隔符表达：SH.004369 / SH:004369 / 004369.SH
-    return s.strip('.:')
+    s = s.strip('.:')
+    # 场外基金的外部入参前缀 `OF.004369` / `OF004369` / `OF:004369` → 裸 6 位码。
+    # **只在剥离后确实是 6 位数字时才剥**（`OF.ABC` 这种畸形入参保持原样，留给校验报错）。
+    for sep in (f'{OTC_PREFIX}.', f'{OTC_PREFIX}:'):
+        if s.startswith(sep) and len(s) - len(sep) == 6 and s[len(sep) :].isdigit():
+            return s[len(sep) :]
+    if s.startswith(OTC_PREFIX) and len(s) == 8 and s[2:].isdigit():
+        return s[2:]
+    return s
 
 
 class StockCodeNormalizer:
@@ -120,6 +138,10 @@ class StockCodeNormalizer:
         (r'^1318\d{2}$', 'SZ', 'reverse_repo'),  # 深市逆回购
         (r'^204\d{3}$', 'SH', 'reverse_repo'),  # 沪市逆回购
         (r'^12\d{4}$', 'SZ', 'bond'),  # 深市可转债
+        # 退市可转债（股转系统退市板块 404xxx）：404002 搜特退债（原深市 128100 搜特转债）。
+        # 该号段由股转系统分配，不属于沪深北三家交易所，故保留裸码、market=CN_A；
+        # 套 SH/SZ/BJ 前缀会把身份键改成错误市场，也违背 #1662 的「不猜」原则。
+        (r'^404\d{3}$', 'CN_A', 'bond'),
     ]
 
     def __init__(self):
@@ -304,6 +326,9 @@ class StockCodeNormalizer:
             return f'{market}:{code}'
         if market == 'HK':
             return f'HK{code.zfill(5)}'
+        if market == 'CN_A':
+            # 退市板块等无交易所归属的 A 股代码：保留裸码（见 SPECIAL_CODES 的 404xxx）。
+            return code
         else:  # SH, SZ, BJ
             return f'{market}{code.zfill(6)}'
 
@@ -492,6 +517,8 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
     if code[:2] == '11':
         return 'bond' if market == 'SH' else None
     if code[:2] == '12':
+        return 'bond'
+    if code[:3] == '404':  # 股转系统退市可转债（404002 搜特退债等）
         return 'bond'
     if code[:2] in ('50', '51', '52', '53', '55', '56', '58', '15', '16'):
         return 'etf'

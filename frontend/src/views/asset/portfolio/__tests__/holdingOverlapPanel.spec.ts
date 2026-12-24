@@ -14,16 +14,26 @@ import {
   describeBasis,
   describeCaveats,
   describeCoverage,
+  describeOverlapFilters,
   describeOverlapLevel,
   describeOverlapTally,
   describePeriodMismatch,
   describeSkipped,
   describeWeakHint,
   describeWeakReason,
+  filterAndSortPairs,
   filterWeakPairs,
   formatAmountCents,
+  formatCompareMetric,
+  formatComparePercentile,
+  formatCompareXirr,
   formatJaccard,
   formatWeightedOverlap,
+  judgeMetric,
+  countWins,
+  comparableValue,
+  describeDirection,
+  CLOSE_RATIO,
   pairKey,
   resolveOverlapPanelState,
   sliceWeakPairs,
@@ -31,7 +41,11 @@ import {
   tallyOverlap,
   WEAK_PAGE_SIZE
 } from "../holdingOverlapModel";
-import type { HoldingOverlapData, OverlapPair } from "../holdingOverlapModel";
+import type {
+  HoldingOverlapData,
+  OverlapPair,
+  FundCompareData
+} from "../holdingOverlapModel";
 
 const pair = (over: Partial<OverlapPair> = {}): OverlapPair => ({
   fund_code_a: "110011",
@@ -438,5 +452,231 @@ describe("条目 key（拆分组件后主列表与弱提醒区共用）", () => 
     const ab = pairKey(pair({ fund_code_a: "110011", fund_code_b: "005827" }));
     const ba = pairKey(pair({ fund_code_a: "005827", fund_code_b: "110011" }));
     expect(ab).not.toBe(ba);
+  });
+});
+
+describe("分档筛选与重复金额排序（#3702 一期）", () => {
+  const mixed = () =>
+    data({
+      pairs: [
+        pair({
+          fund_code_a: "a",
+          fund_code_b: "b",
+          overlap_level: "duplicate",
+          overlap_amount_cents: 100
+        }),
+        pair({
+          fund_code_a: "c",
+          fund_code_b: "d",
+          overlap_level: "watch",
+          overlap_amount_cents: 900
+        }),
+        pair({
+          fund_code_a: "e",
+          fund_code_b: "f",
+          overlap_level: "same-series",
+          overlap_amount_cents: 500
+        }),
+        pair({
+          fund_code_a: "g",
+          fund_code_b: "h",
+          overlap_level: "low",
+          overlap_amount_cents: 50
+        })
+      ]
+    });
+
+  it("同一基金份额独立成档，不混进配置重复", () => {
+    const options = describeOverlapFilters(mixed());
+    expect(options.find(item => item.key === "sameSeries")?.count).toBe(1);
+    expect(options.find(item => item.key === "duplicate")?.count).toBe(1);
+    const sameSeries = filterAndSortPairs(mixed().pairs, "sameSeries");
+    expect(sameSeries).toHaveLength(1);
+    expect(sameSeries[0].overlap_level).toBe("same-series");
+    expect(filterAndSortPairs(mixed().pairs, "duplicate")).toHaveLength(1);
+  });
+
+  it("弱提醒档含 low/trivial，不含其余三档", () => {
+    const weak = filterAndSortPairs(mixed().pairs, "weak");
+    expect(weak).toHaveLength(1);
+    expect(weak[0].overlap_level).toBe("low");
+  });
+
+  it("筛选后仍以重复投入金额为第一排序键", () => {
+    expect(
+      filterAndSortPairs(mixed().pairs, "all").map(
+        item => item.overlap_amount_cents
+      )
+    ).toEqual([900, 500, 100, 50]);
+  });
+});
+
+describe("1:1 对比展示口径（#3702 一期）", () => {
+  it("XIRR 算不出时一律「—」，绝不画成 0.00%", () => {
+    expect(
+      formatCompareXirr({
+        xirr: null,
+        xirr_reason: "insufficient_cashflows",
+        cashflow_count: 1
+      })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({
+        xirr: 0,
+        xirr_reason: "no_solution",
+        cashflow_count: 3
+      })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({ xirr: 0, xirr_reason: null, cashflow_count: 0 })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({ xirr: 0, xirr_reason: null, cashflow_count: 2 })
+    ).toBe("0.00%");
+    expect(
+      formatCompareXirr({
+        xirr: 0.0823,
+        xirr_reason: null,
+        cashflow_count: 5
+      })
+    ).toBe("8.23%");
+  });
+
+  it("绝对指标与同类分位缺数都显示「—」", () => {
+    expect(formatCompareMetric(null, true)).toBe("—");
+    expect(formatCompareMetric(1.2, false)).toBe("1.20");
+    expect(formatCompareMetric(-3.45, true)).toBe("-3.45%");
+    expect(formatComparePercentile(95)).toBe("同类前 5%");
+    expect(formatComparePercentile(undefined)).toBe("—");
+  });
+});
+
+describe("1:1 对比优劣判定（重设计 #3702）", () => {
+  it("按方向判：越高越好时大者胜，越低越好时小者胜", () => {
+    expect(judgeMetric(-3.86, -18.46, true)).toBe("a"); // 收益：−3.86 优于 −18.46
+    expect(judgeMetric(6.44, 22.94, false)).toBe("a"); // 波动：越小越好
+    expect(judgeMetric(22.94, 6.44, false)).toBe("b");
+  });
+
+  it("回撤存负数：越接近 0 越优，方向表给 true 照样成立", () => {
+    expect(judgeMetric(-14.41, -53.18, true)).toBe("a");
+    expect(judgeMetric(-53.18, -14.41, true)).toBe("b");
+  });
+
+  it("相对差小于 5% 标「接近」，不把噪音说成谁更好", () => {
+    // 夏普 −0.87 vs −0.83：相对差 4.6% < 5%，不该选边
+    expect(judgeMetric(-0.87, -0.83, true)).toBe("close");
+    expect(judgeMetric(1.0, 1.04, true)).toBe("close");
+    expect(CLOSE_RATIO).toBe(0.05);
+    // 刚好越线则选边（5.66% > 5%，1.06 更大 ⇒ 越大越好时 b 胜）
+    expect(judgeMetric(1.0, 1.06, true)).toBe("b");
+  });
+
+  it("缺数一律不可用，绝不拿 null/NaN 当 0 判胜负", () => {
+    expect(judgeMetric(null, 1, true)).toBe("unavailable");
+    expect(judgeMetric(1, undefined, false)).toBe("unavailable");
+    expect(judgeMetric(Number.NaN, 1, true)).toBe("unavailable");
+  });
+
+  it("相等标接近", () => {
+    expect(judgeMetric(2, 2, true)).toBe("close");
+    expect(judgeMetric(0, 0, false)).toBe("close");
+  });
+
+  it("方向文案对应高低", () => {
+    expect(describeDirection(true)).toContain("越高越好");
+    expect(describeDirection(false)).toContain("越低越好");
+    expect(describeDirection(undefined)).toContain("越高越好"); // 缺省按越大越好
+  });
+
+  const compareData = (
+    over: Partial<FundCompareData> = {}
+  ): FundCompareData => ({
+    scope: "家庭",
+    fund_type_ids: [7, 7],
+    same_type: true,
+    comparison_basis: "absolute",
+    metric_directions: {
+      annual_return: true,
+      annual_volatility: false,
+      sharpe: true
+    },
+    funds: [
+      {
+        fund_code: "000001",
+        risk: {
+          as_of: "2026-06-30",
+          fund_type_id: 7,
+          window_label: "近3年",
+          sample_points: 100,
+          basis: "acc_nav",
+          metrics: {
+            annual_return: -3.86,
+            annual_volatility: 22.94,
+            sharpe: -0.87
+          }
+        },
+        peer_percentiles: {},
+        xirr: { xirr: null, xirr_reason: "no_cashflow", cashflow_count: 0 }
+      },
+      {
+        fund_code: "000002",
+        risk: {
+          as_of: "2026-06-30",
+          fund_type_id: 7,
+          window_label: "近3年",
+          sample_points: 100,
+          basis: "acc_nav",
+          metrics: {
+            annual_return: -18.46,
+            annual_volatility: 6.44,
+            sharpe: -0.83
+          }
+        },
+        peer_percentiles: {},
+        xirr: { xirr: null, xirr_reason: "no_cashflow", cashflow_count: 0 }
+      }
+    ],
+    caveats: [],
+    xirr_note: "",
+    ...over
+  });
+
+  it("胜出计数：close 不计入任何一方", () => {
+    const wins = countWins(compareData(), [
+      "annual_return",
+      "annual_volatility",
+      "sharpe"
+    ]);
+    // A 收益胜、B 波动胜、夏普接近
+    expect(wins).toEqual({ a: 1, b: 1, close: 1 });
+  });
+
+  it("同类比绝对值，跨类改比分位（分位已归一越大越好）", () => {
+    const abs = comparableValue(compareData(), 0, "annual_return");
+    expect(abs).toBe(-3.86);
+    const percentileData = compareData({
+      comparison_basis: "percentile",
+      funds: [
+        {
+          ...compareData().funds[0],
+          peer_percentiles: { annual_return: 30 }
+        },
+        {
+          ...compareData().funds[1],
+          peer_percentiles: { annual_return: 85 }
+        }
+      ]
+    });
+    expect(comparableValue(percentileData, 0, "annual_return")).toBe(30);
+    expect(comparableValue(percentileData, 1, "annual_return")).toBe(85);
+    // 分位口径下同一行方向一致：85 胜 30
+    expect(
+      judgeMetric(
+        comparableValue(percentileData, 0, "annual_return"),
+        comparableValue(percentileData, 1, "annual_return"),
+        true
+      )
+    ).toBe("b");
   });
 });

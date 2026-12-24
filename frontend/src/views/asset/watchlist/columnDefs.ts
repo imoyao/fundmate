@@ -90,6 +90,8 @@ export type ColumnRenderer =
   | "drawdown" // 基金最大回撤（#1285/§3.10：口径元数据挂 title）
   | "links" // 跨渠道关联（#1285 §3.8：数量角标 + 浮层）
   | "advisor" // 投顾组合品类差异化指标（#1392：区间收益/回撤/超额/集中度）
+  | "manager" // 基金经理品类指标（#4022：综合评分/从业年限/年化/规模/代表作）
+  | "fund" // 基金品类指标（#4022：基金经理/区间年化/规模/仓位/评级）
   | "actions" // 操作列（circle 按钮：置顶/关注/编辑/删除）
   | "fundFlow"; // 资金流（主力净流入，按符号着色：流入红/流出绿）
 
@@ -404,6 +406,111 @@ export const watchlistColumnDefs: ColumnDef[] = [
     hideable: true,
     draggable: true
   },
+  // ── 基金经理品类视图核心指标（#4022）──
+  // 品类视图默认列由 `categoryViews.ts` 的模板决定（模板覆盖 defaultHidden）；
+  // 非模板列（如 manager_fund_count）在品类视图默认隐藏，可在列设置中开启。
+  // 均不加 sortable：展示专用字段不在后端 USER_SORTABLE_FIELDS 白名单内。
+  {
+    key: "manager_score",
+    label: "综合评分",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_tenure",
+    label: "从业年限",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 112,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_annualized",
+    label: "任职年化",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_max_drawdown_3y",
+    label: "近3年回撤",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_sharpe_3y",
+    label: "近3年夏普",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 92,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_volatility_3y",
+    label: "近3年波动",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    key: "manager_scale",
+    label: "在管规模",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_best_return",
+    label: "最佳回报",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_representative",
+    label: "代表作",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 180,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_fund_count",
+    label: "在管基金数",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
   {
     key: "created_at",
     label: "添加自选日",
@@ -468,6 +575,58 @@ export const watchlistColumnDefs: ColumnDef[] = [
     appliesTo: ["bond"],
     minWidth: 104,
     align: "right",
+    hideable: true,
+    draggable: true
+  },
+  // ── 可转债品类视图补充列（#4022）：价格 / 双低 / 转股价值 / 剩余规模 / 正股 ──
+  // 品类视图默认列由 `categoryViews.ts` 模板决定；下修三列等改为非模板列（设置可选）。
+  {
+    key: "bond_price",
+    label: "转债价格",
+    renderer: "bond",
+    appliesTo: ["bond"],
+    minWidth: 92,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "bond_double_low",
+    label: "双低",
+    renderer: "bond",
+    appliesTo: ["bond"],
+    minWidth: 88,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "bond_convert_value",
+    label: "转股价值",
+    renderer: "bond",
+    appliesTo: ["bond"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "bond_remain_size",
+    label: "剩余规模",
+    renderer: "bond",
+    appliesTo: ["bond"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "bond_stock_name",
+    label: "正股",
+    renderer: "bond",
+    appliesTo: ["bond"],
+    minWidth: 104,
+    align: "left",
     hideable: true,
     draggable: true
   },
@@ -600,6 +759,142 @@ export const watchlistColumnDefs: ColumnDef[] = [
     hideable: true,
     draggable: true
   },
+  // ── 基金品类视图核心指标（#4022）──
+  // 默认可见列由 `categoryViews.ts` 模板决定；区间/年化收益来自近 3 年净值预取
+  // （页内批量补算，不新增上游抓取）。均不加 sortable（展示专用字段）。
+  {
+    key: "fund_manager",
+    label: "基金经理",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 150,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_return_1m",
+    label: "近1月",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 88,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_return_1y",
+    label: "近1年",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 88,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_return_3y",
+    label: "近3年",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 88,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_return_ytd",
+    label: "今年以来",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_annualized_3y",
+    label: "近3年年化",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 104,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_scale",
+    label: "规模",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 92,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    // 同类夏普分位（0-100 越高越好）：默认隐藏列设置可选；依赖 fund_risk_metrics
+    // 快照覆盖（本地当前口径仅部分自选有值），无快照 / 同类样本不足 5 显 —（#4024）
+    key: "fund_sharpe_peer_percentile",
+    label: "夏普同类分位",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 104,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    key: "fund_type",
+    label: "基金类型",
+    renderer: "text",
+    appliesTo: ["fund"],
+    minWidth: 104,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_company",
+    label: "基金公司",
+    renderer: "text",
+    appliesTo: ["fund"],
+    minWidth: 140,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_equity_position",
+    label: "股票仓位",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_dominant_style",
+    label: "风格",
+    renderer: "text",
+    appliesTo: ["fund"],
+    minWidth: 96,
+    align: "left",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "fund_morningstar_rating",
+    label: "晨星评级",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 88,
+    align: "center",
+    hideable: true,
+    draggable: true
+  },
   {
     // 跨渠道关联入口（#1285 §3.8「数量标记 + 浮层」）：hover 浮层列出关联标的名。
     // #2503：appliesTo 补 `fund` —— `etf_feeder` 层数据已入库（本地实测 1486 条），
@@ -618,7 +913,7 @@ export const watchlistColumnDefs: ColumnDef[] = [
     draggable: true
   },
   {
-    // 近 60 日收盘迷你走势（#990）：数据源 price_history，无数据降级 --
+    // 近 3 个月收盘迷你走势（#990 / #1864）：数据源 price_history，无数据降级 --
     //
     // 2026-10-26 口径修订（owner 拍板）：**恢复 `"mixed"`，混合视图默认显示**。
     // 理由：自选页默认落在「持仓」分组（混合视图），而持仓里必然要关注持仓产品的
@@ -1140,11 +1435,11 @@ export const COLUMN_GROUP_META: {
   },
   { key: "bond", title: "可转债", desc: "仅在「可转债」品类视图显示的条款列" },
   { key: "index", title: "指数", desc: "仅在「指数」品类视图显示的估值列" },
-  { key: "fund", title: "基金", desc: "仅在「基金」品类视图显示的回撤列" },
+  { key: "fund", title: "基金", desc: "仅在「基金」品类视图显示的指标列" },
   {
     key: "manager",
     title: "基金经理",
-    desc: "仅在「基金经理」品类视图显示的公司列"
+    desc: "仅在「基金经理」品类视图显示的指标列"
   },
   {
     key: "portfolio",
@@ -1172,6 +1467,11 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   yesterday_pnl: "general", // 昨日盈亏（2026-11-05 新增，已确认真实值）
   // 可转债条款
   bond_premium_rate: "bond",
+  bond_price: "bond",
+  bond_double_low: "bond",
+  bond_convert_value: "bond",
+  bond_remain_size: "bond",
+  bond_stock_name: "bond",
   bond_redeem: "bond",
   bond_remain_years: "bond",
   bond_rating: "bond",
@@ -1184,10 +1484,33 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   // 指数估值
   index_pe: "index",
   index_dividend_yield: "index",
-  // 基金回撤
+  // 基金
   fund_max_drawdown: "fund",
+  fund_manager: "fund",
+  fund_return_1m: "fund",
+  fund_return_1y: "fund",
+  fund_return_3y: "fund",
+  fund_return_ytd: "fund",
+  fund_annualized_3y: "fund",
+  fund_scale: "fund",
+  fund_type: "fund",
+  fund_company: "fund",
+  fund_equity_position: "fund",
+  fund_dominant_style: "fund",
+  fund_morningstar_rating: "fund",
+  fund_sharpe_peer_percentile: "fund",
   // 基金经理
   manager_company: "manager",
+  manager_score: "manager",
+  manager_tenure: "manager",
+  manager_annualized: "manager",
+  manager_scale: "manager",
+  manager_best_return: "manager",
+  manager_representative: "manager",
+  manager_fund_count: "manager",
+  manager_max_drawdown_3y: "manager",
+  manager_sharpe_3y: "manager",
+  manager_volatility_3y: "manager",
   // 投顾组合区间指标
   return_1w: "portfolio",
   return_1m: "portfolio",

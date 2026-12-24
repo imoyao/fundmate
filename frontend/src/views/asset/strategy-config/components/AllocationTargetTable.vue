@@ -21,8 +21,27 @@
       }"
     >
       <span class="allocation-card__cell allocation-card__name">
-        <span class="allocation-card__title">{{ row.name }}</span>
-        <span class="allocation-card__symbol">{{ row.symbol }}</span>
+        <RouterLink
+          v-if="!editing && row.detail_route"
+          :to="row.detail_route"
+          class="allocation-card__link"
+          :aria-label="`查看 ${row.name} 详情`"
+        >
+          <ProductDisplay
+            compact
+            :name="row.name"
+            :symbol="row.symbol"
+            :type-label="row.type_label"
+          />
+        </RouterLink>
+        <div v-else class="allocation-card__link allocation-card__link--plain">
+          <ProductDisplay
+            compact
+            :name="row.name"
+            :symbol="row.symbol"
+            :type-label="row.type_label"
+          />
+        </div>
       </span>
 
       <span class="allocation-card__cell allocation-card__cell--num">
@@ -99,7 +118,7 @@
     >
   </div>
 
-  <p class="allocation-card__footnote">
+  <p v-if="!hideFootnote" class="allocation-card__footnote">
     当前 {{ data?.configured_count ?? 0 }} 个标的设有目标，其中
     {{ data?.breached_count ?? 0 }} 个偏离达到阈值
     {{ formatPct(data?.threshold_pct) }} 个百分点。
@@ -109,6 +128,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AllocationData } from "@/api/strategyEngine";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import {
   buildAddableSymbols,
   buildVisibleRows,
@@ -133,8 +153,16 @@ const props = withDefaults(
     rows?: EditRow[];
     /** 待添加的标的代码（编辑态 select 的当前值） */
     pendingSymbol?: string;
+    /** 隐藏底部汇总脚注（看板页由顶部 KPI 承担，避免同一数字出现两次） */
+    hideFootnote?: boolean;
   }>(),
-  { data: null, editing: false, rows: () => [], pendingSymbol: "" }
+  {
+    data: null,
+    editing: false,
+    rows: () => [],
+    pendingSymbol: "",
+    hideFootnote: false
+  }
 );
 
 const emit = defineEmits<{
@@ -237,18 +265,32 @@ const addableSymbols = computed(() =>
   min-width: 0;
 }
 
-.allocation-card__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-label);
-  color: var(--text-primary);
-  white-space: nowrap;
-}
+.allocation-card__link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
 
-.allocation-card__symbol {
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  :deep(.product-cell) {
+    cursor: pointer;
+  }
+
+  &:hover :deep(.product-name),
+  &:focus-visible :deep(.product-name) {
+    color: var(--brand-ink);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  &--plain :deep(.product-cell) {
+    cursor: default;
+  }
 }
 
 .allocation-card__add {

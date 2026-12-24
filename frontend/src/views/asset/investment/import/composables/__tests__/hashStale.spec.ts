@@ -130,12 +130,8 @@ describe("源码契约：改 symbol 的写入点必须置标", () => {
    * 直接写会绕过「只给真正变了的行置标」与净值回填口径。
    */
   const DELEGATED: Array<[string, string, string]> = [
-    [
-      "补码（名称 → 代码 + 补净值）",
-      "../../components/FundMatchDrawer.vue",
-      "applyMatch"
-    ],
-    ["清码（撤销匹配）", "../../components/FundMatchDrawer.vue", "clearMatch"],
+    ["补码（名称 → 代码 + 补净值）", "../useFundMatchDrawer.ts", "bindRows"],
+    ["清码（撤销匹配）", "../useFundMatchDrawer.ts", "clearMatch"],
     ["批量填充证券代码", "../useImportWizard.ts", "batchFillCode"]
   ];
 
@@ -143,6 +139,21 @@ describe("源码契约：改 symbol 的写入点必须置标", () => {
     const body = bodyOf(codeOnly(read(file)), fnName);
     expect(body).toContain("setRowsCode(");
     expect(body).not.toMatch(/\.symbol\s*=(?!=)/);
+  });
+
+  /**
+   * 手填代码（#3625 新增出口）不许自己开一个写入点：写码 + 置标 + 快照都在
+   * `bindRows` 里。这条挡住的是「以后再加一个入口时顺手写一句 row.symbol =」——
+   * 那种写法行为层全绿，只有这里会红。
+   */
+  it("手填与搜索绑定共用 bindRows，不新开写入点", () => {
+    const src = codeOnly(read("../useFundMatchDrawer.ts"));
+    for (const fnName of ["applyMatch", "confirmManual"]) {
+      const body = bodyOf(src, fnName);
+      expect(body, `${fnName} 应委托 bindRows`).toContain("bindRows(");
+      expect(body).not.toMatch(/\.symbol\s*=(?!=)/);
+      expect(body).not.toContain("setRowsCode(");
+    }
   });
 
   /**

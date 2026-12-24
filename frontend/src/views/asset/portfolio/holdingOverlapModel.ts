@@ -451,6 +451,84 @@ export function sliceWeakPairs(
   return { visible, remaining, hasMore: remaining > 0 };
 }
 
+/** ===== 1:1 对比的优劣判定（重设计 #3702） ===== */
+
+/** 单项对比结果：谁更优，还是差距小到不值得选边 */
+export type MetricVerdict = "a" | "b" | "close" | "unavailable";
+
+/** 相对差判定线：低于此值标「接近」，不硬选边（收益差 5% 以内不构成"更好"） */
+export const CLOSE_RATIO = 0.05;
+
+/** 方向文案：告诉用户这行是「越高越好」还是「越低越好」 */
+export function describeDirection(higherIsBetter: boolean | undefined): string {
+  return higherIsBetter === false ? "↓ 越低越好" : "↑ 越高越好";
+}
+
+/**
+ * 判定一行指标谁更优。
+ *
+ * 关键纪律：**按指标含义判，不比绝对值大小**——
+ * - `higherIsBetter=false`（波动率/溃疡指数）时数值小的才优；
+ * - 回撤存的是负数，方向表给的是「越大越好」（−8 优于 −25），照方向比即可；
+ * - 相对差 < 5% 标 `close`，避免把 −0.87/−0.83 这种噪音说成谁更好；
+ * - 任一侧缺数（null / NaN）→ `unavailable`，绝不拿 0 或缺失当结论。
+ *
+ * @param a A 侧数值（绝对值或分位，由调用方按 comparison_basis 选好）
+ * @param b B 侧数值
+ * @param higherIsBetter 该指标方向，来自后端权威表
+ */
+export function judgeMetric(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  higherIsBetter: boolean | undefined
+): MetricVerdict {
+  if (a == null || b == null || Number.isNaN(a) || Number.isNaN(b)) {
+    return "unavailable";
+  }
+  if (a === b) return "close";
+  const scale = Math.max(Math.abs(a), Math.abs(b));
+  // 两侧都是 0 已被 a===b 拦下；scale>0 时才有相对差可言
+  if (scale > 0 && Math.abs(a - b) / scale < CLOSE_RATIO) return "close";
+  const aWins = higherIsBetter === false ? a < b : a > b;
+  return aWins ? "a" : "b";
+}
+
+/**
+ * 取某基金在某指标上的可比值：absolute 用风险快照绝对值，percentile 用同类分位。
+ * 分位已归一为「越大越好」，两种口径都不缺数时各自落到 judgeMetric。
+ */
+export function comparableValue(
+  data: FundCompareData | null | undefined,
+  fundIndex: number,
+  metricKey: string
+): number | null {
+  const fund = data?.funds[fundIndex];
+  if (!fund) return null;
+  if (data?.comparison_basis === "percentile") {
+    return fund.peer_percentiles[metricKey] ?? null;
+  }
+  return fund.risk?.metrics[metricKey] ?? null;
+}
+
+/** 统计 A/B 各自的胜出项数（`close` / `unavailable` 都不计入） */
+export function countWins(
+  data: FundCompareData,
+  metricKeys: string[]
+): { a: number; b: number; close: number } {
+  const tally = { a: 0, b: 0, close: 0 };
+  for (const key of metricKeys) {
+    const verdict = judgeMetric(
+      comparableValue(data, 0, key),
+      comparableValue(data, 1, key),
+      data.metric_directions?.[key]
+    );
+    if (verdict === "a") tally.a += 1;
+    else if (verdict === "b") tally.b += 1;
+    else if (verdict === "close") tally.close += 1;
+  }
+  return tally;
+}
+
 /** 口径声明（后端下发，原样展示）：空串项一律滤掉，避免渲染出空行 */
 export function describeCaveats(
   data: HoldingOverlapData | null | undefined
@@ -458,4 +536,169 @@ export function describeCaveats(
   return (data?.caveats ?? []).filter(
     text => typeof text === "string" && text.trim().length > 0
   );
+}
+
+/** ===== 分档筛选 + 配置重复 1:1 对比（#3702 一期） ===== */
+
+/** `all` 为不筛选；其余四档互斥，份额重复独立成档、不并入配置重复 */
+export type OverlapFilterKey = "all" | OverlapTallyKey;
+
+export interface OverlapFilterOption {
+  key: OverlapFilterKey;
+  label: string;
+  count: number;
+  tone: "danger" | "warning" | "info" | "muted";
+}
+
+/**
+ * 汇总条的筛选项（含「全部」）。
+ * chip 从纯计数升级为筛选入口：用户点「配置重复 10」就只看那 10 对，
+ * 不必在一千多条弱提醒里自己找。四档互斥，份额重复绝不并入配置重复。
+ */
+export function describeOverlapFilters(
+  data: HoldingOverlapData | null | undefined
+): OverlapFilterOption[] {
+  const tally = tallyOverlap(data);
+  return [
+    {
+      key: "all",
+      label: "全部",
+      count: data?.pairs?.length ?? 0,
+      tone: "muted"
+    },
+    {
+      key: "duplicate",
+      label: "配置重复",
+      count: tally.duplicate,
+      tone: "danger"
+    },
+    { key: "watch", label: "需留意", count: tally.watch, tone: "warning" },
+    {
+      key: "sameSeries",
+      label: "同一基金份额",
+      count: tally.sameSeries,
+      tone: "info"
+    },
+    { key: "weak", label: "弱提醒", count: tally.weak, tone: "muted" }
+  ];
+}
+
+/** 一对基金是否命中筛选档 */
+export function pairMatchesFilter(
+  pair: OverlapPair,
+  filter: OverlapFilterKey
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "sameSeries") return pair.overlap_level === "same-series";
+  if (filter === "weak") {
+    return !["duplicate", "watch", "same-series"].includes(pair.overlap_level);
+  }
+  return pair.overlap_level === filter;
+}
+
+/**
+ * 按档位筛选后按重复投入金额降序。
+ * 后端已排好序，筛选后再排一次是防御：筛选不能把「花最多钱重复的地方」挪到后面。
+ */
+export function filterAndSortPairs(
+  pairs: OverlapPair[],
+  filter: OverlapFilterKey
+): OverlapPair[] {
+  return pairs
+    .filter(pair => pairMatchesFilter(pair, filter))
+    .slice()
+    .sort((a, b) => b.overlap_amount_cents - a.overlap_amount_cents);
+}
+
+/** 对比接口：XIRR 算不出时 `xirr=null` 且必带原因码，绝不为 0 */
+export interface CompareXirr {
+  xirr: number | null;
+  xirr_reason: string | null;
+  cashflow_count: number;
+  net_invested?: number | null;
+  current_value?: number | null;
+  total_return?: number | null;
+}
+
+export interface CompareRisk {
+  as_of: string;
+  fund_type_id: number | null;
+  window_label: string;
+  sample_points: number;
+  basis: string;
+  metrics: Record<string, number | null>;
+}
+
+export interface CompareFund {
+  fund_code: string;
+  /** 口径不符 / 未跑过快照 → null，不是全 0 空壳 */
+  risk: CompareRisk | null;
+  /** 同类分位（已归一为越大越好）；样本不足时该指标缺席 */
+  peer_percentiles: Record<string, number>;
+  xirr: CompareXirr;
+}
+
+export interface FundCompareData {
+  scope: string;
+  fund_type_ids: (number | null)[];
+  same_type: boolean;
+  /** absolute=同类可直比绝对值；percentile=跨类，只能比同类分位 */
+  comparison_basis: "absolute" | "percentile";
+  /** 每个指标「数值越大是否越好」，后端读权威方向表下发，前端不重抄 */
+  metric_directions: Record<string, boolean>;
+  funds: CompareFund[];
+  caveats: string[];
+  /** XIRR 是个人持有收益，单列一行，不混进脚注 */
+  xirr_note: string;
+}
+
+/** 指标行顺序与后端 `COMPARE_METRICS` 一致；`percent` 决定绝对值是否带 % */
+export const COMPARE_METRIC_ROWS: {
+  key: string;
+  label: string;
+  percent: boolean;
+}[] = [
+  { key: "annual_return", label: "年化收益", percent: true },
+  { key: "ret_1m", label: "近1月", percent: true },
+  { key: "ret_3m", label: "近3月", percent: true },
+  { key: "ret_1y", label: "近1年", percent: true },
+  { key: "annual_volatility", label: "年化波动", percent: true },
+  { key: "max_drawdown", label: "最大回撤", percent: true },
+  { key: "current_drawdown", label: "本轮回撤", percent: true },
+  { key: "sharpe", label: "夏普", percent: false },
+  { key: "sortino", label: "索提诺", percent: false },
+  { key: "calmar", label: "卡玛", percent: false },
+  { key: "ulcer_index", label: "溃疡指数", percent: false },
+  { key: "upi", label: "UPI", percent: false },
+  { key: "return_drawdown_ratio", label: "波回比", percent: false },
+  { key: "win_rate", label: "胜率", percent: true }
+];
+
+/** 可展示的绝对指标：null / NaN → 「—」，不伪装成 0 */
+export function formatCompareMetric(
+  value: number | null | undefined,
+  percent: boolean
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return `${value.toFixed(2)}${percent ? "%" : ""}`;
+}
+
+/** 同类分位（越大越好）→ 「同类前 X%」；缺分位显示「—」 */
+export function formatComparePercentile(
+  value: number | null | undefined
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  const ahead = Math.max(1, Math.round(100 - value));
+  return `同类前 ${ahead}%`;
+}
+
+/** 后端三条件全满足才出值，其余一律「—」，绝不把算不出画成 0.00% */
+export function formatCompareXirr(
+  xirr: CompareXirr | null | undefined
+): string {
+  if (!xirr) return "—";
+  if (xirr.xirr_reason !== null) return "—";
+  if (!(xirr.cashflow_count > 0)) return "—";
+  if (xirr.xirr === null || Number.isNaN(xirr.xirr)) return "—";
+  return `${(xirr.xirr * 100).toFixed(2)}%`;
 }

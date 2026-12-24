@@ -12,12 +12,27 @@
   >
     <div class="recon-queue__top">
       <div class="recon-queue__head">
+        <!-- 产品类待办统一走全站唯一的 ProductDisplay；无产品身份的域（账本/入口）退回标题按钮。
+             recon-symbol-allow：symbol 只作代码展示，标题口径与 reconDisplay 一致。 -->
         <button
+          v-if="!item.productSymbol"
           type="button"
           class="recon-queue__title"
           @click="emit('open', item)"
         >
           {{ item.title }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="recon-queue__title recon-queue__title--product"
+          @click="emit('open', item)"
+        >
+          <!-- recon-symbol-allow -->
+          <ProductDisplay
+            :name="item.productName || ''"
+            :symbol="item.productSymbol"
+          />
         </button>
         <span class="recon-queue__source">{{ item.sourceLabel }}</span>
         <span class="recon-queue__state" :class="`is-${segment}`">
@@ -29,14 +44,37 @@
       </span>
     </div>
 
-    <p class="recon-queue__summary">{{ item.summary }}</p>
+    <div class="recon-queue__summary">
+      <span>{{ item.summary }}</span>
+      <!-- 完整口径 hover / 聚焦才展开，卡片常驻只留短句（评审稿 §2.3） -->
+      <el-tooltip
+        v-if="item.tip"
+        placement="top"
+        :popper-class="tipPopperClass"
+        :trigger="['hover', 'focus']"
+      >
+        <span
+          class="recon-queue__tip-trigger"
+          tabindex="0"
+          role="img"
+          aria-label="为什么这样判"
+        >
+          <IconifyIconOffline icon="ep:question-filled" />
+        </span>
+        <template #content>{{ item.tip }}</template>
+      </el-tooltip>
+    </div>
 
     <ul v-if="item.facts.length" class="recon-queue__facts">
       <li v-for="(fact, i) in item.facts" :key="`${i}-${fact}`">{{ fact }}</li>
     </ul>
 
     <div class="recon-queue__foot">
-      <span class="recon-queue__reason">{{ item.stateReason }}</span>
+      <!-- 通用行动指引（scope=drawer）只在抽屉说；卡片上不重复。
+           判据在 reconQueue.ts 构建时标一次，这里只读（评审稿 §2.2）。 -->
+      <span v-if="item.stateReasonScope === 'both'" class="recon-queue__reason">
+        {{ item.stateReason }}
+      </span>
       <el-button
         v-if="item.actionLabel"
         size="small"
@@ -52,6 +90,8 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { tipPopperClass } from "@/utils/tooltipText";
 import { RECON_QUEUE_SEGMENTS } from "../constants/reconTasks";
 import { segmentOf, type ReconQueueItem } from "../utils/reconQueue";
 
@@ -93,7 +133,7 @@ const stateLabel = computed(
   border-color: var(--brand-300);
 }
 
-/* ready：绿色安全感信号（能一键处理 = 系统已算清，只差确认） */
+/* ready：绿色安全感信号（待确认 = 系统已算清，只差确认） */
 .recon-queue__item--ready {
   border-color: color-mix(
     in srgb,
@@ -181,10 +221,27 @@ const stateLabel = computed(
 }
 
 .recon-queue__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-start;
   margin: 10px 0 8px;
   font-size: var(--text-small);
   line-height: 1.7;
   color: var(--text-secondary);
+}
+
+.recon-queue__tip-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-tertiary-ink);
+  cursor: help;
+}
+
+.recon-queue__tip-trigger:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
 }
 
 .recon-queue__facts {

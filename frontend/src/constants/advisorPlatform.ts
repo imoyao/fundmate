@@ -6,12 +6,14 @@
 // （components/QuickEntry/AddToWatchlistModal.vue）同样需要「按平台展示」。
 // 复制第二份必然漂移（#1171 枚举一致性教训），故统一从此处取用。
 //
-// 单一真相源仍在后端：AdvisorPortfolio.platform（QIEMAN/DANJUAN/TIANTIAN/YINGMI）。
+// 单一真相源仍在后端：AdvisorPortfolio.platform（QIEMAN/DANJUAN/QIANGUNGUN/TIANTIAN/YINGMI）。
+// 注意：QIANGUNGUN 是中欧财富自营投顾平台（qiangungun.com），DANJUAN 才是雪球蛋卷（CSIxxxx）。
 
 /** 投顾组合平台枚举 → 中文（后端 AdvisorPortfolio.platform） */
 export const ADVISOR_PLATFORM_LABELS: Record<string, string> = {
   QIEMAN: "且慢",
   DANJUAN: "蛋卷基金",
+  QIANGUNGUN: "中欧财富",
   TIANTIAN: "天天基金",
   YINGMI: "盈米"
 };

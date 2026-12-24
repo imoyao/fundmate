@@ -8,9 +8,9 @@
 // 页面骨架按 docs/design/transaction-flow-redesign.md §二 的三条横带：
 // 页头（我是谁）→ 汇总条（这段时间发生了什么）→ 列表卡（具体哪一笔）。
 import { errorMessageOf } from "@/utils/errorMessage";
-import { computed, onMounted, ref, watch } from "vue";
+import ErrorState from "@/components/ErrorState/index.vue";
+import { computed, onMounted, ref } from "vue";
 import { usePageRefresh } from "@/composables/usePageRefresh";
-import { useRoute, useRouter } from "vue-router";
 import { Download } from "@element-plus/icons-vue";
 import {
   getTransactionSummary,
@@ -34,6 +34,7 @@ import {
   summaryRangeLabel,
   type TransactionFilters
 } from "./transactionList/transactionListModel";
+import { useTransactionQuery } from "./transactionList/transactionQuery";
 
 defineOptions({ name: "TransactionList" });
 
@@ -43,6 +44,8 @@ const loading = ref(false);
 const loadingMore = ref(false);
 const hasMore = ref(true);
 const total = ref(0);
+/** 列表加载失败（#3858）：切筛选失败时不得继续展示旧筛选数据，改走错误态 */
+const listError = ref(false);
 const currentPage = ref(1);
 const pageSize = ref(10);
 const filters = ref<TransactionFilters>(defaultFilters());
@@ -51,22 +54,6 @@ const filters = ref<TransactionFilters>(defaultFilters());
 const tableViewRef = ref<InstanceType<typeof TransactionTableView> | null>(
   null
 );
-
-const route = useRoute();
-const router = useRouter();
-
-/**
- * 从 query 初始化 symbol 筛选。
- * 用 `String()` 收敛：query 值类型是 `string | string[] | null`，重复 query
- * （`?symbol=a&symbol=b`）会拿到数组，直接赋值会让 params.symbol 变数组并被
- * axios 序列化成 `symbol[]=a&symbol[]=b`——后端 `request.args.get('symbol')`
- * 只取到第一个，静默筛错且没有任何报错。
- */
-function applySymbolFromQuery() {
-  const raw = route.query.symbol;
-  const picked = Array.isArray(raw) ? raw[0] : raw;
-  filters.value.symbol = picked ? String(picked) : "";
-}
 
 async function fetchData(isLoadMore = false) {
   if (loading.value || loadingMore.value) return;
@@ -83,7 +70,12 @@ async function fetchData(isLoadMore = false) {
       : newData;
     total.value = res?.total ?? 0;
     hasMore.value = transactions.value.length < total.value;
+    listError.value = false;
   } catch (e) {
+    // #3858：切筛选失败不能保留旧筛选的数据（会被读成「这段时间没有卖出记录」）；
+    // 触底加载失败不动已有列表，仅首屏/切筛选失败清空并给错误态重试。
+    listError.value = true;
+    if (!isLoadMore) transactions.value = [];
     ElMessage.error(errorMessageOf(e) || "加载流水失败");
   } finally {
     loading.value = false;
@@ -119,12 +111,22 @@ async function fetchSummary() {
   }
 }
 
+/**
+ * 重取但保留页码（#3865）：外部导航恢复的页码来自 URL，不能再重置回 1。
+ * 筛选变化 / 清空筛选仍走 resetAndFetch（下面）——那里页码本就该归 1。
+ */
+const reloadKeepPage = () => {
+  hasMore.value = true;
+  // #3858：先清空，避免切换筛选期间仍展示上一组筛选的旧数据
+  transactions.value = [];
+  fetchData();
+  fetchSummary();
+};
+
 // 重置刷新（筛选变化 / 清空筛选 / 清 symbol 都走这里）
 const resetAndFetch = () => {
   currentPage.value = 1;
-  hasMore.value = true;
-  fetchData();
-  fetchSummary();
+  reloadKeepPage();
 };
 
 /**
@@ -143,17 +145,17 @@ const onLoadMore = () => {
 };
 
 /**
- * 清除 symbol 预筛（#2160）。同时把 query 里的 symbol 摘掉——
+ * 清除 symbol 预筛（#2160）。query 同步交给 useTransactionQuery 的 watch——
  * 只清本地状态的话，刷新页面 query 会把筛选原样带回来，用户清不掉。
  */
 function clearSymbolFilter() {
   filters.value.symbol = "";
-  // 用 clone + delete 而不是 `const { symbol, ...rest }`——那个解构出的 `symbol`
-  // 在本函数里用不到，会撞 `@typescript-eslint/no-unused-vars`
-  // （本项目 eslint 配置只开了 args/vars 的 `^_` 前缀豁免，没开 ignoreRestSiblings）。
-  const nextQuery = { ...route.query };
-  delete nextQuery.symbol;
-  void router.replace({ query: nextQuery });
+  resetAndFetch();
+}
+
+/** 重置全部筛选（工具栏「重置筛选」）：整对象换回默认值，query 同步同上 */
+function clearAllFilters() {
+  filters.value = defaultFilters();
   resetAndFetch();
 }
 
@@ -243,26 +245,22 @@ usePageRefresh(() => {
   fetchSummary();
 });
 
+/**
+ * #3865：URL query 双向接线。本地状态（筛选/页码/视图）变化 → replace 写回 URL；
+ * 外部导航（后退/前进/新 URL）→ 恢复状态并 reloadKeepPage 重取（页码来自 URL，不重置）。
+ * 原 `?symbol=` 机制（#2160）一并纳入，语义不变。
+ */
+const { applyQuery } = useTransactionQuery(
+  { filters, currentPage, pageSize, viewMode },
+  reloadKeepPage
+);
+
 onMounted(() => {
-  // #2160：先按 query 定筛选再取数，否则会先用「无 symbol」的参数拉一次全量再改
-  applySymbolFromQuery();
+  // 先按 query 定筛选再取数，否则会先用默认筛选拉一次全量再改
+  applyQuery();
   fetchData();
   fetchSummary();
 });
-
-/**
- * query 变化时重新套用筛选（#2160）。列表页会被 keepAlive 复用：
- * 用户可能已经从详情页跳来过一次、返回后再从别处 push 进来，
- * 只在 onMounted 读一次 query 会出现「URL 变了但筛选没变」。
- */
-watch(
-  () => route.query.symbol,
-  (next, prev) => {
-    if (next === prev) return;
-    applySymbolFromQuery();
-    resetAndFetch();
-  }
-);
 </script>
 
 <template>
@@ -302,10 +300,19 @@ watch(
           @change="onFilterChange"
           @reset="resetAndFetch"
           @clear-symbol="clearSymbolFilter"
+          @clear-filters="clearAllFilters"
+        />
+
+        <ErrorState
+          v-if="listError"
+          kind="error"
+          message="该筛选下加载失败"
+          hint="请检查网络后重试"
+          @retry="resetAndFetch"
         />
 
         <TransactionTableView
-          v-if="viewMode === 'table'"
+          v-else-if="viewMode === 'table'"
           ref="tableViewRef"
           :transactions="transactions"
           :loading="loading"
@@ -320,7 +327,7 @@ watch(
         />
 
         <TransactionTimelineView
-          v-if="viewMode === 'timeline'"
+          v-else-if="viewMode === 'timeline'"
           :transactions="transactions"
           :loading="loading"
           :loading-more="loadingMore"

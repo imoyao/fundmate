@@ -35,6 +35,24 @@ from app.core.migrations import (
     _table_exists,
 )
 
+# watchlist_alerts 业务键迁移（#3854）与元数据复制（#3855）都在新模块；此处重导出
+# `migrate_watchlist_alert_indexes`，`database._migrate_user_watchlist_keys` 调用点零改动。
+from app.core.migrations_asset_metadata import migrate_asset_metadata_copy
+from app.core.migrations_watchlist_alert import (
+    migrate_watchlist_alert_business_key,
+    migrate_watchlist_alert_indexes,
+)
+
+__all__ = [
+    'migrate_watchlist_alert_business_key',
+    'migrate_watchlist_alert_indexes',
+    'migrate_watchlist_family_scoped_unique_key',
+    'migrate_watchlist_name_snapshot',
+    'migrate_watchlist_unique_key',
+    'migrate_watchlist_user_domain_columns',
+    'migrate_watchlist_venue_not_null',
+]
+
 # ── user 域 watchlist 表补列（#2469）────────────────────────────────────────
 #
 # 生产 user 域（Supabase Postgres）上的 watchlist 三表是**旧结构**：
@@ -161,7 +179,11 @@ def _ensure_watchlist_item_tags_id(engine: Engine, inspector) -> str:
 
 
 def _verify_watchlist_columns(engine: Engine) -> None:
-    """收尾自校验：目标列必须在，缺了直接抛错（迁移失败必须显性，不留半截状态）。"""
+    """收尾自校验：目标列必须在，缺了直接抛错（迁移失败必须显性，不留半截状态）。
+
+    `watchlist_alerts` 的业务键列（#3854）由 `migrations_watchlist_alert` 自校验，
+    不在此重复（本文件体量被冻结）。
+    """
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     if 'watchlist_groups' in tables:
@@ -224,6 +246,9 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
         for note in (
             _add_watchlist_group_columns(engine, inspector),
             _ensure_watchlist_item_tags_id(engine, inspector),
+            # 提醒规则业务键（#3854）与存量元数据复制（#3855）：实现都在各自新模块，须先于结构校验
+            migrate_watchlist_alert_business_key(engine),
+            migrate_asset_metadata_copy(engine),
         )
         if note
     ]
@@ -509,34 +534,3 @@ def migrate_watchlist_name_snapshot(engine: Engine) -> str:
         logger.info(f'[OK] watchlist 增加列: {added}')
         return f'[OK] 增加列 {added}'
     return '[SKIP] watchlist.name 快照列已存在'
-
-
-def migrate_watchlist_alert_indexes(engine: Engine) -> str:
-    """`watchlist_alerts` 补唯一索引（2026-11-08，自选提醒启用）。
-
-    表建于自选域早期，但一直零写入零读者（死表），因此从未有唯一约束。
-    本次启用后语义是「同一标的同一类型至多一行」，而 `create_all` **只给新表建约束、
-    不给存量表补**——不补的话老库上应用层 upsert（先查后插）在并发下会插出两行，
-    于是同一次越线会按两条规则各推一条通知。
-
-    PG / SQLite 都支持 `CREATE UNIQUE INDEX IF NOT EXISTS`，无需方言分支；
-    存量重复行（理论上不存在，因为从未有写入方）会在这里 fail，需人工确认——
-    宁可启动失败，也不要带着重复规则继续推通知。
-    """
-    if not _table_exists(engine, 'watchlist_alerts'):
-        return '[SKIP] watchlist_alerts 表不存在（空库，init_db 将按新模型建表）'
-
-    _ensure_index(
-        engine,
-        'uq_watchlist_alert_item_type',
-        'CREATE UNIQUE INDEX IF NOT EXISTS uq_watchlist_alert_item_type ON watchlist_alerts (item_id, alert_type)',
-        table='watchlist_alerts',
-    )
-    _ensure_index(
-        engine,
-        'ix_watchlist_alerts_item',
-        'CREATE INDEX IF NOT EXISTS ix_watchlist_alerts_item ON watchlist_alerts (item_id)',
-        table='watchlist_alerts',
-    )
-    logger.info('[OK] watchlist_alerts 提醒索引已就绪')
-    return '[OK] watchlist_alerts 提醒索引已就绪'

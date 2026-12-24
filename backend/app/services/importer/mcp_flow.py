@@ -50,11 +50,15 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
 新账本要的不是「一年的流水」而是「这一仓怎么记进来的」。``MODE_OPENING`` 用上游
 持仓（数量 + 成本价）生成**一笔** ``deposit`` 行，日期取对账基准日：份额与成本等于
 上游，且不伪造现金流出。它与流水模式共用预览行格式与落库入口，份额不变量不被绕过。
+
+**只允许写进空账本**（用户 2026-12-15 定调）：非空账本上 ``deposit`` 会累加到现有
+持仓上（份额/成本翻倍），所以 ``preview_flows`` 与 ``commit_flows`` 都按
+``ledger_is_empty`` 硬拦（``flow_policy`` 同时下发只允许的方式给前端）。空账本仍
+保留历史流水为可选项——想把历史资金流/收益完整回放时只有流水做得到。
 """
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
@@ -65,9 +69,28 @@ from app.core.constants import PositionSource
 from app.core.symbol_utils import StockCodeNormalizer
 from app.core.time_utils import today_shanghai
 from app.core.venues import EXCHANGE
-from app.services.importer.flow_dedup import mark_already_recorded, mark_duplicates
+from app.services.importer.flow_dedup import mark_duplicates
+from app.services.importer.flow_errors import FlowPreviewError
+from app.services.importer.flow_pipeline import (
+    assign_hashes,
+    bad_flow_row,
+    counts,
+    finalize_preview,
+    fingerprint,
+    flow_row,
+    iso_date,
+    prepare_commit,
+)
 from app.services.importer.mappings import BusinessType
-from app.services.mcp.sync_flow import _parse_json_result, _transport_for
+from app.services.importer.mcp_flow_redeem import REDEEM_OP_NAME, fold_bond_redemptions
+from app.services.importer.mcp_opening_guard import (
+    MODE_HISTORY,
+    MODE_OPENING,
+    guard_history_preview,
+    ledger_opening_date,
+    mark_opening_rows,
+)
+from app.services.mcp.sync_flow import _parse_json_result, _transport_for, ledger_is_empty
 
 # ── 工具与参数形态（真机采样，见模块 docstring）──
 MONEY_TOOL = 'queryMoneyHistory'
@@ -77,9 +100,7 @@ STOCK_FLOW_KEYS = ('fundKey', 'rzrqFundKey', 'manualId')
 #: 一次最多翻多少页（count=200 时约 4000 行）。上限只为防上游异常，不当作分页策略。
 MAX_PAGES = 20
 
-#: 两种模式：历史流水 / 期初建仓
-MODE_HISTORY = 'history'
-MODE_OPENING = 'opening'
+#: 两种模式：历史流水 / 期初建仓（常量真源见 mcp_opening_guard，这里再导出）
 MODES = (MODE_HISTORY, MODE_OPENING)
 
 #: 上游操作名 → 本地业务类型。**只登记真机见过的名字**（上游新增名字会被标成
@@ -87,10 +108,15 @@ MODES = (MODE_HISTORY, MODE_OPENING)
 STOCK_OP_MAP = {
     '买入': BusinessType.BUY,
     '卖出': BusinessType.SELL,
+    # 新债中签/配售入账：上游给「数量 × 面值 100、金额 0」，语义是份额入账。
+    # 记成买入（金额由 数量×单价 补齐），否则后面的卖出会变成无买入的孤儿。
+    '入账': BusinessType.BUY,
     '派息': BusinessType.DIVIDEND_CASH,
     '缴税': BusinessType.TAX,
     '转入': BusinessType.DEPOSIT,
     '转出': BusinessType.WITHDRAW,
+    # 由 ``fold_bond_redemptions`` 合成的兑付行（不是上游原始 opName）
+    REDEEM_OP_NAME: BusinessType.BOND_REDEEM,
 }
 FUND_OP_MAP = {
     '申购': BusinessType.BUY,
@@ -115,10 +141,6 @@ FLOW_SOURCE = PositionSource.BROKER_THS.value
 _NORMALIZER = StockCodeNormalizer()
 
 
-class FlowPreviewError(ValueError):
-    """预览入参不合法（模式 / 区间 / 账本）。视图层转 422。"""
-
-
 # ── 基础转换 ──
 def _dec(value: Any) -> Decimal:
     """上游数值一律字符串，偶有空串 / 占位符 ⇒ 0（与券商解析器同口径）。"""
@@ -141,74 +163,28 @@ def _stock_identity(code: str) -> Tuple[str, str]:
     return (normalized or code), (suggested or 'stock')
 
 
-def _iso_date(raw: Any) -> Optional[str]:
-    """``yyyy-MM-dd`` → 原样；其它形态一律 None（错误行会带出原文，不猜日期）。"""
-    text = str(raw or '').strip()
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date().isoformat()
-    except ValueError:
-        return None
+# 行原语已下沉 ``flow_pipeline``（与 connector_flow 同构、单一真相源）；
+# 保留本模块薄壳与别名，历史调用点与测试的导入面不动。
+_iso_date = iso_date
+_fingerprint = fingerprint
 
 
-def _fingerprint(*parts: Any) -> str:
-    joined = '|'.join(str(p) for p in parts)
-    return hashlib.md5(joined.encode('utf-8')).hexdigest()[:32]
-
-
-def _row(
-    *,
-    trade_date: Optional[str],
-    asset_type: str,
-    symbol: str,
-    name: str,
-    op_type: str,
-    quantity: Decimal,
-    price: Decimal,
-    amount: Decimal,
-    fee: Decimal,
-    account_name: str,
-    ledger_id: int,
-    import_hash: str,
-    confirm_date: Optional[str] = None,
-    error: Optional[str] = None,
-) -> Dict[str, Any]:
-    """预览行（字段与 ``domains/importers`` 的预览行同构，可直接回传给 confirm）。"""
-    return {
-        'trade_date': trade_date or '',
-        'confirm_date': confirm_date or '',
-        'type': asset_type,
-        'symbol': symbol,
-        'name': name,
-        'op_type': op_type,
-        'quantity': float(quantity),
-        'price': float(price),
-        'amount': float(amount),
-        'fee': float(fee),
-        'account_name': account_name,
-        'ledger_id': ledger_id,
-        'import_hash': import_hash,
-        'source': FLOW_SOURCE,
-        'is_duplicate': False,
-        'error': error,
-    }
+def _row(**kwargs):
+    """预览行薄壳：本模块的来源固定 ``ths_stock``（MCP 同花顺）。"""
+    return flow_row(source=FLOW_SOURCE, **kwargs)
 
 
 def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name: str = '') -> Dict[str, Any]:
     """无法映射的行也要出现在预览里：**数量**能对账，「这一行被吞了」对不了账。"""
-    return _row(
-        trade_date=_iso_date(source.get('entryDate')),
-        asset_type='stock',
+    return bad_flow_row(
+        source=FLOW_SOURCE,
         symbol=str(source.get('stockCode') or source.get('fundCode') or ''),
         name=str(source.get('stockName') or source.get('fundName') or ''),
-        op_type='',
-        quantity=Decimal('0'),
-        price=Decimal('0'),
-        amount=Decimal('0'),
-        fee=Decimal('0'),
-        account_name=account_name,
+        trade_date=_iso_date(source.get('entryDate')),
+        message=message,
         ledger_id=ledger_id,
-        import_hash='',
-        error=message,
+        account_name=account_name,
+        raw=dict(source),
     )
 
 
@@ -226,6 +202,8 @@ def _trade_field_problem(biz: BusinessType, q: Decimal, p: Decimal, a: Decimal) 
     if biz not in (BusinessType.BUY, BusinessType.SELL, BusinessType.DEPOSIT, BusinessType.WITHDRAW):
         return None
     if q <= 0:
+        if a <= 0:
+            return '上游这行的数量与金额都是 0，没有可导入的数据（无需手工补录）'
         return f'上游这行只有金额 {a:.2f}、没有成交数量，落库会变成零份额成交（不扣减持仓），请手工补一笔'
     if biz in (BusinessType.BUY, BusinessType.DEPOSIT) and p <= 0:
         return '上游这行没有成交单价（数量与金额也补不出来），无法计算持仓成本，未生成导入行'
@@ -386,28 +364,6 @@ def fetch_fund_rows(transport: Any, token: str, account: Dict[str, Any], months:
     return rows
 
 
-# ── 幂等：指纹占位 + 近似重复 ──
-def assign_hashes(rows: List[Dict[str, Any]]) -> None:
-    """同指纹行**折叠为一条**（就地删重复），避免同一笔在账本里写两遍。
-
-    旧版给同指纹第 2/3 条加 ``#2`` 后缀当分笔成交放行，2026-11-30 在账本 12 里验出
-    ``fp`` + ``fp#2`` 成对落库（5014/5015 等）——指纹里没有字段能区分两行，不放行。
-    """
-    seen: set[str] = set()
-    kept: List[Dict[str, Any]] = []
-    for row in rows:
-        fp = row.get('import_hash') or ''
-        if not fp or row.get('error'):
-            kept.append(row)
-            continue
-        if fp in seen:
-            logger.warning('上游返回完全同形的流水（指纹 {}），已折叠为一条以避免重复记账', fp)
-            continue
-        seen.add(fp)
-        kept.append(row)
-    rows[:] = kept
-
-
 # ── 期初建仓 ──
 def opening_rows(
     holdings: List[Dict[str, Any]], *, account_name: str, ledger_id: int, as_of: str, provider: str
@@ -444,21 +400,14 @@ def opening_rows(
                 ledger_id=ledger_id,
                 import_hash=fp,
                 error=error,
+                flow_mode=MODE_OPENING,
             )
         )
     return rows
 
 
 # ── 入口 ──
-def _counts(rows: List[Dict[str, Any]]) -> Dict[str, int]:
-    errors = sum(1 for r in rows if r.get('error'))
-    duplicates = sum(1 for r in rows if r.get('is_duplicate') and not r.get('error'))
-    return {
-        'total': len(rows),
-        'new': len(rows) - errors - duplicates,
-        'duplicate': duplicates,
-        'error': errors,
-    }
+_counts = counts  # 预览计数真源已下沉 flow_pipeline（历史调用点/测试导入面不动）
 
 
 def _fetch_holdings(transport: Any, token: str, account: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -493,6 +442,19 @@ def _fetch_holdings(transport: Any, token: str, account: Dict[str, Any]) -> List
             what='基金持仓',
         )
     return items
+
+
+def _ensure_opening_targets_empty(rows: List[Dict[str, Any]], *, whole_batch_opening: bool = False) -> None:
+    """期初建仓只允许写进**空账本**（硬闸，预览与落库共用）。
+
+    非空账本上 ``opening`` 行是 ``deposit``，会叠加到现有持仓（份额/成本再记一遍）；
+    且不能只靠前端隐藏入口——客户端可回传旧预览行，所以服务端按 ``ledger_is_empty``
+    （既无持仓行也无流水行）拦。``whole_batch_opening=True`` 时整批都是期初行
+    （预览阶段还没有行，只看 ``mode``）。
+    """
+    targets = {int(row['ledger_id']) for row in rows if whole_batch_opening or row.get('flow_mode') == MODE_OPENING}
+    if any(not ledger_is_empty(ledger_id) for ledger_id in targets):
+        raise FlowPreviewError('目标账本已有流水或持仓，不能按期初建仓写入；请改用历史流水，或换一个空账本')
 
 
 def preview_flows(
@@ -542,12 +504,16 @@ def preview_flows(
         if ledger is None:
             raise FlowPreviewError('目标账本不存在或不属于当前账号')
         ledger_name = ledger.name
+        family_id = int(user.family_id)
+    as_of = as_of or today_shanghai().isoformat()
+    ledger_empty = ledger_is_empty(ledger_id)
+    _ensure_opening_targets_empty([{'ledger_id': ledger_id}], whole_batch_opening=mode == MODE_OPENING)
+    opening_date = guard_history_preview(ledger_id, mode=mode, start=start, end=end, as_of=as_of)
     # 落库行的 ``account_name`` 是**上游账户名**（「股票账户」/「招商证券」），不是账本名：
     # 账本是本地容器，账户是数据的出处，两栏混填之后「这个账户在本地哪个账本」反而查不出来。
     account_name = str(account.get('name') or '') or ledger_name
 
     transport, token = _transport_for(provider, user_id)
-    as_of = as_of or today_shanghai().isoformat()
 
     if mode == MODE_OPENING:
         holdings = _fetch_holdings(transport, token, account)
@@ -558,21 +524,55 @@ def preview_flows(
         rows = [map_fund_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
     else:
         start_day, end_day = _stock_range(start, end, as_of)
-        raw = fetch_stock_rows(transport, token, account, start_day, end_day)
+        raw = fold_bond_redemptions(fetch_stock_rows(transport, token, account, start_day, end_day))
         rows = [map_stock_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
 
-    assign_hashes(rows)
-    with user_session() as db:
-        mark_duplicates(db, ledger_id, rows)
+    # 收尾与 connector_flow 共用同一管道（同序同口径：建仓日过滤 → 指纹折叠 → 本地判重）
+    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date, family_id=family_id)
 
     return {
         'mode': mode,
         'provider': provider,
         'account': account,
         'ledger': {'id': ledger_id, 'name': ledger_name},
+        'ledger_empty': ledger_empty,
+        'opening_date': opening_date,
         'as_of': as_of,
-        'counts': _counts(rows),
+        'counts': preview_counts,
         'rows': rows,
+    }
+
+
+def flow_policy(user_id: int, ledger_id: int) -> Optional[Dict[str, Any]]:
+    """账本的导入方式策略（导入页首屏与选择账本时的唯一真相）。
+
+    空账本：默认期初建仓，历史流水保留为可选项（想把历史资金流/收益完整回放时用）；
+    非空账本：只剩历史流水，``modes`` 里不出现 opening——前端据此不列该选项，
+    服务端 preview / commit 另有硬闸拒绝 ``mode=opening``。
+
+    返回 None = 账本不存在或不属于当前家庭（视图层转 404，与未绑定的空态分开）。
+    """
+    from app.core.database import user_session  # noqa: PLC0415
+    from app.domains.ledgers.models import Ledger  # noqa: PLC0415
+
+    with user_session() as db:
+        from app.domains.users.models import User  # noqa: PLC0415
+
+        user = db.get(User, user_id)
+        if user is None or not user.family_id:
+            return None
+        ledger = db.query(Ledger).filter(Ledger.id == ledger_id, Ledger.family_id == user.family_id).first()
+        if ledger is None:
+            return None
+        ledger_name = ledger.name
+    empty = ledger_is_empty(ledger_id)
+    opening_date = ledger_opening_date(ledger_id)
+    return {
+        'ledger': {'id': ledger_id, 'name': ledger_name},
+        'ledger_empty': empty,
+        'opening_date': opening_date,
+        'default_mode': MODE_OPENING if empty else MODE_HISTORY,
+        'modes': [MODE_OPENING, MODE_HISTORY] if empty else [MODE_HISTORY],
     }
 
 
@@ -583,31 +583,12 @@ def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
     就等于「谁能调这个接口，谁就能往任意家庭的账本里塞流水」——这是权限边界，
     不是数据校验。``commit_import_rows`` 只按 family 过滤补录，不校验行归属。
     """
-    from app.core.database import user_session  # noqa: PLC0415
-    from app.domains.ledgers.models import Ledger  # noqa: PLC0415
     from app.services.importer.import_entry import commit_import_rows  # noqa: PLC0415
 
-    ledger_ids = {int(row.get('ledger_id') or 0) for row in rows}
-    if 0 in ledger_ids:
-        raise FlowPreviewError('有流水行缺少目标账本（ledger_id）')
-
-    # P0 兜底：客户端回传的行可能被改过（比如手工加回 #2），同一批里同账本同
-    # 指纹只能出现一次；否则编排层的 hash 去重会把它当成两笔不同记录放行。
-    keys = [(int(row['ledger_id']), str(row['import_hash'])) for row in rows if row.get('import_hash')]
-    if len(keys) != len(set(keys)):
-        raise FlowPreviewError('提交中出现重复指纹的流水，已拒绝写入（防止同一笔记两遍）')
-
-    with user_session() as db:
-        owned = {
-            ledger_id
-            for (ledger_id,) in db.query(Ledger.id).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id)
-        }
-    if ledger_ids - owned:
-        raise FlowPreviewError('目标账本不属于当前账户，已拒绝写入')
-    # 最后一道闸：库里已有的同一笔（含历史导入的无日期行）直接标重复，不再写第二遍
-    mark_already_recorded(ledger_ids, rows)
+    ledger_ids = prepare_commit(rows, family_id, allow_opening=True)
     result = commit_import_rows(rows, family_id)
     _mark_source(rows, ledger_ids)
+    mark_opening_rows(rows, ledger_ids)
     return result
 
 
@@ -684,6 +665,7 @@ __all__ = [
     'commit_flows',
     'fetch_fund_rows',
     'fetch_stock_rows',
+    'flow_policy',
     'map_fund_row',
     'map_stock_row',
     'mark_duplicates',

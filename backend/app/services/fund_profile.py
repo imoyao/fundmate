@@ -17,9 +17,7 @@
 故此处**一次查完**并返回，前端一次请求拿到首屏所需全部字段。字段缺失一律返回
 ``None`` 由前端降级为「—」，不编造占位值。
 
-**唯一例外是「基金公司」**：``company_id`` 覆盖率仅约 11.5%，缺失时走
-``fund_company_backfill.ensure_fund_company`` 按 symbol 单只回填（#2037 方案 A · L3 按需取）。
-故默认**不是纯只读**（末尾可能写一次库）；工具路径须传 ``allow_backfill=False``。
+**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
 """
 
 from __future__ import annotations
@@ -30,6 +28,8 @@ from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund_company_backfill import ensure_fund_company
+from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.manager.manager_representative import mark_representatives
 
 
 def _latest_two_navs(db: Session, fund_code: str) -> List[Any]:
@@ -53,11 +53,9 @@ def _change_pct(latest: Optional[float], prev: Optional[float]) -> Optional[floa
 
 
 def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
-    """基金经理列表（含所属公司与代表作品标记），按经理姓名排序。
+    """基金经理列表（含所属公司、本页基金是否其代表作），按经理姓名排序。
 
-    显式 join ``fund_managers`` 关联表，而非遍历 ``fund.managers`` relationship——因为
-    ``is_classic``（代表作品）与 ``start_date``（任职起始）**只存在于关联表**，走
-    relationship 只能拿到 Manager 自己的列。
+    显式 join ``fund_managers`` 关联表（``is_classic`` 只在那里），不走 relationship。
     """
     from app.domains.funds.models import FundManager, Manager
 
@@ -67,21 +65,21 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
         .filter(FundManager.fund_id == fund.id)
         .all()
     )
-    managers = []
-    for mgr, is_classic in rows:
-        company = getattr(mgr, 'company', None)
-        managers.append(
-            {
-                'mgr_code': mgr.mgr_code,
-                'name': mgr.name,
-                'company': getattr(company, 'name', None),
-                'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
-                # 代表作品：该经理在此基金上的标记，前端可在名字后挂「代表作」徽标
-                'is_classic': bool(is_classic),
-            }
-        )
+    managers = [
+        {
+            'mgr_code': mgr.mgr_code,
+            'name': mgr.name,
+            'fund_code': fund.fund_code,
+            'company': getattr(getattr(mgr, 'company', None), 'name', None),
+            'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
+            # 代表作品：该经理在此基金上的标记（实测真实数据全 0，仅人工手标才有）
+            'is_classic': bool(is_classic),
+        }
+        for mgr, is_classic in rows
+    ]
     managers.sort(key=lambda m: m['name'] or '')
-    return managers
+    # 「这一只是不是该经理的代表作」走同一份判据（在任满1年·权益优先·任期年化，`#1864`）
+    return mark_representatives(db, managers)
 
 
 def _fee_rates_of(db: Session, fund_code: str) -> Optional[Dict[str, Any]]:
@@ -114,6 +112,7 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
     if not code:
         raise ValueError('缺少 fund_code')
 
+    safe_ensure_fund_base_row(db, code, enabled=allow_backfill)  # 首访建行；只读路径跳过
     fund = db.query(Fund).filter(Fund.fund_code == code).first()
     if fund is None:
         return None
@@ -144,6 +143,9 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'change_pct': _change_pct(latest_nav, prev_nav),
         # 资料项
         'scale': float(fund.scale) if fund.scale is not None else None,
+        # 股票仓位 = 行业配置合计、直持股票（ETF 联接仅 ≈2%，data-model §5.16）；无源保持 None
+        'equity_position': float(fund.equity_position) if fund.equity_position is not None else None,
+        'equity_position_period': fund.equity_position_period,
         'create_time': fund.create_time.isoformat() if fund.create_time else None,
         'risk_level': fund.risk_level,
         'benchmark': fund.benchmark,

@@ -8,6 +8,22 @@
 
     <PageSkeleton v-if="loading" :cards="3" :chart-cols="1" :table-rows="4" />
 
+    <!-- #3856：失败停在原地，不踢回列表（顶部已有「返回组合列表」出口） -->
+    <ErrorState
+      v-else-if="detailError"
+      kind="error"
+      :message="detailErrorMsg"
+      hint="请检查网络后重试"
+      @retry="fetchDetail"
+    />
+
+    <ErrorState
+      v-else-if="detailNotFound"
+      kind="empty"
+      message="组合不存在或已被删除"
+      hint="可从上方返回组合列表"
+    />
+
     <template v-else-if="portfolio">
       <!-- 页头统一走 PageHeaderBar（2026-10-25 前手写 h2，与 --text-display 不一致） -->
       <PageHeaderBar
@@ -15,23 +31,18 @@
         :subtitle="portfolio.purpose || '未设定投资目的'"
       >
         <template #action>
+          <!-- #IA 2026-12-16：分析归投资复盘，深链是页面级跳转，放页头操作槽而不是插在正文卡片之间 -->
+          <el-button plain @click="router.push(analysisRoute)">
+            到投资复盘看完整分析
+          </el-button>
           <el-button @click="editVisible = true">编辑</el-button>
-          <el-popconfirm
-            title="确定删除此组合？关联账户将自动解绑。"
-            confirm-button-text="删除"
-            cancel-button-text="取消"
-            @confirm="handleDelete"
+          <el-button type="danger" text @click="confirmDeleteVisible = true"
+            >删除</el-button
           >
-            <template #reference>
-              <el-button type="danger" text>删除</el-button>
-            </template>
-          </el-popconfirm>
         </template>
       </PageHeaderBar>
 
-      <!-- 页内导航：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail（PageToc）接管。
-           两级互斥，条目由 usePageNav 按 DOM 里真实渲染的 nav-* 锚点动态生成，
-           v-if 整块消失的区块（如无货基数据）自动不留死链。 -->
+      <!-- 页内导航：<xl 顶部胶囊；xl+ 右侧 PageToc rail。条目由 usePageNav 扫真实 nav-* 锚点生成。 -->
       <PageNav
         v-if="navItems.length > 1"
         :items="navItems"
@@ -126,11 +137,12 @@
           </div>
 
           <!-- 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估） -->
-          <PortfolioHoldingsCard id="nav-holdings" :holdings="holdings" />
-
-          <!-- 持仓重合度（#2604 重叠度 / #2686 相关性）。
-               紧跟明细：先看买了什么，再看这些基金之间重不重、涨跌同不同步。 -->
-          <PortfolioFundMatrixSection />
+          <PortfolioHoldingsCard
+            id="nav-holdings"
+            :holdings="holdings"
+            :error="holdingsError"
+            @retry="fetchHoldings"
+          />
 
           <!-- 未归档持仓（ledger_id=null，如探市录入）：就地归档到本组合账户 -->
           <PortfolioUnarchivedCard
@@ -143,6 +155,8 @@
           <PortfolioLinkedLedgersCard
             id="nav-ledgers"
             :ledgers="linkedLedgers"
+            :error="linkedLedgersError"
+            @retry="fetchLinkedLedgers"
           />
         </div>
 
@@ -163,6 +177,14 @@
       :linked-ledger-ids="linkedLedgers.map(l => l.id)"
       @saved="fetchDetail"
     />
+
+    <!-- 删除组合确认对话框（#3861：由 popconfirm 升级） -->
+    <PortfolioDeleteDialog
+      :visible="confirmDeleteVisible"
+      :portfolio-name="portfolio?.name ?? '此组合'"
+      @update:visible="confirmDeleteVisible = $event"
+      @confirm="handleDelete"
+    />
   </div>
 </template>
 
@@ -171,13 +193,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
-import {
-  getPortfolio,
-  deletePortfolio,
-  getPortfolioHoldings,
-  type PortfolioDetail
-} from "@/api/portfolio";
-import { getLedgers } from "@/api/ledger";
+import { deletePortfolio } from "@/api/portfolio";
 import CashFlowPanel from "@/components/CashFlowPanel/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
@@ -185,6 +201,7 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageNav from "@/components/PageNav/index.vue";
 import PageToc from "@/components/PageToc/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import PenetrationPanel from "@/components/PenetrationPanel/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import PositionStructurePanel from "@/components/PositionStructurePanel/index.vue";
@@ -193,30 +210,22 @@ import PortfolioAllocationSection from "@/views/asset/strategy-config/PortfolioA
 import PortfolioExcessTrend from "./portfolioDetail/PortfolioExcessTrend.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import PortfolioStylePanel from "./PortfolioStylePanel.vue";
+import PortfolioDeleteDialog from "./components/PortfolioDeleteDialog.vue";
 import PortfolioReturnCard from "./PortfolioReturnCard.vue";
 import PortfolioMoneyFundCard from "./portfolioDetail/PortfolioMoneyFundCard.vue";
 import PortfolioHoldingsCard from "./portfolioDetail/PortfolioHoldingsCard.vue";
 import PortfolioUnarchivedCard from "./portfolioDetail/PortfolioUnarchivedCard.vue";
-import PortfolioFundMatrixSection from "./portfolioDetail/PortfolioFundMatrixSection.vue";
 import PortfolioLinkedLedgersCard from "./portfolioDetail/PortfolioLinkedLedgersCard.vue";
 import { usePortfolioExcess } from "./portfolioDetail/usePortfolioExcess";
-import {
-  type LinkedLedger,
-  type PortfolioHolding,
-  unwrapList
-} from "./portfolioDetail/portfolioDetailModel";
+import { usePortfolioDetailData } from "./portfolioDetail/usePortfolioDetailData";
 
 /**
- * 组合详情页（/asset/portfolios/:id）。
- * #980 拆分后只留「页面骨架」：页头、四张指标卡、页内导航与十二个纵向区块
- * （收益 / 货基 / 资金流 / 归因 / 配置目标 / 结构 / 穿透 / 风格 / 明细 / 重叠 / 未归档 / 账户）。
- *
- * - `PortfolioHoldingsCard`：持仓明细（排序 + 分页 + 盈亏双线）；`PortfolioUnarchivedCard`：未归档持仓；
- * - `PortfolioLinkedLedgersCard`：关联账户；`PortfolioMoneyFundCard`：货基收益（自含取数）。
- *
- * 派生文案进 `usePortfolioExcess`，信封解包 / 排序分页 / 账户类型文案进 `portfolioDetailModel.ts`。
- * 结构段三个面板口径共享：`PositionStructurePanel`（大类占比 / Top N / 集中度）、`PenetrationPanel`
- * （行业穿透）、`PortfolioStylePanel`（风格构成）都收 `portfolio-id` 走组合口径（#2595 / #2617）。
+ * 组合详情页（/asset/portfolios/:id）：页头 + 指标卡 + 导航 + 纵向区块（收益 / 货基 /
+ * 资金流 / 归因 / 配置目标 / 结构 / 穿透 / 风格 / 明细 / 未归档 / 账户）。#980 只留骨架。
+ * #IA 2026-12-16：重叠度 / 相关性迁入 /analysis，本页保留深链入口。
+ * 明细 / 未归档 / 账户由 PortfolioHoldingsCard / PortfolioUnarchivedCard / PortfolioLinkedLedgersCard 自含。
+ * 派生文案进 usePortfolioExcess；信封解包 / 排序分页 / 账户文案进 portfolioDetailModel.ts。
+ * 结构三面板（PositionStructurePanel / PenetrationPanel / PortfolioStylePanel）收 portfolio-id 走组合口径。
  */
 defineOptions({ name: "PortfolioDetail" });
 
@@ -225,15 +234,32 @@ const router = useRouter();
 
 const portfolioId = computed(() => Number(route.params.id));
 
-const loading = ref(true);
-const portfolio = ref<PortfolioDetail | null>(null);
-const linkedLedgers = ref<LinkedLedger[]>([]);
+/** #IA 深链：复盘页按组合档恢复到本组合（scope / scope_id 是 useAnalysisScope 的 queryKeys） */
+const analysisRoute = computed(() => ({
+  path: "/analysis",
+  query: { scope: "portfolio", scope_id: String(portfolioId.value) }
+}));
 
-// 持仓相关
-const holdings = ref<PortfolioHolding[]>([]);
+// 详情本体 / 关联账户 / 持仓的加载与三态（#3856，抽自本页救 400 行门禁）
+const {
+  loading,
+  portfolio,
+  linkedLedgers,
+  holdings,
+  detailError,
+  detailErrorMsg,
+  detailNotFound,
+  linkedLedgersError,
+  holdingsError,
+  fetchDetail,
+  fetchLinkedLedgers,
+  fetchHoldings
+} = usePortfolioDetailData(portfolioId);
 
 // 编辑相关
 const editVisible = ref(false);
+/** 删除组合确认对话框（#3861：由 popconfirm 升级为对话框） */
+const confirmDeleteVisible = ref(false);
 
 // ---------- 页内导航（2026-10-25）----------
 // 纵向区块超一屏，符合 components.md 的 PageToc 判据；scroll-spy 在 usePageNav 里。
@@ -248,7 +274,6 @@ const NAV_LABELS: Record<string, string> = {
   "nav-penetration": "持仓穿透",
   "nav-style": "组合风格",
   "nav-holdings": "持仓明细",
-  "nav-overlap": "持仓重叠度",
   "nav-unarchived": "未归档持仓",
   "nav-ledgers": "关联账户"
 };
@@ -262,44 +287,8 @@ const {
 // 父页只传 portfolioId（#980 上帝页面拆分）。
 
 // ---------- 数据加载 ----------
-async function fetchDetail() {
-  loading.value = true;
-  try {
-    const res = await getPortfolio(portfolioId.value);
-    portfolio.value = res.data as PortfolioDetail;
-    await fetchLinkedLedgers();
-  } catch {
-    ElMessage.error("加载组合信息失败");
-    router.replace("/asset/portfolios");
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function fetchLinkedLedgers() {
-  try {
-    const res = await getLedgers();
-    linkedLedgers.value = unwrapList<LinkedLedger>(res).filter(
-      l => l.portfolio_id === portfolioId.value
-    );
-  } catch {
-    linkedLedgers.value = [];
-  }
-  await fetchHoldings();
-}
-
-async function fetchHoldings() {
-  if (linkedLedgers.value.length === 0) {
-    holdings.value = [];
-    return;
-  }
-  try {
-    const res = await getPortfolioHoldings(portfolioId.value);
-    holdings.value = unwrapList<PortfolioHolding>(res);
-  } catch {
-    holdings.value = [];
-  }
-}
+// fetchDetail / fetchLinkedLedgers / fetchHoldings 均已搬入 usePortfolioDetailData
+// （#3856：详情失败不再踢回列表 + 抽 composable 控行数）。
 
 // ---------- 区间收益 vs 基准（#2134）----------
 const {

@@ -96,11 +96,18 @@ class PriceHistorySyncJob(SyncJob):
 
     def _get_security_map(self, targets: List[str]) -> dict:
         """
-        根据代码列表查询 securities 表，返回 {symbol: Security} 映射。
-        用于将 symbol 转换为 security_id。
+        根据代码列表查询 securities 表，返回 {目标池 symbol: Security} 映射。
+
+        港股目标池用 ``HK00700``，而 securities 契约存 ``00700.HK``——等值查会让
+        港股在这个前置步骤被静默丢掉（名录补录了也白补）。读取端归一查询后，
+        **键仍回填目标形态**，下游 last_map / last_bars / 入库都按同一形态对齐。
         """
-        securities = self.db.query(Security).filter(Security.symbol.in_(targets)).all()
-        return {s.symbol: s for s in securities}
+        from app.services.hk_security_basics import to_security_code
+
+        resolved = {target: (to_security_code(target) or target) for target in targets}
+        securities = self.db.query(Security).filter(Security.symbol.in_(set(resolved.values()))).all()
+        by_symbol = {s.symbol: s for s in securities}
+        return {target: by_symbol[sym] for target, sym in resolved.items() if sym in by_symbol}
 
     # ── 数据获取 ──
 

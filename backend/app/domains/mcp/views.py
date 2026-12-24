@@ -18,10 +18,11 @@ from apiflask import APIBlueprint
 from flask import abort, current_app, g, jsonify, redirect, request
 from pydantic import BaseModel, Field, ValidationError
 
-from app.core.auth import get_family_id
 from app.core.validation import parse_body
-from app.domains.mcp.schemas import FlowCommitIn, FlowPreviewIn, OAuthBeginIn, StaticTokenIn, SyncIn
-from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, preview_flows
+from app.domains.mcp.connector_views import connector_verify
+from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
+from app.services.connectors import ConnectorAuthError, ConnectorError, is_connector
+from app.services.etf_connectors import EtfConnectorAuthError, EtfConnectorError, is_etf_provider, verify_etf
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
@@ -66,7 +67,12 @@ def _user_id() -> int:
 
 def _known_provider(provider: str) -> None:
     """只接受代码登记的服务；未登记的 provider 不能写进凭据表。"""
-    if provider not in provider_names() and provider not in supported_providers():
+    if (
+        provider not in provider_names()
+        and provider not in supported_providers()
+        and not is_connector(provider)
+        and not is_etf_provider(provider)
+    ):
         abort(422, description='不支持的服务')
 
 
@@ -123,6 +129,19 @@ def verify_connection(provider: str):
     变成用户点一下就看到的明确文案，并把上游工具清单直接展示给用户。
     """
     _known_provider(provider)
+    connector_result = connector_verify(provider, _user_id())
+    if connector_result is not None:
+        return jsonify({'data': connector_result, 'message': 'ok'})
+    if is_etf_provider(provider):
+        try:
+            result = verify_etf(provider, _user_id())
+        except McpUserTokenMissing as exc:
+            abort(422, description=exc.user_message)
+        except EtfConnectorAuthError as exc:
+            abort(400, description=str(exc))
+        except EtfConnectorError as exc:
+            abort(502, description=str(exc))
+        return jsonify({'data': result, 'message': 'ok'})
     try:
         result = check_connection(provider, _user_id())
     except McpUserTokenMissing as exc:
@@ -136,10 +155,14 @@ def verify_connection(provider: str):
         abort(502, description=exc.user_message)
     # 校验成功顺手全量对齐工具目录（S5g）：目录落库失败不该让校验白跑，
     # 但也不能吞掉无声丢数据 —— 记日志、verify 结果照常返回。
-    try:
-        sync_tools(provider, result['tools'])
-    except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
-        current_app.logger.exception(f'工具目录落库失败 provider={provider}')
+    # 一张卡可能覆盖多个 provider（万得：聚合网关 + 三个直连域），每个 vserver 的
+    # 采样行必须归到各自的 provider 名下（Agent 工具桥按 provider 匹配采样行）。
+    domains = result.pop('domains', None) or {provider: result['tools']}
+    for name, tools in domains.items():
+        try:
+            sync_tools(name, tools)
+        except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
+            current_app.logger.exception(f'工具目录落库失败 provider={name}')
     # input_schema 只服务落库（agent 工具桥），不回给前端：71 个 schema 约 100KB 纯冗余
     result['tools'] = [{'name': t['name'], 'description': t['description']} for t in result['tools']]
     return jsonify({'data': result, 'message': 'ok'})
@@ -153,8 +176,9 @@ def list_provider_tools(provider: str):
     不触发上游调用 —— 采样的唯一入口是 verify。
     """
     _known_provider(provider)
-    provider_obj = get_provider(provider)
-    capabilities = getattr(provider_obj, 'tool_capabilities', {})
+    # 连接器（ttfund）/ ETF 数据连接器没有 McpProvider 子类：目录为空，不调 get_provider
+    provider_obj = get_provider(provider) if provider in provider_names() else None
+    capabilities = getattr(provider_obj, 'tool_capabilities', {}) if provider_obj else {}
     tools = [
         {**tool, 'capabilities': [capabilities[tool['name']]] if tool['name'] in capabilities else []}
         for tool in list_tools(provider)
@@ -180,6 +204,10 @@ def list_sync_accounts(provider: str):
     except ValueError as exc:
         # 选择类错误（不支持账户选择）是客户端可自救的
         abort(422, description=str(exc))
+    except ConnectorAuthError as exc:
+        abort(400, description=exc.user_message)
+    except ConnectorError as exc:
+        abort(502, description=exc.user_message)
     except McpError as exc:
         abort(_sync_error_status(exc), description=exc.user_message)
     return jsonify({'data': result, 'message': 'ok'})
@@ -208,56 +236,6 @@ def sync_provider_data(provider: str):
     except ValueError as exc:
         abort(422, description=str(exc))
     return jsonify({'data': task, 'message': 'ok'}), 202
-
-
-@mcp_bp.post('/connections/<provider>/flows/preview/')
-def preview_provider_flows(provider: str):
-    """流水同步预览（#3326）：拉上游成交流水 → 映射成导入预览行 → **不写库**。
-
-    与 ``/sync/`` 的分工：对账回答「持仓对不对」（只读结论）；预览回答「具体哪几笔
-    流水要进账本」（可落库的行）。两者都先给人看，写入必须由用户勾选后显式提交。
-
-    为什么这个接口是**同步**的（对账那条改成了异步）：股票流水一年 492 行、3 页，
-    实测 3~6 秒；期初建仓只有一次持仓查询。异步化要多一张任务表与一套轮询，
-    而收益只是「进度条」——先把「能落库的预览」跑通，慢到需要进度条再说。
-    前端对这个请求单独放宽超时（全局 10 秒不够）。
-    """
-    _known_provider(provider)
-    data = parse_body(FlowPreviewIn)
-    account = data.account.model_dump()
-    account['name'] = data.account_name
-    try:
-        result = preview_flows(
-            provider,
-            _user_id(),
-            account=account,
-            ledger_id=data.ledger_id,
-            mode=data.mode,
-            as_of=data.as_of,
-            start=data.start,
-            end=data.end,
-        )
-    except FlowPreviewError as exc:
-        abort(422, description=str(exc))
-    except McpError as exc:
-        abort(_sync_error_status(exc), description=exc.user_message)
-    return jsonify({'data': result, 'message': 'ok'})
-
-
-@mcp_bp.post('/connections/<provider>/flows/commit/')
-def commit_provider_flows(provider: str):
-    """流水落库（#3326）：用户勾选后的预览行 → 复用导入编排写入。
-
-    幂等由 ``(ledger_id, import_hash)`` 唯一约束兜底：同一批重复提交只会 skip，
-    不会多记一笔。落库后的名录/行业补录由 ``commit_import_rows`` 内部异步触发。
-    """
-    _known_provider(provider)
-    data = parse_body(FlowCommitIn)
-    try:
-        result = commit_flows([dict(row) for row in data.rows], get_family_id())
-    except FlowPreviewError as exc:
-        abort(422, description=str(exc))
-    return jsonify({'data': result, 'message': 'ok'})
 
 
 @mcp_bp.get('/connections/<provider>/sync/<int:task_id>/')

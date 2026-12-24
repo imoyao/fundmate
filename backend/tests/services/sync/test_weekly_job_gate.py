@@ -134,6 +134,11 @@ class TestExecutionPlanOrder:
         assert names.index('asset_snapshot') > names.index('fund_risk_metrics')
         assert names.index('asset_snapshot') > names.index('fund_nav')
 
+    def test_hk_security_before_price_history(self):
+        """港股名录必须先于行情落库：price_history 按 securities 查映射，缺记录会跳过。"""
+        names = self._names()
+        assert names.index('hk_security') < names.index('price_history')
+
     def test_plan_covers_every_registered_plan_job(self):
         """去重且不缺项：漏一个 job 就等于「悄悄停更」。"""
         names = self._names()
@@ -141,18 +146,31 @@ class TestExecutionPlanOrder:
         assert set(names) == set(
             {
                 'fund_nav',
+                'hk_security',  # 港股名录必须先于 price_history（见执行计划注释）
                 'price_history',
                 'dividend_split',
                 'position_price',
                 'fund_risk_metrics',
+                # 基金池优选榜单（探市第四档）：第三方榜单快照，整体拉取、不逐标的
+                'fund_leaderboard',
                 'asset_snapshot',
                 'market_asset_daily',
                 'industry_pbroe',
                 'index_daily',
                 'index_constituents',
+                # 2026-12-18 ETF 连接器第一批批量入库（目标池 job 自策展，传空）
+                'etf_pcf_daily',
+                'etf_index_valuation',
+                'fund_dividend',
+                # 2026-12-18 ETF 连接器第二批（目标池 job 自策展，传空）
+                'index_earning_forecast',
+                'fund_risk_ext',
+                'capital_flow_daily',
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',
+                # #1941：季频规模史（RF2 的输入）—— 逐只 F10，按目标池限量
+                'fund_scale_history',
                 'fund_rating',
                 'fund_position',
                 'fund_style',
@@ -161,12 +179,18 @@ class TestExecutionPlanOrder:
                 'orphan_backfill',
                 # #2225 P1：纯本地信号 job，目标池是家庭表（不在代码池常量里）
                 'strategy_signal',
+                # 国家队宽基申赎异动订阅：同为家庭表驱动的纯本地信号 job
+                'nt_signal',
+                # 源 CNB #1684：自选提醒扫描，同为家庭表驱动的纯本地 job
+                'watchlist_alert',
                 'advisor_portfolio',
                 # #2817：投顾组合净值序列（详情页走势底数），与快照同属投顾域
                 'advisor_portfolio_nav',
                 'stock_list',
                 'fund_list',
                 'index_catalog',
+                # 万得系指数档案：依赖名录先建，排在 index_catalog 之后（月度 job）
+                'index_wind_profile',
             }
         )
 

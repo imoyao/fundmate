@@ -34,13 +34,14 @@
 """
 
 from datetime import date, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from loguru import logger
 
 from app.domains.indices.models import IndexDaily
 from app.services.adapters import wind_index
 from app.services.adapters.direct_feeds import fetch_daily_csindex, fetch_daily_tencent
+from app.services.adapters.eastmoney_series import fetch_series_eastmoney
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
@@ -95,6 +96,22 @@ TENCENT_INDEX_TARGETS: List[tuple] = [
     ('399006.SZ', '创业板指'),
     ('399481.SZ', '企债指数'),
     ('000012.SH', '上证国债指数'),
+    # 国证风格族（2026-12-23 补 · 经理深度分析的「成长−价值」腿）。
+    # 四条一起加，是因为它们**分工明确、缺一不可**：
+    # - `399372` 大盘成长 / `399373` 大盘价值 → 市值中性的风格价差（做因子默认用这对）
+    # - `399370` 国证成长 / `399371` 国证价值 → 全市场口径，作备选
+    # 为什么默认要用「大盘」那对：全市场口径的成长指数里混着小盘成长股，与 size 因子
+    # 天然共线，回归系数会互相抢解释力。市值中性的一对才能把「风格」与「市值」拆开
+    # ——这正是超额来源拆解要回答的问题。
+    # 代码↔名称已用新浪 hq 快照逐只核对（2026-12-23：399370 国证成长 / 399371 国证价值 /
+    # 399372 大盘成长 / 399373 大盘价值），不复用「国证成长100/价值100」（48008x，
+    # 是 100 只精选版，腾讯源 0 行且口径不同）。
+    # ⚠️ 存的是**价格指数**（未计股息）：价值腿股息约 4~5%、成长腿约 0.5%，
+    # 故价差长期偏成长约 3.5pct/年，用它的计算必须做股息修正或在口径里声明。
+    ('399370.SZ', '国证成长'),
+    ('399371.SZ', '国证价值'),
+    ('399372.SZ', '大盘成长'),
+    ('399373.SZ', '大盘价值'),
 ]
 
 # ── 中证官网目标清单（#167 基准补齐，2026-10-14 引入）──────────────────────────
@@ -114,6 +131,44 @@ CSINDEX_INDEX_TARGETS: List[tuple] = [
 
 DEFAULT_TARGETS = [code for code, _name in WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS]
 
+# ── 境外指数目标清单（#3851，东财日线）────────────────────────────────────────
+# 代码形态 `<基准码>.<市场>`，与既有 `.SH/.SZ/.CSI/.WI` 后缀同构；市场后缀同时是
+# `index_catalog.exchange` 与自选 symbol 的前缀命名空间（`HSI.HK` ↔ 名录
+# exchange='HK' + index_code='HSI' ↔ 自选 `HKHSI`），三处由 tests 锁定为同一口径。
+# 数据源：东财 `push2his` 日线（`services/adapters/eastmoney_series.py`），真实收盘 raw。
+#
+# 为什么不放「恒生科技」「纳斯达克综合」：2026-12-21 实测东财 `100.HSTECH` 无返回、
+# `100.IXIC` 取不到，只有 `100.NDX`（纳指100）稳定 —— 那就只收口径明确的「纳斯达克100」，
+# 不拿纳指100 冒充综合指数（口径混用比缺数据更贵，同族教训见 #2476 / #2464）。
+OVERSEAS_INDEX_TARGETS: List[tuple] = [
+    ('HSI.HK', '恒生指数'),
+    ('N225.JP', '日经225'),
+    ('FTSE.UK', '富时100'),
+    ('GDAXI.DE', '德国DAX'),
+    ('FCHI.FR', '法国CAC40'),
+    ('SPX.US', '标普500'),
+    ('NDX.US', '纳斯达克100'),
+]
+
+# 境外指数 → 东财 secid（`<市场号>.<代码>`）。**显式表、不做推导**：东财 secid 与我们的
+# 展示码不是一一对应（标普500 是 `100.SPX` 而不是 `100.INX`），推导必然错配。
+OVERSEAS_EM_SECID: Dict[str, str] = {
+    'HSI.HK': '100.HSI',
+    'N225.JP': '100.N225',
+    'FTSE.UK': '100.FTSE',
+    'GDAXI.DE': '100.GDAXI',
+    'FCHI.FR': '100.FCHI',
+    'SPX.US': '100.SPX',
+    'NDX.US': '100.NDX',
+}
+
+# 境外指数的市场后缀集合（与上方清单的 `.XX` 后缀一一对应）
+OVERSEAS_SUFFIXES: frozenset = frozenset({'HK', 'JP', 'UK', 'DE', 'FR', 'US'})
+
+DEFAULT_TARGETS = [
+    code for code, _name in WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS + OVERSEAS_INDEX_TARGETS
+]
+
 # ── 数据源归属（同后缀 ≠ 同源）────────────────────────────────────────────────
 # `.WI` 只是代码形态，**不决定数据源**。`885002.WI`（万得平衡混合型基金指数）在韭圈儿
 # **未收录**（2026-10-21 实测 `disabled=True` / `data={}` / `series` 长度 0），但万得
@@ -125,7 +180,31 @@ DEFAULT_TARGETS = [code for code, _name in WIND_INDEX_TARGETS + TENCENT_INDEX_TA
 # 恢复时**静默换源**，而两条源**不是同一尺度**（2026-10-23 实测同日同码：
 # `885001.WI` 韭圈儿 925.6 / 万得 10877.345；`885000.WI` 935.7 / 14769.2608）——
 # 拼接后就是一段凭空涨跌（同族教训 #2464）。源归属必须是代码里的常量，不是当天谁先失败。
-WIND_MCP_INDEX_CODES: frozenset = frozenset({'885002.WI'})
+WIND_MCP_INDEX_CODES: frozenset = frozenset(
+    {
+        # 韭圈儿源侧未收录，万得可取（#2476 的正解）
+        '885002.WI',
+        # 2026-12-23 换源（#4000）：以下 9 只原走韭圈儿，其中 6 只 `normalized`、
+        # 3 只 `anchored`，两者都不是真实点位：
+        # - `normalized` 起点归一化 1000，且 2025-09-29 韭圈儿**重置了基准**，
+        #   6 只基金指数当日全部跳到 1000.00，产出 −57%~−99.8% 的假跌幅；
+        #   更麻烦的是段内绝对点位无意义，跨段累计必错（结构缺陷，补数据补不掉）。
+        # - `anchored` 用最新真收盘反推派生，**每次重跑全量历史点位会整体漂移**。
+        # 万得 MCP 给真实点位（`raw`），实测这 10 只全部 0 异常点、0 长间隙，
+        # 且 `8841425.WI` 在韭圈儿的 217 天断档在万得侧不存在。
+        # 迁移执行见 `scripts/switch_index_daily_source_to_wind.py`（一次性，需 --full）。
+        '8841431.WI',  # 万得微盘股指数
+        '885000.WI',  # 万得普通股票型基金指数
+        '885001.WI',  # 万得偏股混合型基金指数
+        '885003.WI',  # 万得偏债混合型基金指数
+        '885007.WI',  # 万得混合债券型二级基金指数
+        '889033.WI',  # 万得可转债等权指数
+        '881001.WI',  # 万得全A
+        '881003.WI',  # 万得全A(除金融、石油石化)
+        '881007.WI',  # 万得300除金融
+        '8841425.WI',  # 万得小市值指数
+    }
+)
 
 # ── 源侧「确实未收录」的代码清单（#2475）──────────────────────────────────────
 # 判据不是「猜」，是 2026-10-21 逐码实测：**韭圈儿** fundindex/detail 返回 HTTP 200 +
@@ -203,7 +282,12 @@ class IndexDailySyncJob(SyncJob):
 
     def _fetch_data(self, full_sync: bool, targets: List[str]) -> List[dict]:
         codes = self._resolve_targets(targets)
-        names = dict(WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS)
+        names = dict(WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS + OVERSEAS_INDEX_TARGETS)
+        # 万得 MCP 目标**先批量取一次**（共用 transport 会话），再回到逐目标循环里取用。
+        # 逐只调用会建 10 次会话（2026-12-23 起目标从 1 只涨到 10 只，原「只有 1 个目标」
+        # 的前提已不成立）；批量化后每日调度仍是一次 initialize + N 次 call。
+        wind_codes = [c.strip() for c in codes if c.strip().upper() in WIND_MCP_INDEX_CODES]
+        wind_items = self._fetch_wind_mcp_targets(wind_codes, names, full_sync)
         out = []
         for code in codes:
             code = code.strip()
@@ -216,7 +300,7 @@ class IndexDailySyncJob(SyncJob):
             elif code.upper().endswith('.WI'):
                 if code.upper() in WIND_MCP_INDEX_CODES:
                     # 韭圈儿未收录、万得 MCP 可取：源归属是常量，不做运行时回退
-                    item = self._fetch_wind_mcp_target(code, names.get(code, code), full_sync)
+                    item = wind_items.get(code.upper())
                     if item:
                         out.append(item)
                     continue
@@ -245,11 +329,45 @@ class IndexDailySyncJob(SyncJob):
                     self.stats.setdefault('errors', []).append(
                         {'gu_code': code, 'stage': 'fetch_daily', 'error': str(e)}
                     )
+            elif code.upper().rsplit('.', 1)[-1] in OVERSEAS_SUFFIXES:
+                # 境外指数（#3851）：东财日线，真实收盘；无 secid 映射即跳过（不猜）
+                item = self._fetch_overseas_target(code, names.get(code, code), full_sync)
+                if item:
+                    out.append(item)
             else:
                 item = self._fetch_tencent_target(code, names.get(code, code), full_sync)
                 if item:
                     out.append(item)
         return out
+
+    def _fetch_overseas_target(self, code: str, name: Optional[str], full_sync: bool) -> Optional[dict]:
+        """境外指数（`.HK/.JP/.UK/.DE/.FR/.US` 后缀）：东财日线，`price_mode='raw'`。
+
+        东财 `push2his` 会按 IP 限流（实测），故取数层有熔断（见 adapters/eastmoney_series）；
+        这里不重试，失败即记 errors —— 熔断中会立刻返回，不会把 7 个目标逐个打一遍。
+        """
+        secid = OVERSEAS_EM_SECID.get(code.upper())
+        if not secid:
+            self.logger.warning(f'指数日线 {code} 无东财 secid 映射，跳过')
+            return None
+        # 全量取 12000 自然日（≈32 年，覆盖各市场最长历史）；增量 800（≈520 交易日，
+        # 够自愈最近一年的缺口，也与探市的分位窗口同量级）。
+        try:
+            dates, closes = fetch_series_eastmoney(secid, days=12000 if full_sync else 800)
+        except Exception as e:
+            self.logger.warning(f'指数日线 {code}({name or code}) 东财取数失败: {e}')
+            self.stats.setdefault('errors', []).append({'gu_code': code, 'stage': 'fetch_daily_em', 'error': str(e)})
+            return None
+        if not dates:
+            self.logger.warning(f'指数日线 {code}({name or code}) 东财无数据，跳过')
+            return None
+        return {
+            'gu_code': code,
+            'gu_name': name or code,
+            'source': 'eastmoney',
+            'price_mode': 'raw',
+            'rows': [{'trade_date': date.fromisoformat(d), 'close': close} for d, close in zip(dates, closes)],
+        }
 
     def _fetch_csindex_target(self, code: str, name: Optional[str], full_sync: bool) -> Optional[dict]:
         """中证官网指数（`.CSI` 后缀）：真实收盘，`price_mode='raw'`。
@@ -291,41 +409,45 @@ class IndexDailySyncJob(SyncJob):
             'rows': [{'trade_date': date.fromisoformat(d), 'close': close} for d, close in rows],
         }
 
-    def _fetch_wind_mcp_target(self, code: str, name: Optional[str], full_sync: bool) -> Optional[dict]:
-        """万得 MCP 路（`WIND_MCP_INDEX_CODES`）：真实收盘，`price_mode='raw'`。
+    def _fetch_wind_mcp_targets(self, codes: List[str], names: Dict[str, str], full_sync: bool) -> Dict[str, dict]:
+        """万得 MCP 路（`WIND_MCP_INDEX_CODES`）**批量**：真实收盘，`price_mode='raw'`。
 
         与另两路的差别只有「源」与「口径」：
         - `source='wind'` / `price_mode='raw'`（真实点位，非反推锚、非归一化）；
-        - 全量/增量都是**一次请求**（上游按日期区间返回，实测全历史 5537 条），
+        - 全量/增量都是**一次请求/目标**（上游按日期区间返回，实测全历史 5537 条），
           与中证官网同理，增量优化的收益是零。
 
         降级语义（#2476 / §9）：**未配置**（缺 Token 或地址）只记 `stats['degraded']` +
         warning，不记 errors —— 「可选组件没配」不是数据源故障；但**绝不静默返回空**，
         否则前端「暂无基准」会被当成「这只指数没有数据」。配置了却失败则照常进 errors。
+
+        单目标失败不拖垮整批（`fetch_index_daily_many` 的 `errors` 逐条转进 `stats`）。
         """
+        if not codes:
+            return {}
         if not wind_index.is_available():
-            self.stats['degraded'] = self.stats.get('degraded', 0) + 1
+            self.stats['degraded'] = self.stats.get('degraded', 0) + len(codes)
             self.logger.warning(
-                f'指数日线 {code} 需要 Wind MCP，但 WIND_MCP_TOKEN / WIND_MCP_URL 未配置，本次跳过（降级，不当作无数据）'
+                f'指数日线 {len(codes)} 个万得目标需要 Wind MCP，但 WIND_MCP_TOKEN / WIND_MCP_URL 未配置，'
+                '本次跳过（降级，不当作无数据）'
             )
-            return None
-        try:
-            rows = wind_index.fetch_index_daily(code, full_sync=full_sync)
-        except Exception as e:
-            # 配置齐了还失败 = 真故障（鉴权 / 额度 / 上游形态变更），必须进 errors
-            self.logger.warning(f'指数日线 {code} Wind 取数失败: {e}')
-            self.stats.setdefault('errors', []).append({'gu_code': code, 'stage': 'fetch_daily_wind', 'error': str(e)})
-            return None
-        if not rows:
-            self.logger.warning(f'指数日线 {code}({name or code}) Wind 无数据，跳过')
-            return None
-        return {
-            'gu_code': code,
-            'gu_name': name or code,
-            'source': 'wind',
-            'price_mode': 'raw',
-            'rows': rows,
-        }
+            return {}
+        result = wind_index.fetch_index_daily_many(codes, full_sync=full_sync)
+        for code, message in (result.get('errors') or {}).items():
+            self.stats.setdefault('errors', []).append({'gu_code': code, 'stage': 'fetch_daily_wind', 'error': message})
+        items: Dict[str, dict] = {}
+        for code, rows in (result.get('rows') or {}).items():
+            if not rows:
+                self.logger.warning(f'指数日线 {code}({names.get(code, code)}) Wind 无数据，跳过')
+                continue
+            items[code.upper()] = {
+                'gu_code': code,
+                'gu_name': names.get(code, code),
+                'source': 'wind',
+                'price_mode': 'raw',
+                'rows': rows,
+            }
+        return items
 
     # ── 校验 / 去重 ──
 

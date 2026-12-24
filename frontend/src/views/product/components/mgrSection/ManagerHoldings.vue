@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import type { ManagerHoldingsResult } from "@/api/products";
-import { styleTierClass } from "./mgrModel";
+import { stockDetailRoute } from "@/utils/stockRoute";
 
 /**
- * 代表作前十大重仓（#980 拆分，#1970 扩展）。
+ * 代表作前十大重仓（#980 拆分，#1970 扩展；2026-12-17 重设计；2026-12-23 补跳转）。
  *
  * 口径标签必须展示：否则「只披露 10 只」会被误读成「只买了 10 只」。
  *
- * 风格标签（#2044）：徽章文字直接用后端 label；依据 basis 走 tooltip；
- * 维度缺席即该徽章不出现，为空整行不渲染——不显示空容器、不渲染占位徽章。
+ * 重设计：风格标签已上移到画像头部（ManagerIdentity），本区不再重复渲染；
+ * 标题也不再写基金名（「任职基金」列表里已展示一次，避免同一字段一页多处）。
+ *
+ * 跳转：股票名 → 站内个股详情（前缀规则收口在 `@/utils/stockRoute`，
+ * 与基金「持仓明细」同一份实现）。北交所/港股站内未收录 ⇒ 不建链、不显 hover，
+ * 比「点了跳 404」诚实。
  */
 const props = defineProps<{
   holdings: ManagerHoldingsResult | null;
@@ -18,50 +21,39 @@ const props = defineProps<{
 
 const DASH = "—";
 
-const styleBadges = computed(() =>
-  (props.holdings?.style_labels ?? []).map(lb => ({
-    ...lb,
-    tierClass: styleTierClass(lb.key)
-  }))
-);
+/** 环比文字：增持/减持带符号百分点，新进给「新进」，不可判给「—」 */
+function deltaText(v: number | null | undefined): string {
+  if (v == null) return DASH;
+  const sign = v > 0 ? "+" : v < 0 ? "-" : "";
+  return `${sign}${Math.abs(v).toFixed(2)}`;
+}
+
+const DELTA_KEYS: Record<string, string> = {
+  new: "新进",
+  hold: "持平",
+  add: "增持",
+  reduce: "减持"
+};
 </script>
 
 <template>
   <div v-if="holdings && holdings.rows.length" class="mgr-section__holdings">
-    <div class="mgr-section__holdings-head">
-      <h4 class="mgr-section__subtitle">重仓明细</h4>
-      <span v-if="holdings.fund_name" class="mgr-section__holdings-fund">
-        {{ holdings.fund_name }}
-      </span>
-    </div>
-    <div v-if="styleBadges.length" class="mgr-section__styles">
-      <span class="mgr-section__styles-label">风格</span>
-      <ul class="mgr-section__styles-list" aria-label="风格标签">
-        <li
-          v-for="lb in styleBadges"
-          :key="lb.key"
-          class="mgr-section__style-item"
-        >
-          <el-tooltip :content="lb.basis" placement="top">
-            <span
-              class="mgr-section__style-badge"
-              :class="lb.tierClass"
-              tabindex="0"
-            >
-              {{ lb.label }}
-            </span>
-          </el-tooltip>
-        </li>
-      </ul>
-    </div>
-    <!-- table-col-allow: 3 列表，#/占净值比是窄数字列，余量给唯一文本列（#3210） -->
+    <h4 class="mgr-section__subtitle">前十大重仓</h4>
+    <!-- table-col-allow: 股票名是唯一弹性列（名称长度不可预估），其余四列为定宽数字列，已由 el-table 横滚兜底 -->
     <el-table :data="holdings.rows" size="small" class="mgr-section__table">
       <el-table-column label="#" width="48">
         <template #default="{ row }">{{ row.rank }}</template>
       </el-table-column>
       <el-table-column label="股票" min-width="140">
         <template #default="{ row }">
-          <span class="mgr-section__stock">{{
+          <RouterLink
+            v-if="stockDetailRoute(row.stock_code)"
+            class="mgr-section__stock mgr-section__fund-link"
+            :to="stockDetailRoute(row.stock_code)"
+          >
+            {{ row.stock_name || row.stock_code }}
+          </RouterLink>
+          <span v-else class="mgr-section__stock">{{
             row.stock_name || row.stock_code
           }}</span>
         </template>
@@ -70,6 +62,27 @@ const styleBadges = computed(() =>
         <template #default="{ row }">
           <span class="mgr-section__ratio">
             {{ row.ratio == null ? DASH : row.ratio.toFixed(2) + "%" }}
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="环比" align="right" width="110">
+        <template #default="{ row }">
+          <!-- 环比用**中性墨色**，不用涨跌色：加仓/减仓是仓位意图，不是盈亏 -->
+          <span class="mgr-section__delta">
+            <span class="mgr-section__delta-value">{{
+              row.delta_key === "new" ? "" : deltaText(row.ratio_delta)
+            }}</span>
+            <span v-if="row.delta_key" class="mgr-section__delta-key">{{
+              DELTA_KEYS[row.delta_key]
+            }}</span>
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="持仓市值" align="right" width="120">
+        <template #default="{ row }">
+          <span class="mgr-section__ratio">
+            {{ row.market_value == null ? DASH : row.market_value.toFixed(0) }}
+            <span class="mgr-section__unit">万元</span>
           </span>
         </template>
       </el-table-column>
@@ -90,4 +103,23 @@ const styleBadges = computed(() =>
 
 <style lang="scss" scoped>
 @use "./mgr-base";
+
+.mgr-section__delta {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.mgr-section__delta-key {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.mgr-section__unit {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
 </style>

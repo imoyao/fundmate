@@ -60,6 +60,22 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
+/**
+ * 展开左栏（2026-12-19 起 <2xl 默认收起，见 `useAgentRail`）。
+ *
+ * 本文件的几何契约大多以「左栏展开」为基线：会话条目在左栏里、1440 下对话列
+ * 上限 880 也只在展开态成立（收起态换 `--solo` 档，上限 1200）。
+ * 显式点开而不是靠默认值：默认形态是随视口变的，把它写进用例只会让断言
+ * 依赖「测试跑在哪个分辨率」。
+ */
+async function openRail(page: Page): Promise<void> {
+  const rail = page.locator(".agent-rail");
+  if ((await rail.count()) === 0) {
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
+  }
+  await expect(rail).toBeVisible();
+}
+
 test("空态：消息列不自成滚动容器（只有外层一条）", async ({
   page,
   context,
@@ -75,6 +91,7 @@ test("空态：消息列不自成滚动容器（只有外层一条）", async ({
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
 
   const overflowY = await page.evaluate(
@@ -116,6 +133,7 @@ test("长会话：滚到顶后 dock 仍贴视口底", async ({ page, context, ba
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await page.locator(".session-history__item").first().click();
   await expect(
@@ -186,6 +204,7 @@ test("输入框不随内容量漂移：空态与单轮会话的胶囊位置相�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await expect(page.locator(".recon-banner")).toHaveCount(0);
   await settle(page);
@@ -237,6 +256,7 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await expect(page.locator(".recon-banner")).toHaveCount(0);
   await settle(page);
@@ -341,7 +361,9 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
  * 两套焦点环。改成「一个胶囊装下三件」之后，本条判据随之改写：
  * **开关与发送都在胶囊内部**（右缘不越界、左缘在胶囊内），且二者与胶囊内容区同高 32。
  * 判据仍只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
- * 胶囊 44 = 6 + 32 + 6；有对话时消息块贴到输入区上方（justify-content: flex-end）。
+ * 空态即单行胶囊 44px，且**第一行文字与工具条共一条水平中线**（2026-12-22 起：默认
+ * 行数回到 1）；有对话时消息块贴到输入区上方（justify-content: flex-end）。模型选择器
+ * 贴发送按钮在右侧，不再与能力/开关堆在左边。
  */
 test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比例复核）", async ({
   page,
@@ -367,6 +389,9 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
   await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  // 列宽 880 是「左栏展开」档的上限；<2xl 默认收起会切到 --solo 档（1200），
+  // 故先显式展开，量到的才是本条要钉的那一档
+  await openRail(page);
   await settle(page);
 
   const box = await page.evaluate(() => {
@@ -387,7 +412,20 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
       dock: rect(".chat-dock__inner"),
       thinking: rect(".chat-thinking"),
       pill: rect(".chat-input-pill"),
-      send: rect(".chat-send")
+      field: rect(".chat-input-field textarea"),
+      model: rect(".chat-model-btn"),
+      send: rect(".chat-send"),
+      // 第一行文字的垂直中线：量「字」而不是 textarea 框——旧实现的错位正出在
+      // 「框和按钮底边对齐、字却被吊在框的上半部」，只量框会整条判据假绿。
+      textCenter: (() => {
+        const ta = document.querySelector(
+          ".chat-input-pill textarea"
+        ) as HTMLElement;
+        const cs = getComputedStyle(ta);
+        const pad = parseFloat(cs.paddingTop) || 0;
+        const lh = parseFloat(cs.lineHeight) || 20;
+        return Math.round(ta.getBoundingClientRect().top + pad + lh / 2);
+      })()
     };
   });
 
@@ -398,12 +436,22 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   expect(box.dock.left).toBe(box.column.left);
   expect(box.dock.right).toBe(box.column.right);
 
-  // 胶囊 44 = 6 + 32 + 6；开关与发送同高 32，且都落在胶囊内部
+  // 空态即**单行**胶囊（2026-12-22 用户反馈「空态是个两行空框、第一行字偏上」）：
+  // 胶囊恒为 44px（1 边框 + 5 padding + 32 内容 + 5 padding + 1 边框），
+  // textarea 单行落在内容区里（≥28px；不写死具体行高，换字体不该误红）。
   expect(box.pill.height).toBe(44);
+  expect(box.field.height).toBeGreaterThanOrEqual(28);
   expect(box.thinking.height).toBe(32);
   expect(box.send.height).toBe(32);
   expect(box.thinking.left).toBeGreaterThan(box.pill.left);
   expect(box.send.right).toBeLessThan(box.pill.right);
+  // 本卡的核心契约：**第一行文字与工具条共一条水平中线**（2026-12-22）。
+  // 旧实现实测偏 19px——textarea 两行 + `align-items: flex-end` 让按钮贴底、
+  // 字被吊在框的上半部，就是用户截图里「输入框很奇怪」的来源。容差 2px：
+  // 文字盒（行高 21）与按钮盒（32）的居中差异不参与判定。
+  expect(
+    Math.abs(box.textCenter - (box.thinking.top + box.thinking.bottom) / 2)
+  ).toBeLessThanOrEqual(2);
   // 三件在同一行同一条底边（±1px 给亚像素）——上一版的「顶边参差」就是这个判据缺位
   expect(Math.abs(box.thinking.bottom - box.send.bottom)).toBeLessThanOrEqual(
     1
@@ -411,6 +459,11 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   expect(box.thinking.bottom).toBeLessThanOrEqual(box.pill.bottom);
   // 开关在左、发送在右（顺序被样式或 DOM 改动打乱时这里先红）
   expect(box.thinking.right).toBeLessThan(box.send.left);
+  // 模型选择器贴发送按钮在右侧（2026-12-20「别都堆在左边」）：
+  // 模型在开关右侧、发送左侧，二者水平相邻（中间只隔 6px gap）。
+  expect(box.model.left).toBeGreaterThan(box.thinking.right);
+  expect(box.model.right).toBeLessThanOrEqual(box.send.left);
+  expect(box.send.left - box.model.right).toBeLessThanOrEqual(10);
 
   // 有对话时消息贴底（不再悬在页面上半部、与输入框隔一整屏空白）
   await page.getByPlaceholder(/Enter 发送/).fill("现在市场温度是多少?");
@@ -490,4 +543,74 @@ test("输入区悬停只在胶囊边框上表达：内层 textarea 不得再描�
   expect(paintsRing(hovered.taShadow)).toBe(false);
   // ② 反馈仍要在：胶囊自己的边框变了
   expect(hovered.pillBorder).not.toBe(idle.pillBorder);
+});
+
+/**
+ * 2026-12-18 用户反馈「输入的问题量大时输入框畸变」：旧实现一行 flex + 贴底，
+ * textarea 长高后开关/发送吊在胶囊底边、滚动条带箭头、文字被挤成窄列。
+ * 判据只量几何：多行时切成两行卡片（文本独占第一行、工具条第二行），
+ * 圆角从 pill 降为 md；清空后又回到默认两行胶囊（2026-12-20 起默认两行）。
+ */
+test("多行输入切成两行卡片，不再挤成畸形胶囊", async ({
+  page,
+  context,
+  baseURL
+}) => {
+  await injectSupabaseSession(context, baseURL!);
+  await mockNoBanner(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/agent/chat");
+  await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  await settle(page);
+
+  const ta = page.locator(".chat-input-pill textarea");
+  await ta.fill(
+    [
+      "为什么涨的时候总怕利润回吐",
+      "跌的时候又总想早点回本",
+      "如果要设置一套纪律应该怎么设置",
+      "请按账户里的真实数据回答"
+    ].join("\n")
+  );
+  const pill = page.locator(".chat-input-pill");
+  await expect(pill).toHaveClass(/chat-input-pill--multiline/);
+
+  const multi = await page.evaluate(() => {
+    const box = (s: string) => {
+      const r = document.querySelector(s)!.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    const pillEl = document.querySelector(".chat-input-pill") as HTMLElement;
+    return {
+      field: box(".chat-input-pill textarea"),
+      cap: box(".chat-cap-btn"),
+      send: box(".chat-send"),
+      radius: parseFloat(getComputedStyle(pillEl).borderTopLeftRadius)
+    };
+  });
+
+  // 工具条整行落在文本区下方，而不是吊在胶囊底边/和文字挤在同一行
+  expect(multi.cap.top).toBeGreaterThan(multi.field.bottom - 2);
+  expect(multi.send.top).toBeGreaterThan(multi.field.bottom - 2);
+  expect(Math.abs(multi.cap.top - multi.send.top)).toBeLessThanOrEqual(2);
+  // 圆角降为 md（12px），不再是 pill（9999px 会被夹到半高）
+  expect(multi.radius).toBeLessThanOrEqual(16);
+
+  await ta.fill("");
+  await expect(pill).not.toHaveClass(/chat-input-pill--multiline/);
+  const single = await page.evaluate(() => {
+    const pillEl = document.querySelector(".chat-input-pill")!;
+    const fieldEl = document.querySelector(
+      ".chat-input-pill textarea"
+    ) as HTMLElement;
+    return {
+      pill: Math.round(pillEl.getBoundingClientRect().height),
+      field: Math.round(fieldEl.getBoundingClientRect().height)
+    };
+  });
+  // 清空后回到**空态单行**胶囊（2026-12-22 起默认一行）：胶囊 44px、textarea ≥28px。
+  // 不再断「胶囊 − textarea = 12」——min-height 44 撑住后单行 textarea 与胶囊的高差
+  // 是 13（44 − 31），把它写死等于把字体行高钉进用例。
+  expect(single.pill).toBe(44);
+  expect(single.field).toBeGreaterThanOrEqual(28);
 });

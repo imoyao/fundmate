@@ -171,3 +171,77 @@ export const getIndustryEmotion = () => {
     "/api/market/industry-emotion/"
   );
 };
+
+// ── 中欧财富/qiangungun 本周值得投（投资价值分，非估值温度）──
+export interface QiangungunIndustryItem {
+  name: string;
+  /** 投资价值分（高=相对更值得投），不是温度 */
+  score: number | null;
+  /** 上游七档建议文案（谨慎/观望/中性/中性乐观/看好/推荐） */
+  advice: string;
+  history_days: number;
+  /** 相对上一次快照的分数变化 */
+  change: number | null;
+}
+
+export interface QiangungunIndustryData {
+  updated_at: string;
+  items: QiangungunIndustryItem[];
+  source: string;
+}
+
+export const getQiangungunIndustry = () => {
+  return http.get<
+    { data: QiangungunIndustryData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-industry/");
+};
+
+export interface QiangungunSignalData {
+  updated_at: string;
+  title: string | null;
+  abstract: string | null;
+  synthesize_view: string | null;
+  departure_date: string | null;
+  current_work_day: string | null;
+  end_date: string | null;
+  /** 投资分七档规则 */
+  param: Record<string, unknown>;
+  source: string;
+}
+
+export const getQiangungunSignal = () => {
+  return http.get<
+    { data: QiangungunSignalData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-signal/");
+};
+
+// ── 中欧财富（qiangungun）股债性价比打分（投资价值分，非估值温度）──
+export interface QiangungunStockBondData {
+  /** 上游业务日期（周度打分真实日期，非采集时刻） */
+  updated_at: string;
+  /** 距今自然日数 */
+  age_days: number | null;
+  /** 数据陈旧（上游停更超 14 天容差），前端须提示 */
+  stale: boolean;
+  /** 当前股债性价比投资分（高=相对更值得配股票），不是温度 */
+  score: number | null;
+  /** 周度历史序列 */
+  series: Array<{ date: string; score: number }>;
+  level: string | null;
+  advice: string | null;
+  steady_recommend: string | null;
+  adv_recommend: string | null;
+  trend: string | null;
+  strategy: string | null;
+  signal_guide: string | null;
+  source: string;
+}
+
+export const getQiangungunStockBond = () => {
+  return http.get<
+    { data: QiangungunStockBondData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-stockbond/");
+};

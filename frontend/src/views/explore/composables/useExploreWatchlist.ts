@@ -10,8 +10,8 @@
  * 仍留在 index.vue，因为它属于页面编排职责。
  */
 import type { HoldingRow, QuoteLike } from "../types";
-import { ref, computed, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { ref, computed, watch, onMounted, h } from "vue";
+import { ElMessage, ElButton } from "element-plus";
 import { useLocalHoldings } from "@/composables/useLocalHoldings";
 import { useRealtimeQuotes } from "@/composables/useRealtimeQuotes";
 import { useAuthState } from "@/composables/useAuthState";
@@ -198,8 +198,44 @@ export function useExploreWatchlist(router: Router) {
   // ================================================================
   /** 移除（确认框在子组件内，这里只负责真正移除） */
   const handleRemove = (id: string) => {
+    const removed = holdings.value.find(r => String(r.id) === String(id));
     removeHolding(id);
-    ElMessage.success("已移除");
+    if (!removed) {
+      ElMessage.success("已移除");
+      return;
+    }
+    // #3870：成功提示带资产名 + 「撤销」（本地观察列表，轻量恢复）
+    ElMessage({
+      type: "success",
+      duration: 5000,
+      message: h("span", { class: "removed-toast" }, [
+        `已移除「${removed.name}」`,
+        h(
+          ElButton,
+          {
+            link: true,
+            size: "small",
+            type: "primary",
+            onClick: () =>
+              undoRemove(
+                removed as { symbol: string; name: string; type: string }
+              )
+          },
+          () => "撤销"
+        )
+      ])
+    });
+  };
+
+  /** 撤销移除：把刚才移除的资产加回本地观察列表（#3870） */
+  const undoRemove = (row: { symbol: string; name: string; type: string }) => {
+    const res = addHolding({
+      symbol: row.symbol,
+      name: row.name,
+      type: row.type
+    });
+    if (res.success) ElMessage.success(`已恢复「${row.name}」`);
+    else ElMessage.warning(res.message || "恢复失败，请重新添加");
   };
 
   /** 深度分析跳转（外部工具） */
@@ -214,19 +250,18 @@ export function useExploreWatchlist(router: Router) {
   };
 
   /**
-   * 收藏到自选（#822 todo2）：已登录 → 写入后端 watchlist；未登录 → 引导注册。
+   * 收藏到自选（#822 todo2）：已登录 → 写后端；未登录 → 记住意图、引导登录，
+   * 登录回到探市页后自动续做（#3863）。
    */
-  const handleFavorite = async (row: ExploreWatchlistRow) => {
-    if (!isAuthenticated.value) {
-      ElMessage.warning("登录后可收藏到自选，立即注册解锁跨设备同步");
-      router.push("/login");
-      return;
-    }
+  const PENDING_COLLECT_KEY = "pending_collect_after_login";
+
+  /** 收藏一条（已登录路径，payload 构造集中在此，handleFavorite 与登录续做共用） */
+  const collect = async (
+    row: Pick<ExploreWatchlistRow, "symbol" | "name" | "type">
+  ) => {
     try {
       await createWatchlistItem({
         symbol: row.symbol,
-        // 名称快照（#1508）：搜索/探市早已回显 name，此前只传 symbol 导致后端只能读时
-        // 跨 6 张重叠码空间的表反查重猜（#1497 根因）。现随创建一并落库。
         name: row.name,
         asset_type: row.type,
         // venue 必传：后端 normalize_and_infer_venue 对非 fund 且无 venue 的标的
@@ -234,7 +269,24 @@ export function useExploreWatchlist(router: Router) {
         // 场外基金 OTC，其余（股票/ETF/指数等场内标的）EXCHANGE，与后端口径一致
         venue: row.type === "fund" ? "OTC" : "EXCHANGE"
       });
-      ElMessage.success(`已收藏「${row.name}」到自选`);
+      // #3871：成功提示给「查看自选」核验入口（不只说「已收藏」）
+      ElMessage({
+        type: "success",
+        duration: 5000,
+        message: h("span", { class: "collect-toast" }, [
+          `已收藏「${row.name}」到自选`,
+          h(
+            ElButton,
+            {
+              link: true,
+              size: "small",
+              type: "primary",
+              onClick: () => router.push("/watchlist")
+            },
+            () => "查看自选"
+          )
+        ])
+      });
     } catch (e: unknown) {
       // 409 = 后端查重命中「该资产已在自选列表中」：是预期结果不是故障，
       // 用 warning 提示而非 error（否则用户重复点击会看到一串红色报错）
@@ -248,6 +300,61 @@ export function useExploreWatchlist(router: Router) {
       ElMessage.error(msg || "收藏失败，请重试");
     }
   };
+
+  const handleFavorite = async (row: ExploreWatchlistRow) => {
+    if (!isAuthenticated.value) {
+      ElMessage.warning("登录后可收藏到自选，立即注册解锁跨设备同步");
+      // #3863：记住待收藏意图 + 回原页，登录后由 resumePendingCollect 续做
+      try {
+        sessionStorage.setItem(
+          PENDING_COLLECT_KEY,
+          JSON.stringify({ symbol: row.symbol, name: row.name, type: row.type })
+        );
+      } catch {
+        /* 隐私模式无 sessionStorage：仅丢失自动续做，不影响登录回原页 */
+      }
+      router.push({
+        path: "/login",
+        query: { redirect: router.currentRoute.value.fullPath || "/explore" }
+      });
+      return;
+    }
+    await collect(row);
+  };
+
+  /** 登录回到探市页后：如有待收藏意图则自动续做一次并清掉（#3863） */
+  const resumePendingCollect = async () => {
+    if (!isAuthenticated.value) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(PENDING_COLLECT_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
+      sessionStorage.removeItem(PENDING_COLLECT_KEY);
+    } catch {
+      /* ignore */
+    }
+    try {
+      const p = JSON.parse(raw) as {
+        symbol?: string;
+        name?: string;
+        type?: string;
+      };
+      if (p?.symbol && p?.name && p?.type) {
+        await collect(p as { symbol: string; name: string; type: string });
+      }
+    } catch {
+      /* 坏数据忽略，不影响页面 */
+    }
+  };
+
+  // 登录成功回探市页时自动续做（未登录 / 无意向时直接 no-op）
+  onMounted(() => {
+    void resumePendingCollect();
+  });
 
   return {
     // 数据
@@ -269,6 +376,7 @@ export function useExploreWatchlist(router: Router) {
     startRealtime,
     handleRemove,
     handleJump,
-    handleFavorite
+    handleFavorite,
+    resumePendingCollect
   };
 }

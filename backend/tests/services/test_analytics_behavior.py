@@ -26,8 +26,13 @@ def _txn(
     is_income=None,
     symbol='000001',
     trade_date=None,
+    fee=0,
 ):
-    """合成一条流水（字段形态对齐 Transaction；金额已是分）。"""
+    """合成一条流水（字段形态对齐 Transaction；金额与费用已是分）。
+
+    `fee` 默认 0：2026-12-22 起盈亏扣买卖双边手续费（D192），默认 0 让既有用例的
+    数值口径保持原样——**手续费口径的用例必须显式传 fee**，否则等于没测。
+    """
     return SimpleNamespace(
         txn_type=txn_type,
         quantity=quantity,
@@ -36,6 +41,7 @@ def _txn(
         trade_date=trade_date,
         is_income=is_income,
         symbol=symbol,
+        fee=fee,
     )
 
 
@@ -117,6 +123,37 @@ class TestPairedPnl:
         assert r['closed_count'] == 0
         assert r['unmatched_sell_count'] == 1
         assert r['avg_holding_days'] is None
+
+    def test_rounding_tail_sell_enters_sample(self):
+        """卖出略多于买入的份额尾差（渠道间小数位四舍五入差异）视为全额配对。
+
+        013883 实测：累计买入 253318000、卖出 253320000，差 2000（0.2 份 / 0.001%）。
+        此前整笔被判未配对 ⇒ 平仓笔数 0、胜率/盈亏比/实现盈亏全空。
+        回款按配对份额缩放，不把未配到份额的回款算进盈亏。
+        """
+        txns = [
+            _txn('buy', quantity=253318000, amount=367241200, confirm_date=date(2022, 1, 5)),
+            _txn('sell', quantity=253320000, amount=406080900, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 1
+        assert r['unmatched_sell_count'] == 0  # 尾差不算未配对
+        assert r['win_rate'] == 100.0
+        assert r['realized_pnl_total'] is not None
+        # 回款按 253318/253320 缩放后 − 成本；不缩放则虚增约 32 元（2000/253320×40608）
+        expected = round(406080900 * 253318000 // 253320000 - 367241200, 0) / 100
+        assert r['realized_pnl_total'] == round(expected, 2)
+
+    def test_tiny_buy_huge_sell_is_real_gap_not_tail(self):
+        """买入极少、卖出极多：相对缺口远超 0.1%，是真缺口，不因 matched>0 被误当尾差。"""
+        txns = [
+            _txn('buy', quantity=1000, amount=10000, confirm_date=date(2026, 1, 1)),
+            _txn('sell', quantity=100000, amount=500000, confirm_date=date(2026, 2, 1)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 0
+        assert r['realized_pnl_total'] is None
+        assert r['unmatched_sell_count'] == 1
 
     def test_out_of_order_input(self):
         """乱序输入：内部按交易日重排，FIFO 不受调用方顺序影响。"""
@@ -322,3 +359,103 @@ class TestBuildSymbolBehavior:
         r = compute_behavior_stats([buy, sell])
         assert r['avg_holding_days'] == 90.0
         assert r['closed_count'] == 1
+
+
+class TestHoldingPeriod:
+    """持仓周期（holding_period_days）：首笔买入 → 末笔卖出的自然日跨度。"""
+
+    def test_clean_holding_period(self):
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date(2026, 1, 1))
+        sell = _txn('sell', quantity=10000, amount=105000, confirm_date=date(2026, 2, 1))
+        r = compute_behavior_stats([buy, sell])
+        assert r['holding_period_days'] == 31  # 1 月 1 日 → 2 月 1 日
+
+    def test_013883_multiple_buys_uses_first(self):
+        """多笔买入取最早那笔：013883 首买 2022-01-05 → 清仓 2025-12-24 = 1449 天。"""
+        txns = [
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2022, 1, 5)),
+            _txn('dividend_reinvest', quantity=10, amount=100, confirm_date=date(2022, 12, 19)),
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2025, 10, 20)),
+            _txn('sell', quantity=210, amount=2100, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['holding_period_days'] == (date(2025, 12, 24) - date(2022, 1, 5)).days == 1449
+
+    def test_open_position_uses_today(self):
+        """未清仓（无卖出）用今天作终点，表「持有至今」。"""
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date.today() - timedelta(days=10))
+        r = compute_behavior_stats([buy])
+        assert r['holding_period_days'] == 10
+
+    def test_sell_without_buy_has_no_period(self):
+        """只有卖出无买入（导入前老仓）：无起点，回 None 不编造。"""
+        r = compute_behavior_stats([_txn('sell', quantity=100, amount=1000, confirm_date=date(2026, 1, 1))])
+        assert r['holding_period_days'] is None
+
+
+class TestFeeDeduction:
+    """买卖双边手续费（D192，源用户「清仓轮次不考虑手续费吗」的同一根因第二个出口）。
+
+    v2 的 docstring 把「买入 amount 当成含费总投入」当近似口径，但实测全库
+    1194/1202 条买卖行 `amount == round(price*quantity/1e6)`、费用单列 —— 那个假设
+    不成立，买入费从头到尾没被扣过。本类钉住三条：
+    扣费公式、尾差时费用同步缩放、以及「扣费后由盈转亏要触发割肉回补」。
+    """
+
+    def test_both_side_fees_deducted(self):
+        """买 1000 元费 5、卖 1100 元费 6 → 一笔盈利 89 元（不是 100）。"""
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), fee=500),
+            _txn('sell', quantity=10_000_000, amount=110_000, confirm_date=date(2026, 2, 1), fee=600),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 1
+        assert r['realized_pnl_total'] == 89.0
+        assert r['win_rate'] == 100.0
+
+    def test_buy_fee_amortized_by_shares(self):
+        """分批卖出按份额摊入买入费：摊多少扣多少，同批不被重复摊销。
+
+        买 2 份花 2000 元 + 费 6 元；两次各卖 1 份、各收 1100 元、各费 1 元。
+        每份成本 1000 元、摊入费 3 元 ⇒ 每笔 1100 − 1 − 1000 − 3 = 96 元。
+        """
+        txns = [
+            _txn('buy', quantity=20_000_000, amount=200_000, confirm_date=date(2026, 1, 1), fee=600),
+            _txn('sell', quantity=10_000_000, amount=110_000, confirm_date=date(2026, 2, 1), fee=100),
+            _txn('sell', quantity=10_000_000, amount=110_000, confirm_date=date(2026, 3, 1), fee=100),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 2
+        assert r['realized_pnl_total'] == 192.0  # 96 × 2
+
+    def test_tail_sell_scales_sell_fee(self):
+        """尾差卖出（缺口 ≤0.1%）：回款与卖出费**同时**按配对份额占比缩放。
+
+        买 1.000 份 1000 元费 10；卖 1.0005 份（尾差）1050 元费 11。
+        配对份额占比 = 1000000/1000500 ⇒ 回款与卖出费一起缩，不能只缩回款。
+        """
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), fee=10),
+            _txn('sell', quantity=10_005_000, amount=105_000, confirm_date=date(2026, 2, 1), fee=11),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 1  # 尾差仍进样本
+        matched = 10_000_000
+        share = 10_005_000
+        expected = (105_000 * matched // share) - (11 * matched // share) - 100_000 - 10
+        assert r['realized_pnl_total'] == round(expected / 100, 2)
+
+    def test_fee_turns_win_into_loss_and_triggers_rebuy(self):
+        """扣费后由盈转亏：不仅盈亏为负，还必须触发「割肉回补」计数。
+
+        买 1000 元费 5、卖 1002 元费 6 → 毛利 2 元、扣费后 −9 元。
+        """
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), fee=500),
+            _txn('sell', quantity=10_000_000, amount=100_200, confirm_date=date(2026, 2, 1), fee=600),
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 3, 1), fee=500),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['realized_pnl_total'] == -9.0
+        assert r['win_rate'] == 0.0
+        assert r['rebuy_after_loss_count'] == 1

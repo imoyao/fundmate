@@ -94,10 +94,13 @@ describe("useWatchlistQuickFilters（本地 ↔ 云端同步）", () => {
     await vi.waitFor(() =>
       expect(quickFilters.value).toEqual(["stock", "fund", "crypto"])
     );
-    // 落盘仍是云端原值（注入只发生在应用层，云端值本身未被改写）
+    // 落盘改为统一信封格式（2026-12-15），云端值与云端时间戳原样落本地
     expect(m.setItem).toHaveBeenCalledWith(
       QUICK_FILTERS_PREF_KEY,
-      expect.objectContaining({ filters: ["crypto"], updated_at: 2000 })
+      expect.objectContaining({
+        value: { filters: ["crypto"] },
+        updated_at: 2000
+      })
     );
   });
 
@@ -127,7 +130,7 @@ describe("useWatchlistQuickFilters（本地 ↔ 云端同步）", () => {
     expect(quickFilters.value).toEqual(["stock", "fund", "etf"]);
     expect(m.setItem).toHaveBeenCalledWith(
       QUICK_FILTERS_PREF_KEY,
-      expect.objectContaining({ filters: ["stock", "fund", "etf"] })
+      expect.objectContaining({ value: { filters: ["stock", "fund", "etf"] } })
     );
     expect(m.putPref).toHaveBeenCalledWith(QUICK_FILTERS_PREF_KEY, {
       filters: ["stock", "fund", "etf"]

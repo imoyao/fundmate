@@ -23,12 +23,31 @@ from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLi
 from app.domains.indices.models import IndexValuation
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund_type_names import lookup_fund_type_names
+from app.services.manager_display_enrich import (
+    build_manager_display,
+    lookup_manager_display,
+)
 from app.services.watchlist_display.batch import (
     DRAWDOWN_FIXED_WINDOW_DAYS,
     DRAWDOWN_FIXED_WINDOW_LABEL,
     DRAWDOWN_MIN_SAMPLES,
     BatchContext,
 )
+from app.services.watchlist_display.category_fields import (
+    apply_category_fields_cached,
+    apply_category_fields_uncached,
+)
+
+
+def _bond_double_low(price: Optional[float], premium_rate: Optional[float]) -> Optional[float]:
+    """双低 = 转债价格 + 转股溢价率（`premium_rate` 已是百分数，如 52.54 = 52.54%）。
+
+    任一缺失返回 None（不拿 0 兜底）；口径与集思录「价格 + 溢价率×100」一致。
+    """
+    if price is None or premium_rate is None:
+        return None
+    return round(price + premium_rate, 2)
 
 
 def _apply_bond_fields(out: dict, symbol: str, db) -> None:
@@ -49,7 +68,9 @@ def _apply_bond_fields(out: dict, symbol: str, db) -> None:
         return
     out['bond_convert_price'] = _to_float(term.convert_price)
     out['bond_convert_value'] = _to_float(term.convert_value)
+    out['bond_price'] = _to_float(term.price)
     out['bond_premium_rate'] = _to_float(term.premium_rate)
+    out['bond_double_low'] = _bond_double_low(out['bond_price'], out['bond_premium_rate'])
     out['bond_force_redeem_price'] = _to_float(term.force_redeem_price)
     out['bond_redeem_count'] = term.redeem_count
     out['bond_redeem_required'] = term.redeem_required
@@ -176,7 +197,9 @@ def _apply_bond_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None
     if term is not None:
         out['bond_convert_price'] = _to_float(term.convert_price)
         out['bond_convert_value'] = _to_float(term.convert_value)
+        out['bond_price'] = _to_float(term.price)
         out['bond_premium_rate'] = _to_float(term.premium_rate)
+        out['bond_double_low'] = _bond_double_low(out['bond_price'], out['bond_premium_rate'])
         out['bond_force_redeem_price'] = _to_float(term.force_redeem_price)
         out['bond_redeem_count'] = term.redeem_count
         out['bond_redeem_required'] = term.redeem_required
@@ -220,6 +243,45 @@ def _apply_fund_drawdown_fields_cached(out: dict, symbol: str, asset_type: str, 
     out['fund_max_drawdown_basis'] = dd['basis']
     out['fund_max_drawdown_window'] = dd['window']
     out['fund_max_drawdown_as_of'] = dd['as_of']
+
+
+def _apply_fund_type_field(out: dict, symbol: str, asset_type: str, db) -> None:
+    """基金小类名（`funds → fund_types`，源 CNB #1864）。
+
+    只有基金行有意义；名录未收录 / 未同步类型时保持 `None`（前端回退 `type_label`
+    大类「基金」）——**不编造**小类，也不按 6 位码形态猜（裸码跨码空间，见 core/venues）。
+    """
+    if (asset_type or '').lower() != 'fund':
+        return
+    name = lookup_fund_type_names(db, [symbol]).get(bare_code(symbol))
+    if name:
+        out['fund_type'] = name
+
+
+def _apply_fund_type_field_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    if (asset_type or '').lower() != 'fund':
+        return
+    name = ctx.get_fund_type(symbol)
+    if name:
+        out['fund_type'] = name
+
+
+def _apply_manager_display_fields(out: dict, symbol: str, asset_type: str, db) -> None:
+    """经理行走查版：代表作 / 从业年限 / 任职年化（源 CNB #1864）。
+
+    非经理行一律跳过（字段保持缺省，前端不渲染该区块）。
+    """
+    if (asset_type or '').lower() != 'manager':
+        return
+    out.update(lookup_manager_display(db, symbol))
+
+
+def _apply_manager_display_fields_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    if (asset_type or '').lower() != 'manager':
+        return
+    mgr = ctx.get_manager(symbol)
+    reps = ctx.get_manager_reps(symbol)
+    out.update(build_manager_display(mgr, reps))
 
 
 def _apply_channel_link_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None:
@@ -360,9 +422,15 @@ def apply_deferred_display_fields(
         _apply_index_valuation_fields_cached(out, symbol, ctx)
         _apply_fund_drawdown_fields_cached(out, symbol, asset_type, ctx)
         _apply_channel_link_fields_cached(out, symbol, ctx)
+        _apply_fund_type_field_cached(out, symbol, asset_type, ctx)
+        _apply_manager_display_fields_cached(out, symbol, asset_type, ctx)
+        apply_category_fields_cached(out, symbol, asset_type, ctx)
     else:
         # 回退到逐行查库（兼容旧调用 / export_items_rows 等不传 ctx 的场景）
         _apply_bond_fields(out, symbol, db)
         _apply_index_valuation_fields(out, symbol, db)
         _apply_fund_drawdown_fields(out, symbol, asset_type, db)
         _apply_channel_link_fields(out, symbol, db)
+        _apply_fund_type_field(out, symbol, asset_type, db)
+        _apply_manager_display_fields(out, symbol, asset_type, db)
+        apply_category_fields_uncached(out, symbol, asset_type, db)

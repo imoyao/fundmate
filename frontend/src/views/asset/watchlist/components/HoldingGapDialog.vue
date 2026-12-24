@@ -21,8 +21,9 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <p class="gap-dialog__hint">
-      以下 {{ gaps.length }} 个持仓产品还没进自选，因此无法打标签 / 写备注。
-      「持仓即自选」：补齐后可像普通自选一样管理，卖出后也不会被删除。
+      以下 {{ gaps.length }} 个持仓产品还没进自选（观察清单）。标签 / 备注 /
+      特别关注
+      无需加入自选即可设置；加入自选只是把它放进这份清单，卖出后也不会被删除。
     </p>
 
     <!-- table-col-allow: 640px 弹窗内 3 列表，合计 446，余量给名称列（#3210） -->

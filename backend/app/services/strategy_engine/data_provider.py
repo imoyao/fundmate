@@ -3,16 +3,13 @@
 
 边界
     - 只做「取数 + 单位换算 + 排序」，**不做任何策略判断**（判断在 strategy 层）；
-    - 金额 / 份额换算一律走 `core.money.Money`，本模块不硬编码 10000 / 100；
     - **不跨域 JOIN**：`daily_worth` / `price_history` 属 market 域，
       `positions` / `transactions` 属 user 域，生产双库下两者不在同一会话。
       故 `market_db` 可显式注入；未注入时复用同一会话（本地单库），
       两种情况都是**分步查询**，不写任何跨表 join。
 
-单位口径（沿用本仓既有约定，勿改）
-    - quantity：0.0001 份 → `Money.min_unit_to_shares`
-    - price：0.0001 元   → `Money.price_units_to_yuan`
-    - daily_worth.unit_nav：元（Decimal，精度 6）
+单位口径（沿用本仓既有约定，勿改）：quantity 0.0001 份 / price 0.0001 元 /
+    `daily_worth.unit_nav` 元（Decimal 精度 6），换算一律走 `core.money.Money`。
 """
 
 from __future__ import annotations
@@ -21,21 +18,31 @@ import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Iterable, Sequence
+from typing import Any, Iterable, Sequence
 
 from sqlalchemy import bindparam, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.domains.funds.models import DailyWorth, Fund
+from app.core.symbol_utils import bare_code
+from app.core.txn_identity import transaction_identity
+from app.domains.funds.models import ChannelLink, DailyWorth, Fund
+from app.domains.indices.models import IndexValuation, IndexValuationBaseline
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import exclude_shadow
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.common.transaction_symbol_scope import build_transaction_scope
+from app.services.index_percentile import (
+    DIRECTION_ASC,
+    MIN_BASELINE_POINTS,
+    compute_percentile,
+    window_cutoff,
+)
 from app.services.strategy_engine.behavior_profile import TradeRecord
 from app.services.strategy_engine.contracts import SeriesPoint
+from app.services.strategy_engine.symbol_keys import group_by_identity, group_trades_for
 
 #: 场内/场外都可能出现的前缀形态；取数字尾部 6 位作为基金裸码
 _FUND_CODE_RE = re.compile(r'\d+')
@@ -77,6 +84,8 @@ class DataProvider:
         self._fund_type_cache: dict[str, int | None] = {}
         self._peer_codes_cache: dict[int, tuple[str, ...] | None] = {}
         self._peer_returns_cache: dict[tuple[int, date, int], tuple[float, ...] | None] = {}
+        self._valuation_cache: dict[str, dict[str, Any] | None] = {}
+        self._channel_maps: tuple[dict[str, str], dict[str, str]] | None = None
 
     # ── 行情 ──
 
@@ -116,6 +125,111 @@ class DataProvider:
         else:
             rows = query.filter(PriceHistory.trade_date >= start).order_by(PriceHistory.trade_date.asc()).all()
         return tuple(SeriesPoint(date=r[0], value=float(r[1])) for r in rows if r[0] and r[1] is not None)
+
+    # ── 估值（价值投资数据供给，本地库，无外部请求） ──
+
+    def _channel_index_maps(self) -> tuple[dict[str, str], dict[str, str]]:
+        """读回 `channel_links` 两张映射：ETF→指数、联接→ETF（请求内缓存）。"""
+        if self._channel_maps is not None:
+            return self._channel_maps
+        etf_to_index: dict[str, str] = {}
+        feeder_to_etf: dict[str, str] = {}
+        rows = (
+            self.market_db.query(ChannelLink.link_type, ChannelLink.from_symbol, ChannelLink.to_symbol)
+            .filter(ChannelLink.link_type.in_(('index_etf', 'etf_feeder')))
+            .all()
+        )
+        for link_type, from_symbol, to_symbol in rows:
+            if not from_symbol or not to_symbol:
+                continue
+            if link_type == 'index_etf':
+                etf_to_index.setdefault(to_symbol, from_symbol)
+            elif link_type == 'etf_feeder':
+                feeder_to_etf.setdefault(to_symbol, from_symbol)
+        self._channel_maps = (etf_to_index, feeder_to_etf)
+        return self._channel_maps
+
+    def _resolve_index_code(self, code: str) -> str:
+        """标的裸码 → 可查估值的指数代码；无关联时原样返回（本身可能是指数）。"""
+        etf_to_index, feeder_to_etf = self._channel_index_maps()
+        if code in etf_to_index:
+            return etf_to_index[code]
+        etf = feeder_to_etf.get(code)
+        if etf and etf in etf_to_index:
+            return etf_to_index[etf]
+        return code
+
+    def valuation_snapshot(self, symbol: str) -> dict[str, Any] | None:
+        """标的对应指数的本地估值快照；无映射/无数据返回 None。
+
+        返回 `{index_code, pe, pe_percentile, as_of, percentile_source}`；
+        分位口径优先乐咕月频基线（与 `index_profile` 同一现算逻辑），
+        其次华泰长序列分位列；`pe_percentile` 可为 None，由策略层降级 WATCH。
+        """
+        code = bare_code(symbol)
+        if not code:
+            return None
+        if code in self._valuation_cache:
+            return self._valuation_cache[code]
+        result = self._load_valuation(self._resolve_index_code(code))
+        self._valuation_cache[code] = result
+        return result
+
+    def _load_valuation(self, index_code: str) -> dict[str, Any] | None:
+        cache_key = f'index:{index_code}'
+        if cache_key in self._valuation_cache:
+            return self._valuation_cache[cache_key]
+        latest = (
+            self.market_db.query(IndexValuation)
+            .filter(IndexValuation.index_code == index_code)
+            .order_by(IndexValuation.trade_date.desc())
+            .first()
+        )
+        rows = (
+            self.market_db.query(IndexValuationBaseline.trade_date, IndexValuationBaseline.pe_ttm)
+            .filter(
+                IndexValuationBaseline.index_code == index_code,
+                IndexValuationBaseline.trade_date >= window_cutoff(),
+            )
+            .order_by(IndexValuationBaseline.trade_date)
+            .all()
+        )
+        series = [float(pe) for _d, pe in rows if pe is not None]
+        if latest is None and not series:
+            self._valuation_cache[cache_key] = None
+            return None
+
+        pct: float | None = None
+        source: str | None = None
+        if len(series) >= MIN_BASELINE_POINTS:
+            pct = compute_percentile(series[-1], series, DIRECTION_ASC)
+            source = 'lg_baseline'
+        elif latest is not None and latest.pe_ttm_percentile is not None:
+            pct = float(latest.pe_ttm_percentile)
+            source = 'htbr_column'
+
+        pe: float | None = None
+        if latest is not None:
+            raw_pe = latest.pe_ttm if latest.pe_ttm is not None else latest.pe_1
+            pe = float(raw_pe) if raw_pe is not None else None
+        if pe is None and series:
+            pe = series[-1]
+
+        as_of: date | None = None
+        if latest is not None and latest.trade_date is not None:
+            as_of = latest.trade_date
+        elif rows and rows[-1][0] is not None:
+            as_of = rows[-1][0]
+
+        result = {
+            'index_code': index_code,
+            'pe': pe,
+            'pe_percentile': pct,
+            'as_of': as_of,
+            'percentile_source': source,
+        }
+        self._valuation_cache[cache_key] = result
+        return result
 
     # ── 同类分组（#2382 buy_percentile 用） ──
 
@@ -345,15 +459,15 @@ class DataProvider:
                     side=r.txn_type,
                     quantity=Money.min_unit_to_shares(r.quantity),
                     price=Money.price_units_to_yuan(r.price),
+                    # 身份键在取数处一次算好（D193）：下游分组只认它，不再各自读字面量
+                    symbol_key=transaction_identity(r),
                 )
             )
         return out
 
-    def group_trades_by_symbol(self, trades: Sequence[TradeRecord]) -> dict[str, list[TradeRecord]]:
-        grouped: dict[str, list[TradeRecord]] = {}
-        for t in trades:
-            grouped.setdefault(t.symbol, []).append(t)
-        return grouped
+    def group_trades_by_symbol(self, trades: Sequence[TradeRecord], holdings=None) -> dict[str, list[TradeRecord]]:
+        """按身份键分组（D193，实现在 `symbol_keys`）；传 holdings 时按持仓字面量建索引。"""
+        return group_trades_for(holdings, trades) if holdings is not None else group_by_identity(trades)
 
 
 def last_nav_date(points: Sequence[SeriesPoint]) -> date | None:

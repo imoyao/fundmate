@@ -14,6 +14,7 @@ import AdvisorHoldingsTable from "./advisorSection/AdvisorHoldingsTable.vue";
 import AdvisorTimeline from "./advisorSection/AdvisorTimeline.vue";
 import AdvisorDirectionCompare from "./advisorSection/AdvisorDirectionCompare.vue";
 import AdvisorArchive from "./advisorSection/AdvisorArchive.vue";
+import AdvisorWeeklySignal from "./advisorSection/AdvisorWeeklySignal.vue";
 import { fetchAdvisorProfile } from "./advisorSection/advisorProfileCache";
 import type { HeldPosition } from "./advisorSection/advisorModel";
 
@@ -137,22 +138,27 @@ watch(() => props.code, load, { immediate: true });
          本组件是多根，**不要**给本组件本身传 id —— Vue 会报 extraneous attribute。 -->
     <AdvisorReturns id="nav-advisor-returns" :profile="profile" />
 
+    <AdvisorWeeklySignal />
+
     <AdvisorHoldingsTable
       id="nav-advisor-holdings"
       :holdings="holdings"
       :held-by-code="heldByCode"
     />
 
-    <AdvisorTimeline
-      id="nav-advisor-adjusts"
-      :code="code"
-      :platform="profile.platform"
-    />
-
     <AdvisorDirectionCompare
       id="nav-advisor-compare"
       :code="code"
       :comparison="comparison"
+    />
+
+    <!-- 调仓记录在「与我账户的对照」之后（#1734）：成分基金（我有哪些）→ 账户对照
+         （我差在哪）→ 调仓记录（主理人怎么动过），阅读动线才不被一长串历史调仓文本
+         打断。此前调仓夹在成分表与对照表之间。 -->
+    <AdvisorTimeline
+      id="nav-advisor-adjusts"
+      :code="code"
+      :platform="profile.platform"
     />
 
     <AdvisorArchive

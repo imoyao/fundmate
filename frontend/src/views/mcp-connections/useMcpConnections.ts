@@ -2,19 +2,23 @@ import { computed, onScopeDispose, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   beginMcpOAuth,
+  bindMcpLink,
   connectMcpStaticToken,
   disconnectMcp,
+  fetchMcpAccounts,
   fetchMcpLinks,
   fetchMcpTools,
   listMcpConnections,
   listMcpProviders,
   unbindMcpLink,
   verifyMcpConnection,
+  type McpAccountGroup,
   type McpConnection,
   type McpProviderInfo,
   type McpProviderLink,
   type McpToolInfo
 } from "@/api/mcp";
+import { errorMessageOf } from "@/utils/errorMessage";
 import {
   notifyOpenerAndClose,
   reauthorizeViaPopup,
@@ -197,11 +201,10 @@ export function useMcpConnections() {
   }
 
   /**
-   * 账户绑定（#3315 阶段② / #3322 入口）：provider → 上游账户 ↔ 本地账本。
+   * 默认账本（#3315 阶段② / #3322）：provider → 上游账户 ↔ 默认本地账本。
    *
-   * 为什么要单独拉到页面上：对账只输出差异，**不判断绑定对不对**。当差异大得
-   * 可疑时，用户唯一的自救动作就是来这里核对绑定、解绑或换绑；这条路径不能
-   * 藏在「同步数据 → 选账户」两步之后。纯读本地表，不打上游。
+   * 口径（2026-12-15 重设计）：对账不要求事先绑定，绑定只是「上次对账选的账本」
+   * 这个默认值；差异大得可疑时，用户可以来这里更换或移除。
    */
   const links = ref<Record<string, McpProviderLink[]>>({});
   const linksLoading = ref<Record<string, boolean>>({});
@@ -230,6 +233,86 @@ export function useMcpConnections() {
     return linksLoading.value[provider] === true;
   }
 
+  /**
+   * 上游账户清单（绑定表单用）：**按需**读——`promptAccountSelection` 要打上游，
+   * 不能因为用户只是点开抽屉看动作就悄悄发一次（token 过期时还会多出一条红字）。
+   *
+   * ``null`` = 还没读（表单首次展开才触发）；读失败保留上一次成功值并记 error
+   * 供表单内联重试，不翻整页 notice。
+   */
+  const accounts = ref<Record<string, McpAccountGroup[] | undefined>>({});
+  const accountsLoading = ref<Record<string, boolean>>({});
+  const accountsError = ref<Record<string, string>>({});
+
+  async function loadAccounts(provider: string): Promise<void> {
+    if (!provider) return;
+    accountsLoading.value = { ...accountsLoading.value, [provider]: true };
+    accountsError.value = { ...accountsError.value, [provider]: "" };
+    try {
+      const response = await fetchMcpAccounts(provider);
+      accounts.value = {
+        ...accounts.value,
+        [provider]: response.data?.groups ?? []
+      };
+    } catch (error) {
+      accountsError.value = {
+        ...accountsError.value,
+        [provider]: errorMessageOf(error) || "上游账户读取失败，请稍后重试"
+      };
+    } finally {
+      accountsLoading.value = { ...accountsLoading.value, [provider]: false };
+    }
+  }
+
+  function accountsOf(provider: string): McpAccountGroup[] | null {
+    return accounts.value[provider] ?? null;
+  }
+
+  function accountsLoadingOf(provider: string): boolean {
+    return accountsLoading.value[provider] === true;
+  }
+
+  function accountsErrorOf(provider: string): string {
+    return accountsError.value[provider] ?? "";
+  }
+
+  /**
+   * 保存默认账本：保存「上游账户 → 默认本地账本」并就地刷新默认列表。
+   *
+   * 返回值只表达成败：去对账的跳转由页面决定（抽屉关闭 + 路由带参），
+   * composable 不碰 router。
+   */
+  async function bindLink(
+    provider: string,
+    payload: { group: string; upstreamAccountId: string; ledgerId: number }
+  ): Promise<{ ok: boolean; ledgerName: string | null }> {
+    track(provider, true);
+    try {
+      const response = await bindMcpLink(provider, {
+        group: payload.group,
+        upstream_account_id: payload.upstreamAccountId,
+        ledger_id: payload.ledgerId
+      });
+      const ledgerName = response.data?.ledger_name ?? null;
+      notice.value = {
+        type: "success",
+        text: ledgerName
+          ? `已设为默认账本「${ledgerName}」`
+          : `已设为默认账本 #${payload.ledgerId}`
+      };
+      await loadLinks(provider);
+      return { ok: true, ledgerName };
+    } catch (error) {
+      notice.value = {
+        type: "error",
+        text: errorMessageOf(error) || "设置默认账本失败，请稍后重试"
+      };
+      return { ok: false, ledgerName: null };
+    } finally {
+      track(provider, false);
+    }
+  }
+
   /** 解绑：成功后就地刷新该 provider 的绑定列表（不整页重载） */
   async function unbindLink(
     provider: string,
@@ -239,13 +322,35 @@ export function useMcpConnections() {
     track(provider, true);
     try {
       await unbindMcpLink(provider, group, upstreamAccountId);
-      notice.value = { type: "success", text: "已解除账本绑定" };
+      notice.value = { type: "success", text: "已移除默认账本" };
       await loadLinks(provider);
     } catch {
-      fail("解除绑定失败，请稍后重试");
+      fail("移除默认账本失败，请稍后重试");
     } finally {
       track(provider, false);
     }
+  }
+
+  /**
+   * 深链定位（#1679）：`?provider=wind` 从能力卡 / 账户页的「去连接」进来时，
+   * 该卡滚动到视口并高亮一下 —— 用户不用在 4 张卡里自己找刚被点的那张。
+   *
+   * 只读 query、不改 URL（保留 provider 让用户刷新后仍在同一张卡上）；找不到该卡就
+   * 什么都不做（不猜、不报错）。
+   */
+  const highlightedProvider = ref("");
+
+  function focusRequestedProvider(): void {
+    const provider = String(route.query.provider ?? "").trim();
+    if (!provider || route.query.mcp_connected === "1") return;
+    if (!services.value.some(item => item.provider === provider)) return;
+    highlightedProvider.value = provider;
+    window.setTimeout(() => {
+      const el = document.querySelector(
+        `[data-provider="${CSS.escape(provider)}"]`
+      );
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 0);
   }
 
   /** OAuth 回调回跳后的一次性成功提示；读完即清 query，刷新不再重复弹 */
@@ -364,9 +469,15 @@ export function useMcpConnections() {
     try {
       const response = await verifyMcpConnection(provider);
       const data = response.data;
+      const service = services.value.find(item => item.provider === provider);
+      const labelOf = (toolName: string): string =>
+        service?.actions.find(
+          action =>
+            action.action_key === toolName || action.tool_name === toolName
+        )?.name ?? toolName;
       const names = data.tools
         .slice(0, 6)
-        .map(tool => tool.name)
+        .map(tool => labelOf(tool.name))
         .join("、");
       const more = data.tool_count > 6 ? ` 等 ${data.tool_count} 个` : "";
       setAuthExpired(provider, false);
@@ -390,17 +501,21 @@ export function useMcpConnections() {
           }
         )?.response?.data?.message || "验证失败，请稍后重试";
       // 后端对「凭据过期」的模板文案是「…请更新 Token」——对 API Key 型成立，
-      // 但对浏览器授权型是死胡同：用户手里没有 Token 可更新，正确动作是
-      // 点「重新授权」弹窗静默续期。4xx 授权错误（含上游提前撤销、expires_at
+      // 但对浏览器授权 / 扫码登录型是死胡同：用户手里没有 Token 可更新，正确动作是
+      // 点「重新授权」/「重新扫码」。4xx 授权错误（含上游提前撤销、expires_at
       // 尚未到点）与本地 expires_at 已过都切到同一卡片态与文案。
       const connection = byProvider.value.get(provider);
-      const oauthConnection = connection?.auth_type === "oauth2";
-      const authFailure = oauthConnection && isMcpAuthError(error);
+      const authType = connection?.auth_type;
+      const interactiveAuth = authType === "oauth2" || authType === "cli_login";
+      const authFailure = interactiveAuth && isMcpAuthError(error);
       if (authFailure) setAuthExpired(provider, true);
-      const text =
-        authFailure || (oauthConnection && isExpired(connection?.expires_at))
-          ? `${serviceName(provider)}授权已过期，点「重新授权」即可恢复连接`
-          : backendMessage;
+      const expired =
+        authFailure || (interactiveAuth && isExpired(connection?.expires_at));
+      const text = expired
+        ? authType === "cli_login"
+          ? `${serviceName(provider)}登录已过期，点「重新扫码」即可恢复连接`
+          : `${serviceName(provider)}授权已过期，点「重新授权」即可恢复连接`
+        : backendMessage;
       setVerifyState(provider, { status: "fail", text });
     }
   }
@@ -415,6 +530,8 @@ export function useMcpConnections() {
 
   return {
     services,
+    highlightedProvider,
+    focusRequestedProvider,
     providers,
     loading,
     pending,
@@ -431,6 +548,11 @@ export function useMcpConnections() {
     loadLinks,
     linksOf,
     linksLoadingOf,
+    loadAccounts,
+    accountsOf,
+    accountsLoadingOf,
+    accountsErrorOf,
+    bindLink,
     unbindLink,
     isAuthExpired,
     setAuthExpired,

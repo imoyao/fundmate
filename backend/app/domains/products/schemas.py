@@ -67,6 +67,20 @@ class ProductTrendRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class ManagerTenureRequest(BaseModel):
+    """`GET /api/products/manager-tenures/` 的查询参数（#3719 · 净值图任期色带）。
+
+    只按基金代码取任期段，不接收品类（任期只对场外基金有意义，场内标的库内无
+    ``manager_tenures`` 行，返回空段由前端降级）。``start`` / ``end`` 是净值图
+    当前时间轴边界（前端按区间日期传入），把色带裁剪到可见窗口；缺省时按全部
+    任期到今天。无任期数据时返回空段空带，不是错误。
+    """
+
+    symbol: str = Field(..., min_length=1, max_length=50, description='基金代码（带 .OF / 前缀均可）')
+    start: Optional[dt.date] = Field(None, description='时间轴起始日 YYYY-MM-DD（可选）')
+    end: Optional[dt.date] = Field(None, description='时间轴结束日 YYYY-MM-DD（可选）')
+
+
 class StockProfileRequest(BaseModel):
     """`GET /api/products/stock-profile/` 的查询参数（#1969 · 详情页股票区块）。
 
@@ -80,6 +94,19 @@ class StockProfileRequest(BaseModel):
         None,
         max_length=20,
         description='市场消歧；同码跨市场时由 resolve 结果带下来，为空则不按市场过滤',
+    )
+
+
+class BondProfileRequest(BaseModel):
+    """`GET /api/products/bond-profile/` 的查询参数（#1875 · 详情页可转债区块）。
+
+    只要 symbol：条款快照 / 下修历史 / 区间行情全在服务端一次查完。入参形态可能是
+    裸 6 位码（用户手输 `/bond/113050`）或带前缀/后缀形态，归一在 service 内做
+    （与「不信任入口形态」同源，见 `services/bond_profile.normalize_bond_symbol`）。
+    """
+
+    symbol: str = Field(
+        ..., min_length=1, max_length=50, description='可转债代码（裸 6 位 / SH113050 / 113050.SH 均可）'
     )
 
 
@@ -120,6 +147,53 @@ class ManagerProfileRequest(BaseModel):
         ge=1,
         le=100,
         description='任职基金返回条数上限（默认 20；实测最多 42 只）',
+    )
+
+
+class ManagerScoreRequest(BaseModel):
+    """`GET /api/products/manager-score/` 的查询参数（经理详情页「经理评分」区块）。
+
+    与 `ManagerProfileRequest` 同族：入参是 `mgr_code` 而非姓名（库内重名）。
+    数据走**用户自己的通道**（华泰柏瑞 ETF / 天天基金），未连接对应服务时该源
+    返回 ``status='not_connected'``、不发上游请求；已连接则先读本地持久化快照。
+
+    ``refresh=true`` 忽略本地快照重拉一次（前端「刷新」按钮用；默认 false 不烧额度）。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略本地快照强制刷新（默认 false：命中快照直接返回）',
+    )
+
+
+class ManagerDeepAnalysisRequest(BaseModel):
+    """`GET /api/products/manager-deep-analysis/` 的查询参数（经理深度分析，2026-12-23）。
+
+    与同族端点一致：入参是 `mgr_code` 而非姓名（库内重名，姓名不是唯一键）。
+
+    与 `manager-score` 的差别**不在入参而在数据来源**：那个走用户自己的华泰/天天基金
+    通道（有额度成本）；本端点只算本地库（净值 + 指数 + 持仓），零边际成本，
+    但**付费门禁**——深度结论属于定价分层里的「独特价值」类（`pricing-tier.md` 准则 2）。
+
+    ``refresh=true`` 忽略指纹缓存重算一次：指纹里含各数据源最新日期，正常情况下
+    新数据到位会自动 miss，`refresh` 只用于「我刚同步完，想立刻看到」。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略指纹缓存强制重算（默认 false：指纹命中直接返回）',
     )
 
 
@@ -247,3 +321,49 @@ class ProRiskRequest(BaseModel):
 
     symbol: str = Field(..., min_length=1, max_length=50, description='产品代码（大小写不敏感）')
     asset_type: Optional[str] = Field(None, max_length=20, description='品类；决定乖离率品种类型与净值/价格序列口径')
+
+
+class IndustryProfileRequest(BaseModel):
+    """`GET /api/products/industry-profile/` 的查询参数（详情页「市场背景」卡）。
+
+    只要 symbol + asset_type：行业归属按**裸码**查，指数经成分股聚合；品类由详情页
+    resolver 判定后回传，前端不重复推断——与同族 `StockProfileRequest` /
+    `IndexProfileRequest` 的分工一致。`asset_type='index'` 以外一律按证券直查 sw1。
+    """
+
+    symbol: str = Field(..., min_length=1, max_length=50, description='产品代码（带前缀形态或裸码均可）')
+    asset_type: Optional[str] = Field(
+        None,
+        max_length=20,
+        description='品类；index 走成分股聚合，其余按证券直查申万一级映射',
+    )
+
+
+class ManagerCapTierOverrideRequest(BaseModel):
+    """`POST /api/products/manager-cap-tier-override/` 的请求体（S3.5）。
+
+    有限度地把「这位经理属于哪个市值档」交给用户：算法的判据只有**前十大**口径
+    （季报），累计占比常年 55~60%，实测有经理差 0.52 个点够不到 60% 门槛。
+    用户若看过半年报全量持仓，他的判断比我们这份残缺样本准。
+
+    **只接受 `tier` 与 `note`，不接受 `suggested_tier`**：后者是「保存时算法给出的
+    建议档」，由服务端从当前分析结果里取，客户端传的话就失去了留痕的意义。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    tier: str = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description='市值档：large 大盘 / mid 中盘 / small 小盘 / micro 微盘',
+    )
+    note: Optional[str] = Field(
+        None,
+        max_length=200,
+        description='用户填的依据（如「看过 2026 中报全量持仓」），可空',
+    )

@@ -10,10 +10,12 @@
 ``index_valuation_baselines``（乐咕月频分位基线）三张表，且三张表**都没有 API
 出口**（indices 域无蓝图）。故一次查完返回，前端一次请求拿到首屏。
 
-分位在**本读路径现算**而非落库：基线是月频近 5 年，窗口是参数（见
+分位在**读路径现算**而非落库：基线是月频近 5 年，窗口是参数（见
 ``index_percentile``），落库会把窗口焊死在写入时刻。PE 分位口径 = 乐咕滚动
 市盈率；股息率分位本期**恒为 None**（乐咕无股息率序列，自建日频积累未满 1 年），
-前端降级「—」（#1407 拍板第 3 条）。
+前端降级「—」（#1407 拍板第 3 条）。**官方估值整块缺失时回落本地 Wind 缓存**
+（主题/行业指数，#3804）；两条口径的取舍、0 值处理与口径元数据全部收在
+``services/index_valuation_lookup.py``——本函数只做一次调用，不在这里各写一份。
 
 字段缺失一律返回 ``None``，前端降级为「—」，不编造占位值（设计 §10）。
 ``description``（指数简介）是唯一的例外：它是散文不是指标，``None`` 时前端
@@ -36,14 +38,8 @@ from sqlalchemy.orm import Session
 from app.domains.indices.models import (
     INDEX_PUBLISHER_LABELS,
     IndexCatalog,
-    IndexValuation,
-    IndexValuationBaseline,
 )
-from app.services.index_percentile import (
-    MIN_BASELINE_POINTS,
-    compute_percentile,
-    window_cutoff,
-)
+from app.services.index_valuation_lookup import latest_index_valuation
 
 
 def _bare_index_code(symbol: str) -> str:
@@ -126,32 +122,10 @@ def build_index_profile(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
     # 简介 + 快照字段：同一份中证官网 basic-info（缓存命中即零请求）
     basic = fetch_csi_index_basic(code)
 
-    # 最新一期官方估值（中证官方口径，pe_1 / dividend_yield_1）
-    latest = (
-        db.query(IndexValuation)
-        .filter(IndexValuation.index_code == code)
-        .order_by(IndexValuation.trade_date.desc())
-        .first()
-    )
-
-    # 分位基线：窗口内月频序列（乐咕），现算 PE 分位
-    rows = (
-        db.query(IndexValuationBaseline.trade_date, IndexValuationBaseline.pe_ttm)
-        .filter(
-            IndexValuationBaseline.index_code == code,
-            IndexValuationBaseline.trade_date >= window_cutoff(),
-        )
-        .order_by(IndexValuationBaseline.trade_date)
-        .all()
-    )
-    series = [float(pe) for _d, pe in rows if pe is not None]
-    pe_percentile: Optional[float] = None
-    percentile_date: Optional[str] = None
-    if len(series) >= MIN_BASELINE_POINTS:
-        # current = 序列最新点（同口径自比：乐咕滚动 PE 在乐咕序列里的位置——
-        # 不可拿中证官方 pe_1 去比乐咕序列，两套口径不可混）
-        pe_percentile = compute_percentile(series[-1], series, direction='asc')
-        percentile_date = rows[-1][0].isoformat() if rows[-1][0] else None
+    # 估值 + 历史分位：官方（中证 pe_1 / dividend_yield_1）优先，整块缺失才回落本地
+    # Wind（#3804）。逐字段回落、口径切换与 0 值处理全部收在 services/index_valuation_lookup.py
+    # ——那是唯一实现，别在这里再写一份（本文件在体量基线里，只减不增）。
+    valuation = latest_index_valuation(db, code)
 
     return {
         'index_code': code,
@@ -165,13 +139,8 @@ def build_index_profile(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
         'cons_number': _safe_int((basic or {}).get('consNumber')),
         'weighting_type': (basic or {}).get('weightingType'),
         'currency': (basic or {}).get('currencyCn'),
-        # 官方估值（中证口径，最新一期）
-        'pe': float(latest.pe_1) if latest and latest.pe_1 is not None else None,
-        'dividend_yield': (float(latest.dividend_yield_1) if latest and latest.dividend_yield_1 is not None else None),
-        'valuation_date': latest.trade_date.isoformat() if latest and latest.trade_date else None,
-        # 历史分位（乐咕滚动 PE，近 5 年月频窗口；样本不足为 None）
-        'pe_percentile': pe_percentile,
-        # 分位口径元数据（§3.10「存口径元数据，不只存数字」）：前端脚注直接展示
-        'percentile_metric': '滚动市盈率（乐咕乐股月频）',
-        'percentile_date': percentile_date,
+        # 估值（pe / dividend_yield / valuation_date）+ 来源与口径（valuation_source /
+        # valuation_metric）+ 分位三件套（pe_percentile / percentile_metric /
+        # percentile_date）：键集固定，缺值 None，前端降级「—」。
+        **valuation,
     }

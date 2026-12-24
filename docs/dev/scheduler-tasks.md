@@ -73,6 +73,19 @@ daily-snapshot 因 secrets 缺失连续 7 天全红，本地库净值止于 2026
   孤儿挂回 23:30），且不能跨零点（否则 `snapshot_date` 变成次日、标签日错位）；
   休市日照跑（补日历连续性）。口径边界见 `docs/spec/decisions.md` D62 / D63。
 
+### 月度任务
+
+| job | 触发（北京时间） | 内容 |
+|-----|-----------------|------|
+| `index_catalog` | 每月 1 日 03:30 | **指数名录整体重建**（#3817）：三源（新浪 / 中证 / 国证）+ 万得静态名录（#2217）合并去重，保留人工策展的 `is_core` / `core_rank`。它是「自选添加资产」搜索、指数详情页、基准对比的**引用底座**——名录里没有的指数，搜不到、加不了自选、详情页 404 |
+
+> 为什么准静态也要排期（#3817 实测）：它此前只登记在 `_NOT_SCHEDULED` 的「月度 / 手动」里，
+> 结果**从无自动执行**——本地库最后一次成功是 2026-09-12，而万得静态名录 2026-10-16 才合入，
+> 三个月无人回填，用户搜「万得全A」零命中、自选加不了。**「登记为月度」不等于「每月会跑」**。
+> 整体重建（DELETE + 重建）是有意为之：条目量 ~4.2k，成本可忽略，覆盖式重建才能清掉源端下架的指数；
+> 空数据守卫（三源全空即跳过）与 `is_core` 快照回填都在 job 内，见 `index_catalog_job.py`。
+> 月度触发日撞周末/节假日会整日跳过（要等 2 个月），故已登记进 `REST_DAY_JOB_NAMES` 休市照跑。
+
 ### 配置（`backend/.env`，全部可选）
 
 ```ini
@@ -82,6 +95,7 @@ SCHEDULER_ENABLED=1                    # 总开关（模板 .env.example 已默�
 # SCHEDULER_NAV_CRON=30 21 * * *
 # SCHEDULER_PRICE_HISTORY_CRON=30 17 * * *   # 场内日线（股票/ETF/可转债）
 # SCHEDULER_INDEX_DAILY_CRON=0 18 * * *      # 指数日线（万得系 + 交易所宽基）
+# SCHEDULER_INDEX_CATALOG_CRON=30 3 1 * *     # 指数名录整体重建（每月 1 日）
 # SCHEDULER_POSITION_PRICE_CRON=15 22 * * *
 # SCHEDULER_ADVISOR_CRON=0 22 * * *
 # SCHEDULER_ADVISOR_NAV_CRON=30 22 * * *      # 投顾组合净值序列（详情页走势图）
@@ -94,6 +108,7 @@ SCHEDULER_ENABLED=1                    # 总开关（模板 .env.example 已默�
 # SCHEDULER_POSITION_PRICE_ENABLED=true
 # SCHEDULER_ADVISOR_ENABLED=true
 # SCHEDULER_ADVISOR_NAV_ENABLED=true
+# SCHEDULER_INDEX_CATALOG_ENABLED=true
 ```
 
 ### 不会启动的场景（都是刻意的）

@@ -74,8 +74,16 @@ def two_users(db):
     return rows
 
 
-def test_begin_qieman_uses_partner_gateway_and_minimal_scope(keys, fake_upstream, two_users):
-    """且慢 OAuth：端点与 scope 来自实测元数据（#3304）——partner 域 + 最小权限。"""
+def test_begin_qieman_uses_partner_gateway_and_business_scope(keys, fake_upstream, two_users):
+    """且慢 OAuth：端点来自实测元数据（#3304），scope 取 level2（自选同步的消费者）。
+
+    2026-12-23 真机实测两档工具面：`level1`=71（纯公开数据），`level2`=86（多出 15 个
+    用户账户工具）。升档的唯一消费者是自选同步（`services/watchlist_sync.py` 调
+    `GetUserFollowProductCodes`）——没有消费者之前不得申请账户权限。
+
+    两侧边界都钉住：不申请 `level3`（只多私募研究 6），也不**回退**到 `level1`
+    （回退会让自选同步在上游 403）。
+    """
     user_id, _ = two_users
     result = oauth.begin('qieman', user_id)
     parsed = urlparse(result['authorization_url'])
@@ -83,7 +91,9 @@ def test_begin_qieman_uses_partner_gateway_and_minimal_scope(keys, fake_upstream
     assert parsed.netloc == 'stargate-partner.yingmi.com'
     assert parsed.path == '/oauth/authorize'
     params = parse_qs(parsed.query)
-    assert params['scope'] == ['oapqieman:level1 offline_access']
+    assert params['scope'] == ['oapqieman:level2 offline_access']
+    assert 'oapqieman:level1' not in params['scope'][0], '自选同步需要账户档，回退会让上游 403'
+    assert 'oapqieman:level3' not in params['scope'][0]
     assert params['client_id'] == ['dcr-client-123']
     assert params['code_challenge_method'] == ['S256']
     assert params['resource'] == ['https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman']

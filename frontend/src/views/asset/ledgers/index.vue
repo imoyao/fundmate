@@ -25,6 +25,15 @@
           >
             <IconifyIconOffline icon="ep:set-up" class="mr-1" /> 策略配置
           </el-button>
+          <!-- 数据连接入口（#1679）：数据连接页是 hidden 路由（头像菜单进），
+               这里从「账户」这个使用点给一条直路。原先是一整张连接器目录卡，
+               与账户无关且替用户复述了连接器列表，已删除（2026-12-21）。 -->
+          <el-button
+            class="btn-ghost-text"
+            @click="$router.push('/settings/mcp-connections')"
+          >
+            <IconifyIconOffline icon="ep:link" class="mr-1" /> 数据连接
+          </el-button>
         </nav>
         <span class="page-head__divider" aria-hidden="true" />
         <div class="page-head__primary">

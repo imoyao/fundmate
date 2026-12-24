@@ -9,6 +9,7 @@
 """
 
 import json
+from datetime import date
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -298,6 +299,71 @@ def test_tools_endpoint_rejects_unknown_provider(client):
     assert client.get('/api/mcp/connections/nope/tools/').status_code == 422
 
 
+def test_tools_endpoint_handles_connector_without_mcp_provider(client, db):
+    """扫码连接器（ttfund）不在 MCP provider 注册表：目录端点返回 200 空目录而非 500。"""
+    resp = client.get('/api/mcp/connections/ttfund/tools/')
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {'provider': 'ttfund', 'tools': []}
+
+
+def test_static_connect_accepts_etf_connector_provider(client, db):
+    resp = client.post('/api/mcp/connections/static/', json={'provider': 'efund', 'api_key': 'efund-key'})
+    assert resp.status_code == 200
+    assert load_credential(1, 'efund').token == 'efund-key'
+
+
+def test_disconnect_etf_connector_provider(client, db):
+    client.post('/api/mcp/connections/static/', json={'provider': 'htbr', 'api_key': 'htbr-key'})
+    assert client.delete('/api/mcp/connections/htbr/').status_code == 200
+    assert load_credential(1, 'htbr') is None
+
+
+def test_tools_and_links_accept_etf_connector_provider(client, db):
+    assert client.get('/api/mcp/connections/efund/tools/').status_code == 200
+    links = client.get('/api/mcp/connections/efund/links/')
+    assert links.status_code == 200
+    assert links.get_json()['data'] == {'provider': 'efund', 'links': []}
+
+
+def test_verify_etf_provider_uses_user_key_and_returns_capabilities(client, db, monkeypatch):
+    from app.services.etf_connectors import CAPABILITIES
+    from app.services.etf_connectors import service as etf_service
+
+    seen = {}
+
+    class FakeConnector:
+        def verify(self, token):
+            seen['token'] = token
+            return {'provider': 'efund', 'ok': True}
+
+    monkeypatch.setattr(etf_service, '_connector', lambda provider: FakeConnector())
+    save_static_token(1, 'efund', 'user-efund-key')
+    resp = client.post('/api/mcp/connections/efund/verify/')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert seen['token'] == 'user-efund-key'
+    assert data['provider'] == 'efund'
+    assert data['tool_count'] == 6
+    assert {tool['name'] for tool in data['tools']} == {cap.key for cap in CAPABILITIES if cap.provider == 'efund'}
+
+
+def test_verify_etf_provider_requires_user_credential(client, db):
+    assert client.post('/api/mcp/connections/efund/verify/').status_code == 422
+
+
+def test_verify_etf_provider_auth_error_is_400(client, db, monkeypatch):
+    from app.services.etf_connectors import service as etf_service
+    from app.services.etf_connectors.base import EtfConnectorAuthError
+
+    class FailingConnector:
+        def verify(self, token):
+            raise EtfConnectorAuthError('易方达指数直通车鉴权失败（KEY_INVALID）', provider='efund')
+
+    monkeypatch.setattr(etf_service, '_connector', lambda provider: FailingConnector())
+    save_static_token(1, 'efund', 'bad-key')
+    assert client.post('/api/mcp/connections/efund/verify/').status_code == 400
+
+
 # ── 数据同步路由（#3304）──
 
 
@@ -523,6 +589,60 @@ def test_list_links_shows_binding_with_ledger_name(client, tzzb_sync_key, sync_l
     assert links[0]['authority'] == 'upstream'
 
 
+def test_bind_link_creates_and_rebinds(client, tzzb_sync_key, sync_ledger, db):
+    """显式绑定入口：不怕「先有绑定才能对账」——没有绑定也能建，且同键再提交即换绑。"""
+    from app.domains.ledgers.models import Ledger
+
+    other = Ledger(name='换绑目标账本', ledger_type='stock', family_id=1)
+    db.add(other)
+    db.commit()
+    other_id = other.id
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/links/',
+        json={
+            'group': 'fund_key',
+            'upstream_account_id': '80381665',
+            'ledger_id': sync_ledger,
+        },
+    )
+    assert resp.status_code == 200
+    created = resp.get_json()['data']
+    assert created['ledger_id'] == sync_ledger
+    assert created['ledger_name'] == '同步落点测试账本'
+    assert created['authority'] == 'upstream'
+
+    rebind = client.post(
+        '/api/mcp/connections/tzzb/links/',
+        json={
+            'group': 'fund_key',
+            'upstream_account_id': '80381665',
+            'ledger_id': other_id,
+        },
+    )
+    assert rebind.status_code == 200
+    links = client.get('/api/mcp/connections/tzzb/links/').get_json()['data']['links']
+    assert [(row['upstream_account_id'], row['ledger_id'], row['ledger_name']) for row in links] == [
+        ('80381665', other_id, '换绑目标账本')
+    ]
+
+
+def test_bind_link_rejects_foreign_ledger(client, tzzb_sync_key, sync_ledger, db):
+    """落点校验照旧：不存在的账本 422（不写绑定），不泄露账本存在性。"""
+    for ledger_id in (999999, 0):
+        resp = client.post(
+            '/api/mcp/connections/tzzb/links/',
+            json={
+                'group': 'fund_key',
+                'upstream_account_id': '80381665',
+                'ledger_id': ledger_id,
+            },
+        )
+        assert resp.status_code == 422
+    links = client.get('/api/mcp/connections/tzzb/links/').get_json()['data']['links']
+    assert links == []
+
+
 def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
     """解绑幂等：存在则删，不存在也 200。"""
     from app.core.database import user_session
@@ -582,6 +702,45 @@ def _flow_row(ledger_id: int, **over) -> dict:
     }
     row.update(over)
     return row
+
+
+def test_flow_detail_refresh_requires_ttfund_and_trade_id(client):
+    resp = client.post('/api/mcp/connections/tzzb/flows/detail/refresh/', json={'trade': {'tradeId': 'x'}})
+    assert resp.status_code == 422
+    resp = client.post('/api/mcp/connections/ttfund/flows/detail/refresh/', json={'trade': {'tradeType': 'fund'}})
+    assert resp.status_code == 422
+    assert '交易号' in resp.get_json()['message']
+
+
+def test_flow_detail_refresh_success_and_business_failure(client, db, monkeypatch):
+    from app.domains.mcp import flow_views
+
+    detail = {'tradeId': 'rt1', 'confirmVol': '3.00'}
+
+    class _Connector:
+        provider = 'ttfund'
+
+        def __init__(self):
+            self.fail = False
+
+        def invoke(self, user_id, skill_id, action, *, fields=None):
+            if self.fail:
+                return {'firstError': '天天基金查询太频繁，请稍后重试'}
+            return {'trade_detail_result': dict(detail)}
+
+    connector = _Connector()
+    monkeypatch.setattr(flow_views, 'get_connector', lambda provider: connector)
+
+    url = '/api/mcp/connections/ttfund/flows/detail/refresh/'
+    resp = client.post(url, json={'trade': {'tradeId': 'rt1', 'tradeType': 'fund'}})
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data']['detail']['confirmVol'] == '3.00'
+
+    connector.fail = True
+    resp = client.post(url, json={'trade': {'tradeId': 'rt2', 'tradeType': 'fund'}})
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['detail'] is None
+    assert '太频繁' in resp.get_json()['data']['error']
 
 
 def test_flow_preview_requires_connection(client, sync_ledger):
@@ -689,6 +848,77 @@ def test_flow_commit_rejects_foreign_ledger(client, tzzb_sync_key, db):
 def test_flow_commit_rejects_row_without_ledger(client, tzzb_sync_key, db):
     resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [_flow_row(0)]})
     assert resp.status_code == 422
+
+
+def test_ledger_flow_options_flips_after_ledger_has_data(client, tzzb_sync_key, sync_ledger, db):
+    """导入方式策略由账本真实状态决定：空账本默认期初建仓，有数据后只剩历史流水。"""
+    from app.domains.transactions.models import Transaction
+
+    resp = client.get(f'/api/mcp/ledgers/{sync_ledger}/flow-options/')
+    assert resp.status_code == 200
+    empty = resp.get_json()['data']
+    assert empty['ledger'] == {'id': sync_ledger, 'name': '同步落点测试账本'}
+    assert empty['ledger_empty'] is True
+    assert empty['default_mode'] == 'opening'
+    assert empty['modes'] == ['opening', 'history']
+
+    db.add(
+        Transaction(
+            ledger_id=sync_ledger,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    non_empty = client.get(f'/api/mcp/ledgers/{sync_ledger}/flow-options/').get_json()['data']
+    assert non_empty['ledger_empty'] is False
+    assert non_empty['default_mode'] == 'history'
+    assert non_empty['modes'] == ['history']
+
+
+def test_ledger_flow_options_404_for_missing_ledger(client, sync_ledger):
+    resp = client.get('/api/mcp/ledgers/999999/flow-options/')
+    assert resp.status_code == 404
+
+
+def test_flow_preview_rejects_opening_on_non_empty_ledger(client, tzzb_sync_key, sync_ledger, db):
+    """硬闸在 API 层同样生效：非空账本的期初建仓预览直接 422，不触上游。"""
+    from app.domains.transactions.models import Transaction
+
+    db.add(
+        Transaction(
+            ledger_id=sync_ledger,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/flows/preview/',
+        json={
+            'account': {'group': 'fund_key', 'id': '80381665'},
+            'ledger_id': sync_ledger,
+            'mode': 'opening',
+        },
+    )
+    assert resp.status_code == 422
+    assert '期初建仓' in resp.get_json()['message']
 
 
 # ── 账本详情页的同步概况（D140）──

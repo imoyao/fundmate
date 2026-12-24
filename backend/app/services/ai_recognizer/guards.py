@@ -177,13 +177,13 @@ def record_success(user_id: int) -> None:
         _MELTDOWN_STATE.pop(user_id, None)
 
 
-def assert_available(user_id: int) -> None:
+def assert_available(user_id: int, *, check_budget: bool = True) -> None:
     """发起真实调用前的统一防护闸：限流 → 熔断 → token 预算。
-
-    任一不满足即抛 SBException，保证恶意/异常请求不会产生 token 与服务器开销。
-    """
+    ``check_budget=False`` 跳过全站预算（OpenRouter 免费档 / BYOK 不烧系统预算）。"""
     _check_rate_limit(user_id)
     _check_meltdown(user_id)
+    if not check_budget:
+        return
     check_token_budget()
 
 

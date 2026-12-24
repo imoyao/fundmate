@@ -82,6 +82,7 @@
               :pnl="cell.pnl"
               :rate="cell.rate"
               :estimated="cell.estimated"
+              :estimated-pnl="cell.estimatedPnl"
             />
           </template>
         </el-tooltip>
@@ -155,6 +156,8 @@ interface CalendarCell {
   isToday: boolean;
   /** 当日行按收盘估值预估（后端 `estimated` 标记，#2141）；前端不自行推断 */
   estimated: boolean;
+  /** 估值口径的当日盈亏（#1752）：有估值行就有，官方到位后仍在（估值 vs 实际对照） */
+  estimatedPnl: number | null;
   /** 色深档位 0/1/2，由 |当前口径数值| / 区间内最大绝对值 决定 */
   level: 0 | 1 | 2;
   /** tooltip 与 `aria-label` 共用的一份文案（不写死两处，避免读屏与悬停分叉） */
@@ -189,6 +192,7 @@ const calendarCells = computed<CalendarCell[]>(() => {
       rate: null,
       isToday: false,
       estimated: false,
+      estimatedPnl: null,
       level: 0,
       title: ""
     });
@@ -226,9 +230,11 @@ const calendarCells = computed<CalendarCell[]>(() => {
       isToday: date === todayStr,
       // 后端 day_uses_estimate 落点（#2141）：徽标据此展示，不在前端按日期猜
       estimated: day?.estimated === true,
+      // #1752：估值口径的当日盈亏（缺省 = 那天没有估值行，不补 0）
+      estimatedPnl: day?.estimated_pnl ?? null,
       // 色深按当前口径的比例算：金额大不等于收益率高，两个口径的档位必须各算各的
       level: intensity(valueIn(props.mode, pnl, rate), maxAbs.value),
-      title: stateDescription(date, state, pnl)
+      title: stateDescription(date, state, pnl, day?.estimated_pnl ?? null)
     });
   }
   return cells;

@@ -32,7 +32,7 @@
 
 from typing import List, Tuple
 
-from app.services.ai_recognizer import continuity, prompt_time, time_scope
+from app.services.ai_recognizer import continuity, prompt_time, skills_bridge, time_scope
 from app.services.ai_recognizer.catalog_render import (
     CAPABILITY_PANORAMA,
     TOOL_LIST_HEADER,
@@ -60,7 +60,15 @@ def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, use
     ``user_input`` 为空 → 清单回全量（fail-open），这是二次注入重问用的入口。
     """
     head = agent_prompt + '\n' + l1_truth + '\n' + continuity.RULES + CAPABILITY_PANORAMA + TOOL_LIST_HEADER
-    return head + tool_catalog(user_input) + plan_instruction + time_scope.period_table() + prompt_time.today_line()
+    # L0 目录（#3731）：工具清单之后、日期行之前——稳定段，SKILLS_ENABLED=0 或空目录时为空串
+    return (
+        head
+        + tool_catalog(user_input)
+        + skills_bridge.build_skill_catalog_block()
+        + plan_instruction
+        + time_scope.period_table()
+        + prompt_time.today_line()
+    )
 
 
 def matched_domains(user_input: str) -> Tuple[str, ...]:

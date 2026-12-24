@@ -9,12 +9,17 @@ import type { AdvisorAdjustGroup } from "@/api/funds";
 import { advisorOpTone } from "@/utils/advisorAdjust";
 
 /**
- * 详情页展示的调仓组数（一组 = 一个调仓日）。
+ * 详情页一次取回的调仓组数（一组 = 一个调仓日）。
  *
  * 与自选速览抽屉**刻意不同档**：抽屉是提示位，3 组（再多会把下方的持仓本身挤下去）；
- * 详情页的语境就是「看这个组合」，缺的是历史而不是篇幅。后端上限 50。
+ * 详情页的语境就是「看这个组合」，缺的是历史而不是篇幅。
+ *
+ * 取**后端上限 50**（`/api/funds/advisors/<code>/adjusts/` 的 `limit` 被 clamp 在 1..50）：
+ * 旧值 10 会把成立以来更早的调仓静默截掉（如远足 ZH012926 共 20 个调仓日，只显示到 2021-12-22）。
+ * 首屏展示多少由 `AdvisorTimeline` 的 `TL_INITIAL` 决定，其余按批展开（`TL_PAGE`），
+ * 所以这里放宽到上限**不会**把页面一次撑长。
  */
-export const ADJUST_LIMIT = 10;
+export const ADJUST_LIMIT = 50;
 
 /**
  * 是否含「由持仓快照推导」的记录。

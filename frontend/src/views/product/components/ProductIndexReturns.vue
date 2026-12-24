@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { fetchIndexReturns, type IndexReturnsResult } from "@/api/products";
+import type { IndexReturnsResult } from "@/api/products";
+import { fetchIndexReturnsCached } from "./productProfileCache";
 
 /**
  * 详情页「阶段性收益」子区块（#2278）：指数的六窗口区间收益 + 近 1 年年化波动率。
@@ -92,8 +93,7 @@ async function load() {
   failed.value = false;
   data.value = null;
   try {
-    const res = await fetchIndexReturns(props.symbol);
-    data.value = res.data;
+    data.value = await fetchIndexReturnsCached(props.symbol);
   } catch {
     // 接口失败：整块降级，不阻塞指数卡内其余内容（详情页各区块独立降级）
     failed.value = true;

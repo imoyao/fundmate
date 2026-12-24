@@ -29,8 +29,9 @@
 置信度判定（现口径）：
 - ``high``：结构完整 且 本地账本非空 且「上游有本地无 + 本地有上游无」占比 < 50%；
 - ``low``：其余情况。低置信不等于「数据错」，而是「需要人确认」——尤其
-  ``ledger_state='empty'``（本地该账本还没有持仓，可能只是首次对账）必须与
-  「差异率过高，可能绑错账本」区分开，否则新账本会被误报成绑错。
+  ``ledger_state='empty'``（本地账本**真正为空**：既无持仓行也无流水行，可能只是
+  首次对账）必须与「差异率过高，可能绑错账本」区分开，否则新账本会被误报成绑错。
+  全清仓但仍留有历史流水的账本不是空账本（有历史就不能期初建仓，否则会叠加仓位）。
 
 上游异常（``isError`` / 非 JSON）由传输层类型化抛出（``McpError`` 家族），
 审计行记 ``confidence='error'`` 后原样上抛，不吞错。
@@ -46,10 +47,9 @@ from app.models.mcp_sync_audit import PAYLOAD_MAX_CHARS, McpSyncAudit
 from app.services.mcp.connection_check import _post_factory
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError
-from app.services.mcp.oauth_connection_routes import resolve_connection_route
+from app.services.mcp.oauth_connection_routes import resolve_user_route
 from app.services.mcp.registry import get_provider
 from app.services.mcp.transport import McpTransport
-from app.services.mcp.user_credentials import credential_auth_type
 
 #: 账户发现工具（真机 schema：required=['scope']；scope=all 返回全部账户）
 ACCOUNT_TOOL = 'promptAccountSelection'
@@ -62,7 +62,12 @@ ACCOUNT_GROUPS: Dict[str, Tuple[str, str]] = {
     'manual_id': ('手工券商', 'manualId'),
     'fund_id': ('手工基金', 'fundId'),
     'cust_id': ('爱基金客户号', 'custId'),
+    # 连接器单一登录账户（provider 即账户 id；组键/参数名与 connectors.accounts 对齐）
+    'connector': ('连接器账户', 'account'),
 }
+
+#: 仅 MCP 账户发现需要遍历的五组（连接器组由各自适配器返回，不在 promptAccountSelection 里）
+MCP_ACCOUNT_GROUPS = tuple(group for group in ACCOUNT_GROUPS if group != 'connector')
 
 #: 可同步工具 → (工具族, 允许的账户分组)。参数集由组参数名推导：
 #: 证券工具的 schema 就是 fundKey/rzrqFundKey/manualId，基金工具是 fundId/custId
@@ -80,9 +85,17 @@ GROUP_TOOL: Dict[str, str] = {group: tool for tool, (_, allowed) in SYNC_TOOLS.i
 ROW_ONLY_UPSTREAM = 'only_upstream'  # 上游有、本地没有（新增候选）
 ROW_ONLY_LOCAL = 'only_local'  # 本地有、上游没有（本地多记 / 上游已清仓）
 ROW_QUANTITY_DIFF = 'quantity_diff'  # 代码对得上但数量不一致
+ROW_MARKET_VALUE_DIFF = 'market_value_diff'  # 上游只有市值口径（连接器），市值不一致
 ROW_COST_DIFF = 'cost_diff'  # 数量一致但成本价不一致（多为口径差）
 ROW_MATCH = 'match'  # 数量与成本都在容差内
-ROW_STATUSES = (ROW_ONLY_UPSTREAM, ROW_ONLY_LOCAL, ROW_QUANTITY_DIFF, ROW_COST_DIFF, ROW_MATCH)
+ROW_STATUSES = (
+    ROW_ONLY_UPSTREAM,
+    ROW_ONLY_LOCAL,
+    ROW_QUANTITY_DIFF,
+    ROW_MARKET_VALUE_DIFF,
+    ROW_COST_DIFF,
+    ROW_MATCH,
+)
 
 #: 本地账本状态。``empty`` 必须与「绑错账本」分开：新账本对账永远差异 100%，
 #: 但那不是错误，是还没有可比的东西。
@@ -94,6 +107,9 @@ QUANTITY_TOLERANCE = 0.01
 #: 成本价相对容差：上游成本可能含费 / 按摊薄算，与本地买入均价存在系统性小差，
 #: 5% 以内不报差异（超过就该看了——真机样本里的差异都在 10% 以上）。
 COST_TOLERANCE_PCT = 0.05
+#: 市值相对容差（连接器口径）：上游只有市值，差异多来自估值日/行情或份额差，
+#: 1% 以内视为一致，超出才报「市值不一致」。
+MARKET_VALUE_TOLERANCE_PCT = 0.01
 #: 差异率超过它就判低置信（可能绑错账本）：只统计「一边有另一边没有」的行。
 SUSPECT_DIFF_RATIO = 0.5
 
@@ -107,7 +123,7 @@ def _transport_for(provider: str, user_id: int) -> Tuple[McpTransport, str]:
     """构造打用户凭据的传输层（与连接校验同构；route 按认证方式选路）。"""
     provider_obj = get_provider(provider)
     token = resolve_token(provider, DataScope.USER_PRIVATE, user_id=user_id)
-    route = resolve_connection_route(provider, credential_auth_type(user_id, provider), token)
+    route = resolve_user_route(provider, user_id, token)
     transport = provider_obj.build_transport(_post_factory(provider_obj, token, route))
     return transport, token
 
@@ -131,6 +147,12 @@ def fetch_accounts(provider: str, user_id: int) -> Dict[str, Any]:
         SyncSelectionError: provider 没有账户发现工具（不支持同步）。
         McpError: 凭据缺失 / 上游失败 / 返回结构异常（均已脱敏）。
     """
+    from app.services.connectors.registry import is_connector  # noqa: PLC0415 - 避免顶层循环依赖
+
+    if is_connector(provider):
+        from app.services.connectors.accounts import fetch_connector_accounts  # noqa: PLC0415
+
+        return fetch_connector_accounts(provider, user_id)
     capabilities = getattr(get_provider(provider), 'tool_capabilities', None) or {}
     if ACCOUNT_TOOL not in capabilities:
         raise SyncSelectionError('该服务暂不支持账户选择，无法发起同步')
@@ -148,7 +170,8 @@ def fetch_accounts(provider: str, user_id: int) -> Dict[str, Any]:
 
     links = links_for(user_id, provider)
     groups = []
-    for group, (label, param) in ACCOUNT_GROUPS.items():
+    for group in MCP_ACCOUNT_GROUPS:
+        label, param = ACCOUNT_GROUPS[group]
         entries = raw.get(group)
         accounts = []
         for item in entries if isinstance(entries, list) else []:
@@ -211,9 +234,12 @@ def build_tool_args(tool: str, accounts: List[Dict[str, Any]]) -> Dict[str, str]
 
 
 # ── 置信度判定 ──
-def _digits(code: Any) -> str:
-    """代码归一：只留数字（本地持仓 symbol 是带市场前缀的展示形态）。"""
-    return ''.join(ch for ch in str(code or '') if ch.isdigit())
+def _code_key(code: Any) -> str:
+    """代码归一：有数字取数字（SH600519 / OF017787 → 600519 / 017787）；
+    纯字母码（如连接器 tg 的 XCOVSEX / 活期宝 hqb）保大写，避免被丢成空串。"""
+    raw = str(code or '').strip()
+    digits = ''.join(ch for ch in raw if ch.isdigit())
+    return digits or raw.upper()
 
 
 def _local_positions(user_id: int, ledger_id: int) -> Dict[str, Dict[str, Any]]:
@@ -247,7 +273,7 @@ def _local_positions(user_id: int, ledger_id: int) -> Dict[str, Dict[str, Any]]:
         )
     positions: Dict[str, Dict[str, Any]] = {}
     for position_id, symbol, name, quantity, avg_price, current_price in rows:
-        code = _digits(symbol)
+        code = _code_key(symbol)
         if not code:
             continue
         held = (quantity or 0) / 10000.0
@@ -262,6 +288,22 @@ def _local_positions(user_id: int, ledger_id: int) -> Dict[str, Dict[str, Any]]:
             'marketValue': held * price,
         }
     return positions
+
+
+def ledger_is_empty(ledger_id: int) -> bool:
+    """账本是否**真正为空**：既没有任何持仓行，也没有任何流水行。
+
+    为什么不能用「当前持仓 quantity > 0 是否为空」当判据：全清仓的账本当前持仓
+    为 0、但流水满页；按持仓判空会让期初建仓写进去，份额与成本在历史之上再叠一遍。
+    调用方负责先校验 ledger 归属（本函数只按 ledger_id 读，不判越权）。
+    """
+    from app.domains.positions.models import Position
+    from app.domains.transactions.models import Transaction
+
+    with user_session() as db:
+        if db.query(Position.id).filter(Position.ledger_id == ledger_id).first() is not None:
+            return False
+        return db.query(Transaction.id).filter(Transaction.ledger_id == ledger_id).first() is None
 
 
 def _item_field(item: Dict[str, Any], *keys: str) -> Optional[str]:
@@ -340,8 +382,38 @@ def _cost_differs(upstream_cost: Optional[float], local_cost: Optional[float]) -
     return abs(upstream_cost - local_cost) / base > COST_TOLERANCE_PCT
 
 
+def _market_value_differs(upstream_value: Optional[float], local_value: Optional[float]) -> bool:
+    """市值是否超出容差（连接器口径）；任一侧缺失无法证明一致，按差异展示。"""
+    if upstream_value is None or local_value is None:
+        return True
+    base = max(abs(upstream_value), abs(local_value))
+    if base == 0:
+        return False
+    return abs(upstream_value - local_value) > max(0.01, base * MARKET_VALUE_TOLERANCE_PCT)
+
+
+def _classify_row(
+    item: Dict[str, Any],
+    local: Optional[Dict[str, Any]],
+    mode: str,
+) -> str:
+    if local is None:
+        return ROW_ONLY_UPSTREAM
+    if mode == 'market_value':
+        if _market_value_differs(item.get('marketValue'), local.get('marketValue')):
+            return ROW_MARKET_VALUE_DIFF
+        return ROW_MATCH
+    up_qty = item.get('quantity')
+    if up_qty is None or abs(up_qty - local['quantity']) > QUANTITY_TOLERANCE:
+        return ROW_QUANTITY_DIFF
+    return ROW_COST_DIFF if _cost_differs(item.get('costPrice'), local['avgPrice']) else ROW_MATCH
+
+
 def reconcile_rows(
-    upstream_items: List[Dict[str, Any]], local_positions: Dict[str, Dict[str, Any]]
+    upstream_items: List[Dict[str, Any]],
+    local_positions: Dict[str, Dict[str, Any]],
+    *,
+    mode: str = 'quantity',
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     """上游条目 × 该账本本地持仓 → 逐条对账行 + 计数。**不做任何写入。**
 
@@ -349,6 +421,9 @@ def reconcile_rows(
     逐条展示：一个跑了多年的账本会刷出上百条这种行，真正的差异会被淹掉。
     它们只计数（``dormant_local``）——「已清仓但持仓行还在」值得知道，
     但不是这次对账的主要信号。
+
+    ``mode='quantity'``（MCP 持仓：数量+成本）或 ``'market_value'``（连接器：上游
+    只有市值，按市值容差比对，不伪造数量/成本差异）。
     """
     rows: List[Dict[str, Any]] = []
     counts: Dict[str, int] = {status: 0 for status in ROW_STATUSES}
@@ -357,21 +432,12 @@ def reconcile_rows(
 
     seen: Set[str] = set()
     for item in upstream_items:
-        code = _digits(item.get('code'))
+        code = _code_key(item.get('code'))
         if not code or code in seen:
             continue
         seen.add(code)
         local = local_positions.get(code)
-        up_qty = item.get('quantity')
-        up_cost = item.get('costPrice')
-        if local is None:
-            status = ROW_ONLY_UPSTREAM
-        elif up_qty is None or abs(up_qty - local['quantity']) > QUANTITY_TOLERANCE:
-            status = ROW_QUANTITY_DIFF
-        elif _cost_differs(up_cost, local['avgPrice']):
-            status = ROW_COST_DIFF
-        else:
-            status = ROW_MATCH
+        status = _classify_row(item, local, mode)
         rows.append(_build_row(code, item, local, status))
         counts[status] += 1
 
@@ -541,13 +607,17 @@ def validate_sync_request(
 ) -> str:
     """校验一次对账请求，返回要调的上游工具名（**不触上游、不写库**）。
 
-    异步化之后，它是「建任务之前」的唯一校验入口（``sync_task.dispatch``）：
-    账户没选 / 类型错位 / 账本越权都必须在这一步变成 422 立即返回，而不是让用户
-    建了任务、等一轮轮询才知道选错了。``run_reconcile`` 复用它（worker 里仍会再走
-    一遍——任务落库到真正执行之间有窗口，不能把建任务时的校验当成事实）。
+    是「建任务之前」的唯一校验入口（``sync_task.dispatch``）：未选账户 / 类型错位 /
+    账本越权必须当场变成 422；worker 里 ``run_reconcile`` 会再校验一遍。
     """
     if not accounts:
         raise SyncSelectionError('请先选择要同步的账户')
+    from app.services.connectors.registry import is_connector  # noqa: PLC0415 - 避免顶层循环依赖
+
+    if is_connector(provider):
+        from app.services.mcp.connector_reconcile import validate_connector_sync  # noqa: PLC0415
+
+        return validate_connector_sync(provider, user_id, accounts, ledger_id)
     # 顺序有语义：先按组推导工具（混族 / 未知组在这里就被拒，理由更具体），
     # 再判断「一次只能一个」——2 个跨族账户要报「不是同一类数据」，不是「只能一个」。
     tool = tool_for_accounts(accounts)
@@ -584,15 +654,16 @@ def run_reconcile(
     本地持仓是我的账（流水累加），两者只能对账不能相搬；写入必须生成流水，
     由「期初建仓」那条链路单独做。本次拿到的上游汇总只写进**审计行**的摘要列
     （D140），既不新建快照表、也不碰账本字段——账本页的「上次同步」由那行投影而来。
-
     上游异常（McpError 家族）：审计记 ``error`` 后原样上抛，视图层透出上游文案。
-
-    Raises:
-        SyncSelectionError / BindError: 未选账户 / 组未知 / 混族 / 落点不合法。
-        McpError: 凭据缺失 / 上游失败（``isError``、非 JSON 等）。
     """
     if not accounts:
         raise SyncSelectionError('请先选择要同步的账户')
+    from app.services.connectors.registry import is_connector  # noqa: PLC0415 - 避免顶层循环依赖
+
+    if is_connector(provider):
+        from app.services.mcp.connector_reconcile import run_connector_reconcile  # noqa: PLC0415
+
+        return run_connector_reconcile(provider, user_id, accounts, ledger_id)
     tool = validate_sync_request(provider, user_id, accounts, ledger_id)
 
     # 同步即绑定（#3315 阶段②）：一次一个账户，绑定唯一键幂等；批量绑另开卡。
@@ -634,9 +705,9 @@ def run_reconcile(
         )
 
     local_positions = _local_positions(user_id, ledger_id)
-    # 「本地有持仓」按 quantity > 容差算：一堆 quantity=0 的僵尸行不等于账本有内容
+    # 空账本 = 既无持仓行也无流水行（全清仓账本仍有历史流水，不能当空账本）
+    ledger_state = LEDGER_EMPTY if ledger_is_empty(ledger_id) else LEDGER_OK
     held_local = {code: p for code, p in local_positions.items() if p['quantity'] > QUANTITY_TOLERANCE}
-    ledger_state = LEDGER_OK if held_local else LEDGER_EMPTY
     rows, counts = reconcile_rows(items, local_positions)
     confidence = assess_reconcile(reasons=reasons, counts=counts, ledger_state=ledger_state)
 

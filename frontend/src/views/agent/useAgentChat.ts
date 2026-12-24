@@ -1,31 +1,30 @@
 /**
- * 账本精灵的会话编排（#980 拆分产物）。
+ * 账本精灵的会话编排（#980 拆分产物；#3949 / CNB #1937 多会话切换）。
  *
- * 从 index.vue 抽出的东西只有一类：**「这一轮对话怎么走」的状态机**——
- * 消息列表、发送/停止两态、服务端权威 session_id、历史栏开合与刷新计数。
- * 渲染（消息长什么样、空态长什么样、输入区长什么样）在各自的组件里，
- * 页面外壳（index.vue）只负责把它们接起来。
+ * 状态分两层，改动时别混回一层：
+ * 1. **展示层**：`currentKey` 指向当前查看的会话缓存，切换只改它，不 abort 任何在途流；
+ * 2. **在途轮次**：按会话 key 维护 `turns`（每条会话同一时间最多一轮），
+ *    流式回调只写自己所属会话的缓存，绝不写当前展示的 `messages`。
  *
- * 四条不变量，改动时别破：
- * 1. **服务端权威会话（S2）**：`sessionId` 只 ← 后端下发的 `turn.session_id`，
- *    前端不自己生成、不落 localStorage；404（会话被清理/换端）时置 null，
- *    下一条消息由后端开新会话。
- * 2. **停止是两层**（#1714）：abort 管本地体验（请求断开、UI 即刻回空闲），
- *    `agentCancel` 管服务端（检查点收尾、不再烧后续模型调用）——缺一不可。
- *    取消按**本轮 turn_id** 寻址（2026-12-01）：首轮还没有 session_id，只有
- *    session 键时那个请求发不出去，服务端会照跑两次模型调用。
- * 3. **停止不留痕**：abort 后该轮不进消息列表，改用页头一句「已停止本轮分析」
- *    反馈，否则用户会以为「点了没反应」（但也不能弹错误气泡，那是验收 1）。
- * 4. **流式与非流式同体**（D144）：优先走块级 SSE（结论块先到），
- *    流式端点不可用时回落 `POST /api/agent/chat/`；两条路径拿到的是同一个
- *    一轮信封，故渲染口径共用 `turnToMessage`。
+ * 四条不变量：
+ * 1. **服务端权威会话（S2）**：`sessionId` 只 ← 后端下发的 `turn.session_id`；
+ *    首轮在拿到 `meta` 前用本地 `local:<turnId>` 临时 key，拿到后归档到服务端 id。
+ * 2. **停止是两层**（#1714）：abort 管本地体验，`agentCancel` 按本轮 `turn_id` 寻址。
+ * 3. **停止不留痕**：abort 后不弹错误气泡，用「已停止本轮分析」反馈。
+ * 4. **流式与非流式同体**（D144）：降级路径共用 `turnToMessage`。
  */
 
-import { computed, nextTick, ref, watch } from "vue";
-import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
+import { computed, markRaw, nextTick, reactive, ref, watch } from "vue";
+import {
+  agentCancel,
+  agentChat,
+  getAgentSession,
+  listAgentFeedback
+} from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
 import type { AgentTurn } from "@/api/agent";
 import {
+  applyFeedbackRatings,
   describeError,
   isCancelled,
   isTimeout,
@@ -33,20 +32,15 @@ import {
   toStreamBlock,
   turnToMessage
 } from "./agentChatFormat";
-import type { ChatMessage } from "./agentChatFormat";
+import type { ChatMessage, ChatMessageDraft } from "./agentChatFormat";
 import {
   loadDeepThinking,
   modeForDeep,
   saveDeepThinking
 } from "./agentThinking";
 
-/**
- * 本轮请求 id（随机且唯一）。
- *
- * `crypto.randomUUID` 只在安全上下文可用（https / localhost）；非安全上下文（内网
- * IP 访问）回退到时间戳 + 随机串——它只需要在同一用户的两轮之间不撞车，不是安全凭据。
- */
-function newTurnId(): string {
+/** 前端随机 id（#3757 起轮次与消息共用）；非安全上下文回退时间戳 + 随机串。 */
+function newClientId(): string {
   const webCrypto = globalThis.crypto as Crypto | undefined;
   if (typeof webCrypto?.randomUUID === "function") {
     return webCrypto.randomUUID();
@@ -54,85 +48,102 @@ function newTurnId(): string {
   return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function useAgentChat() {
-  const messages = ref<ChatMessage[]>([]);
-  const input = ref("");
-  const pending = ref(false);
-  /** 复合按钮防抖（#1714）：abort 已发出、等 catch 收尾的间隙 */
-  const stopping = ref(false);
-  /** 本轮被用户停止：停止后气泡消失，需一句明确反馈 */
-  const stopped = ref(false);
-  const sessionId = ref<string | null>(null);
-  /**
-   * 本轮是否开启深度思考（D168 修订 D145）：**二态**，不是三档。
-   *
-   * 用户在输入区要做的决策只有一个——这轮要不要它多想一会儿（见 agentThinking.ts
-   * 的模块注释）。`thinkingMode` 是派生的接口值：开 → `deep`，关 → `fast`，
-   * 前端**不再产生 `auto`**（旧客户端仍可按 auto 调用，服务端契约不变）。
-   *
-   * 逐轮可选：用户随时改，改完下一轮就用新档；记在 localStorage 里只为省掉
-   * 「每次开页面重选一遍」，不是会话级设置（会话级要落库字段，本期不做）。
-   */
-  const deepThinking = ref<boolean>(loadDeepThinking());
-  // 记住上次的选择（写盘失败静默，见 agentThinking.saveDeepThinking）
-  watch(deepThinking, on => saveDeepThinking(on));
-  /** 派生的接口档位：本轮请求真正带出去的值（唯一映射点） */
-  const thinkingMode = computed(() => modeForDeep(deepThinking.value));
-  /** 历史栏默认折叠（#1719）：未展开时不发任何列表请求 */
-  const historyOpen = ref(false);
-  /** 每完成一轮 / 新对话 +1，通知历史栏重拉列表 */
-  const historyRefreshToken = ref(0);
-  /** 消息滚动容器（.chat-list，页面内唯一滚动元素） */
-  const listRef = ref<HTMLElement>();
-  /** 滚动锚点（消息列末尾的空 div）：滚它比滚容器可靠——见 scrollChat */
-  const bottomRef = ref<HTMLElement>();
-  /** 本轮请求的控制器（abort 用，无需响应式） */
-  let abortRef: AbortController | null = null;
-  /** 本轮请求 id（取消端点按轮寻址；无需响应式） */
-  let currentTurnId: string | null = null;
+function isLocalKey(key: string): boolean {
+  return key.startsWith("local:");
+}
 
-  /**
-   * 通知服务端放弃本轮（fire-and-forget）。
-   *
-   * 一定带 turn_id：首轮与超时这两个场景都还没有可用的 session_id，只靠会话键
-   * 等于不发请求（2026-12-01 修的就是这个洞）。失败静默——本地体验已由 abort 保证。
-   */
-  function cancelCurrentTurn(): void {
-    const turnId = currentTurnId;
-    if (!turnId) return;
-    const req = { turn_id: turnId, session_id: sessionId.value ?? undefined };
-    agentCancel(req).catch(() => undefined);
+/** 最近的**可滚动祖先**（#1756）：按计算样式与内容溢出判断，不写死类名。 */
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  let cur = el.parentElement;
+  while (cur) {
+    const { overflowY } = getComputedStyle(cur);
+    if (
+      (overflowY === "auto" ||
+        overflowY === "scroll" ||
+        overflowY === "overlay") &&
+      cur.scrollHeight > cur.clientHeight
+    ) {
+      return cur;
+    }
+    cur = cur.parentElement;
   }
+  return null;
+}
 
-  /**
-   * 本轮是否已经收到**首个流式片段**（D144 / #3518）。
-   *
-   * 用途：收到内容后就不再显示「分析中」气泡——两者同时出现会让用户以为
-   * 下面那段是「正在分析的中间态」，而不是答案本身。结论块先到正是流式的
-   * 收益，那个气泡恰好会盖掉它。
-   *
-   * #3518 起**思考增量也算**：深度档的思考面板本身就是「在跑」的反馈，
-   * 再叠一个「分析中」气泡反而重复；快档没有思考，气泡照旧（逻辑自洽）。
-   */
-  const streaming = ref(false);
+type TurnOutcome = "success" | "cancelled" | "error" | null;
 
-  /**
-   * 复合按钮可用性（#1714 UI 复核）：空闲按输入内容判断；思考中只有 abort 已发出、
-   * 等 catch 收尾的瞬间（stopping）不可点，用于防连点——其余时候必须可点（点了就是停止）
-   */
+type ActiveTurn = {
+  turnId: string;
+  /** 当前归属会话 key（首轮拿到 meta 后由 local key 迁到服务端 session_id） */
+  sessionKey: string;
+  sessionId: string | null;
+  controller: AbortController;
+  stopping: boolean;
+  streaming: boolean;
+  /** 助手消息在所属会话缓存里的下标；-1 = 还没建 */
+  assistantIdx: number;
+  thinkingText: string;
+  regenerateId?: string;
+  targetIdx?: number;
+  previous?: ChatMessage;
+  preset: boolean;
+  originalText: string;
+  outcome: TurnOutcome;
+};
+
+export function useAgentChat() {
+  /** 按会话 key 缓存消息；key = session_id 或首轮未落库时的 local:<turnId> */
+  const sessionCache = reactive<Record<string, ChatMessage[]>>({});
+  /** 在途轮次：按会话 key 索引（同会话互斥，跨会话可并行） */
+  const turns = reactive<Record<string, ActiveTurn>>({});
+  /** 当前展示的会话 key；null = 空白新对话 */
+  const currentKey = ref<string | null>(null);
+  const currentSessionId = computed<string | null>(() => {
+    const key = currentKey.value;
+    return key && !isLocalKey(key) ? key : null;
+  });
+  /** 兼容旧调用方的别名：当前展示的服务端会话 id（首轮 meta 前为 null） */
+  const sessionId = currentSessionId;
+
+  const messages = computed<ChatMessage[]>(() => {
+    const key = currentKey.value;
+    return key ? (sessionCache[key] ?? []) : [];
+  });
+
+  /** 当前展示会话在跑的那一轮（没有则 null） */
+  const currentTurn = computed<ActiveTurn | null>(() => {
+    const key = currentKey.value;
+    return key ? (turns[key] ?? null) : null;
+  });
+
+  const input = ref("");
+  const stopping = computed(() => currentTurn.value?.stopping ?? false);
+  const streaming = computed(() => currentTurn.value?.streaming ?? false);
+  const pending = computed(() => currentTurn.value !== null);
+  /** 每个会话的「已停止本轮分析」提示（切走再切回仍保留，直到该会话再发一轮） */
+  const stoppedKeys = reactive<Record<string, boolean>>({});
+  const stopped = computed(() => {
+    const key = currentKey.value;
+    return !!key && !!stoppedKeys[key];
+  });
+  /** 未读/新回答标记：仅在轮次成功完成且用户当前不在该会话时点亮 */
+  const unreadMap = reactive<Record<string, boolean>>({});
+  /** 切换会话的加载态（与「当前会话是否有在途轮次」的 pending 分离） */
+  const sessionLoadingId = ref<string | null>(null);
+
+  const deepThinking = ref<boolean>(loadDeepThinking());
+  watch(deepThinking, on => saveDeepThinking(on));
+  const thinkingMode = computed(() => modeForDeep(deepThinking.value));
+  const historyOpen = ref(false);
+  const historyRefreshToken = ref(0);
+  const listRef = ref<HTMLElement>();
+  const bottomRef = ref<HTMLElement>();
+  let switchSeq = 0;
+
   const sendDisabled = computed(() =>
     pending.value ? stopping.value : input.value.trim().length === 0
   );
 
-  /**
-   * 状态一句话：**只在需要时出现**（思考中 / 刚被停止）。空闲返回空串，
-   * 调用方据此不渲染那一行——常驻的「回车发送 · 信息不全会先确认」是噪音，
-   * 快捷键说明留在输入框 placeholder 里。
-   *
-   * 2026-12（D168）：等待文案跟着开关走。同一条「约 10~60 秒」在快档下是错的
-   * （实测整轮 3s 级），在深度档下又是低估（首字就可能 50s）——用户刚点的那个开关
-   * 就是他此时最想确认的东西，文案必须认它。
-   */
   const statusText = computed(() => {
     if (pending.value) {
       if (streaming.value) return "正在生成中，已给出的部分可以先看";
@@ -144,228 +155,456 @@ export function useAgentChat() {
     return "";
   });
 
-  /**
-   * 滚到最新一条。
-   *
-   * 用锚点 `scrollIntoView` 而不是 `el.scrollTop = el.scrollHeight`：
-   * 后者要求调用方**确知**哪一层才是滚动容器。上一版就是写给了 `overflow: visible`
-   * 的 `.chat-list`，赋值静默无效——连问 3 轮后最新答案落在视口外（实测底部 1404px /
-   * 视口 900px），用户以为「没反应」。`scrollIntoView` 让浏览器自己找滚动祖先，
-   * 布局怎么改都不会再失效。
-   */
+  /** 有在途轮次的会话 id（历史条目据此禁用删除，避免删掉进行中会话） */
+  const busySessionIds = computed<string[]>(() =>
+    Object.keys(turns).filter(k => !isLocalKey(k))
+  );
+
+  const unreadSessionIds = computed<string[]>(() =>
+    Object.keys(unreadMap).filter(id => unreadMap[id])
+  );
+
+  const unreadNotice = computed<{ sessionId: string; title: string } | null>(
+    () => {
+      const sid = unreadSessionIds.value.find(
+        id => id !== currentSessionId.value
+      );
+      if (!sid) return null;
+      return { sessionId: sid, title: titleForSession(sid) };
+    }
+  );
+
+  function titleForSession(sid: string): string {
+    const list = sessionCache[sid] ?? [];
+    const firstUser = list.find(
+      m => m.role === "user" && m.content.trim().length > 0
+    );
+    const title = firstUser?.content.trim().replace(/\s+/g, " ").slice(0, 20);
+    return title || "历史会话";
+  }
+
   function scrollChat(): void {
     void nextTick().then(() => {
-      bottomRef.value?.scrollIntoView({ block: "end" });
+      const anchor = bottomRef.value;
+      if (!anchor) return;
+      const scroller = scrollParentOf(anchor);
+      if (scroller) {
+        scroller.scrollTop = scroller.scrollHeight;
+        return;
+      }
+      anchor.scrollIntoView({ block: "end" });
     });
   }
 
-  function pushMessage(msg: ChatMessage): void {
-    messages.value.push(msg);
-    scrollChat();
+  function scrollIfCurrent(key: string): void {
+    if (currentKey.value === key) scrollChat();
   }
 
-  /**
-   * 停止当前分析（#1714 L1+L2）：abort 管体验（请求断开、UI 即刻回空闲），
-   * cancel 端点管服务端（检查点收尾，不再烧后续模型调用）——两层解耦，缺一不可。
-   */
+  function ensureMessages(key: string): ChatMessage[] {
+    if (!sessionCache[key]) sessionCache[key] = [];
+    return sessionCache[key];
+  }
+
+  function pushMessage(key: string, msg: ChatMessageDraft): string {
+    const list = ensureMessages(key);
+    const id = newClientId();
+    list.push({ ...msg, id });
+    scrollIfCurrent(key);
+    return id;
+  }
+
+  function clearUnread(sid: string | null | undefined): void {
+    if (sid && unreadMap[sid]) delete unreadMap[sid];
+  }
+
+  function forgetSession(sid: string): void {
+    delete sessionCache[sid];
+    delete unreadMap[sid];
+    delete stoppedKeys[sid];
+  }
+
+  function cancelTurn(turn: ActiveTurn): void {
+    if (!turn.turnId) return;
+    const req = {
+      turn_id: turn.turnId,
+      session_id: turn.sessionId ?? undefined
+    };
+    agentCancel(req).catch(() => undefined);
+  }
+
   function stopPending(): void {
-    if (!abortRef || stopping.value) return;
-    stopping.value = true;
-    stopped.value = true;
-    cancelCurrentTurn();
-    abortRef.abort();
+    const turn = currentTurn.value;
+    if (!turn || turn.stopping) return;
+    turn.stopping = true;
+    stoppedKeys[turn.sessionKey] = true;
+    cancelTurn(turn);
+    turn.controller.abort();
   }
 
-  /**
-   * 发一轮：**优先块级 SSE**（D144），流式端点不可用时回落非流式。
-   *
-   * 降级判据只有「端点不存在」类状态码（404 / 405 / 501）：
-   * - 404 也可能是「会话不存在」（服务端在**开跑前**就 404，故不会烧 token），
-   *   回落重试一次仍 404，结论一致、无额外成本；
-   * - 429 / 5xx **不回落**——那意味着这轮可能已经跑了一半，回落会重复消耗
-   *   token、还可能留下两条回答。
-   *
-   * 两条路径拿到的是同一个一轮信封（`AgentTurn`），故渲染口径共用
-   * `turnToMessage`，不会「同一轮回答在两条路径下长得不一样」。
-   */
-  async function runTurn(text: string, signal: AbortSignal): Promise<void> {
+  /** 首轮拿到服务端 session_id：把缓存与在途轮次从 local key 归档到真实会话 key */
+  function bindServerSession(turn: ActiveTurn, sid: string): void {
+    if (!sid) return;
+    const oldKey = turn.sessionKey;
+    if (oldKey !== sid) {
+      const oldMessages = sessionCache[oldKey];
+      if (oldMessages) {
+        if (!sessionCache[sid]) sessionCache[sid] = oldMessages;
+        delete sessionCache[oldKey];
+      }
+      delete turns[oldKey];
+      turn.sessionKey = sid;
+      turn.sessionId = sid;
+      turns[sid] = turn;
+      if (stoppedKeys[oldKey]) {
+        delete stoppedKeys[oldKey];
+        stoppedKeys[sid] = true;
+      }
+      if (currentKey.value === oldKey) currentKey.value = sid;
+    }
+    turn.sessionId = sid;
+  }
+
+  function writeAssistant(turn: ActiveTurn, msg: ChatMessageDraft): void {
+    const list = ensureMessages(turn.sessionKey);
+    if (turn.assistantIdx < 0) {
+      const id = newClientId();
+      list.push({ ...msg, id });
+      turn.assistantIdx = list.length - 1;
+    } else {
+      const previous = list[turn.assistantIdx];
+      if (!previous) {
+        list.push({ ...msg, id: newClientId() });
+        turn.assistantIdx = list.length - 1;
+      } else {
+        list[turn.assistantIdx] = {
+          ...msg,
+          id: previous.id,
+          ...(previous.rating ? { rating: previous.rating } : {})
+        };
+      }
+    }
+    scrollIfCurrent(turn.sessionKey);
+  }
+
+  function writeThinking(turn: ActiveTurn, piece: string): void {
+    turn.thinkingText += stripEmoji(piece);
+    turn.streaming = true;
+    if (turn.assistantIdx < 0) {
+      writeAssistant(turn, {
+        role: "assistant",
+        content: "",
+        blocks: [],
+        thinking: turn.thinkingText
+      });
+      return;
+    }
+    const list = ensureMessages(turn.sessionKey);
+    const cur = list[turn.assistantIdx];
+    if (!cur) return;
+    list[turn.assistantIdx] = { ...cur, thinking: turn.thinkingText };
+    scrollIfCurrent(turn.sessionKey);
+  }
+
+  function restorePrevious(turn: ActiveTurn): void {
+    if (turn.targetIdx === undefined || !turn.previous) return;
+    const list = ensureMessages(turn.sessionKey);
+    list[turn.targetIdx] = turn.previous;
+  }
+
+  async function runTurn(
+    turn: ActiveTurn,
+    text: string
+  ): Promise<AgentTurn | null> {
     const payload = {
       message: text,
-      // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
-      session_id: sessionId.value ?? undefined,
-      // 本轮 id：首轮也能被取消（session_id 此时还不存在）
-      turn_id: currentTurnId ?? undefined,
-      // 本轮思考档位（D168）：由「深度思考」开关派生——开=deep / 关=fast，
-      // 前端不再产生 auto（接口契约仍保留 auto 给旧客户端）
-      thinking: thinkingMode.value
+      session_id: turn.sessionId ?? undefined,
+      turn_id: turn.turnId,
+      thinking: thinkingMode.value,
+      regenerate_id: turn.regenerateId
     };
-    // 助手消息在消息列表里的下标：**首个块到达时**才建（-1 = 还没建）。
-    // 必须记下标而不是「取最后一条」——用户那条提问也在列表里，取最后一条
-    // 会把提问覆盖成回答（实测级 bug：提问消失、只剩答案）。
-    let assistantIdx = -1;
-    /** 写入助手消息（建或更新） */
-    const writeAssistant = (msg: ChatMessage): void => {
-      if (assistantIdx < 0) {
-        pushMessage(msg);
-        assistantIdx = messages.value.length - 1;
-        return;
-      }
-      messages.value[assistantIdx] = msg;
-      scrollChat();
-    };
-    /**
-     * 本轮已收到的思考（#3518，句级累积）。
-     *
-     * 必须留在闭包里而不是塞进 ref 数组元素：`turn` 到达时 `writeAssistant`
-     * 会用权威信封**整条替换**消息，只有这里的副本能把它带过去。
-     */
-    let thinkingText = "";
-    /** 思考增量：先建消息承载，后续片段追加（与 onBlock 的建消息口径一致） */
-    const writeThinking = (piece: string): void => {
-      thinkingText += stripEmoji(piece);
-      streaming.value = true;
-      if (assistantIdx < 0) {
-        writeAssistant({
-          role: "assistant",
-          content: "",
-          blocks: [],
-          thinking: thinkingText
-        });
-        return;
-      }
-      const cur = messages.value[assistantIdx];
-      messages.value[assistantIdx] = { ...cur, thinking: thinkingText };
-      scrollChat();
-    };
+    let finalTurn: AgentTurn | null = null;
     try {
       await agentChatStream(
         payload,
         {
           onMeta: sid => {
-            sessionId.value = sid;
+            bindServerSession(turn, sid);
+            historyRefreshToken.value += 1;
           },
           onBlock: block => {
-            // 增量块只含文本小节；先建一条助手消息承载它
-            if (assistantIdx < 0) {
-              writeAssistant({ role: "assistant", content: "", blocks: [] });
+            if (turn.assistantIdx < 0) {
+              writeAssistant(turn, {
+                role: "assistant",
+                content: "",
+                blocks: []
+              });
             }
-            streaming.value = true;
-            const cur = messages.value[assistantIdx];
-            messages.value[assistantIdx] = {
+            turn.streaming = true;
+            const list = ensureMessages(turn.sessionKey);
+            const cur = list[turn.assistantIdx];
+            if (!cur) return;
+            list[turn.assistantIdx] = {
               ...cur,
               blocks: [...(cur.blocks ?? []), toStreamBlock(block)]
             };
-            scrollChat();
+            scrollIfCurrent(turn.sessionKey);
           },
           onThinking: piece => {
-            writeThinking(piece);
+            writeThinking(turn, piece);
           },
-          onTurn: turn => {
-            sessionId.value = turn.session_id;
-            // 权威结果：整篇过滤后的正文 + 行级表格块（前端以它为准）
-            const msg = turnToMessage(turn);
-            // 思考不随 turn 下发（不落库）：把本轮已收到的带过去，否则面板整块消失
-            if (thinkingText) msg.thinking = thinkingText;
-            writeAssistant(msg);
+          onTurn: result => {
+            bindServerSession(turn, result.session_id);
+            finalTurn = result;
+            turn.outcome =
+              result.type === "cancelled"
+                ? "cancelled"
+                : result.type === "error"
+                  ? "error"
+                  : "success";
+            if (result.type === "cancelled" && turn.targetIdx !== undefined)
+              return;
+            const msg = turnToMessage(result);
+            if (turn.thinkingText) msg.thinking = turn.thinkingText;
+            writeAssistant(turn, msg);
           },
           onError: err => {
-            writeAssistant({ role: "error", content: err.message });
+            turn.outcome = "error";
+            writeAssistant(turn, { role: "error", content: err.message });
           }
         },
-        signal
+        turn.controller.signal
       );
     } catch (e: unknown) {
       const fallBack =
         e instanceof AgentStreamError &&
-        assistantIdx < 0 &&
+        turn.assistantIdx < 0 &&
+        turn.targetIdx === undefined &&
         [404, 405, 501].includes(e.status);
       if (!fallBack) throw e;
-      // 降级到非流式端点（后端尚未部署流式版本时的兼容路径）
-      const res = await agentChat(payload, signal);
-      const turn: AgentTurn = res.data;
-      sessionId.value = turn.session_id;
-      writeAssistant(turnToMessage(turn));
+      const res = await agentChat(payload, turn.controller.signal);
+      const result: AgentTurn = res.data;
+      bindServerSession(turn, result.session_id);
+      finalTurn = result;
+      turn.outcome =
+        result.type === "cancelled"
+          ? "cancelled"
+          : result.type === "error"
+            ? "error"
+            : "success";
+      if (!(result.type === "cancelled" && turn.targetIdx !== undefined)) {
+        writeAssistant(turn, turnToMessage(result));
+      }
+    }
+    return finalTurn;
+  }
+
+  /** 收尾：释放会话占用、点亮未读、通知历史栏刷新 */
+  function finishTurn(turn: ActiveTurn): void {
+    const key = turn.sessionKey;
+    if (turns[key] === turn) delete turns[key];
+    if (
+      turn.outcome === "success" &&
+      turn.sessionId &&
+      currentKey.value !== key
+    ) {
+      unreadMap[key] = true;
+    }
+    historyRefreshToken.value += 1;
+  }
+
+  function handleSendError(
+    turn: ActiveTurn,
+    e: unknown,
+    text: string,
+    preset: boolean
+  ): void {
+    if (isCancelled(e)) {
+      turn.outcome = "cancelled";
+      return;
+    }
+    if (isTimeout(e)) cancelTurn(turn);
+    const sameView = currentKey.value === turn.sessionKey;
+    if (
+      (e as { response?: { status?: number } })?.response?.status === 404 &&
+      sameView
+    ) {
+      currentKey.value = null;
+    }
+    turn.outcome = "error";
+    const msg = describeError(e);
+    if (!msg) return;
+    pushMessage(turn.sessionKey, { role: "error", content: msg });
+    if (sameView) {
+      if (!preset && !input.value) input.value = text;
     }
   }
 
-  /**
-   * 发一轮：`preset` 给定时用它（chips / 空态示例），否则取输入框内容并清空。
-   * 返回值在**所有路径**都会 resolve（含被停止），调用方可直接 await 后聚焦输入框。
-   */
   async function send(preset?: string): Promise<void> {
     const text = (preset ?? input.value).trim();
-    if (!text || pending.value) return;
+    if (!text) return;
+    const existingKey = currentKey.value;
+    if (existingKey && turns[existingKey]) return; // 同会话互斥：已有在途轮次
+    const turnId = newClientId();
+    const key = existingKey ?? `local:${turnId}`;
+    if (!existingKey) currentKey.value = key;
     if (!preset) input.value = "";
-    pushMessage({ role: "user", content: text });
-
-    pending.value = true;
-    stopping.value = false;
-    stopped.value = false; // 新一轮开始，清掉上一轮的「已停止」提示
-    streaming.value = false; // 新一轮开始，清掉上一轮的「已给出部分内容」态
-    const controller = new AbortController();
-    abortRef = controller;
-    currentTurnId = newTurnId();
+    stoppedKeys[key] = false;
+    clearUnread(currentSessionId.value);
+    pushMessage(key, { role: "user", content: text });
+    turns[key] = {
+      turnId,
+      sessionKey: key,
+      sessionId: isLocalKey(key) ? null : key,
+      controller: markRaw(new AbortController()),
+      stopping: false,
+      streaming: false,
+      assistantIdx: -1,
+      thinkingText: "",
+      preset: !!preset,
+      originalText: text,
+      outcome: null
+    };
+    const turn = turns[key];
     scrollChat();
     try {
-      await runTurn(text, controller.signal);
+      await runTurn(turn, text);
     } catch (e: unknown) {
-      // 用户主动停止（L1 abort）：UI 即刻回空闲，不弹错误气泡（验收 1）
-      if (isCancelled(e)) {
-        return; // finally 仍执行（pending 复位等）
-      }
-      // 前端超时 ≠ 后端该继续：补齐取消，别让整轮在服务端空跑、还把结果落库。
-      // 文案仍按超时给（用户确实等太久了），只是顺手把上游停掉。
-      if (isTimeout(e)) cancelCurrentTurn();
-      // 会话失效（404：被清理 / 换端）→ 落回新开会话，下一条消息自动重建
-      if ((e as { response?: { status?: number } })?.response?.status === 404) {
-        sessionId.value = null;
-      }
-      const msg = describeError(e);
-      if (msg) pushMessage({ role: "error", content: msg });
+      handleSendError(turn, e, text, !!preset);
     } finally {
-      pending.value = false;
-      stopping.value = false;
-      abortRef = null;
-      currentTurnId = null;
-      historyRefreshToken.value += 1; // 会话有了新轮次，历史栏重拉（面板关闭时也只是白拉一次）
+      finishTurn(turn);
     }
   }
 
-  /**
-   * 点击历史条目：拉详情回放并切换续聊（#1719）。
-   * 回放只还原文本轮次——指标 chips 属当轮工具返回，未持久化到 messages，不伪造。
-   */
+  async function regenerate(): Promise<void> {
+    const key = currentKey.value;
+    if (!key || turns[key]) return;
+    const list = ensureMessages(key);
+    const idx = list.length - 1;
+    const target = list[idx];
+    const sid = currentSessionId.value;
+    if (!target || target.role !== "assistant" || !target.serverId || !sid)
+      return;
+    stoppedKeys[key] = false;
+    turns[key] = {
+      turnId: newClientId(),
+      sessionKey: key,
+      sessionId: sid,
+      controller: markRaw(new AbortController()),
+      stopping: false,
+      streaming: false,
+      assistantIdx: idx,
+      thinkingText: "",
+      regenerateId: target.serverId,
+      targetIdx: idx,
+      previous: target,
+      preset: false,
+      originalText: "",
+      outcome: null
+    };
+    const turn = turns[key];
+    scrollChat();
+    try {
+      const turnResult = await runTurn(turn, "");
+      if (!turnResult || turnResult.type === "cancelled") {
+        turn.outcome = "cancelled";
+        restorePrevious(turn);
+      }
+    } catch (e: unknown) {
+      restorePrevious(turn);
+      if (isCancelled(e)) {
+        turn.outcome = "cancelled";
+        return;
+      }
+      if (isTimeout(e)) cancelTurn(turn);
+      turn.outcome = "error";
+      const msg = describeError(e);
+      if (msg) pushMessage(turn.sessionKey, { role: "error", content: msg });
+    } finally {
+      finishTurn(turn);
+    }
+  }
+
+  const lastAssistantId = computed<string | null>(() => {
+    const tail = messages.value[messages.value.length - 1];
+    return tail && tail.role === "assistant" ? tail.id : null;
+  });
+
   async function switchSession(id: string): Promise<void> {
-    if (pending.value || id === sessionId.value) return;
-    pending.value = true;
+    if (id === currentKey.value) {
+      clearUnread(id);
+      return;
+    }
+    switchSeq += 1;
+    sessionLoadingId.value = null;
+    // 该会话有在途轮次：直接用实时缓存切换，绝不 abort 流、也不拿旧的详情覆盖流式中间态
+    if (turns[id]) {
+      currentKey.value = id;
+      clearUnread(id);
+      historyOpen.value = false;
+      scrollChat();
+      return;
+    }
+    const mine = ++switchSeq;
+    sessionLoadingId.value = id;
     try {
       const res = await getAgentSession(id);
+      if (mine !== switchSeq) return;
       const detail = res.data;
-      sessionId.value = detail.session_id;
-      messages.value = detail.messages.flatMap(t => {
-        const out: ChatMessage[] = [];
-        if (t.user?.trim())
-          out.push({ role: "user", content: stripEmoji(t.user) });
-        if (t.assistant?.trim()) {
-          out.push({ role: "assistant", content: stripEmoji(t.assistant) });
-        }
-        return out;
-      });
+      if (!turns[id]) {
+        sessionCache[id] = detail.messages.flatMap(t => {
+          const out: ChatMessage[] = [];
+          if (t.user?.trim())
+            out.push({
+              id: newClientId(),
+              role: "user",
+              content: stripEmoji(t.user)
+            });
+          if (t.assistant?.trim()) {
+            out.push({
+              id: newClientId(),
+              role: "assistant",
+              content: stripEmoji(t.assistant),
+              serverId: t.id
+            });
+          }
+          return out;
+        });
+      }
+      currentKey.value = detail.session_id;
+      clearUnread(detail.session_id);
+      void attachFeedbackRatings(detail.session_id);
       historyOpen.value = false;
       scrollChat();
     } catch (e: unknown) {
+      if (mine !== switchSeq) return;
       const msg = describeError(e);
-      if (msg) pushMessage({ role: "error", content: msg });
+      if (msg) {
+        const key = currentKey.value ?? `local:${newClientId()}`;
+        if (!currentKey.value) currentKey.value = key;
+        pushMessage(key, { role: "error", content: msg });
+      }
     } finally {
-      pending.value = false;
+      if (mine === switchSeq) sessionLoadingId.value = null;
+    }
+  }
+
+  async function attachFeedbackRatings(sid: string): Promise<void> {
+    try {
+      const res = await listAgentFeedback(sid);
+      // 只贴回该会话自己的缓存：期间用户切到别的会话也不会串台
+      if (!sessionCache[sid]) return;
+      sessionCache[sid] = applyFeedbackRatings(
+        sessionCache[sid],
+        res.data.ratings ?? {}
+      );
+    } catch {
+      // 读回失败不影响回放
     }
   }
 
   function resetSession(): void {
-    messages.value = [];
-    sessionId.value = null; // 下一条消息由服务端开新会话
-    stopped.value = false; // 新对话不留上一轮的「已停止」提示
-    historyOpen.value = false; // 新对话即收起历史栏（工具栏与面板内按钮同路径）
+    currentKey.value = null;
+    historyOpen.value = false;
     historyRefreshToken.value += 1;
   }
 
@@ -374,6 +613,7 @@ export function useAgentChat() {
     input,
     pending,
     sessionId,
+    currentSessionId,
     historyOpen,
     historyRefreshToken,
     listRef,
@@ -384,7 +624,14 @@ export function useAgentChat() {
     streaming,
     send,
     stopPending,
+    regenerate,
+    lastAssistantId,
     switchSession,
-    resetSession
+    resetSession,
+    unreadSessionIds,
+    unreadNotice,
+    busySessionIds,
+    sessionLoadingId,
+    forgetSession
   };
 }

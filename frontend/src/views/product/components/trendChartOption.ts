@@ -30,11 +30,15 @@ export type TrendChartContext = Pick<
   | "markersActive"
   | "clearingMarksList"
   | "costPlotSeries"
-  | "costSeriesData"
+  | "costUnitSeriesData"
   | "sizedMarkers"
 > & {
   /** 品类（股价 2 位 / 净值 4 位） */
   assetType?: string;
+  /** 经理任期色带（#3719）：由 useManagerTenure 生成，已夹到当前日期轴 */
+  tenureMarkArea?: Array<[Record<string, unknown>, Record<string, unknown>]>;
+  /** 任期色带是否叠加（开关开 + 有数据） */
+  tenureActive?: boolean;
 };
 
 /** hex → rgba：面积渐变需要具体色值（CSS 变量不能直接给 alpha） */
@@ -77,9 +81,11 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
     markersActive,
     clearingMarksList,
     costPlotSeries,
-    costSeriesData,
+    costUnitSeriesData,
     sizedMarkers,
-    assetType
+    assetType,
+    tenureMarkArea,
+    tenureActive
   } = ctx;
   void themeTick.value; // 主题切换时重算，让曲线重读 CSS 变量
   const dates = trend.value?.dates ?? [];
@@ -125,9 +131,50 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
       lineStyle: { width: 1, color: getCssVar(token, fallback) }
     });
 
+    /** K 线 tooltip：日期 + 开/收/低/高 + 成交量 + MA5/10/20。
+     *
+     * 不再用 candlestick 的 `dimensions` 改默认 tooltip 的行名（#1734 回归）：
+     * `dimensions` 会覆盖 ECharts 内置的 `defaultTooltip: true` 标记，默认 tooltip
+     * 于是丢掉 OHLC 四行、日期还按系列各打印一遍。自定义 formatter 一次把
+     * 四个价位与均线排好，精度随品类走 `formatPrice`（ETF 4 位 / 股票 2 位）。 */
+    const candleTooltipFormatter = (params: Array<Record<string, unknown>>) => {
+      if (!params?.length) return "";
+      const idx = Number(params[0].dataIndex ?? -1);
+      const o = (trend.value?.ohlc ?? [])[idx];
+      if (!o) return "";
+      const date = String(params[0].axisValue ?? dates[idx] ?? "");
+      const rows: string[] = [
+        `<b>${date}</b>`,
+        `开盘：${formatPrice(o.open ?? o.close, assetType)}`,
+        `收盘：${formatPrice(o.close, assetType)}`,
+        `最低：${formatPrice(o.low ?? o.close, assetType)}`,
+        `最高：${formatPrice(o.high ?? o.close, assetType)}`
+      ];
+      if (o.volume != null) {
+        rows.push(
+          `成交量：${Number(o.volume).toLocaleString("zh-CN", {
+            maximumFractionDigits: 0
+          })}`
+        );
+      }
+      for (const p of params) {
+        const name = String(p.seriesName ?? "");
+        if (!/^MA\d+$/.test(name)) continue;
+        if (p.value === null || p.value === undefined) continue;
+        const v = Number(Array.isArray(p.value) ? p.value[1] : p.value);
+        if (!Number.isFinite(v)) continue;
+        rows.push(`${p.marker ?? ""}${name}：${formatPrice(v, assetType)}`);
+      }
+      return rows.join("<br/>");
+    };
+
     return {
       animation: false,
-      tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "cross" },
+        formatter: candleTooltipFormatter
+      },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
       grid: [
         { left: 56, right: 16, top: 20, height: 176 },
@@ -223,6 +270,8 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
 
   /** 轴触发 tooltip：净值行 + 当日成本线 + 当日买卖汇总（#2171）。
       同日多笔在 markerData 已聚合，这里直接显示「N 笔合计」；
+      买卖点行给**成交均价 + 份额 + 合计金额**（#2171 后续：只有金额时用户拿不到
+      「当时买/卖在什么价」，与收盘价、成本线都没法对）；
       低于当时成本线的点附偏离度（空心编码的文字版，色弱用户也能读到）。
 
       ⚠️ null 值行必须**整行跳过**（#2454 实测发现的既有缺陷）：成本线在首笔交易前
@@ -241,16 +290,42 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const amount = Number(data.amount ?? 0).toFixed(2);
         const count = Number(data.count ?? 1);
         const merged = count > 1 ? `（${count} 笔合计）` : "";
-        const confirm = data.confirm ? `<br/>确认日 ${data.confirm}` : "";
+        const confirm = data.confirm ? `确认日 ${data.confirm}` : "";
         const closed = data.closed ? " · 当日清仓" : "";
         const deviation = data.deviation as number | null;
         const deviationText =
           deviation === null || deviation === undefined
             ? ""
-            : `<br/>${deviation < 0 ? "低于" : "高于"}当时成本 ${Math.abs(deviation).toFixed(2)}%`;
+            : `${deviation < 0 ? "低于" : "高于"}当时成本 ${Math.abs(deviation).toFixed(2)}%`;
+        // 成交均价（#2171 后续）：此前这里只有「¥金额」，用户拿不到当时的买卖价 ——
+        // 想设提醒要一个参考数字时，只能看当日收盘价与自己猜的成本线。
+        // 价格取**单位口径**（`avgPrice`），并按成本线同款**双显**累计口径
+        // （#3625）：点画在累计净值空间，两个口径不等时只给一个数会让「点在这里、
+        // 数字却是那个」对不上（分红标的才有差，无分红两者相等故不重复显示）。
+        const avgPrice = data.avgPrice as number | null | undefined;
+        const avgAccPrice = data.avgAccPrice as number | null | undefined;
+        const priceText = `成交均价 ${formatPrice(avgPrice, assetType)}`;
+        const accText =
+          typeof avgPrice === "number" &&
+          typeof avgAccPrice === "number" &&
+          Math.abs(avgAccPrice - avgPrice) >= 1e-6
+            ? `（累计口径 ${formatPrice(avgAccPrice, assetType)}）`
+            : "";
+        const quantity = Number(data.quantity ?? 0);
+        const quantityText =
+          quantity > 0
+            ? ` · ${quantity.toLocaleString("zh-CN", {
+                maximumFractionDigits: 4
+              })} 份`
+            : "";
         rows.push(
-          `${p.marker ?? ""}${seriesName}${merged}：¥${amount}${closed}${deviationText}${confirm}`
+          `${p.marker ?? ""}${seriesName}${merged}：${priceText}${accText}${quantityText}${closed}`
         );
+        // 金额单独一行：它回答「这一笔花了多少」，与均价回答的是两个问题；
+        // 同日多笔时上面那行已标「N 笔合计」，这里就是合计金额。
+        rows.push(`${count > 1 ? "合计" : "金额"} ¥${amount}`);
+        if (deviationText) rows.push(deviationText);
+        if (confirm) rows.push(confirm);
       } else if (isReturn) {
         // 首笔交易前成本线为 null：整行跳过（见 tooltipFormatter 头注释）
         const rawValue = Array.isArray(p.value) ? p.value[1] : p.value;
@@ -260,7 +335,7 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const idx = Number(p.dataIndex ?? -1);
         const plotted = Number(rawValue);
         const isCost = seriesName === "成本线";
-        const orig = isCost ? costSeriesData.value[idx] : values[idx];
+        const orig = isCost ? costUnitSeriesData.value[idx] : values[idx];
         const origLabel = isCost ? "成本" : isCandle.value ? "收盘价" : "净值";
         const origText =
           orig === null || orig === undefined || !Number.isFinite(orig)
@@ -274,9 +349,21 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const rawValue = Array.isArray(p.value) ? p.value[1] : p.value;
         if (rawValue === null || rawValue === undefined) continue;
         const v = Number(rawValue);
-        rows.push(
-          `${p.marker ?? ""}${seriesName}：${formatPrice(v, assetType)}`
-        );
+        const idx = Number(p.dataIndex ?? -1);
+        // #3625：成本线画在累计净值口径上（与主曲线同空间），但 tooltip 要先把
+        // 真实单位成本给出来——换算可以改坐标，不能把「我花多少钱买的」藏掉，
+        // 否则用户对不上持仓页的成本、也验证不了空心编码。
+        const unit =
+          seriesName === "成本线" ? costUnitSeriesData.value[idx] : null;
+        if (unit !== null && unit !== undefined && Number.isFinite(unit)) {
+          rows.push(
+            `${p.marker ?? ""}${seriesName}：${formatPrice(unit, assetType)}（累计口径 ${formatPrice(v, assetType)}）`
+          );
+        } else {
+          rows.push(
+            `${p.marker ?? ""}${seriesName}：${formatPrice(v, assetType)}`
+          );
+        }
       }
     }
     return rows.join("<br/>");
@@ -346,6 +433,17 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         symbol: "none",
         lineStyle: { color: lineColor, width: 2 },
         areaStyle: { color: hexToRgba(lineColor, 0.08) },
+        // 经理任期色带（#3719）：淡色底标出「这段净值是谁在管」，共管段标签写
+        // 「A / B · 共管」。`silent` 让色带不抢 tooltip（悬停仍读当日净值/成本/买卖）。
+        // 只在折线（场外基金）分支叠加：任期只对基金有意义，K 线是场内标的。
+        ...(tenureActive && tenureMarkArea?.length
+          ? {
+              markArea: {
+                silent: true,
+                data: tenureMarkArea
+              }
+            }
+          : {}),
         // 清仓轮次标记（#2171 P2）：每轮结束画一条点线竖线并编号。
         // `silent: true` —— 它只是刻度，不该抢 tooltip（悬停仍显示当日净值 / 成本 / 买卖）。
         // 业绩口径另含一条 0% 基准线（#2454，见 markLineData 构造处）。

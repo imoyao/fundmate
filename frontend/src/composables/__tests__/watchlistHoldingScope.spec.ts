@@ -52,6 +52,10 @@ vi.mock("@/api/watchlist", () => ({
   addItemToGroup: vi.fn()
 }));
 // node 环境无 DOM：element-plus 只取到用到的两个消息入口，其余不加载
+vi.mock("@/api/assetMetadata", () => ({
+  upsertAssetMetadata: vi.fn(),
+  getAssetMetadata: vi.fn()
+}));
 vi.mock("element-plus", () => ({
   ElMessage: { success: vi.fn(), error: vi.fn() },
   ElMessageBox: { confirm: vi.fn() }

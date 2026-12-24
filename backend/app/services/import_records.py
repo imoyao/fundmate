@@ -141,6 +141,9 @@ class StandardTransactionRecord:
     # #1882（决策 (a)）：「疑似重复·勾选保留」行——真插入语义，commit 内以 :keep
     # 后缀绕开 (ledger_id, import_hash) 唯一约束；仅 is_duplicate 行有意义
     keep_duplicate: bool = False
+    # #3643 后续 记忆链①：本行代码由名称记忆自动补上（预览页标「自动匹配」+
+    # 汇总条报数；只是来源标记，不影响任何金融计算）
+    alias_matched: bool = False
 
 
 @dataclass

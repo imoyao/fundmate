@@ -56,6 +56,7 @@ async function stubIndexApis(
           display_name: NAME,
           in_watchlist: false,
           has_position: false,
+          has_history: false,
           source: "catalog"
         },
         message: "ok"
@@ -109,7 +110,10 @@ async function stubIndexApis(
             y2: null,
             y3: 40.2
           },
-          volatility_y1: 28.45
+          volatility_y1: 28.45,
+          // #1734：首屏锚点「最新点位 + 当日涨跌」走同一端点
+          close: 4231.56,
+          day_change_pct: -0.83
         },
         message: "ok"
       }
@@ -178,6 +182,14 @@ test.describe("详情页指数信息增强（#2278）", () => {
     // 本用例此前一直红就是这么来的——断言挂在一个不存在的 class 上，
     // 而「选择器失效」与「产品没渲染」在报错上都表现为元素不可见，肉眼分不开。
     const facts = page.locator(".facts-grid");
+    // 身份归页头（设计 §7.8）：名称只在 h1，正文 facts-grid 不再摆「指数名称」格。
+    // 修复前 profile.name 与 headerTitle 同值，正文再出现一次 ⇒ 本断言转红。
+    await expect(facts.getByText("指数名称")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(NAME);
+    // 首屏第一数字锚点（#1734）：指数最新点位 + 当日涨跌（同一端点，不新增请求）
+    const hero = page.locator(".product-detail__hero");
+    await expect(hero.locator(".hero-quote__value")).toHaveText("4231.56");
+    await expect(hero.locator(".hero-quote__delta")).toContainText("-0.83%");
     await expect(facts.getByText("发布日期")).toBeVisible();
     await expect(facts.getByText("2019-04-22")).toBeVisible();
     await expect(facts.getByText("样本数")).toBeVisible();

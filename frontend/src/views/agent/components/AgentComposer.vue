@@ -1,33 +1,42 @@
 <!--
-  底部输入 dock：**一个胶囊装下全部**（深度思考开关 + 输入 + 发送/停止）。
-
-  2026-12 改版（用户反馈「一行三种形状很怪异」）：上一版是
-  「88×44 圆角 6px 的下拉盒 + 44 高通栏胶囊 + 44 正圆按钮」，一行三种形状、三种圆角、
-  两套焦点环，下拉还朝上弹盖住消息区留白。根因不是「少了圆角统一」，而是**档位控件
-  被摆在了胶囊外面**：胶囊是「写一句话」的主体，任何外挂控件都会让它看着像表单拼装。
-  现在所有控件都进胶囊，形状只剩一个（全圆角），焦点环也只画一次。
-
-  三个刻意的设计（改动前先读 index.vue 的历史注释）：
-  1. **发送与停止是同一个按钮**：思考中不发禁用、而是就地换成方块停止态，
-     aria-label / title 同步（页面任何时刻只有一个「发送|停止」按钮）；
-  2. **思考中不锁输入框**：可以先把下一句打好，本轮结束立刻能发；
-  3. **深度思考是开关不是下拉**（D168）：用户这轮只决定「要不要多想一会儿」，
-     两态即可表达；「自动（跟随服务端默认）」是运维概念，不该占输入区（详见
-     ../agentThinking.ts 的模块注释）。
+  底部输入 dock：单行是一个胶囊装下全部；多行切两行卡片（见 styles/_composer.scss）。
+  刻意设计：发送/停止同一按钮、思考中不锁输入框、深度思考是二态开关（D168，
+  详见 ../agentThinking.ts）；上方浮现区（#3744）由独立组件复用抽屉同一 ask 路径。
 -->
 <template>
   <div class="chat-dock">
-    <!-- 内容与消息列同宽同轴：dock 的底色与上边框仍满宽，
-         否则输入框会从消息列左边缘再往外伸 80 多像素，看起来像两套栅格 -->
+    <!-- 内容与消息列同宽同轴：dock 底色满宽，输入框与消息列共用栅格 -->
     <div class="chat-dock__inner">
-      <!-- 状态文案只在「进行中 / 刚被停止」时出现：空闲时那句「回车发送 · 信息不全会先确认」
-           是常驻噪音，快捷键说明留在 placeholder 里即可 -->
+      <!-- 状态文案只在「进行中 / 刚被停止」时出现 -->
       <p v-if="statusText" class="chat-dock__status" role="status">
         {{ statusText }}
       </p>
 
-      <!-- 唯一的形状：胶囊。内部从左到右 = 开关 / 输入 / 发送 -->
-      <div class="chat-input-pill">
+      <!-- 输入时浮现的相关能力（#3744）：点击走与抽屉/空态同一条 ask 路径 -->
+      <AgentCapabilitySuggestions
+        v-if="suggestions.length > 0"
+        :suggestions="suggestions"
+        @ask="(question, key) => emit('ask', question, key)"
+      />
+
+      <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 模型 / 发送（2026-12-20 模型移到发送侧） -->
+      <div
+        class="chat-input-pill"
+        :class="{ 'chat-input-pill--multiline': multiline }"
+      >
+        <button
+          type="button"
+          class="chat-cap-btn"
+          title="浏览全部能力"
+          aria-label="浏览全部能力"
+          @click="emit('open-capabilities')"
+        >
+          <el-icon class="chat-cap-btn__icon" aria-hidden="true">
+            <Grid />
+          </el-icon>
+          能力
+        </button>
+
         <button
           type="button"
           class="chat-thinking"
@@ -48,10 +57,22 @@
           class="chat-input-field"
           type="textarea"
           :rows="1"
-          :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="问一句账户里的数字，Enter 发送，Shift+Enter 换行"
+          :autosize="{ minRows: 1, maxRows: 8 }"
+          placeholder="问持仓、收益或交易，Enter 发送，Shift+Enter 换行"
           aria-label="向账本精灵提问"
           @keydown="onKeydown"
+        />
+
+        <!-- 模型选择器贴发送按钮放右侧（2026-12-20「别都堆左边」）：
+             flex 里输入 flex:1 吃中间；多行卡片里它自动落 gap 格（send 左侧）。 -->
+        <AgentModelSelect
+          :selection="modelSelection"
+          :current-label="modelLabel"
+          :catalog="modelCatalog"
+          :load-error="modelLoadError"
+          :saving="modelSaving"
+          @select="p => emit('select-model', p)"
+          @open-settings="emit('open-model-settings')"
         />
 
         <el-button
@@ -79,8 +100,18 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowUp, MagicStick } from "@element-plus/icons-vue";
+import { ArrowUp, Grid, MagicStick } from "@element-plus/icons-vue";
+import type { AgentCapability } from "@/api/agent";
+import type {
+  AgentModelSelection,
+  AgentModelSelectionPayload,
+  AgentModelsCatalog
+} from "@/api/agentLlm";
+import AgentCapabilitySuggestions from "./AgentCapabilitySuggestions.vue";
+import AgentModelSelect from "./AgentModelSelect.vue";
 import { deepThinkingHint } from "../agentThinking";
+import { useComposerMultiline } from "../useComposerMultiline";
+import { useComposerLimit } from "../composerLimit";
 
 defineOptions({ name: "AgentComposer" });
 
@@ -95,6 +126,13 @@ const props = defineProps<{
   sendDisabled: boolean;
   /** 状态一句话（空闲时为空串 = 不渲染这一行） */
   statusText: string;
+  /** 输入时浮现的相关能力（#3744，已防抖/去重/限流） */
+  suggestions: readonly AgentCapability[];
+  modelSelection: AgentModelSelection;
+  modelLabel: string;
+  modelCatalog: AgentModelsCatalog | null;
+  modelLoadError?: string;
+  modelSaving?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -102,11 +140,23 @@ const emit = defineEmits<{
   (e: "submit"): void;
   /** 停止当前分析 */
   (e: "stop"): void;
+  /** 打开能力目录抽屉 */
+  (e: "open-capabilities"): void;
+  /** 浮现能力 chip 点选（与抽屉/空态同一 ask 路径，question 已参数齐全） */
+  (e: "ask", question: string, key: string): void;
+  (e: "select-model", payload: AgentModelSelectionPayload): void;
+  (e: "open-model-settings"): void;
 }>();
 
 const taRef = ref<{
   focus: () => void;
+  textarea?: HTMLTextAreaElement;
 } | null>(null);
+
+/** 多行时切成两行卡片（逻辑见 useComposerMultiline）：单行仍是 44px 胶囊 */
+const { multiline } = useComposerMultiline(model, taRef);
+
+useComposerLimit(model); // 单轮提问上限：超限就地截断 + 提示一次（见 composerLimit）
 
 /** 切换开关：只改本轮档位，不动输入框内容（不给按钮加 :active 位移，避免与 chip 抢焦点） */
 function toggleDeep(): void {
@@ -145,17 +195,10 @@ defineExpose({ focus });
 </script>
 
 <style lang="scss" scoped>
-/* 输入 dock：贴底常驻。
-   2026-11 回到「页面级单一滚动」后重新 sticky（此前页面不滚、dock 自然停在列底，
-   sticky 无意义）。⚠️ 现在消息会从 dock 下方穿过，底色**必须不透明**，否则字从
-   输入框底下透出来。用 --bg-surface：它就是内容区当前主题下的表面色
-   （浅色 #faf6f0 = .main-container 的 --bg-warm，暗色 #020409 = .app-main），
-   写 --bg-page 或 --bg-warm 都只在一半主题下对（2026-11 双主题实测各切出一条带）。
-   只保留 border-top 做分隔，不加阴影（页面上唯一浮层是 FAB）。
+@use "./../styles/composer";
 
-   ⚠️ 本页在 FAB 隐藏清单内（constants/fab.ts 的 /agent），故不预留 --layout-fab-safe。
-   若将来把它从清单摘掉，必须同时恢复 `padding-right: var(--layout-fab-safe)`，
-   否则发送按钮会被 FAB 压住（#1773 实测）。 */
+/* 输入 dock：贴底常驻；底色必须不透明（--bg-surface），避免消息透过。
+   ⚠️ 本页在 FAB 隐藏清单内（/agent），不预留 --layout-fab-safe。 */
 .chat-dock {
   position: sticky;
   bottom: 0;
@@ -183,13 +226,8 @@ defineExpose({ focus });
   color: var(--text-tertiary);
 }
 
-/* 胶囊即整行（2026-12 二改）：开关 / 输入 / 发送同处一个容器，
-   44px = 1(边框) + 5(padding) + 32(内容) + 5(padding) + 1(边框)。
-   三件套底边对齐（align-items: flex-end），多行输入时长高的是胶囊本身，
-   开关与发送仍贴底（与主流对话输入区一致）。
-
-   ⚠️ padding 必须算上 1px 边框：原来写 6px 时实测胶囊高 46px（6+6+2+32），
-   与拆分前的 44px 差 2px——e2e「输入胶囊 44」的判据会直接红。 */
+/* 胶囊即整行：44px = 1(边框) + 5(padding) + 32(内容) + 5(padding) + 1(边框)。
+   padding 必须算上 1px 边框，否则 e2e「输入胶囊 44」判据会红。 */
 .chat-input-pill {
   /* 输入框自身的底色 / 边框 / 焦点环全部让位（透明），
      焦点表达完全交给下面的 `:has(textarea:focus)` —— 这样整块只有一个环。
@@ -197,7 +235,7 @@ defineExpose({ focus });
   --input-bg: transparent;
   --input-border-color: transparent;
   --input-radius: 0;
-  --input-textarea-padding: 4px 2px;
+  --input-textarea-padding: 5px 2px; // 单行 21+10=31px ≈ 内容区 32px：字与工具条同轴
   --input-textarea-resize: none;
 
   /* hover 的内层描边由下方 `.chat-input-field` 掐掉（不在这一层写，原因同
@@ -216,13 +254,8 @@ defineExpose({ focus });
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 
-  /* hover：只在胶囊**自己的边框**上做（整圈圆角、一根线），内层不描第二圈。
-     颜色读全局 --input-hover-border-color，不在这里另配一份 —— 全站输入框的
-     hover 强弱只在 element-plus.scss 定义一次（D169）。
-
-     ⚠️ 必须 `:not(:has(textarea:focus))`，不能靠书写顺序：`:hover` 与
-     `:has(textarea:focus)` 的特异性同为 (0,2,0)，顺序一变焦点态就被 hover 边色
-     覆盖，「border 让位给柔光环」的前提失效，两圈叠一起。 */
+  /* hover 只在胶囊自己的边框上做；颜色读全局 --input-hover-border-color（D169）。
+     ⚠️ 必须 :not(:has(textarea:focus))，否则焦点态被 hover 边色覆盖。 */
   &:hover:not(:has(textarea:focus)) {
     border-color: var(--input-hover-border-color);
   }
@@ -245,6 +278,40 @@ defineExpose({ focus });
     border-color: transparent;
     box-shadow: var(--input-focus-shadow);
   }
+}
+
+/* 能力目录入口：与深度思考同一套紧凑按钮语言；只读按钮，纯打开抽屉 */
+.chat-cap-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-800);
+    outline-offset: 1px;
+  }
+}
+
+.chat-cap-btn__icon {
+  font-size: var(--text-label);
 }
 
 /* 深度思考开关：软按钮语义（与 watchlist QuickTypePills 的 .quick-pill 同一套语言，
@@ -326,15 +393,5 @@ defineExpose({ focus });
   &:active {
     transform: translateY(1px);
   }
-}
-
-// 停止方块：10px 圆角方块 + currentColor（跟随按钮文字色 --text-inverse，两主题恒为白，
-// 落在 --brand-solid 实底 4.92:1，达 WCAG AA 图形 3:1）。不复用图标库的 VideoPause——
-// 双竖线是「暂停」语义，方块才是「停止」
-.chat-send__stop-glyph {
-  width: 10px;
-  height: 10px;
-  background-color: currentColor;
-  border-radius: 2px;
 }
 </style>

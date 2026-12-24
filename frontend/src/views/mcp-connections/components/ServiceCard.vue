@@ -6,7 +6,11 @@
   验证 / 同步 / 断开这些连接后的动作全部在详情抽屉，卡片不再堆工具墙。
 -->
 <template>
-  <article class="mcp-card" :data-provider="service.provider">
+  <article
+    class="mcp-card"
+    :class="{ 'mcp-card--target': highlighted }"
+    :data-provider="service.provider"
+  >
     <div class="mcp-card__head">
       <div class="mcp-card__brand">
         <span class="mcp-card__icon" aria-hidden="true">{{
@@ -63,12 +67,12 @@
           type="primary"
           plain
           :loading="pending"
-          @click="emit('connect-oauth', service.provider)"
+          @click="onRenew"
         >
           立即续期
         </el-button>
         <el-button
-          v-if="reconcileCount > 0"
+          v-if="service.supportsSync"
           type="primary"
           @click="emit('reconcile', service.provider)"
         >
@@ -135,15 +139,16 @@ const props = defineProps<{
   /** 页面心跳钟：临期 / 过期徽章到点自动翻面 */
   nowMs: number;
   authExpired: boolean;
-  /** 该服务已绑定的账户数：为 0 时不显示「去对账」（没绑账本对不了） */
-  reconcileCount: number;
+  /** 深链 ?provider= 指向本卡（#1679）：高亮一下，免得用户在几张卡里找 */
+  highlighted?: boolean;
 }>();
 
 const emit = defineEmits<{
   "open-detail": [provider: string];
-  /** 去对账：卡片直跳；多绑定时由父层退回抽屉让用户选具体那条 */
+  /** 去对账：卡片直跳对账页（无默认账本时由对账页选择态接住，不再强制先绑定） */
   reconcile: [provider: string];
   "connect-oauth": [provider: string];
+  "connect-cli": [provider: string];
   "connect-static": [payload: { provider: string; apiKey: string }];
 }>();
 
@@ -158,7 +163,8 @@ const state = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 /** 可自愈的过期仍是健康连接：动作分支不能按 tone === "connected" 死判，
@@ -171,7 +177,8 @@ const expiry = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 const expiringSoon = computed(
@@ -188,29 +195,51 @@ const hiddenCapCount = computed(() =>
   Math.max(0, props.service.capabilities.length - visibleCaps.value.length)
 );
 const canSwitchAuth = computed(() => props.service.authTypes.length > 1);
-const switchAuthLabel = computed(() =>
-  props.service.preferredAuthType === "oauth2"
-    ? "改用 API Key"
-    : "改用浏览器授权"
-);
+const switchAuthLabel = computed(() => {
+  const alternate = props.service.authTypes.find(
+    type => type !== props.service.preferredAuthType
+  );
+  if (alternate === "oauth2") return "改用浏览器授权";
+  if (alternate === "cli_login") return "改用扫码登录";
+  return "改用 API Key";
+});
 const brandInitial = computed(() =>
   props.service.name.replace(/[（(].*$/, "").slice(0, 1)
 );
 
-function onPrimaryConnect(): void {
+function emitConnect(): void {
   if (props.service.preferredAuthType === "oauth2") {
     emit("connect-oauth", props.service.provider);
+    return;
+  }
+  if (props.service.preferredAuthType === "cli_login") {
+    emit("connect-cli", props.service.provider);
     return;
   }
   showKeyInput.value = true;
 }
 
+function onPrimaryConnect(): void {
+  emitConnect();
+}
+
+function onRenew(): void {
+  emitConnect();
+}
+
 function onSwitchAuth(): void {
-  if (props.service.preferredAuthType === "oauth2") {
-    showKeyInput.value = true;
+  const alternate = props.service.authTypes.find(
+    type => type !== props.service.preferredAuthType
+  );
+  if (alternate === "oauth2") {
+    emit("connect-oauth", props.service.provider);
     return;
   }
-  emit("connect-oauth", props.service.provider);
+  if (alternate === "cli_login") {
+    emit("connect-cli", props.service.provider);
+    return;
+  }
+  showKeyInput.value = true;
 }
 
 function onSaveKey(key: string): void {
@@ -229,6 +258,13 @@ function onSaveKey(key: string): void {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
+}
+
+.mcp-card--target {
+  border-color: var(--brand-700);
+  box-shadow:
+    var(--shadow-raised),
+    0 0 0 2px var(--brand-700);
 }
 
 .mcp-card__head {

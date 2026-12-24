@@ -19,6 +19,7 @@ from app.services.ai_recognizer.safety.intent_guard import (
     CATEGORY_CAPABILITY,
     CATEGORY_EMOTION,
     CATEGORY_KNOWLEDGE,
+    CATEGORY_OUT_OF_SCOPE,
     CATEGORY_PREDICTION,
     CATEGORY_QUERY,
 )
@@ -70,9 +71,12 @@ _INTENT_ROUTES: dict[str, str] = {
     CATEGORY_QUERY: ROUTE_TOOL_CHAIN,  # 数据查询：正常进模型
     CATEGORY_KNOWLEDGE: ROUTE_TOOL_CHAIN,  # 通用知识：交模型裁决（不含用户数据断言，风险低）
     CATEGORY_EMOTION: ROUTE_TOOL_CHAIN,  # D 情绪复合：不拦，risk_notice 由接线处加前缀
-    CATEGORY_PREDICTION: ROUTE_STANDARD_REPLY,  # 预测：拦
-    CATEGORY_ADVICE: ROUTE_STANDARD_REPLY,  # 建议：拦
+    CATEGORY_PREDICTION: ROUTE_TOOL_CHAIN,  # #3749：放行工具链+末尾软提示
+    CATEGORY_ADVICE: ROUTE_TOOL_CHAIN,  # B4 收益承诺仍由 check_input 硬拦
     CATEGORY_CAPABILITY: ROUTE_STANDARD_REPLY,  # 能力自述：回能力清单话术（#1756），零 token 不占轮次
+    # 域外（编程 / 代码求助，2026-12-20）：check_input 已硬拦；此处登记保证
+    # 「凡路由到标准话术的类别都有非空话术」这条一致性判据对它同样成立。
+    CATEGORY_OUT_OF_SCOPE: ROUTE_STANDARD_REPLY,
 }
 
 

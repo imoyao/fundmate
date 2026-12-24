@@ -91,4 +91,11 @@ getPlatformConfig(app).then(async config => {
   // 已应用存储的主题偏好之后调——插件初值读 <html> 的 dark class，早于它会拿到
   // 系统偏好而不是用户偏好。游客模式，无后端依赖。
   initFeedlogWidget();
+  // 申请持久化存储（2026-12-15 偏好上云的本地侧加固）：未申请 persist() 的站点，
+  // 磁盘紧张时 Chromium 可能整站驱逐其 IndexedDB / localStorage——这就是
+  // 「本地保存的配置过几天失效」的根因之一。核心场景下浏览器会批准；
+  // 被拒绝或 API 缺失都不影响功能（云端 user_preferences 才是真相层）。
+  navigator.storage?.persist?.().catch(() => {
+    /* 申请失败静默：本地缓存被驱逐时由云端同步兜底恢复 */
+  });
 });

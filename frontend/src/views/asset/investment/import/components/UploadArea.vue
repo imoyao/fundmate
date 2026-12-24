@@ -47,9 +47,8 @@ const {
               ? "使用标准模板格式的文件"
               : `直接上传${formatName}导出的文件`
           }}
+          <span class="upload-format-info">· Excel / CSV，最大 5MB</span>
         </p>
-        <p class="upload-format-info">支持 Excel、CSV 格式 ｜ 最大 5MB</p>
-        <p class="upload-flow-hint">完成上传后进入预览与修正步骤</p>
       </template>
     </el-upload>
 
@@ -179,16 +178,10 @@ const {
   color: var(--text-tertiary-ink);
 }
 
+/* 格式与大小并到提示行尾（#1736）：原来三行小字（来源 / Excel·CSV·5MB / 上传后进入
+   预览）说的是同一件事，拆成三段只是把上传卡撑高，没有新增信息量。 */
 .upload-format-info {
-  margin-top: 6px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.upload-flow-hint {
-  margin-top: 10px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  margin-left: 6px;
 }
 
 .ai-entry {
