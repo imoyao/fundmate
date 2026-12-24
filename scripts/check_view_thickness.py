@@ -299,9 +299,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 顺序由回归网锁定）。净增 10 行 = 调用移位 + 口径注释；`orm_queries` 10 /
     # `commits` 0 不动，`max_func` 42 → 46（get_ledger_summary 分支重构）。
     # 按 `--report` 实测回写。
+    # 2026-12-24 收紧（#4017）：delete_ledger_position 改调 transfer_group_service
+    # 删流水，视图内少 1 条 db.query（lines 682→680、orm_queries 10→9）。
     "backend/app/domains/ledgers/views.py": {
-        "lines": 682,
-        "orm_queries": 10,
+        "lines": 680,
+        "orm_queries": 9,
         "commits": 0,
         "max_func": 46,
     },
