@@ -244,32 +244,26 @@ class FundRiskMetricsSyncJob(SyncJob):
         return self._build_result()
 
     def _upsert(self, records: List[Dict[str, Any]]) -> int:
-        """按 (fund_code, as_of) 覆盖式 upsert，分批提交。
+        """按基金覆盖式重写快照，分批提交：每只基金只保留最新一交易日一行。
 
-        覆盖而非忽略：口径不变时同一天重跑应得到同一个数，这里刷新是为了让
-        「净值补抓到更晚一天」后 as_of 推进、老日期的行被新行取代（避免库里
-        同一只基金堆多天的旧快照、横向筛时还得再挑最新——那正是 #1812 否掉
-        ``asset_snapshots`` 的形态）。
+        契约见 ``FundRiskMetrics`` 模型 docstring（派生投影，落最新一交易日一行）。
+        旧实现只按 ``(fund_code, as_of)`` upsert、不删旧日期行：净值补抓使 as_of
+        推进后，同一 fund_code 会堆多天，而横向榜 / 同类分位分母按「一基金一行」
+        假设直接读全表，于是同基金被重复计入、污染排名（#1812 否掉的
+        ``asset_snapshots`` 多日堆积形态）。故先按本批基金删旧行、再写本批新行；
+        ``run()`` 保证目标池代码已去重、每只最多产出一条记录。
         """
         if not records:
             return 0
         written = 0
         for i in range(0, len(records), SAVE_CHUNK):
             chunk = records[i : i + SAVE_CHUNK]
+            codes = [rec['fund_code'] for rec in chunk]
+            self.db.query(FundRiskMetrics).filter(FundRiskMetrics.fund_code.in_(codes)).delete(
+                synchronize_session=False
+            )
             for rec in chunk:
-                existing = (
-                    self.db.query(FundRiskMetrics)
-                    .filter(
-                        FundRiskMetrics.fund_code == rec['fund_code'],
-                        FundRiskMetrics.as_of == rec['as_of'],
-                    )
-                    .first()
-                )
-                if existing is None:
-                    self.db.add(FundRiskMetrics(**rec))
-                else:
-                    for key, value in rec.items():
-                        setattr(existing, key, value)
+                self.db.add(FundRiskMetrics(**rec))
                 written += 1
             self.db.commit()
         return written
