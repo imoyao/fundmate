@@ -713,7 +713,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/tiantian_advisor_adapter.py": {'lines': 434, 'max_func': 43, 'max_cc': 11},
     "backend/app/services/adapters/wind_edb.py": {'lines': 152, 'max_func': 52, 'max_cc': 15},
     "backend/app/services/adapters/wind_fund.py": {'lines': 344, 'max_func': 74, 'max_cc': 11},
-    "backend/app/services/adapters/wind_index.py": {'lines': 194, 'max_func': 30, 'max_cc': 5},
+    "backend/app/services/adapters/wind_index.py": {'lines': 192, 'max_func': 27, 'max_cc': 5},
     # 2026-12-20 #3804 区间校验改「下界开区间」：`_in_range` 内压掉一层 and 判断
     # （`low <= v <= high` → `low < v <= high`，仍是单行），`fetch_index_valuations`
     # 的 docstring 同时收掉一行 ⇒ max_func 98→97（收紧；lines 未变）。
@@ -1544,6 +1544,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # #4000 后续：首次全历史拉取下沉到 wind_edb_budget 按需窗口，取数包成 _fetch，
     # 本文件 145/40/9 → 145/36/7（按 --report 收紧，只减不增）。
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 36, 'max_cc': 7},
+    # #4000 成本红线：index_kline 的 QPS 节流 / 额度熔断下沉到独立模块，
+    # wind_index.py 194/30/5 → 192/27/5（只减不增）；新模块按 --report 实测登记。
+    "backend/app/services/adapters/wind_index_budget.py": {'lines': 115, 'max_func': 23, 'max_cc': 6},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/today_pnl.py": {'lines': 622, 'max_func': 108, 'max_cc': 21},
     # 2026-12-10 架构审计批次 H：build_trade_timeline 235 行 / cc35 拆为状态对象

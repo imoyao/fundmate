@@ -44,6 +44,7 @@ import requests
 from loguru import logger
 
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
+from app.services.adapters import wind_index_budget
 from app.services.mcp import get_provider
 from app.services.mcp.credentials import is_configured, resolve_token
 from app.services.mcp.providers.wind import WIND_MCP_URL_ENV
@@ -157,17 +158,14 @@ def fetch_index_daily_many(codes: Sequence[str], full_sync: bool = False) -> Dic
     transport = provider.build_transport(_post_factory(provider, token))
     begin = _begin_date(full_sync)
 
-    rows: Dict[str, List[Dict[str, Any]]] = {}
-    errors: Dict[str, str] = {}
-    for code in codes:
-        try:
-            rows[code] = _call_kline(provider, transport, token, code, begin)
-        except Exception as e:  # noqa: BLE001 - 单只失败记入 errors，不拖垮整批
-            errors[code] = f'{type(e).__name__}: {e}'
-            logger.warning(f'Wind 指数日线 {code} 取数失败: {e}')
-            continue
-        logger.debug(f'Wind 指数日线 {code}: {len(rows[code])} 条（full_sync={full_sync}）')
-    return {'rows': rows, 'errors': errors}
+    out = wind_index_budget.run_with_budget(
+        codes,
+        lambda code: _call_kline(provider, transport, token, code, begin),
+        logger=logger,
+    )
+    for code, rows in out['rows'].items():
+        logger.debug(f'Wind 指数日线 {code}: {len(rows)} 条（full_sync={full_sync}）')
+    return out
 
 
 def fetch_index_daily(code: str, full_sync: bool = False) -> List[Dict[str, Any]]:

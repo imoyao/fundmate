@@ -59,3 +59,46 @@
 
 后续（需万得积分恢复，另行处理）：用 `get_index_kline`（0.6 积分/次）补万得最近缺口，
 并让 `check_index_daily_outliers.py` 按段隔离判据；备份库留作离线审计，不进生产拼接。
+
+## 五、口径修订：清错值而非永久按段隔离（2026-12-23 23:29）
+
+上节「不删残留」是**止血期**判断（避免旧进程回写期留一年缺口），不是最终清理方案。
+复核写库逻辑后确认：`index_daily_job._save_data` 是 `(index_code, trade_date)` upsert，
+已存在但 `(source, price_mode)` 或 `close` 不同的行**会被覆盖**，不是「有数据就不写」。
+因此明天积分恢复后，用万得全量就地覆盖即可清掉 2384 行错值，无需删整段、无需等配额做全量重拉。
+
+### 成本模型（两类接口不能混为一谈）
+
+| 接口 | 调用粒度 | 计费 | 实测 |
+|---|---|---|---|
+| `index_kline`（`wind_index`） | 一次调用 = **一只指数的一整个日期区间**（≤~7000 行），11 只 = 11 次调用、复用会话 | 按次 | 截图约 0.6 积分/次 ⇒ 11 次全量 ≈ 6.6 积分；瓶颈是 QPS 限流，非积分 |
+| `economic_query_indicator_series`（EDB） | 一次一个指标约 1200 点 / 52 KB | **按返回量** | 60.84~121.68 积分/次，5 笔烧 364.72 积分 |
+
+「挨个取历史」不会按行收费；真正需要预算闸门的是按量计费的 EDB 与按次连发的 QPS 节流。
+
+### 落地改动
+
+1. `wind_index_budget.py`：`index_kline` 相邻调用 ≥1.2s 节流；「余额不足」6h 熔断、「QPS」90s 熔断；
+   循环下沉为 `run_with_budget`，`wind_index.py` 194/30/5 → 192/27/5（只减不增）。
+2. `scripts/repair_index_daily_wind_upsert.py`：默认 dry-run，`--apply` 先 SQLite backup API 备份，
+   再单事务 upsert——非 `wind/raw` 的已有行改写成万得真实点位、已是 `wind/raw` 的行不动、
+   缺失日期补插；不删任何行、天然幂等（重跑 `updated=0 / inserted=0`），上游失败整批放弃。
+3. `check_index_daily_outliers.py`：按 `(source, price_mode)` 分段算单日收益与断档，
+   跨源交界单列「源归属切换点」清单（当前真库 96 处）并指向覆盖脚本，不隐藏混源；
+   同段内 >30% 跳变仍报异常点，C 类 3 条真实历史仍走白名单。
+
+### 收费账号纪律
+
+- 按量计费接口（EDB）必须窗口封顶 + 缓存 + 额度熔断，绝不首次全历史拉取；
+- 按次计费接口（index_kline）默认增量、QPS 节流、额度熔断，全量只由显式脚本触发且默认 dry-run；
+- 巡检与展示层都按 `source/price_mode` 分段，禁止跨源拼接；源归属由 `index_daily_job.WIND_MCP_INDEX_CODES` 常量指派，不做运行时回退。
+
+### 明天积分恢复后的收口步骤
+
+```bash
+python scripts/repair_index_daily_wind_upsert.py --db backend/invest.db          # dry-run 核对行数
+python scripts/repair_index_daily_wind_upsert.py --db backend/invest.db --apply  # 备份 + 幂等覆盖
+python scripts/check_index_daily_outliers.py --db backend/invest.db              # 切换点应归零
+```
+
+其后 12:00/18:00 的 `index_daily` 调度继续以增量 upsert 保持 `source='wind'`。
