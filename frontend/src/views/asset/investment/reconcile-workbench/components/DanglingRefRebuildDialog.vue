@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     :title="`重建持仓 · ${heading}`"
     :width="'var(--dialog-width-form)'"

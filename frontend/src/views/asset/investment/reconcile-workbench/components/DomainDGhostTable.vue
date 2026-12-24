@@ -14,7 +14,7 @@
             <!-- 名称 · 代码统一走全站 ProductDisplay；现金不是产品，只给中文说明。 -->
             <ReconProductDisplay :product="productOf(g)" />
           </div>
-          <el-button size="small" text @click="emit('ignore', g)">
+          <el-button size="small" @click="emit('ignore', g)">
             忽略此组
           </el-button>
         </header>
@@ -44,8 +44,8 @@
             </span>
             <el-button
               size="small"
-              text
               type="danger"
+              plain
               :loading="deletingId === t.id"
               @click="emit('delete-txn', t)"
             >
@@ -80,7 +80,6 @@
             </span>
             <el-button
               size="small"
-              text
               :loading="undoingId === it.id"
               @click="emit('undo-ignore', it)"
             >

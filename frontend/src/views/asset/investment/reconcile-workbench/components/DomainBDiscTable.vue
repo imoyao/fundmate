@@ -7,7 +7,7 @@
     />
     <template v-else>
       <div class="disc-table-wrap">
-        <!-- table-col-allow: 7 列合计 960（含操作 200），右栏放不下即横滚（#3210） -->
+        <!-- table-col-allow: 7 列合计 1000（含操作 240），右栏放不下即横滚（#3210） -->
         <el-table :data="pagedItems" stripe size="small" class="disc-table">
           <el-table-column :label="DISC_COLUMN_LABELS.product" min-width="180">
             <template #default="{ row }">
@@ -59,36 +59,34 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column :label="DISC_COLUMN_LABELS.action" width="200">
+          <el-table-column :label="DISC_COLUMN_LABELS.action" width="240">
             <template #default="{ row }">
-              <template v-if="row.status === 'pending'">
+              <div v-if="row.status === 'pending'" class="disc-actions">
                 <!-- 文案与事件都按类型选（判据在 utils/discAction.ts，有单测）：
                      no_anchor 走「以此为准」、quantity 走「按流水重算份额」（流水算到 ≤ 0 时
                      改「改成账单份额」——那多半是流水缺腿，不许据此清仓）、其余才是「补录这笔」。
                      quantity 走补录是无效动作——补录同时写流水与持仓，差额两端同步移动（#3134）。 -->
                 <el-button
                   size="small"
-                  text
                   type="primary"
+                  plain
                   @click="onAction(row as DiscrepancyItem)"
                 >
                   {{ DISC_ACTION_LABELS[discActionOf(row as DiscrepancyItem)] }}
                 </el-button>
                 <!-- 理论份额≤0 = 卖出多于买入：先查未挂接流水 / 补买入腿，别再记一笔（#3465） -->
-                <div
+                <span
                   v-if="isShortfall(row as DiscrepancyItem)"
                   class="disc-shortfall-hint"
                 >
                   卖出多于买入：先查悬空流水或补买入腿
-                </div>
+                </span>
                 <!-- no_anchor 且量级明显失衡（流水仍在持有、账上远大于流水）：多给一条
                      用户自选的重算出路，避免「以此为准」把错误份额固化成基准（118001 实测）。
                      判据在 hasUnanchoredRecomputeChoice（有单测）；写路径与 quantity 重算同一条。 -->
                 <el-button
                   v-if="hasUnanchoredRecomputeChoice(row as DiscrepancyItem)"
                   size="small"
-                  text
-                  type="warning"
                   @click="emit('recompute', row as DiscrepancyItem)"
                 >
                   {{ DISC_ACTION_LABELS.recompute }}
@@ -96,13 +94,12 @@
                 <!-- #3932：忽略有本期/永久两种语义，表格与抽屉共用同一个下拉 -->
                 <ReconIgnoreAction
                   size="small"
-                  text
                   @ignore="
                     (permanent: boolean) =>
                       emit('ignore', row as DiscrepancyItem, permanent)
                   "
                 />
-              </template>
+              </div>
               <span v-else class="disc-muted">已处理</span>
             </template>
           </el-table-column>
@@ -264,5 +261,17 @@ watch(
 .disc-shortfall-hint {
   font-size: var(--text-label);
   color: var(--color-warning-ink);
+}
+
+/* 操作列统一小号边框胶囊（对账中心按钮语言）：同格多按钮自然换行，不叠 margin */
+.disc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.disc-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>

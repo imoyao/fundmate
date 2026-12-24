@@ -21,8 +21,8 @@
         <el-button
           v-if="ledgerRoute(row)"
           size="small"
-          text
           type="primary"
+          plain
           @click="goLedger(row)"
         >
           去该账本查看

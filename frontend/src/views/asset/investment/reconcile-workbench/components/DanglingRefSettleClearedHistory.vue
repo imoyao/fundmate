@@ -26,8 +26,8 @@
           <el-button
             v-if="ledgerRoute(item)"
             size="small"
-            text
             type="primary"
+            plain
             @click="goLedger(item)"
           >
             去该账本查看
@@ -133,5 +133,9 @@ function goLedger(item: SettleClearedHistoryItem): void {
   flex-shrink: 0;
   gap: 4px;
   align-items: center;
+}
+
+.dsch__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>

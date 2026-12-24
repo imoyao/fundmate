@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     title="批量补建已清仓持仓"
     width="var(--dialog-width-form)"

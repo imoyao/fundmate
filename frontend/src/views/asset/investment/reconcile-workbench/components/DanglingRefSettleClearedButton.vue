@@ -9,6 +9,7 @@
 
     <el-dialog
       v-model="visible"
+      class="recon-dialog"
       :title="`补建已清仓持仓 · ${subject}`"
       width="var(--dialog-width-form)"
       append-to-body

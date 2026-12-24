@@ -1397,6 +1397,12 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
 - **动作区吸底**：会随内容滚走的动作不是可用动作。有「返回 / 处理 / 补录」等操作的抽屉，动作统一由 `AppDrawer` footer 承载；聚焦态的返回入口同样在 footer，不在列表内部。
 - **内容卡片单一外壳**：对账中心小卡片统一走 `ReconCard`（`--bg-card` + `--border-light` + `--radius-md` + `--shadow-raised`），内部不再套第二层卡片外壳；产品标题走 `ReconProductDisplay` / `ProductDisplay`，小卡片标题 14/500、辅助元信息 13，禁止自写字号与产品单元格。
 - **上下文 chip 悬贴**：事实 chip（如份额 / 账本 / 流水数）直接置于头部下方，不外套浅色大背景容器占用纵向空间。
+- **对账中心按钮统一语言**（owner 2026-12-24 复提）：这是**对账中心作用域内的局部例外**，只覆写 `.recon-workbench-page` / `.recon-detail-drawer` / `.recon-trail-drawer` / `.recon-dialog`（含 `ElMessageBox` 的 `customClass`）下的 `.el-button`，不改全站 6px 按钮圆角。
+  - **形状**：动作按钮一律胶囊（`--radius-pill`），不再混用页头胶囊与页内 6px 方角。
+  - **尺寸两档**：卡片 / 表格 / 清单行内 `size="small"`（32px）；页头主行动、抽屉 footer、弹窗与确认框默认尺寸（40px），同一行不混用。
+  - **语义**：页头主 CTA、弹窗确认 `type="primary"`（实底）；卡片 / 行内 / 抽屉主操作 `type="primary" plain`；次要 / 中性用默认按钮；破坏性 / 撤销 `type="danger" plain`。
+  - **禁用变体**：动作按钮一律 `el-button`，不再用 `text` / `link` 变体或原生 `<button>` 模拟动作入口（折叠头、可点标题、筛选 chips 除外）；同组按钮用 `gap` 排布并清掉 `.el-button + .el-button` 的左外边距。
+  - **位置**：抽屉动作统一进 `AppDrawer` footer 吸底（见上一条），不在内容区顶部或底部随滚动漂移。
 
 ## 「补全缺失信息」弹窗的信息层级（2026-11-13）
 

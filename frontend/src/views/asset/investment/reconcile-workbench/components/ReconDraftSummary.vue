@@ -9,13 +9,9 @@
   -->
   <section v-if="count > 0" class="recon-draft-note" role="status">
     <span class="recon-draft-note__text">有 {{ count }} 条待入库草稿</span>
-    <button
-      type="button"
-      class="recon-draft-note__link"
-      @click="emit('goImport')"
-    >
+    <el-button size="small" type="primary" plain @click="emit('goImport')">
       去导入页核对
-    </button>
+    </el-button>
   </section>
 </template>
 
@@ -50,20 +46,5 @@ const emit = defineEmits<{
   font-family: var(--font-ui);
   font-size: var(--text-label);
   color: var(--text-primary);
-}
-
-.recon-draft-note__link {
-  padding: 0;
-  font-family: var(--font-ui);
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  border-bottom: 1px dashed currentcolor;
-}
-
-.recon-draft-note__link:hover {
-  color: var(--brand-solid);
 }
 </style>

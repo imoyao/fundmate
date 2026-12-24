@@ -14,18 +14,6 @@
           共 {{ total }} 笔，已显示 {{ rows.length }} 笔
         </p>
       </div>
-      <div class="recon-trail__actions">
-        <el-button
-          v-if="canAddBuy"
-          size="small"
-          type="primary"
-          plain
-          @click="goManualBuy"
-        >
-          补记买入流水
-        </el-button>
-        <el-button size="small" text @click="load">刷新流水</el-button>
-      </div>
     </div>
 
     <div v-if="loading" class="recon-trail__loading" role="status">
@@ -48,13 +36,14 @@
         show-edit
         show-delete
         :edit-disabled-reason="editDisabledReason"
+        action-style="button"
         table-id="recon-investment-trail"
         @edit="openEdit"
         @delete="onDelete"
       />
       <p class="recon-trail__tip">{{ tipText }}</p>
       <div v-if="hasMore" class="recon-trail__more">
-        <el-button size="small" text :loading="loadingMore" @click="loadMore">
+        <el-button size="small" :loading="loadingMore" @click="loadMore">
           加载更多（还有 {{ total - rows.length }} 笔）
         </el-button>
       </div>
@@ -230,7 +219,7 @@ function goImport(): void {
   void router.push("/inventory/investment/import");
 }
 
-/** 购买产物有资产类型即可直达带账户/产品预填的手动记账页（#3961） */
+/** 抽屉底栏持有动作：轨迹头部不再放按钮，避免动作随内容滚走/位置跳来跳去 */
 const canAddBuy = computed(() => Boolean(props.symbol && props.assetType));
 
 function goManualBuy(): void {
@@ -291,7 +280,12 @@ async function onDelete(row: unknown): Promise<void> {
     await ElMessageBox.confirm(
       transactionDeleteConfirmText(label, { isTransfer }),
       isTransfer ? "删除整组转托管？" : "删除这笔交易？",
-      { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
+      {
+        confirmButtonText: "删除",
+        cancelButtonText: "取消",
+        type: "warning",
+        customClass: "recon-dialog"
+      }
     );
   } catch {
     return; // 用户取消
@@ -323,6 +317,12 @@ watch(
   },
   { immediate: true }
 );
+
+defineExpose({
+  reload: load,
+  addBuy: goManualBuy,
+  canAddBuy
+});
 </script>
 
 <style scoped>
@@ -343,13 +343,6 @@ watch(
   font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-primary);
-}
-
-.recon-trail__actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--space-2);
-  align-items: center;
 }
 
 .recon-trail__hint {

@@ -51,7 +51,6 @@
             </el-button>
             <el-button
               size="small"
-              text
               :loading="ackingKey === `${it.symbol}-${it.dividend_on}`"
               @click="ackItem(it)"
             >

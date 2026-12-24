@@ -1,9 +1,9 @@
 <template>
   <!-- #3932：「忽略」有两种语义——本期忽略（下期对账会自己回来）/ 以后都不提醒（永久）。
        永久是「以后每期都不再列出」的承诺，必须在下拉里当场选、并在选永久时二次确认；
-       表格页（size=small、text）与抽屉处理区共用本组件，保证两处语义一致。 -->
+       表格页（size=small）与抽屉处理区（默认尺寸）共用本组件，保证两处语义一致。 -->
   <el-dropdown trigger="click" @command="onPick">
-    <el-button :size="size" :text="text">
+    <el-button :size="size">
       忽略 <span class="recon-ignore__caret" aria-hidden="true">▾</span>
     </el-button>
     <template #dropdown>
@@ -32,9 +32,7 @@ import {
 
 defineOptions({ name: "ReconIgnoreAction" });
 
-withDefaults(defineProps<{ size?: "small"; text?: boolean }>(), {
-  text: false
-});
+withDefaults(defineProps<{ size?: "small" }>(), {});
 
 const emit = defineEmits<{ ignore: [permanent: boolean] }>();
 
@@ -47,6 +45,7 @@ async function onPick(command: IgnoreCommand): Promise<void> {
   try {
     await ElMessageBox.confirm(PERMANENT_IGNORE_TEXT, PERMANENT_IGNORE_TITLE, {
       type: "warning",
+      customClass: "recon-dialog",
       confirmButtonText: "以后不提醒",
       cancelButtonText: "取消"
     });

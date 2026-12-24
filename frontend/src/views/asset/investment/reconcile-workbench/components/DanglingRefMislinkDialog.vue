@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     :title="`改挂到正确标的 · ${heading}`"
     :width="'var(--dialog-width-form)'"

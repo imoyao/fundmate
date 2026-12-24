@@ -5,6 +5,7 @@
     写之后给条数与撤销入口；撤销沿用既有 log_id 端点，不新增后端契约。
   -->
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     title="确认处理可直接处理的记录"
     :width="'var(--dialog-width-form)'"

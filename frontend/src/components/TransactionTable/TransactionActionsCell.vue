@@ -6,18 +6,23 @@
 <script setup lang="ts">
 import type { TransactionRow } from "./model";
 
-const props = defineProps<{
-  row: TransactionRow;
-  /** 编辑 / 删除按钮的显隐由容器声明（哪些表开放哪种操作是容器口径） */
-  showEdit?: boolean;
-  showDelete?: boolean;
-  /**
-   * 行级编辑判据（可选，默认不判——所有行可编辑，既有调用零变化）。
-   * 返回非空字符串 = 该行编辑按钮置灰，字符串同时就是 tooltip 文案；
-   * 后端限制（如 PATCH 只接受已归属账本的流水）由容器翻译成这句话。
-   */
-  editDisabledReason?: (row: TransactionRow) => string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    row: TransactionRow;
+    /** 编辑 / 删除按钮的显隐由容器声明（哪些表开放哪种操作是容器口径） */
+    showEdit?: boolean;
+    showDelete?: boolean;
+    /**
+     * 行级编辑判据（可选，默认不判——所有行可编辑，既有调用零变化）。
+     * 返回非空字符串 = 该行编辑按钮置灰，字符串同时就是 tooltip 文案；
+     * 后端限制（如 PATCH 只接受已归属账本的流水）由容器翻译成这句话。
+     */
+    editDisabledReason?: (row: TransactionRow) => string;
+    /** 操作按钮形态：全站表格沿用 text 行内操作；对账中心抽屉内统一为描边 / 胶囊按钮 */
+    actionStyle?: "text" | "button";
+  }>(),
+  { actionStyle: "text" }
+);
 
 const emit = defineEmits<{
   edit: [row: TransactionRow];
@@ -33,7 +38,10 @@ function editBlocked(row: TransactionRow): string {
 <template>
   <!-- 编辑：置灰时由外层 span 接 hover（原生 disabled 按钮不派发鼠标事件），
        tooltip 说明「为什么不能点」——禁止只置灰不解释（design.md 行内操作交互规范）。 -->
-  <div class="txn-table__actions">
+  <div
+    class="txn-table__actions"
+    :class="{ 'is-buttons': actionStyle === 'button' }"
+  >
     <el-tooltip
       v-if="showEdit"
       :disabled="!editBlocked(row)"
@@ -42,7 +50,7 @@ function editBlocked(row: TransactionRow): string {
     >
       <span class="txn-table__action-slot">
         <el-button
-          text
+          :text="actionStyle === 'text'"
           size="small"
           :disabled="!!editBlocked(row)"
           @click.stop="emit('edit', row)"
@@ -52,7 +60,8 @@ function editBlocked(row: TransactionRow): string {
     </el-tooltip>
     <el-button
       v-if="showDelete"
-      text
+      :text="actionStyle === 'text'"
+      :plain="actionStyle === 'button'"
       size="small"
       type="danger"
       @click.stop="emit('delete', row)"
@@ -79,6 +88,14 @@ function editBlocked(row: TransactionRow): string {
   white-space: nowrap;
   opacity: 0;
   transition: opacity 200ms ease-out;
+}
+
+.txn-table__actions.is-buttons {
+  gap: 6px;
+}
+
+.txn-table__actions.is-buttons :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .txn-table__actions:focus-within {

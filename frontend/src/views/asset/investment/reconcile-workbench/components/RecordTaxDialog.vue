@@ -14,6 +14,7 @@
     「点『补记这笔税』：弹窗必须挂到 body」。
   -->
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     title="补记这笔分红的扣税"
     :width="'var(--dialog-width-form)'"

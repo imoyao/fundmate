@@ -104,8 +104,11 @@ const props = withDefaults(
      * 判据本体（纯函数）与置灰语义见 TransactionActionsCell / design.md。
      */
     editDisabledReason?: (row: TransactionRow) => string;
+    /** 操作列按钮形态：全站默认 text；对账中心抽屉内传 button 与页内按钮统一 */
+    actionStyle?: "text" | "button";
   }>(),
   {
+    actionStyle: "text",
     showAsset: false,
     showFee: false,
     showAccount: false,
@@ -316,6 +319,7 @@ const { handleExpandChange } = createExpandAccordion({
           :show-edit="showEdit"
           :show-delete="showDelete"
           :edit-disabled-reason="editBlockedReason"
+          :action-style="actionStyle"
           @edit="emit('edit', $event)"
           @delete="emit('delete', $event)"
         />
