@@ -167,3 +167,74 @@ def test_pg_branch_does_not_early_return(monkeypatch):
     assert 'ALTER TABLE watchlist_alerts ALTER COLUMN item_id DROP NOT NULL' in sql
     assert 'CREATE UNIQUE INDEX IF NOT EXISTS uq_watchlist_alert_business_key' in sql
     assert '早期' not in result and '非 SQLite' not in result
+    # PgFake 对未识别的 SELECT 一律回空结果，会「吞掉」sqlite_master 查询而不报错
+    # （#3927 真实漏网根因：PG 迁移里查 sqlite_master，PgFake 测试仍绿）。
+    # 因此必须对实际发出的 SQL 显式断言不出现 SQLite 专属语句。
+    assert 'sqlite_master' not in sql.lower()
+    assert 'pragma ' not in sql.lower()
+
+
+class _StrictPgEngine:
+    """包装 `PgFake`：一旦发出 `sqlite_master` / `PRAGMA` 就抛错（模拟 psycopg2 UndefinedTable）。
+
+    用于防止「测试桩静默返回空结果 ⇒ 单测绿、生产 PG 崩」的假绿。
+    """
+
+    def __init__(self, engine):
+        self._engine = engine
+        self.url = engine.url
+
+    def connect(self):
+        return self._wrap(self._engine.connect())
+
+    def begin(self):
+        return self._wrap(self._engine.begin())
+
+    @staticmethod
+    def _wrap(conn):
+        class _StrictConn:
+            def __enter__(self):
+                conn.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                return conn.__exit__(*exc)
+
+            def execute(self, stmt, params=None):
+                sql = str(stmt).lower()
+                if 'sqlite_master' in sql or sql.lstrip().startswith('pragma'):
+                    raise RuntimeError(f'PG 上执行了 SQLite 专属 SQL：{stmt}')
+                return conn.execute(stmt, params)
+
+            def commit(self):
+                return conn.commit()
+
+        return _StrictConn()
+
+
+def test_pg_migration_never_touches_sqlite_master_strict(monkeypatch):
+    """#3927：PG 上跑两个迁移入口都绝不能查 sqlite_master / 发 PRAGMA，且索引照常建齐。"""
+    fake = PgFake(
+        {
+            'watchlist': ['id', 'family_id', 'symbol', 'market', 'venue', 'asset_type'],
+            'watchlist_alerts': [
+                'id',
+                'item_id',
+                'alert_type',
+                'threshold_value',
+                'is_active',
+                'step_pct',
+                'last_triggered_value',
+            ],
+        },
+        not_null={'watchlist_alerts': ['item_id']},
+    )
+    fake.install(monkeypatch)
+    strict = _StrictPgEngine(fake.engine)
+
+    assert migrate_watchlist_alert_business_key(strict).startswith('[OK]')
+    assert migrate_watchlist_alert_indexes(strict).startswith('[OK]')
+
+    sql = '\n'.join(fake.sql)
+    assert 'CREATE UNIQUE INDEX IF NOT EXISTS uq_watchlist_alert_business_key' in sql
+    assert 'CREATE INDEX IF NOT EXISTS ix_watchlist_alerts_symbol' in sql

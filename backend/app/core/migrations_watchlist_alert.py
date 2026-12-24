@@ -140,6 +140,8 @@ def _canonicalize_market_venue(engine: Engine) -> int:
 
 
 def _sqlite_ddl(engine: Engine) -> str | None:
+    if _is_postgres(engine):  # sqlite_master 只有 SQLite 有；PG 上查它必抛 UndefinedTable
+        return None
     with engine.connect() as conn:
         return conn.execute(
             text("SELECT sql FROM sqlite_master WHERE type='table' AND name=:t"), {'t': _TABLE}
@@ -153,10 +155,8 @@ def _sqlite_declares(engine: Engine, name: str) -> bool:
 
 
 def _sqlite_rebuild_item_nullable(engine: Engine) -> str:
-    """SQLite：`item_id` 去 NOT NULL + 去掉指向 `watchlist` 的外键（整表重建，幂等）。
+    """SQLite：`item_id` 去 NOT NULL + 去 `watchlist` 外键（整表重建，幂等）：读 DDL 改写后建 `_new`、按反射列拷贝、删旧改名、重放索引。
 
-    走标准重建流程：读现表 DDL → 只改 `item_id` 列与 FK 片段 → 建 `_new` →
-    按反射列清单拷贝（含本次新加的列，不手写列名）→ 删旧 → 改名 → 重放索引 DDL。
     `PRAGMA foreign_keys=OFF` 必须在事务外生效（仓内 `_sqlite_drop_not_null` 同法）。
     """
     with engine.connect() as conn:
@@ -243,8 +243,8 @@ def _assert_no_duplicates(engine: Engine) -> None:
 
 
 def _ensure_alert_indexes(engine: Engine) -> None:
-    """确保 5 个索引都在（幂等）。SQLite 上表内 UNIQUE 约束已同名声明时不再重复建。"""
-    if not (_sqlite_declares(engine, _BUSINESS_KEY) and not _is_postgres(engine)):
+    """确保 5 个索引都在（幂等）。SQLite 表内 UNIQUE 已同名声明时不重复建；PG 不查 sqlite_master（#3927）。"""
+    if _is_postgres(engine) or not _sqlite_declares(engine, _BUSINESS_KEY):
         _ensure_index(
             engine,
             _BUSINESS_KEY,
