@@ -64,6 +64,8 @@ class TestRequireFullSyncScope:
             # #2585：下修历史逐只一次 HTTP（集思录 HTML 片段接口），裸 --full-sync
             # 会对全市场 500+ 只转债各发一次请求
             'bond_adjust_log',
+            # #1941：季频规模史逐只一次 HTTP（F10 gmbd），全库 3 万只 ≈ 3 万次请求
+            'fund_scale_history',
         }
         assert SYMBOL_BACKFILL_JOBS == expected
 

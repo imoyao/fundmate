@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import to_float_or_none
 from app.core.time_utils import today_shanghai
+from app.services.analytics.scale_surge import build_scale_surge, scale_surge_flag
 from app.services.analytics.scenario import build_scenario_block
 from app.services.fund_benchmark import (
     BENCH_BALANCED_HYBRID_FUND,
@@ -42,6 +43,8 @@ from app.services.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund_metrics import load_nav_points
 from app.services.fund_performance import build_fund_performance
 from app.services.fund_risk_metrics import WINDOW_3Y
+from app.services.fund_scale_on_demand import maybe_trigger_scale_backfill
+from app.services.manager.manager_scale import load_scale_history
 
 DISCLAIMER = '客观参考，非投资建议'
 
@@ -316,14 +319,18 @@ def evaluate_red_flags(ctx: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """把客观数值翻译成红旗清单（纯函数）。
 
     ``ctx`` 键：today / scale / create_date / manager_change / current_tenure_days /
-    tracking_error_annual / information_ratio / interval_excess_pct / max_drawdown。
+    tracking_error_annual / information_ratio / interval_excess_pct / max_drawdown /
+    scale_surge（``analytics.scale_surge.build_scale_surge`` 的事实块，未触发或不可算都
+    不产旗——不可算的原因由 ``unavailable_checks`` 说，不写进 items）。
     每一项无数据时不产出对应红旗（不在字段里写 0 冒充）。
     """
     today = ctx.get('today') or today_shanghai()
+    surge_flag = scale_surge_flag(ctx.get('scale_surge'))
     flags = (
         _inception_flag(ctx, today)
         + _manager_flags(ctx)
         + _scale_flags(ctx)
+        + ([surge_flag] if surge_flag else [])
         + _drawdown_flag(ctx)
         + _tracking_flags(ctx)
     )
@@ -599,10 +606,12 @@ def _red_flags_block(
     perf: Mapping[str, Any],
     applicable: bool,
     base: date,
+    scale_surge: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     flags = evaluate_red_flags(
         {
             'today': base,
+            'scale_surge': scale_surge,
             'scale': to_float_or_none(fund.scale),
             'create_date': fund.create_time if isinstance(fund.create_time, date) else None,
             'manager_change': manager_change,
@@ -621,8 +630,16 @@ def _red_flags_block(
         age_note='规模与经理任职为最新快照；持仓相关信号为最近报告期披露',
         items=flags,
         label_mapping=CHECKUP_LABEL_MAP,
-        unavailable_checks=[{'id': 'RF2', 'reason': '缺少历史份额/规模序列，无法计算规模暴增'}],
+        unavailable_checks=_unavailable_checks(scale_surge),
     )
+
+
+def _unavailable_checks(scale_surge: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """本地算不了的检查逐条列出原因（**能算就不列**，不静默恒挂一条没过的词）。"""
+    if isinstance(scale_surge, Mapping) and scale_surge.get('available'):
+        return []
+    reason = (scale_surge or {}).get('reason') if isinstance(scale_surge, Mapping) else None
+    return [{'id': 'RF2', 'reason': reason or '缺少历史份额/规模序列，无法计算规模暴增'}]
 
 
 def _benchmark_deviation_block(
@@ -695,6 +712,12 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
     interval_excess = cumulative_excess_pct(nav_points, bench_points, min_points=WINDOW_3Y) if bench_points else None
 
     holding_detail = build_fund_holdings_detail(db, code, holding_top_n=None)
+    scale_points = load_scale_history(db, code)
+    # #1941（用户「覆盖面可以按你的推荐进行扩大」）：规模史不足 5 期时后台单只回补。
+    # 本请求不等待（判定纯内存 + 丢线程）；这只基金这次照旧按现有数据出结论/降级，
+    # 回补落库后下一次打开才算得出 RF2。与 fund_nav_on_demand 同一条 L3 按需取纪律。
+    maybe_trigger_scale_backfill(code, len(scale_points))
+    scale_surge = build_scale_surge(scale_points)
     return {
         'fund_code': code,
         'fund_name': fund.name,
@@ -710,6 +733,7 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
             perf=perf,
             applicable=applicable,
             base=base,
+            scale_surge=scale_surge,
         ),
         'benchmark_deviation': _benchmark_deviation_block(
             fund=fund,

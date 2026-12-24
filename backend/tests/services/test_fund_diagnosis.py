@@ -22,6 +22,7 @@ from app.domains.funds.models import (
     FundCompany,
     FundHolding,
     FundManager,
+    FundScaleHistory,
     FundType,
     Manager,
     ManagerTenure,
@@ -52,6 +53,7 @@ def _clean():
     def purge():
         with closing(market_session_factory()()) as db:
             db.query(FeeRatio).filter(FeeRatio.fund_code == CODE).delete(synchronize_session=False)
+            db.query(FundScaleHistory).filter(FundScaleHistory.fund_code == CODE).delete(synchronize_session=False)
             db.query(FundHolding).filter(FundHolding.fund_code == CODE).delete(synchronize_session=False)
             db.query(DailyWorth).filter(DailyWorth.fund_code == CODE).delete(synchronize_session=False)
             db.query(IndexDaily).filter(IndexDaily.index_code == BENCH).delete(synchronize_session=False)
@@ -172,6 +174,23 @@ def _seed_fees(code: str = CODE):
         db.commit()
 
 
+def _seed_scale_history(code: str = CODE, rows=None):
+    """季频规模/份额（**降序**传）：默认 4 期前 10 亿份 → 期末 20 亿份（+100%）。"""
+    rows = rows if rows is not None else [(20.0, 40.0), (15.0, 30.0), (12.0, 24.0), (11.0, 22.0), (10.0, 20.0)]
+    with closing(market_session_factory()()) as db:
+        for idx, (shares, assets) in enumerate(rows):
+            db.add(
+                FundScaleHistory(
+                    fund_code=code,
+                    report_date=date(2025, 12 - idx * 3, 30) if idx < 4 else date(2024, 12, 31),
+                    total_shares=shares,
+                    net_assets=assets,
+                    source='test',
+                )
+            )
+        db.commit()
+
+
 # ── 红旗阈值 ──────────────────────────────────────────────────────────────
 
 
@@ -219,6 +238,35 @@ def test_red_flag_thresholds():
     assert [f['id'] for f in evaluate_red_flags({**base, 'create_date': date(2026, 1, 1)})] == ['RF0']
     flags = evaluate_red_flags({**base, 'scale': 0.2, 'interval_excess_pct': -15.0, 'max_drawdown': -40.0})
     assert [f['level'] for f in flags] == ['high', 'high', 'mid']
+
+
+def test_rf2_scale_surge_flag_from_ctx():
+    """RF2 规模暴增：份额 4 期 +100% 且期末净资产 ≥ 2 亿元 ⇒ 出一面 mid 旗。"""
+    base = {
+        'today': date(2026, 12, 22),
+        'create_date': date(2020, 1, 1),
+        'manager_change': {'changed': False, 'events': []},
+        'current_tenure_days': [1000],
+    }
+    surge = {
+        'available': True,
+        'triggered': True,
+        'share_growth_pct': 100.0,
+        'base_shares_yi': 10.0,
+        'latest_shares_yi': 20.0,
+        'latest_net_assets_yi': 40.0,
+        'lookback_quarters': 4,
+        'threshold_pct': 100.0,
+    }
+    flags = evaluate_red_flags({**base, 'scale_surge': surge})
+    assert [f['id'] for f in flags] == ['RF2']
+    assert flags[0]['level'] == 'mid'
+    assert flags[0]['evidence']['share_growth_pct'] == 100.0
+
+    # 未触发 / 不可算 / 缺项 → 不出旗（不把「没数据」写成「没暴增」，也不写「暴增」）
+    assert evaluate_red_flags({**base, 'scale_surge': {**surge, 'triggered': False}}) == []
+    assert evaluate_red_flags({**base, 'scale_surge': {'available': False, 'triggered': False}}) == []
+    assert evaluate_red_flags(base) == []
 
 
 def test_manager_change_flag_maps_to_checkup_label():
@@ -425,6 +473,31 @@ def test_build_fund_diagnosis_matches_performance_and_has_block_envelopes(monkey
     assert bench_dev['layers']['concentration']['fund_cr10_pct'] == 46.0
     assert bench_dev['layers']['tracking']['available'] is True
     assert bench_dev['layers']['tracking']['tracking_error_annual'] == perf['benchmark']['tracking_error_annual']
+
+
+def test_diagnosis_rf2_and_unavailable_checks_dynamic(monkeypatch):
+    """无规模史 ⇒ unavailable_checks 挂 RF2；有规模史（+100%）⇒ 出 RF2 旗且不再挂 unavailable。"""
+    monkeypatch.setenv('FUND_NAV_ON_DEMAND_ENABLED', '0')
+    fund_id, _ = _seed_fund()
+    _seed_series()
+    _seed_manager(fund_id, start=date(2020, 1, 1))
+    _seed_holdings()
+    _seed_fees()
+
+    with closing(market_session_factory()()) as db:
+        data = build_fund_diagnosis(db, CODE, today=today_shanghai())
+    red = data['red_flags']
+    assert [c['id'] for c in red['unavailable_checks']] == ['RF2']
+    assert '规模' in red['unavailable_checks'][0]['reason']
+    assert red['items'] == []
+
+    _seed_scale_history()
+    with closing(market_session_factory()()) as db:
+        data = build_fund_diagnosis(db, CODE, today=today_shanghai())
+    red = data['red_flags']
+    assert red['unavailable_checks'] == []
+    assert [f['id'] for f in red['items']] == ['RF2']
+    assert red['items'][0]['evidence']['latest_shares_yi'] == 20.0
 
 
 # ── 端点 ──────────────────────────────────────────────────────────────────
