@@ -5,7 +5,7 @@
  * 资产类型的四级兜底、以及关闭后空表单与打开快照的结构一致性
  * （两者结构不同会让 `useFormDirty` 的 JSON 基线对不上）。
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   allowsNegativeAmount,
   blankForm,
@@ -16,6 +16,7 @@ import {
   quantityMeta,
   recalcAmount,
   recalcShares,
+  reloadAfterDividendEdit,
   resolveAssetType,
   tradeDateOriginOf
 } from "../transactionEditModel";
@@ -170,7 +171,8 @@ describe("formSnapshotOf / blankForm", () => {
       fee: 0,
       trade_date: "2026-03-10",
       confirm_date: null,
-      notes: ""
+      notes: "",
+      dividend_mode: null
     });
   });
 
@@ -191,6 +193,35 @@ describe("formSnapshotOf / blankForm", () => {
     expect(snap.trade_date).toBe("2026-05-14");
     // confirm_date 原样保留：写回时它是真值，不能被回落值顶掉
     expect(snap.confirm_date).toBe("2026-05-14");
+  });
+
+  // 再投条款存在配对 buy 上；分红行自身的 quantity / price 已归零。
+  it("再投分红从 reinvest_nav / reinvest_shares 回显，而不是行上的 0", () => {
+    const snap = formSnapshotOf({
+      txn_type: "dividend",
+      dividend_mode: "reinvest",
+      quantity: 0,
+      price: 0,
+      reinvest_nav: 1.679,
+      reinvest_shares: 707.79,
+      amount: 1188.38
+    });
+    expect(snap.dividend_mode).toBe("reinvest");
+    expect(snap.price).toBe(1.679);
+    expect(snap.quantity).toBe(707.79);
+  });
+
+  it("现金分红保留行上的原值：切到再投时可直接复用（013142 旧数据）", () => {
+    const snap = formSnapshotOf({
+      txn_type: "dividend",
+      dividend_mode: "cash",
+      quantity: 707.79,
+      price: 1.679,
+      amount: 1188.38
+    });
+    expect(snap.dividend_mode).toBe("cash");
+    expect(snap.price).toBe(1.679);
+    expect(snap.quantity).toBe(707.79);
   });
 
   it("trade_date 与 confirm_date 都在时优先 trade_date（T+1 的 20 条不能错一天）", () => {
@@ -223,7 +254,8 @@ describe("buildUpdatePayload", () => {
       fee: 1,
       trade_date: "2026-03-10",
       confirm_date: "2026-03-11",
-      notes: "备注"
+      notes: "备注",
+      dividend_mode: null
     });
     expect(payload).toEqual({
       quantity: 100,
@@ -274,6 +306,53 @@ describe("buildUpdatePayload", () => {
     });
     expect(payload.trade_date).toBe("2026-06-01");
   });
+
+  // 分红行的份额 / 净值不在这一行上（再投时在配对 buy 上，现金时没有意义），
+  // 写回会把「隐藏字段」当成用户输入。
+  it("分红行不写 quantity / price / fee", () => {
+    const payload = buildUpdatePayload(
+      {
+        ...blankForm(),
+        quantity: 707.79,
+        price: 1.679,
+        amount: 1188.38,
+        fee: 0,
+        dividend_mode: "cash"
+      },
+      { isDividend: true, dividendModeChanged: false }
+    );
+    expect(payload).toMatchObject({ amount: 1188.38 });
+    expect(payload).not.toHaveProperty("quantity");
+    expect(payload).not.toHaveProperty("price");
+    expect(payload).not.toHaveProperty("fee");
+    expect(payload).not.toHaveProperty("dividend_mode");
+  });
+
+  it("现金分红只有用户真的切换过才送 dividend_mode（避免缓存缺字段时误删配对）", () => {
+    const payload = buildUpdatePayload(
+      { ...blankForm(), amount: 100, dividend_mode: "cash" },
+      { isDividend: true, dividendModeChanged: true }
+    );
+    expect(payload.dividend_mode).toBe("cash");
+  });
+
+  it("红利再投送 dividend_mode + reinvest_nav / reinvest_shares", () => {
+    const payload = buildUpdatePayload(
+      {
+        ...blankForm(),
+        quantity: 707.79,
+        price: 1.679,
+        amount: 1188.38,
+        dividend_mode: "reinvest"
+      },
+      { isDividend: true, dividendModeChanged: true }
+    );
+    expect(payload.dividend_mode).toBe("reinvest");
+    expect(payload.reinvest_nav).toBe(1.679);
+    expect(payload.reinvest_shares).toBe(707.79);
+    expect(payload).not.toHaveProperty("quantity");
+    expect(payload).not.toHaveProperty("price");
+  });
 });
 
 describe("tradeDateOriginOf", () => {
@@ -297,5 +376,29 @@ describe("tradeDateOriginOf", () => {
     expect(tradeDateOriginOf({ trade_date: "", confirm_date: "" })).toBe(
       "none"
     );
+  });
+});
+
+describe("reloadAfterDividendEdit", () => {
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it("分红行 ⇒ 调 reload，完成后再 notify；返回 true", async () => {
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const notify = vi.fn();
+    expect(
+      reloadAfterDividendEdit({ dividend_mode: "cash" }, reload, notify)
+    ).toBe(true);
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("非分红行 ⇒ 不 reload、不 notify；返回 false", async () => {
+    const reload = vi.fn();
+    const notify = vi.fn();
+    expect(reloadAfterDividendEdit({}, reload, notify)).toBe(false);
+    await flush();
+    expect(reload).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });

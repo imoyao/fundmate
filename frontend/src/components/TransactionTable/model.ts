@@ -10,7 +10,7 @@ import type {
   TransactionDetail,
   TransferMeta
 } from "@/api/transactions";
-import { txnTypeLabel } from "@/constants";
+import { txnTypeLabel, type DividendMode } from "@/constants";
 import { formatDate } from "@/utils/date";
 
 /**
@@ -34,6 +34,11 @@ export interface TransactionRow {
   conversion?: ConversionMeta | null;
   /** 转托管腿的组信息；非转托管腿为 null */
   transfer?: TransferMeta | null;
+  /** 分红方式（仅 dividend 行）；非分红为 null */
+  dividend_mode?: DividendMode | null;
+  /** 配对再投买入的净值（元）/ 份额（份）；非再投为 null */
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
   /**
    * 折叠后的转托管组信息（`foldTransferGroups` 生成，仅合成行有）：
    * 同组两腿被折成一行后，行本体保留转出腿的字段，组信息挂这里。

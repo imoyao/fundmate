@@ -21,6 +21,7 @@ import type { TransactionRecord, TransactionSummary } from "@/api/transactions";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import { ElMessage } from "element-plus";
 import TransactionEditDialog from "./ledgers/components/TransactionEditDialog.vue";
+import { reloadAfterDividendEdit } from "./ledgers/components/transactionEdit/transactionEditModel";
 import ClearedCycleDrawer from "./cleared-cycles/ClearedCycleDrawer.vue";
 import { useTxnCycle } from "./cleared-cycles/useTxnCycle";
 import TransactionSummaryBar from "./transactionList/TransactionSummaryBar.vue";
@@ -173,6 +174,8 @@ interface SavedTxn {
   confirm_date?: string | null;
   notes?: string | null;
   import_hash?: string | null;
+  /** 非 null = 编辑的是分红行：可能新增 / 删除配对买入，必须重拉列表 */
+  dividend_mode?: import("@/constants").DividendMode | null;
 }
 
 const editDialogVisible = ref(false);
@@ -183,6 +186,7 @@ function openEdit(row: unknown) {
 }
 function handleSaved(raw: unknown) {
   const data = raw as SavedTxn;
+  if (reloadAfterDividendEdit(data, reloadKeepPage)) return;
   const idx = transactions.value.findIndex(t => t.id === data?.id);
   if (idx !== -1) {
     Object.assign(transactions.value[idx], {

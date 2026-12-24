@@ -1,5 +1,6 @@
 import { ref, type Ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import type { DividendMode } from "@/constants";
 import { getLedgerTransactions } from "@/api/ledger";
 import { deleteTransaction } from "@/api/transaction";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
@@ -12,6 +13,7 @@ export interface LedgerTxnRow {
   trade_date?: string | null;
   asset_type?: string | null;
   ledger_id?: number;
+  position_id?: number | null;
   position_name?: string;
   symbol?: string;
   txn_type: string;
@@ -21,6 +23,11 @@ export interface LedgerTxnRow {
   conversion?: import("@/api/transactions").ConversionMeta | null;
   /** 转托管腿的组信息；非转托管腿为 null */
   transfer?: import("@/api/transactions").TransferMeta | null;
+  /** 分红方式（仅 dividend 行）；非分红为 null */
+  dividend_mode?: DividendMode | null;
+  /** 配对再投买入的净值（元）/ 份额（份）；非再投为 null */
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
   price?: number;
   quantity?: number;
   amount?: number;
@@ -89,6 +96,10 @@ export function useLedgerTransactions(
   function onTxnSaved() {
     editTxnDialogVisible.value = false;
     loadTransactions(transactionsPage.value);
+    // 数量 / 分红方式变化都会改份额与成本：概览与持仓行必须一起刷新，
+    // 否则「保存成功后持仓份额还是旧值」，用户会以为没生效。
+    void detail.loadSummary();
+    void detail.loadHoldings(detail.holdingsPage.value);
   }
 
   // 🔥 修复：确认删除交易

@@ -422,3 +422,77 @@ describe("净值纠正（重新获取净值）", () => {
     expect(ctl.navHint.value).toBe("");
   });
 });
+
+/**
+ * 分红方式（现金 ↔ 红利再投资）。
+ *
+ * 关键约束：分红行不把 quantity / price 写回（再投条款在配对 buy 上），
+ * 现金模式只有用户真的切换过才传 dividend_mode（避免缓存缺字段时误删配对）。
+ */
+describe("分红方式编辑", () => {
+  const dividendTxn = () => ({
+    id: 9,
+    ledger_id: 1,
+    position_id: 1341,
+    symbol: "013142",
+    asset_type: "fund",
+    txn_type: "dividend",
+    trade_date: "2023-12-20",
+    confirm_date: "2023-12-20",
+    quantity: 707.79,
+    price: 1.679,
+    amount: 1188.38,
+    fee: 0,
+    notes: "现金分红",
+    dividend_mode: "cash"
+  });
+
+  beforeEach(() => {
+    mocks.updateLedgerTransaction.mockReset().mockResolvedValue({ data: {} });
+    mocks.resolveFundNav.mockReset().mockResolvedValue({ data: null });
+    mocks.confirm.mockReset();
+  });
+
+  it("现金分红保存不写 quantity / price，也不传 mode（未改方式）", async () => {
+    const ctl = setup(dividendTxn());
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    const payload = mocks.updateLedgerTransaction.mock.calls[0][2];
+    expect(payload.amount).toBe(1188.38);
+    expect(payload).not.toHaveProperty("quantity");
+    expect(payload).not.toHaveProperty("price");
+    expect(payload).not.toHaveProperty("dividend_mode");
+  });
+
+  it("切到再投 ⇒ 保存带 mode + 净值 + 份额", async () => {
+    mocks.confirm.mockResolvedValue(undefined);
+    const ctl = setup(dividendTxn());
+    await flush();
+    await flush();
+    await ctl.onDividendModeChange("reinvest");
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    const payload = mocks.updateLedgerTransaction.mock.calls[0][2];
+    expect(payload.dividend_mode).toBe("reinvest");
+    expect(payload.reinvest_nav).toBe(1.679);
+    expect(payload.reinvest_shares).toBeCloseTo(707.79, 2);
+    expect(payload).not.toHaveProperty("quantity");
+  });
+
+  it("取消切换 ⇒ 方式不变、不传 mode", async () => {
+    mocks.confirm.mockRejectedValue("cancel");
+    const ctl = setup(dividendTxn());
+    await flush();
+    await flush();
+    await ctl.onDividendModeChange("reinvest");
+
+    expect(ctl.form.value.dividend_mode).toBe("cash");
+    await ctl.handleSave();
+    const payload = mocks.updateLedgerTransaction.mock.calls[0][2];
+    expect(payload).not.toHaveProperty("dividend_mode");
+  });
+});

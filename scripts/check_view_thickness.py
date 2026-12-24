@@ -432,8 +432,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
     # 不把无关端点也拆掉凑净零：同类改动属另一件事（同 2026-10-29 判例）。
     # 2026-12-24 收紧（#4017）：流水写入与查询下沉 service，视图少 1 条 db.query（lines 311→307、orm_queries 1→0）。
+    # 2026-12-24：持仓流水序列化下沉到 position_txn_read.serialize_position_transactions，
+    # 视图少 1 行（307→306）；orm_queries / commits / max_func 未变。
     "backend/app/domains/positions/views.py": {
-        "lines": 307,
+        "lines": 306,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 47,

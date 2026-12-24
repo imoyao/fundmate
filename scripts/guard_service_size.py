@@ -1158,7 +1158,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
-    "backend/app/services/ledger/ledger_service.py": {'lines': 668, 'max_func': 119, 'max_cc': 23},
+    # 2026-12-24 编辑交易分红方式：列表行新增 dividend_mode / reinvest_nav /
+    # reinvest_shares 三个派生键 + position_id（判断能否再投）；批量回填一次查询
+    # （+4 行，无新函数/分支）。
+    "backend/app/services/ledger/ledger_service.py": {'lines': 672, 'max_func': 119, 'max_cc': 23},
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
@@ -1175,7 +1178,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 按 `--report` 实测回写，三个维度都只减不增。
     # 2026-12-23 转托管生命周期修订：转托管腿编辑入口拦截（一行调用，文案在
     # services/transfer_group_service.py），591→595；max_func / max_cc 未变。
-    "backend/app/services/ledger/ledger_write_service.py": {'lines': 595, 'max_func': 152, 'max_cc': 48},
+    # 2026-12-24 编辑交易分红方式：日期补丁的 try 内多一行 apply_edit 接线（+1 行，
+    # 错误仍复用 ValueError → 400 转换；max_func / max_cc 未变）。
+    "backend/app/services/ledger/ledger_write_service.py": {'lines': 596, 'max_func': 152, 'max_cc': 48},
     "backend/app/services/login_identifier.py": {'lines': 62, 'max_func': 38, 'max_cc': 10},
     # 2026-12-10 services 按域目录化试点（批次 6 第一步）：market_* / manager_* 八文件纯搬移，
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
@@ -1330,7 +1335,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
-    "backend/app/services/position_display.py": {'lines': 257, 'max_func': 135, 'max_cc': 19},
+    # 2026-12-24 编辑交易分红方式：持仓抽屉行补 position_id（判断能否再投），
+    # 分红方式本身由 position_txn_read 批量回填，本文件只 +2 行。
+    "backend/app/services/position_display.py": {'lines': 259, 'max_func': 135, 'max_cc': 19},
     "backend/app/services/common/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
     "backend/app/services/common/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
     # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
@@ -1585,7 +1592,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 同批按 --report 再回写 464→469：列表与详情各加一行
     # `apply_unified_names`（同一代码多写法收敛，判据在 services/txn_symbol_names.py），
     # 真实代码增长、非放宽阈值；max_func / max_cc 未变。
-    "backend/app/services/transaction_service.py": {'lines': 469, 'max_func': 71, 'max_cc': 12},
+    # 2026-12-24 编辑交易分红方式：编辑响应 / 列表 / 详情三处各多一行
+    # attach_row_fields（+4 行，batch 一次查询；max_func / max_cc 未变）。
+    "backend/app/services/transaction_service.py": {'lines': 473, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},

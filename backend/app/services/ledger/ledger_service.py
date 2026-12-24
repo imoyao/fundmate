@@ -16,7 +16,7 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services import money_fund_pending
+from app.services import dividend_pair, money_fund_pending
 from app.services.common.position_scope import active_holdings, exclude_cleared
 from app.services.conversion_meta import group_fields
 from app.services.fund_utils import should_exclude_from_investment
@@ -641,6 +641,8 @@ class LedgerService:
                     'id': t.id,
                     # 归属随行下发：漏了它，对账抽屉会把按账本查出的流水误判成未归属。
                     'ledger_id': t.ledger_id,
+                    # 关联持仓：编辑弹窗据此判断「能否改为红利再投资」（必须有持仓可承接）。
+                    'position_id': t.position_id,
                     # 日期一律 `YYYY-MM-DD`（#2712）：trade_date 是 DateTime，isoformat 会带 `T00:00:00`
                     'confirm_date': iso_date_only(t.confirm_date),
                     'trade_date': iso_date_only(t.trade_date),
@@ -663,6 +665,8 @@ class LedgerService:
                 }
             )
 
+        if txn_list:
+            dividend_pair.attach_row_fields(db, txn_list[0].family_id, txn_list, items)
         # 同一标的多写法收敛：与 `/api/transactions` 同一判据，否则账户页与流水页标题不一致。
         apply_unified_names(db, txn_list, items, pos_names)
         return items, total
