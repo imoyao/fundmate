@@ -29,27 +29,22 @@
 """
 
 import argparse
-import datetime as dt
 import json
 import pathlib
 import sqlite3
 import sys
 from collections import defaultdict
-from typing import Any, Dict, List
+from typing import Dict, List
 
-#: 单日收益阈值（与 `services/manager/manager_returns.DEFAULT_MAX_ABS_RETURN` 同口径）
-DEFAULT_THRESHOLD = 0.30
-#: 相邻两日间隔上限（自然日）。覆盖春节/国庆长假（最长约 10 天），30 天足够宽
-MAX_GAP_DAYS = 30
+# 判定口径单一来源：本地巡检（local_checks）与本脚本共用同一份 scan / 白名单。
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'backend'))
+from app.services import index_daily_outlier_check as ocheck  # noqa: E402
 
-#: 真实历史行情白名单：`(index_code, trade_date)` → 豁免理由。
-#: 每一条都必须写清「为什么它是真的」——否则白名单会变成藏污纳垢的地方。
-WHITELIST: Dict[tuple, str] = {
-    ('000001.SH', '1993-01-04'): '上证 1993-01-04 当日放开限价，指数单日暴涨 671.6%（真实行情）；'
-    '前一交易日在 1992-08-12，本身也是长间隙，两条都属早期数据形态',
-    ('000001.SH', '1994-08-01'): '上证「三大政策」救市，单日 +33.46%（真实行情）',
-    ('000001.SH', '1995-05-18'): '上证暂停国债期货交易引发股市暴涨，单日 +30.99%（真实行情）',
-}
+DEFAULT_THRESHOLD = ocheck.DEFAULT_THRESHOLD
+MAX_GAP_DAYS = ocheck.MAX_GAP_DAYS
+WHITELIST = ocheck.WHITELIST
+scan = ocheck.scan
+_exempt = ocheck.exempt
 
 
 def _load(db_path: pathlib.Path) -> Dict[str, List[tuple]]:
@@ -65,70 +60,6 @@ def _load(db_path: pathlib.Path) -> Dict[str, List[tuple]]:
     for code, d, close, source, mode in rows:
         by[code].append((d, close, source, mode))
     return by
-
-
-def scan(by: Dict[str, List[tuple]], threshold: float) -> Dict[str, List[dict]]:
-    findings: Dict[str, List[dict]] = {'outliers': [], 'gaps': [], 'switches': []}
-    for code, pts in by.items():
-        prev = None
-        for d, close, source, mode in pts:
-            try:
-                cur = float(close) if close is not None else None
-            except (TypeError, ValueError):
-                cur = None
-            if cur is None or cur <= 0:
-                prev = None
-                continue
-            if prev is not None:
-                prev_d, prev_close, prev_source, prev_mode = prev
-                if (source, mode) != (prev_source, prev_mode):
-                    # 换了尺子：不是相邻两日，不能相除算收益；单列为待清理的混源接缝
-                    findings['switches'].append(
-                        {
-                            'index_code': code,
-                            'date': d,
-                            'from': f'{prev_source}/{prev_mode}',
-                            'to': f'{source}/{mode}',
-                            'prev_close': prev_close,
-                            'close': cur,
-                        }
-                    )
-                else:
-                    r = cur / prev_close - 1
-                    if abs(r) > threshold:
-                        findings['outliers'].append(
-                            {
-                                'index_code': code,
-                                'date': d,
-                                'ret_pct': round(r * 100, 2),
-                                'prev_date': prev_d,
-                                'prev_close': prev_close,
-                                'close': cur,
-                                'source': source,
-                                'price_mode': mode,
-                            }
-                        )
-                    gap = (dt.date.fromisoformat(d[:10]) - dt.date.fromisoformat(prev_d[:10])).days
-                    if gap > MAX_GAP_DAYS:
-                        findings['gaps'].append(
-                            {
-                                'index_code': code,
-                                'from': prev_d,
-                                'to': d,
-                                'days': gap,
-                                'source': source,
-                                'price_mode': mode,
-                            }
-                        )
-            prev = (d, cur, source, mode)
-    findings['outliers'].sort(key=lambda x: -abs(x['ret_pct']))
-    findings['gaps'].sort(key=lambda x: -x['days'])
-    findings['switches'].sort(key=lambda x: (x['index_code'], x['date']))
-    return findings
-
-
-def _exempt(item: dict) -> bool:
-    return (item['index_code'], item['date'][:10]) in WHITELIST
 
 
 def main() -> int:

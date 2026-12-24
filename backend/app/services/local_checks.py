@@ -64,6 +64,12 @@ ENV_SHARE_INTEGRITY_CRON = 'SCHEDULER_SHARE_INTEGRITY_CRON'
 # 而且它只有两条纯本地查询（positions + transactions），代价与日更同量级。
 DEFAULT_SHARE_INTEGRITY_CRON = '20 4 * * *'
 
+ENV_INDEX_DAILY_OUTLIER_ENABLED = 'SCHEDULER_INDEX_DAILY_OUTLIER_ENABLED'
+ENV_INDEX_DAILY_OUTLIER_CRON = 'SCHEDULER_INDEX_DAILY_OUTLIER_CRON'
+# 周一 04:30：紧跟 04:10 冷集与 04:20 份额反证，错开整点。周频即可：脏点来自换源 /
+# 旧源回写这类事件，日跑换不到新信息；命中未豁免异常点或混源切换点即 flagged（#4000）。
+DEFAULT_INDEX_DAILY_OUTLIER_CRON = '30 4 * * mon'
+
 
 @dataclass(frozen=True)
 class LocalCheckSpec:
@@ -135,6 +141,23 @@ def _run_share_integrity_guard() -> Dict[str, Any]:
     }
 
 
+def _run_index_daily_outlier_check() -> Dict[str, Any]:
+    """跑一次 `index_daily` 异常点 / 混源接缝巡检并落 `sync_logs`（#4000）。
+
+    判定口径与 `scripts/check_index_daily_outliers.py` 同源（`index_daily_outlier_check`），
+    只查 `index_daily`、只写自己的审计行；命中即 `flagged`，不碰上游数据源。
+    """
+    from app.core.database import get_session  # noqa: PLC0415 - 同 `_run_cold_set_bloat_guard`
+    from app.services import index_daily_outlier_check
+
+    db = get_session()
+    try:
+        outcome = index_daily_outlier_check.run_check_and_record(db)
+    finally:
+        db.close()
+    return {'job_name': index_daily_outlier_check.JOB_NAME, **outcome}
+
+
 def _enabled(raw: Optional[str], default: bool) -> bool:
     """解析开关型环境变量：空/未设 → default；1/true/yes/on → True。"""
     if raw is None or not raw.strip():
@@ -165,6 +188,17 @@ def build_checks(env: Optional[Mapping[str, str]] = None) -> Tuple[LocalCheckSpe
                 runner=_run_share_integrity_guard,
                 description='份额被流水反证巡检（日频，纯本地只读，命中即 flagged）',
                 min_interval_days=1,
+            )
+        )
+    if _enabled(source.get(ENV_INDEX_DAILY_OUTLIER_ENABLED), True):
+        from app.services import index_daily_outlier_check  # noqa: PLC0415 - 与 runner 同理由
+
+        checks.append(
+            LocalCheckSpec(
+                job_name=index_daily_outlier_check.JOB_NAME,
+                cron=(source.get(ENV_INDEX_DAILY_OUTLIER_CRON) or DEFAULT_INDEX_DAILY_OUTLIER_CRON).strip(),
+                runner=_run_index_daily_outlier_check,
+                description='指数日线异常点/混源接缝巡检（周频，纯本地只读，命中即 flagged）',
             )
         )
     return tuple(checks)
