@@ -189,15 +189,15 @@ def test_1502_acceptance_1_degraded_path_still_yields_amount_pct_and_bias(monkey
     > `FUNDFOF_CROWDING_ENABLED=0` 时，行业维度仍能出「成交额占比分位 + BIASn」，
     > 且前端提示条正确显示「已降级」。
 
-    本用例钉住前半句的**数据面**：关停未授权外部源后，`fetch_industry_crowding()`
+    本用例钉住前半句的**数据面**：显式关停外部源后，`fetch_industry_crowding()`
     仍走申万单源路径产出行业记录，且每条带 `amount_pct_rank`（成交额占比分位）
     与 `bias6/20/60`（BIASn）。`source_kind` 不再标 `external_temp`。
 
-    为什么必须钉：#1502 止血把外部源默认关停了，若某次重构让「关停 ⇒ 整组标灰」，
-    用户会看到 31 个行业全灰——这正是「关停反而比开着更糟」的形态。
+    为什么必须钉：若某次重构让「关停 ⇒ 整组标灰」，用户会看到 31 个行业全灰——
+    这正是「关停反而比开着更糟」的形态。
     """
-    # 关停外部源（且**不设**任何显式开启值——靠默认值关停，这正是 #1502 的新行为）
-    monkeypatch.delenv('FUNDFOF_CROWDING_ENABLED', raising=False)
+    # 显式关停外部源（2026-12-24 已获授权后默认为开，故这里必须显式设 0）
+    monkeypatch.setenv('FUNDFOF_CROWDING_ENABLED', '0')
     # PB 源不可用 ⇒ 必然落到申万单源路径
     monkeypatch.setattr(ic, 'market_pb_series', lambda: (None, {'src': 'unavailable'}))
     monkeypatch.setattr(sw, 'list_sw_industries', lambda: {'801010': '农林牧渔', '801030': '化工'})
@@ -220,18 +220,17 @@ def test_1502_acceptance_1_degraded_path_still_yields_amount_pct_and_bias(monkey
     assert data.get('source_kind') != 'external_temp', '关停后不应再标外部临时源'
 
 
-def test_1502_acceptance_1_external_source_not_called_when_default_off(monkeypatch):
-    """关停时**不得**真的去请求未授权接口——这是 #1502 止血的合规要害。
+def test_1502_acceptance_1_external_source_not_called_when_disabled(monkeypatch):
+    """显式关停时**不得**真的去请求外部接口——这是 #1502 验收第 1 条的开关要害。
 
-    用一个「一旦被调用就失败」的假 transport：若代码在开关关停时仍发请求，
-    本用例会红（而不是静默地打一次未授权源）。
+    用一个「一旦被调用就失败」的假 transport：若代码在开关关停时仍发请求，本用例会红。
     """
-    monkeypatch.delenv('FUNDFOF_CROWDING_ENABLED', raising=False)
+    monkeypatch.setenv('FUNDFOF_CROWDING_ENABLED', '0')
     called = {'n': 0}
 
     def _boom(*args, **kwargs):
         called['n'] += 1
-        raise AssertionError('开关默认关闭时不得请求 fundfof 未授权接口')
+        raise AssertionError('开关显式关停时不得请求 fundfof 外部接口')
 
     monkeypatch.setattr(ic.requests, 'get', _boom)
     monkeypatch.setattr(ic, 'market_pb_series', lambda: (None, {'src': 'unavailable'}))

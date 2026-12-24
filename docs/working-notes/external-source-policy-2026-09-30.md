@@ -115,7 +115,7 @@ fundfof 详情页 30 个组件**全部只调同源 `/api/*`，前端不碰任何
 
 | 手法 | 现有实现 |
 |---|---|
-| 一键关停 | env `FUNDFOF_CROWDING_ENABLED`（**默认关**，仅显式置 `1/true/yes/on` 开；#1502 止血 2026-12-07） |
+| 一键关停 | env `FUNDFOF_CROWDING_ENABLED`（2026-12-07 止血期默认关；**2026-12-24 已获授权恢复默认开**，显式置 `0/false/no/off` 关停，#1502） |
 | 磁盘缓存 | `CACHE_TTL_HOURS = 6` + `resolve_cache_subdir('fundfof_crowding')` |
 | 失败不轰炸 | 请求失败 → 回落到**任意年龄**的旧缓存（`_read_cache_any_age`），拿不到才返回空 |
 | 不绕鉴权 | 只调匿名 GET；要登录的一律不碰 |

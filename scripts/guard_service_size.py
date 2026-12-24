@@ -1540,7 +1540,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
     "backend/app/services/thermometer/constants.py": {'lines': 119, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
-    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 539, 'max_func': 81, 'max_cc': 22},
+    # 2026-12-24 #1502 已获授权、恢复默认开：删去不再用的 _TRUTHY_ON 与止血注释（539→538）
+    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 538, 'max_func': 81, 'max_cc': 22},
     "backend/app/services/thermometer/industry_crowding.py": {'lines': 1111, 'max_func': 105, 'max_cc': 19},
     # 2026-12-10 架构审计批次 H：_fetch_data 287 行 / cc32 拆为编排器 + 8 个 _fetch_*
     # 方法（单值 / 韭圈儿 / 行业恐贪 / 复合 / 乖离率 / 行业拥挤 / 赛道拥挤 / Wind 估值），
