@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import Fund, Manager, ManagerAnalysisCache
 from app.domains.indices.models import IndexDaily
+from app.services.manager import manager_cache_prune
 from app.services.manager.manager_attribution import (
     FACTOR_MARKET,
     FACTOR_SIZE,
@@ -674,6 +675,9 @@ def build_manager_deep_analysis(
         raise
 
     payload['computed_at'] = row.computed_at.isoformat() if row.computed_at else None
+    # 写入路径顺手做缓存清理（#4039）：指纹含「窗口起点 + 各源最新日期」，随「今天」变，
+    # 所以同一经理每天都会多一行。膨胀发生在这一步，在源头压掉最省事；失败不影响返回值。
+    manager_cache_prune.after_write(db, manager.mgr_code)
     return payload
 
 

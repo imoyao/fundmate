@@ -29,6 +29,7 @@ from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_APP, DOMAIN_MARKET,
 from app.services import index_daily_outlier_check, local_checks, position_share_audit
 from app.services.common import cold_set_guard
 from app.services.hot_codes import HotCodesUnavailable, read_hot_codes
+from app.services.manager import manager_cache_prune
 
 
 def _user_domain_tables():
@@ -165,6 +166,8 @@ def test_run_due_checks_survives_dual_domain(split_db):
         cold_set_guard.GUARD_JOB_NAME,
         position_share_audit.JOB_NAME,
         index_daily_outlier_check.JOB_NAME,
+        # #4039：缓存膨胀巡检要读 user 域的自选/持仓，双库拓扑下这是同一条坑（#3091）
+        manager_cache_prune.JOB_NAME,
     }
     assert statuses[cold_set_guard.GUARD_JOB_NAME] == 'success'
     assert 'error' not in statuses.values(), statuses

@@ -70,6 +70,12 @@ ENV_INDEX_DAILY_OUTLIER_CRON = 'SCHEDULER_INDEX_DAILY_OUTLIER_CRON'
 # 旧源回写这类事件，日跑换不到新信息；命中未豁免异常点或混源切换点即 flagged（#4000）。
 DEFAULT_INDEX_DAILY_OUTLIER_CRON = '30 4 * * mon'
 
+ENV_MANAGER_CACHE_GUARD_ENABLED = 'SCHEDULER_MANAGER_CACHE_GUARD_ENABLED'
+ENV_MANAGER_CACHE_GUARD_CRON = 'SCHEDULER_MANAGER_CACHE_GUARD_CRON'
+# 周一 04:40：接在 04:30 指数日线巡检之后。周频即可：缓存的按日增长已由写入路径
+# （`manager_cache_prune.after_write`）在源头压住，本巡检只负责「证明它确实压住了」。
+DEFAULT_MANAGER_CACHE_GUARD_CRON = '40 4 * * mon'
+
 
 @dataclass(frozen=True)
 class LocalCheckSpec:
@@ -158,6 +164,23 @@ def _run_index_daily_outlier_check() -> Dict[str, Any]:
     return {'job_name': index_daily_outlier_check.JOB_NAME, **outcome}
 
 
+def _run_manager_cache_guard() -> Dict[str, Any]:
+    """跑一次「经理深度分析派生缓存」巡检并落 `sync_logs`（#4039）。
+
+    **只读**：判定口径与 prune 同源（`manager_cache_prune`），本巡检只测量 + 判定，
+    不替人删——删是写入路径与 CLI 的事，巡检负责在 prune 失效时把证据留下。
+    """
+    from app.core.database import get_session  # noqa: PLC0415 - 同 `_run_cold_set_bloat_guard`
+    from app.services.manager import manager_cache_prune
+
+    db = get_session()
+    try:
+        outcome = manager_cache_prune.run_check_and_record(db)
+    finally:
+        db.close()
+    return {'job_name': manager_cache_prune.JOB_NAME, **outcome}
+
+
 def _enabled(raw: Optional[str], default: bool) -> bool:
     """解析开关型环境变量：空/未设 → default；1/true/yes/on → True。"""
     if raw is None or not raw.strip():
@@ -199,6 +222,17 @@ def build_checks(env: Optional[Mapping[str, str]] = None) -> Tuple[LocalCheckSpe
                 cron=(source.get(ENV_INDEX_DAILY_OUTLIER_CRON) or DEFAULT_INDEX_DAILY_OUTLIER_CRON).strip(),
                 runner=_run_index_daily_outlier_check,
                 description='指数日线异常点/混源接缝巡检（周频，纯本地只读，命中即 flagged）',
+            )
+        )
+    if _enabled(source.get(ENV_MANAGER_CACHE_GUARD_ENABLED), True):
+        from app.services.manager import manager_cache_prune  # noqa: PLC0415 - 与 runner 同理由
+
+        checks.append(
+            LocalCheckSpec(
+                job_name=manager_cache_prune.JOB_NAME,
+                cron=(source.get(ENV_MANAGER_CACHE_GUARD_CRON) or DEFAULT_MANAGER_CACHE_GUARD_CRON).strip(),
+                runner=_run_manager_cache_guard,
+                description='经理深度分析缓存膨胀巡检（周频，纯本地只读，超线即 flagged）',
             )
         )
     return tuple(checks)
