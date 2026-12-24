@@ -511,15 +511,21 @@ class TestWatchlistItemCRUD:
         _post(client, '/api/watchlist/items/', {'symbol': 'MGR_abcd1234efgh', 'asset_type': 'manager'})
 
         resp = _get(client, '/api/watchlist/items/')
-        # normalize_and_infer_venue 对 manager/portfolio 走非交易实体分支：symbol 统一大写存储
-        item = next(i for i in resp.get_json()['data'] if i['symbol'] == 'MGR_ABCD1234EFGH')
+        # #4060：经理新写入统一 `MGR_<小写哈希>`（保留 MGR_ 命名空间），
+        # 旧大写行仍可正常解析，不产生身份分裂
+        item = next(i for i in resp.get_json()['data'] if i['symbol'] == 'MGR_abcd1234efgh')
         assert item['display_name'] == '张坤'
         assert item['manager_company'] == '易方达基金管理有限公司'
         assert item['type_label'] == '基金经理'
 
-        # 大写存储 + 大小写不敏感回查：两种写法都能命中
+        # 大小写不敏感回查：历史大写与小写新码都能命中同一位经理
         assert lookup_manager('MGR_ABCD1234EFGH', db).name == '张坤'
         assert lookup_manager('MGR_abcd1234efgh', db).name == '张坤'
+        # 已有小写自选行时，再以大写写法添加应判重，不得建出第二条
+        assert (
+            _post(client, '/api/watchlist/items/', {'symbol': 'MGR_ABCD1234EFGH', 'asset_type': 'manager'}).status_code
+            != 200
+        )
         # 非经理符号不受影响
         assert lookup_manager('SH600519', db) is None
 
@@ -2430,8 +2436,9 @@ class TestFundTypeAndManagerDisplay:
         db.commit()
 
         _post(client, '/api/watchlist/items/', {'symbol': 'MGR_abcd1234efgh', 'asset_type': 'manager'})
+        # #4060：新写入自选的经理 symbol 统一为小写 MGR_<lower>
         row = next(
-            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_ABCD1234EFGH'
+            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_abcd1234efgh'
         )
         assert row['manager_representative_funds'] == ['易方达蓝筹精选混合']
         assert row['manager_best_return_display'].startswith('+')
@@ -2445,7 +2452,7 @@ class TestFundTypeAndManagerDisplay:
         _post(client, '/api/watchlist/items/', {'symbol': 'MGR_ffff00001111', 'asset_type': 'manager'})
 
         row = next(
-            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_FFFF00001111'
+            d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'MGR_ffff00001111'
         )
         assert row['manager_representative_funds'] == []
         assert row['manager_tenure_display'] is None

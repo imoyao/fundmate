@@ -24,6 +24,7 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
 from app.services import async_backfill
+from app.services.common.manager_symbol import find_watchlist_duplicate, manager_symbol
 from app.services.common.position_scope import active_holdings
 
 GROUP_COLORS = {
@@ -245,7 +246,7 @@ def lookup_manager(symbol: str, db: Session):
     mgr_code 大小写不敏感——搜索侧（asset_search）原样输出、历史行存在大小写混存，
     等值匹配会漏查（2026-09-10 用户反馈：经理名显示为 sha256 派生码）。
     """
-    if not symbol or not symbol.startswith(MANAGER_SYMBOL_PREFIX):
+    if not symbol or symbol[: len(MANAGER_SYMBOL_PREFIX)].upper() != MANAGER_SYMBOL_PREFIX:
         return None
     code = symbol[len(MANAGER_SYMBOL_PREFIX) :]
     if not code:
@@ -420,7 +421,7 @@ def normalize_and_infer_venue(
     # market/venue 存空串（SQLite UNIQUE 中 NULL 互不相等，存 NULL 会使唯一性失效）。
     # symbol 保留平台原生码（经理 MGR_ 前缀 + 权威外部 id；组合 tgcode/ZHxxxx 等）。
     if asset_type in ('manager', 'portfolio'):
-        return {'symbol': symbol, 'market': '', 'venue': ''}
+        return {'symbol': manager_symbol(symbol) if asset_type == 'manager' else symbol, 'market': '', 'venue': ''}
 
     # 指数（index）：symbol 已是聚合搜索归一化的命名空间码（SH000300 / CSI930950 / CNIxxxx），
     # 不能落入下方 EXCHANGE 分支——normalizer 会把它改写成 SH/SZ（market 失真），
@@ -527,12 +528,8 @@ def create_watchlist_item(db: Session, data: Dict[str, Any], family_id: int) -> 
     )
     symbol = normalized['symbol']
 
-    # 查重（家庭维度）
-    existing = (
-        db.query(WatchlistItem)
-        .filter_by(symbol=symbol, market=normalized['market'], venue=normalized['venue'], family_id=family_id)
-        .first()
-    )
+    # 查重（家庭维度）；#4060 经理大小写不敏感，防与历史大写行并存
+    existing = find_watchlist_duplicate(db, symbol, raw_asset_type, normalized, family_id)
     if existing:
         raise ValueError('该资产已在自选列表中')
 

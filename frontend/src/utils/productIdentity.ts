@@ -103,9 +103,26 @@ export function pathToAssetType(segment: string): DetailAssetType | null {
  * 参数位、`parseProductRef` 也读不到，只会让 URL 变长、还给人「已经消歧」的错觉。
  * 详情页拿到 symbol 后由后端 `resolve` 判定身份（设计 §3.3），消歧同理。
  */
+/**
+ * 经理码归一为 `MGR_<小写哈希>`（#4060）。
+ *
+ * 保留 `MGR_` 命名空间前缀（#1286 符号契约），仅把哈希码部分转小写；
+ * 与后端 `app.core.constants.manager_symbol` 同一口径。读侧仍兼容历史大写
+ * 链接与自选行（后端 `bare_manager_code` / `lookup_manager` 大小写不敏感），
+ * 本函数只作用于**新生成**的 URL，不改库内原值。
+ */
+export function managerSymbol(mgrCode: string): string {
+  const trimmed = (mgrCode || "").trim();
+  const bare = /^MGR_/i.test(trimmed) ? trimmed.slice(4) : trimmed;
+  return bare ? `MGR_${bare.toLowerCase()}` : "";
+}
+
 export function productRoute(ref: ProductRef): string {
   const segment = assetTypeToPath(ref.assetType);
-  const symbol = (ref.symbol || "").trim();
+  const raw = (ref.symbol || "").trim();
+  // #4060：经理类 symbol 在拼 URL 时统一收敛为小写（含历史大写自选行点进详情的场景），
+  // 其余品类原样透传，不剥前缀、不改大小写。
+  const symbol = segment === "manager" ? managerSymbol(raw) : raw;
   if (!segment || !symbol) return "";
   return `/${segment}/${encodeURIComponent(symbol)}`;
 }

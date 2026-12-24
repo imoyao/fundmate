@@ -23,6 +23,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
+from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
 from app.services.common.position_scope import active_holdings
 from app.services.display_names import (
     NameMaps,
@@ -377,19 +378,17 @@ class BatchContext:
                 self._advisor_ratios[adv.code] = ratios
 
     def _prefetch_managers(self):
-        # 6. Manager（watchlist symbol 为 MGR_<mgr_code>，需去前缀；symbol 已在入库时归一为大写）
+        # 6. Manager（watchlist symbol 为 MGR_<mgr_code>，需去前缀）。
+        # #4060：新写入统一小写、历史行仍可能是大写，故字典键与读取都按
+        # `manager_symbol` 归一，大小写混存命中同一位经理。
         manager_codes = []
         for sym in self.symbols:
-            if sym.startswith(MANAGER_SYMBOL_PREFIX):
-                code = sym[len(MANAGER_SYMBOL_PREFIX) :]
-                if code:
-                    manager_codes.append(code.upper())  # 归一大写，便于后续按大写 symbol 查
+            if is_manager_symbol(sym):
+                manager_codes.append(manager_symbol(sym)[len(MANAGER_SYMBOL_PREFIX) :])
         if manager_codes:
-            managers = self.db.query(Manager).filter(func.upper(Manager.mgr_code).in_(manager_codes)).all()
+            managers = self.db.query(Manager).filter(func.lower(Manager.mgr_code).in_(manager_codes)).all()
             for m in managers:
-                # key 用完整 symbol（MGR_XXX），便于后续直接按 symbol 取
-                full_sym = MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()
-                self._manager[full_sym] = m
+                self._manager[manager_symbol(m.mgr_code)] = m
             self._manager_reps = batch_representative_funds(self.db, self._manager)
 
     def _prefetch_names(self):
@@ -559,10 +558,10 @@ class BatchContext:
         return self._advisor_ratios.get(symbol)
 
     def get_manager(self, symbol: str) -> Optional[object]:
-        return self._manager.get(symbol)
+        return self._manager.get(manager_symbol(symbol))
 
     def get_manager_reps(self, symbol: str) -> list[str]:
-        return self._manager_reps.get(symbol, [])
+        return self._manager_reps.get(manager_symbol(symbol), [])
 
     def get_fund_type(self, symbol: str) -> Optional[str]:
         code = bare_code(symbol)
