@@ -32,14 +32,14 @@ class ResolveToolSpec(NamedTuple):
 #: 白名单真源：可见性声明长在工具自己身上（``tool_visibility`` 直接读这张表）。
 RESOLVE_TOOLS: Dict[str, ResolveToolSpec] = {
     'resolve_target': ResolveToolSpec(
-        '把用户说的名称（基金名/基金经理/指数/股票，支持拼音与代码）解析成工具要求的规范代码；'
+        '把用户说的名称（基金名/投顾组合名/基金经理/指数/股票，支持拼音与代码）解析成工具要求的规范代码；'
         '需要标的代码但用户只给了名称时先调用本工具，不要向用户索要代码。'
         '返回 candidates 多于一个时，请列出候选让用户选，不要自己挑一个。'
     ),
 }
 
-#: 未指定 kind 时的探测顺序：基金最常见，其次指数、证券、经理。
-_KIND_PROBE = ('fund', 'index', 'stock', 'manager')
+#: 未指定 kind 时的探测顺序：基金最常见，其次投顾组合、指数、证券、经理。
+_KIND_PROBE = ('fund', 'advisor', 'index', 'stock', 'manager')
 
 #: 每个候选最多回多少字（避免把长名称整段塞进上下文）
 _NAME_CAP = 40
@@ -85,7 +85,10 @@ def _tool_resolve_target(params: dict) -> dict:
         fallback = fallback or result
     out = fallback or {'kind': kind or 'fund', 'status': 'none', 'via': None, 'candidates': []}
     out['query'] = query
-    out['hint'] = '本地名录没有查到该标的：可改用对应数据源自带的搜索工具，或请用户提供代码。'
+    out['hint'] = (
+        '本地资产/自选与名录里没有查到该标的：如实告知用户没有这个名字，不要凭空猜代码；'
+        '可改用对应数据源自带的搜索工具，或请用户补充更完整的名称。'
+    )
     return out
 
 
@@ -102,8 +105,8 @@ def install_resolve_tools(register: Callable[[str, Callable], None], metadata: L
                     'query': {'type': 'string', 'description': '用户提到的名称/拼音/代码，原样传入，不要自己纠错'},
                     'kind': {
                         'type': 'string',
-                        'enum': ['fund', 'manager', 'index', 'stock'],
-                        'description': '标的种类；不确定时省略，由服务端按基金→指数→证券→经理顺序探测',
+                        'enum': ['fund', 'advisor', 'manager', 'index', 'stock'],
+                        'description': '标的种类；不确定时省略，由服务端按基金→投顾组合→指数→证券→经理顺序探测',
                     },
                 },
                 'required': ['query'],
