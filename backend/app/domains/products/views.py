@@ -28,6 +28,7 @@ from app.domains.products.schemas import (
     ManagerCapTierOverrideRequest,
     ManagerDeepAnalysisRequest,
     ManagerProfileRequest,
+    ManagerSayDoRequest,
     ManagerScoreRequest,
     ManagerTenureRequest,
     ProAllocationRequest,
@@ -65,6 +66,7 @@ from app.services.manager.manager_cap_tier_override import (
 from app.services.manager.manager_deep_analysis import build_manager_deep_analysis, suggest_tier_for
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
+from app.services.manager.manager_say_do import build_manager_say_do
 from app.services.manager.manager_score import build_manager_score
 from app.services.manager_tenure_overlay import build_manager_tenure_overlay
 from app.services.pro_allocation import build_symbol_pro_allocation
@@ -451,6 +453,35 @@ def manager_deep_analysis():
         override = get_cap_tier_override(user_db, family_id, query.mgr_code)
     with closing(db_f.market_session_factory()()) as db:
         data = build_manager_deep_analysis(db, query.mgr_code, refresh=query.refresh, tier_override=override)
+
+    if data is None:
+        abort(404, f'基金经理不存在：{query.mgr_code}')
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/manager-say-do/')
+@require_pro_feature('manager-deep-analysis')
+def manager_say_do():
+    """经理「说与做一致性」（P2，#4037）：季报原文 → 可定位引句 → 三档枚举标签。
+
+    与 `manager-deep-analysis` 的分工与**关键差别**：
+    - 那个端点回答「他做到了什么」，只读本地库、请求里零外部调用；
+    - 本端点回答「他说的和做的是否对得上」，原料只在上游（季报对账明细），
+      因此**自带成本护栏**：快照 TTL（季报频）+ 负缓存 + 单飞锁 + `MANAGER_SAY_DO_ENABLED`
+      一键关停（护栏实现全在 `services/manager/manager_say_do.py`）。
+
+    刻意**不并进**深度分析聚合：并进去就等于让「打开经理页」变成一次外部请求，
+    而上游抖动能把整页拖慢。前端并发取、独立降级——本块拿不到不影响其余八块。
+
+    标签只有三档（一致 / 有温差 / 信息不足），全部由上游结构化字段映射，
+    **不经任何模型**：模型参与会让同一份季报两次输出不同标签，这层就无法回归。
+
+    **付费门禁**与深度分析同档：`@require_pro_feature('manager-deep-analysis')`。
+    """
+    query: ManagerSayDoRequest = parse_query(ManagerSayDoRequest)
+
+    with closing(db_f.market_session_factory()()) as db:
+        data = build_manager_say_do(db, query.mgr_code, refresh=query.refresh)
 
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')

@@ -81,6 +81,7 @@ const ALL_FUNCTIONS = [
   "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
+  "getManagerSayDo",
   "getManagerScore",
   "getManagerTenures",
   "getProductTrend",
@@ -123,7 +124,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
   ["managerCompare", managerCompare, ["getManagerCompare"]],
-  ["managerDeep", managerDeep, ["getManagerDeepAnalysis"]],
+  ["managerDeep", managerDeep, ["getManagerDeepAnalysis", "getManagerSayDo"]],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -276,6 +277,11 @@ const ENDPOINTS: EndpointCase[] = [
       mgr_code: "M001",
       refresh: true
     })
+  },
+  {
+    name: "getManagerSayDo",
+    args: [{ mgr_code: "M001" }],
+    expected: call("/api/products/manager-say-do/", { mgr_code: "M001" })
   },
   {
     name: "getManagerTenures",

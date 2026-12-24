@@ -506,8 +506,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # `services/manager/manager_cap_tier_override`（含「建议档取不到不挡保存」的 try/except，
     # 视图侧不留异常分支）。`orm_queries` / `commits` 仍为 **0 / 0** —— 视图不碰库，
     # 两个域各自开会话再调服务，跨域不 join。
+    # 2026-12-24 经理「说与做一致性」P2（#4037）：799 → 830。增量是**一个新端点**
+    # （GET manager-say-do）的入参解析与组信封：取数（含 `.OF` 后缀归一）、摘句定位、
+    # 三档枚举映射、快照/负缓存/单飞锁/关停开关全在 `services/manager/manager_say_do.py`；
+    # 视图只开会话、调服务、404 兜底。`orm_queries` / `commits` / `max_func` 仍为 0 / 0 / 35。
     "backend/app/domains/products/views.py": {
-        "lines": 799,
+        "lines": 830,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 35,

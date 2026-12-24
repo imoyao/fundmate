@@ -515,6 +515,10 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理深度分析派生结果缓存（2026-12-23 付费功能 S3）：由公开行情+持仓算出的标量，
     # 无家庭字段，与 managers 同域同读者；只存结论不存原始序列（data-strategy §5）。
     'manager_analysis_cache': DOMAIN_MARKET,
+    # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：上游公开季报对账明细的窄结构投影
+    # （摘句 + 枚举标签 + 报告期，不含原文全文），无家庭字段，与 managers 同域同读者。
+    # 不并进 manager_analysis_cache：那张表按「本地数据指纹」失效，本表按季报 TTL 失效。
+    'manager_say_do_cache': DOMAIN_MARKET,
     # 基金季频规模与份额（2026-12-23 P1）：公开季报数据、无家庭字段，与 funds 同域。
     # 上游为天天基金 F10 gmbd（一次请求给全史），按目标池逐只回填。
     'fund_scale_history': DOMAIN_MARKET,

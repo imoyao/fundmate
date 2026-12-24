@@ -1772,8 +1772,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
     # 2026-12-23 P1：`fund_scale_history` 登记 market 域（3 行：键 + 注释）。
-    # 2026-12-24 #4035 登记 stock_valuations 归 market 域（+1 行）：
-    "backend/app/core/db_factory.py": {'lines': 1137, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-24 #4035 登记 stock_valuations 归 market 域（+1 行）。
+    # 2026-12-24 #4037 登记 manager_say_do_cache 归 market 域 → 1137→1141（+1 行表名 + 3 行理由：
+    # 为何不并进 manager_analysis_cache——那张表按本地数据指纹失效、本表按季报 TTL 失效）。
+    # 表域注册是新表唯一允许的存量文件增量，读写/编排/structure 逻辑全在新模块
+    # services/manager/manager_say_do.py（672 行 / max_func 65 / max_cc 18，走 NEW_FILE_LIMITS）；
+    # max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1141, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

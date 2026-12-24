@@ -274,3 +274,84 @@ export function getManagerDeepAnalysis(params: {
     { params }
   );
 }
+
+// ── P2 说与做一致性（#4037，独立端点）──
+// 为什么单独一个端点而不是并进上面的聚合：这一块的原料只在上游（季报对账明细），
+// 并进聚合就等于让「打开经理页」变成一次外部请求。独立取、独立降级。
+
+/** 一条行业对账：上游摘要 + 从季报原文摘出的**可定位**引句 + 三档枚举标签 */
+export interface ManagerSayDoNode {
+  industry: string | null;
+  node_type: string | null;
+  /** 上游原值（`一致` / `不一致` / `隐形看好` / `隐形看空`），保留供复核 */
+  upstream_status: string | null;
+  /** 上游动作标签（`知行合一增持` / `反向清仓` / `悄悄建仓` …） */
+  action_tag: string | null;
+  /** 本层三档枚举：由上游字段映射，**不经模型** */
+  label: "一致" | "有温差" | "信息不足";
+  /** 上游对「小作文」的改写摘要（不是原文，故单独命名字段） */
+  statement: string | null;
+  /** 上游摘要是否本身就出现在原文里（false = 改写过的） */
+  statement_verbatim: boolean;
+  /** 从季报原文摘出的原句（可用 `quote_offset` 在原文中定位） */
+  quote: string | null;
+  /** 命中的行业名或公共短语，给人复核用 */
+  quote_matched: string | null;
+  quote_offset: number | null;
+  quote_reason: string | null;
+  industries: {
+    name: string | null;
+    tier: string | null;
+    ratio_in_nv: number | null;
+    change_label: string | null;
+    ratio_change: number | null;
+  }[];
+}
+
+export interface ManagerSayDoBlock {
+  available: boolean;
+  label: "一致" | "有温差" | "信息不足";
+  summary: string | null;
+  /** 不可用 / 降级原因（`available=false` 与 `stale=true` 时都有） */
+  reason?: string | null;
+  fund_code?: string | null;
+  fund_name?: string | null;
+  report_date?: string | null;
+  report_type?: string | null;
+  counts?: {
+    total: number;
+    consistent: number;
+    drift: number;
+    unknown: number;
+    quote_verbatim: number;
+  };
+  upstream_counts?: Record<string, number | null>;
+  nodes?: ManagerSayDoNode[];
+  /** 探测过的基金及结果（诚实交代「为什么是这只基金」） */
+  probed_funds?: { fund_code: string; status: string; reason: string | null }[];
+  algo_version?: string;
+  /** 强制出处标注（页尾原样展示，不得改写或省略） */
+  source_note?: string;
+  basis?: string;
+  cached?: boolean;
+  /** true = 展示的是过期快照（上游刷新失败） */
+  stale?: boolean;
+  fetched_at?: string | null;
+}
+
+/**
+ * 经理「说与做一致性」（P2）。**付费功能**，与深度分析同档门禁。
+ *
+ * 该端点在缓存过期时会触达上游，故有 TTL + 负缓存 + 一键关停；失败一律
+ * `200 + available=false`，前端按块降级即可，不会因为它在页面上把整卡打掉。
+ */
+export function getManagerSayDo(params: {
+  mgr_code: string;
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerSayDoBlock>>(
+    "get",
+    "/api/products/manager-say-do/",
+    { params }
+  );
+}
