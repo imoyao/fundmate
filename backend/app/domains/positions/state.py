@@ -55,27 +55,33 @@ def _coerce_day(value) -> date | None:
     return None
 
 
-def is_covered_by_anchor(position: Position, effective_date) -> bool:
+def is_covered_by_anchor(position: Position, effective_date, trade_date=None) -> bool:
     """这笔流水是否已包含在持仓快照锚点里（包含则**不得**再驱动 quantity）。
 
-    判定：`归属日 <= 快照日` → 已包含。按 confirm_date 而非 trade_date：
-    基金份额在确认日（T+1）才真实变动，快照反映份额登记状态。
+    判定：`归属日 <= 快照日` → 已包含。归属日 = 确认日优先、缺失降级交易日——由本函数
+    统一取值，调用方把 ``confirm_date`` 与 ``trade_date`` **原样**传进来即可（可能是 ISO
+    字符串 / ``None``，解析走 :func:`_coerce_day`）。取值顺序与派生侧
+    ``compute_anchored_state`` → ``txn_day`` 一致，这是这条判据唯一的正确形态。
+
+    **为什么必须同源**（2026-12-24，002096 实测）：只认 ``confirm_date`` 时，无确认日的
+    历史卖出会被当成**今天的卖出**——既误扣份额（锚点已经含了它），又撞「持仓数量
+    不足」把补录整条堵死；而派生侧按 ``trade_date`` 兜底把同一笔排除。同一笔流水两个
+    答案，用户看到的就是「按流水重算份额对不上」，且份额会被重算加回去。
 
     边界：日期无法解析 → 视为「未包含」（保持旧行为，宁可多算也不静默丢流水），
-    由对账工作台暴露差异。这与 `compute_anchored_state` 的「排除 + 告警」不同：
-    那里是派生（必须唯一），这里是写入（不能吞掉用户刚录的交易）。
+    由对账工作台暴露差异。
     """
     if position is None or position.snapshot_quantity is None or position.snapshot_date is None:
         return False
     if position.ownership_status != 'active':
         return False
-    day = _coerce_day(effective_date)
+    day = _coerce_day(effective_date) or _coerce_day(trade_date)
     if day is None:
         return False
     return day <= position.snapshot_date
 
 
-def is_backfill_of_past(position: Position, effective_date) -> bool:
+def is_backfill_of_past(position: Position, effective_date, trade_date=None) -> bool:
     """这笔**卖出**是否只是「历史回填」，即只该落流水、不该驱动份额。
 
     两条并列来源，任一命中即「已包含在持仓状态里」：
@@ -93,13 +99,13 @@ def is_backfill_of_past(position: Position, effective_date) -> bool:
     边界：清仓日**之后**的卖出不受豁免（那才是真正的超卖）；清仓后再买入会把状态
     改回 active 并重置锚点，不会误命中本分支。
     """
-    if is_covered_by_anchor(position, effective_date):
+    if is_covered_by_anchor(position, effective_date, trade_date):
         return True
     if position is None or position.ownership_status != OwnershipStatus.CLEARED.value:
         return False
     if position.cleared_at is None:
         return False
-    day = _coerce_day(effective_date)
+    day = _coerce_day(effective_date) or _coerce_day(trade_date)
     if day is None:
         return False
     cleared_at = position.cleared_at

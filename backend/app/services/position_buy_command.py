@@ -424,7 +424,7 @@ def upsert_position_on_buy(db: Session, data: dict, intent: BuyIntent) -> tuple[
                 same.snapshot_date,
             )
 
-    covered_by_anchor = is_covered_by_anchor(same, intent.effective_confirm_date)
+    covered_by_anchor = is_covered_by_anchor(same, intent.effective_confirm_date, data.get('trade_date'))
     if same is not None:
         _merge_into_existing(db, same, data, intent, covered_by_anchor=covered_by_anchor)
         return same, False
@@ -559,7 +559,7 @@ def _adopt_on_import_hash_conflict(
         # 同合并分支：balance 模式只累加可写市值，不碰份额/均价
         existing.market_value_override = (existing.market_value_override or 0) + intent.amount_cents
         existing.value_override_at = datetime.now()
-    elif covered_by_anchor or is_covered_by_anchor(existing, intent.effective_confirm_date):
+    elif covered_by_anchor or is_covered_by_anchor(existing, intent.effective_confirm_date, data.get('trade_date')):
         # 撞 key 撞到的持仓若已有锚点、且本笔已被快照包含 → 同样只写流水。
         # 这里必须再判一次：`existing` 是撞 key 后**重新查出**的行，可能
         # 不是入口处的 `same`（two rows same import_hash 的历史数据）。
