@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerReviewConditionsBlock } from "@/api/products/managerDeep";
 
 /**
@@ -18,7 +19,14 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
 
 <template>
   <section v-if="block?.available" class="drev">
-    <h4 class="drev__title">改判条件</h4>
+    <h4 class="drev__title">
+      改判条件
+      <BasisTip
+        v-if="block.basis"
+        :text="block.basis"
+        aria-label="改判条件口径说明"
+      />
+    </h4>
     <p class="drev__coverage">
       当前「{{ block.current_label || "未给结论" }}」· {{ block.coverage }}。
       {{ block.upgrade.note }}
@@ -56,7 +64,6 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
     </div>
 
     <p v-if="block.anchor_note" class="drev__hint">{{ block.anchor_note }}</p>
-    <p class="drev__foot">{{ block.basis }}</p>
   </section>
 </template>
 
@@ -72,24 +79,22 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
 }
 
 .drev__title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-1);
   font-size: var(--text-label);
   color: var(--text-primary);
 }
 
 .drev__coverage,
-.drev__hint,
-.drev__foot {
+.drev__hint {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
 
 .drev__hint {
-  margin-top: var(--space-2);
-}
-
-.drev__foot {
   margin-top: var(--space-2);
   color: var(--text-tertiary-ink);
 }

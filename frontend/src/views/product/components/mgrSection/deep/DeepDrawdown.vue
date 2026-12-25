@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerDrawdownBlock } from "@/api/products";
 import { pctText } from "../deepModel";
 
@@ -14,7 +15,14 @@ defineProps<{ block: ManagerDrawdownBlock | null }>();
 
 <template>
   <section class="ddd">
-    <h4 class="ddd__title">回撤特征</h4>
+    <h4 class="ddd__title">
+      回撤特征
+      <BasisTip
+        v-if="block?.basis"
+        :text="block.basis"
+        aria-label="回撤特征口径说明"
+      />
+    </h4>
     <p v-if="!block?.available" class="ddd__reason">
       {{ block?.reason || "暂无回撤数据" }}
     </p>
@@ -64,6 +72,9 @@ defineProps<{ block: ManagerDrawdownBlock | null }>();
 }
 
 .ddd__title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-2);
   font-size: var(--text-label);
   color: var(--text-primary);

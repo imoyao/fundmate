@@ -25,6 +25,7 @@ import DeepQuadrant from "./deep/DeepQuadrant.vue";
 import DeepReviewConditions from "./deep/DeepReviewConditions.vue";
 import DeepSayDo from "./deep/DeepSayDo.vue";
 import DeepScale from "./deep/DeepScale.vue";
+import DeepSubjectBar from "./deep/DeepSubjectBar.vue";
 import DeepScaleTrend from "./deep/DeepScaleTrend.vue";
 
 /**
@@ -129,19 +130,6 @@ async function load() {
 watch(() => props.mgrCode, load, { immediate: true });
 
 const capTier = computed(() => data.value?.cap_tier ?? null);
-
-const subjectText = computed(() => {
-  const s = data.value?.subject;
-  if (!s?.fund_code) return "无可分析的在管基金";
-  const name = s.fund_name || s.fund_code;
-  // 代表作取不到时会退化成「净值点数最多的基金」，界面必须如实说
-  return s.is_representative ? name : `${name}（净值最全，非代表作）`;
-});
-
-const windowText = computed(() => {
-  const w = data.value?.window;
-  return w ? `${w.start} ~ ${w.end}（${w.years} 年窗口）` : "";
-});
 </script>
 
 <template>
@@ -182,31 +170,18 @@ const windowText = computed(() => {
     <p v-else-if="!data" class="mda__hint">暂无可展示的深度分析</p>
 
     <template v-else>
-      <!-- 标的一行：所有图都以它为对象，不写清就成了「某只基金」的黑箱 -->
-      <div class="mda__subject">
-        <span class="mda__subject-name">{{ subjectText }}</span>
-        <span class="mda__subject-meta">{{ windowText }}</span>
-        <span v-if="data.as_of" class="mda__subject-meta">
-          数据截至 {{ data.as_of }}
-        </span>
-        <!-- 口径可切换（#4042）：换腿即换一套回归口径，说明文字跟着变 -->
-        <label v-if="legsOptions.length > 1" class="mda__legs">
-          <span class="mda__subject-meta">因子腿</span>
-          <select
-            v-model="legsKey"
-            class="mda__legs-select"
-            :disabled="loading"
-            @change="onLegsChange"
-          >
-            <option v-for="opt in legsOptions" :key="opt.key" :value="opt.key">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-      </div>
-      <p v-if="data.legs?.note" class="mda__legs-note">
-        {{ data.legs.note }}（α 与象限都按这套口径计算）
-      </p>
+      <DeepSubjectBar
+        v-model:legs="legsKey"
+        :subject="data.subject"
+        :window="data.window"
+        :as-of="data.as_of"
+        :algo-version="data.algo_version"
+        :cached="data.cached"
+        :legs-options="legsOptions"
+        :legs-note="data.legs?.note"
+        :loading="loading"
+        @change="onLegsChange"
+      />
 
       <!-- 结论带放最上面：四张图没有收敛点，用户读完不知道自己该干什么；
            但每句话都必须能回溯到下面的判据，不是凭感觉的评价 -->
@@ -251,11 +226,6 @@ const windowText = computed(() => {
         说与做对照暂时取不到，稍后再试。
       </p>
 
-      <p class="mda__foot">
-        口径：市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值
-        （已做股息漂移校正）；算法版本 {{ data.algo_version
-        }}{{ data.cached ? " · 命中缓存" : "" }}。
-      </p>
       <!-- 强制出处标注：说与做一节的原文与对账明细来自该源，不得省略或改写 -->
       <p v-if="sayDo?.source_note" class="mda__foot">{{ sayDo.source_note }}</p>
     </template>
@@ -313,45 +283,6 @@ const windowText = computed(() => {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
-}
-
-.mda__subject {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: baseline;
-  margin-top: var(--space-3);
-}
-
-.mda__subject-name {
-  font-size: var(--text-label);
-  color: var(--text-primary);
-}
-
-.mda__subject-meta {
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
-}
-
-.mda__legs {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.mda__legs-select {
-  padding: 0 var(--space-1);
-  font-size: var(--text-small);
-  color: var(--text-secondary);
-  background: var(--bg-subtle, var(--bg-card));
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm, 4px);
-}
-
-.mda__legs-note {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
 }
 
 .mda__tier-block {

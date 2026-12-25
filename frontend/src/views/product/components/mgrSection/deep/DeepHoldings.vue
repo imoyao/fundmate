@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type {
   ManagerHoldingPenetrationItem,
   ManagerHoldingsBlock
@@ -26,6 +27,13 @@ const props = defineProps<{ block: ManagerHoldingsBlock | null }>();
 
 const items = computed<ManagerHoldingPenetrationItem[]>(
   () => props.block?.items ?? []
+);
+
+/** 口径说明走表头 ⓘ：优先后端 basis_note（单点真相），缺失时给兜底文案 */
+const basisNote = computed(
+  () =>
+    props.block?.basis_note ||
+    "同期涨幅 = 报告期截止日（或该股首个可得交易日）至最新交易日；基准与个股取共同交易日首尾；价格用前复权（缺失才回落未复权）"
 );
 
 const coverageText = computed(() => {
@@ -76,7 +84,10 @@ const quoteTone = (v: number | undefined): string => {
           <tr>
             <th scope="col">重仓股</th>
             <th scope="col" class="detail-table__num">占净值</th>
-            <th scope="col" class="detail-table__num">同期涨幅</th>
+            <th scope="col" class="detail-table__num">
+              同期涨幅
+              <BasisTip :text="basisNote" aria-label="同期涨幅口径说明" />
+            </th>
             <th scope="col" class="detail-table__num">基准同期</th>
             <th scope="col" class="detail-table__num">超额</th>
           </tr>
@@ -120,7 +131,14 @@ const quoteTone = (v: number | undefined): string => {
       </table>
 
       <div v-if="periods.length" class="dhold__trend">
-        <p class="dhold__subtitle">前十大集中度趋势</p>
+        <p class="dhold__subtitle">
+          前十大集中度趋势
+          <BasisTip
+            v-if="block.concentration_note"
+            :text="block.concentration_note"
+            aria-label="前十大集中度趋势口径说明"
+          />
+        </p>
         <ul class="dhold__bars">
           <li v-for="p in periods" :key="p.period" class="dhold__bar-row">
             <span class="dhold__bar-period">{{ p.period }}</span>
@@ -136,9 +154,6 @@ const quoteTone = (v: number | undefined): string => {
             >
           </li>
         </ul>
-        <p v-if="block.concentration_note" class="dhold__note">
-          {{ block.concentration_note }}
-        </p>
       </div>
 
       <ul v-if="block.skipped_periods?.length" class="dhold__skipped">
@@ -146,8 +161,6 @@ const quoteTone = (v: number | undefined): string => {
           {{ s.period }} 未计入趋势：{{ s.reason }}
         </li>
       </ul>
-
-      <p class="dhold__foot">{{ block.basis_note }}</p>
     </template>
   </section>
 </template>
@@ -170,8 +183,6 @@ const quoteTone = (v: number | undefined): string => {
 }
 
 .dhold__reason,
-.dhold__note,
-.dhold__foot,
 .dhold__skipped {
   margin: var(--space-1) 0 0;
   font-size: var(--text-small);
@@ -234,6 +245,9 @@ const quoteTone = (v: number | undefined): string => {
 }
 
 .dhold__subtitle {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-1);
   font-size: var(--text-small);
   color: var(--text-secondary);

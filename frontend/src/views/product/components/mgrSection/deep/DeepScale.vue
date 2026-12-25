@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerScaleBlock } from "@/api/products";
+
+/** 指标卡口径走标签 ⓘ，不在卡片下方铺常驻脚注 */
+const BASIS_ASSETS = "季报期末净资产（亿元），与『当前估算』口径不同，不混用";
+const BASIS_PERCENTILE = "同市值档池内位置；池不足 20 只或档位未判定时不出分位";
+const BASIS_REDEEM = "分母为窗口期初份额，负数代表净申购";
 
 /**
  * 季报规模与申赎（P1）：给结论带里「规模未过载 / 无赎回负反馈」两条提供原始口径。
@@ -34,7 +40,10 @@ const redeemText = computed(() => {
     <template v-else>
       <div class="dscale__grid">
         <div class="dscale__item">
-          <span class="dscale__label">期末净资产</span>
+          <span class="dscale__label">
+            期末净资产
+            <BasisTip :text="BASIS_ASSETS" aria-label="期末净资产口径说明" />
+          </span>
           <span class="dscale__value">
             {{
               block.net_assets == null
@@ -47,7 +56,13 @@ const redeemText = computed(() => {
           >
         </div>
         <div class="dscale__item">
-          <span class="dscale__label">同档规模分位</span>
+          <span class="dscale__label">
+            同档规模分位
+            <BasisTip
+              :text="BASIS_PERCENTILE"
+              aria-label="同档规模分位口径说明"
+            />
+          </span>
           <span class="dscale__value">
             {{
               pct?.available && pct.percentile != null
@@ -64,17 +79,14 @@ const redeemText = computed(() => {
           </span>
         </div>
         <div class="dscale__item">
-          <span class="dscale__label">份额变动</span>
+          <span class="dscale__label">
+            份额变动
+            <BasisTip :text="BASIS_REDEEM" aria-label="份额变人口径说明" />
+          </span>
           <span class="dscale__value">{{ redeemText }}</span>
           <span class="dscale__meta">分母为窗口期初份额</span>
         </div>
       </div>
-      <p class="dscale__note">
-        {{
-          block.basis ||
-          "规模=季报期末净资产；分位为同市值档池内位置；净赎回分母为期初份额"
-        }}
-      </p>
     </template>
   </section>
 </template>
@@ -93,16 +105,10 @@ const redeemText = computed(() => {
   color: var(--text-primary);
 }
 
-.dscale__reason,
-.dscale__note {
+.dscale__reason {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
-}
-
-.dscale__note {
-  margin-top: var(--space-2);
-  color: var(--text-tertiary-ink);
 }
 
 .dscale__grid {
@@ -125,6 +131,12 @@ const redeemText = computed(() => {
 .dscale__meta {
   font-size: var(--text-small);
   color: var(--text-secondary);
+}
+
+.dscale__label {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .dscale__meta {
