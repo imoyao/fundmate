@@ -115,7 +115,7 @@ const emit = defineEmits<{
   color: var(--text-tertiary-ink);
   background-color: transparent;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     color 150ms ease,
     background-color 150ms ease,
@@ -138,7 +138,7 @@ const emit = defineEmits<{
   color: var(--text-tertiary-ink);
   background-color: transparent;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
 
   /* 含 opacity / visibility：与下方 .is-hidden 配成双向过渡（同 .clear-filters-btn），
      否则从隐藏恢复时走的是本条（无 opacity 过渡），淡入不生效 */

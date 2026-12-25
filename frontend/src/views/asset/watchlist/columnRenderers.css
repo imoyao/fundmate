@@ -106,7 +106,7 @@
   color: var(--text-tertiary-ink);
   border: 1px dashed var(--border-default);
   border-width: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   cursor: pointer;
   opacity: 0;
   transition:
@@ -216,7 +216,7 @@
   color: var(--text-tertiary-ink);
   border: 1px dashed var(--border-default);
   border-width: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   opacity: 0;
   transition:
     opacity 150ms ease,
