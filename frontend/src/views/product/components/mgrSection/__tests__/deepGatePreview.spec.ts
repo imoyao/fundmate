@@ -38,12 +38,17 @@ describe("DeepGatePreview 缩略引导（#4038）", () => {
     }
   });
 
-  it("给出计算口径说明与「每月 N 个经理」配额口径", () => {
+  it("给出计算口径说明与配额说明，不暴露内部占位符或行话", () => {
     expect(preview).toMatch(/怎么算的/);
-    expect(preview).toMatch(/三因子回归/);
+    expect(preview).toMatch(/回归/);
     expect(preview).toMatch(/风格象限/);
-    expect(preview).toMatch(/每月 N\s*个经理/);
+    expect(preview).toMatch(/每月可分析的经理个数/);
     expect(preview).toMatch(/首次分析才计入/);
+    expect(preview).not.toMatch(/每月\s*N/);
+    expect(preview).not.toContain("命中缓存");
+    expect(preview).not.toContain("腿");
+    const tpl = preview.match(/<template>([\s\S]*)<\/template>/)?.[1] || "";
+    expect(tpl).not.toMatch(/\*\*[^*\n]+\*\*/);
   });
 
   it("不出现买卖动作词（沿用跟踪强度词表）", () => {

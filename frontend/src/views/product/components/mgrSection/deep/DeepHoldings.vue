@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type {
   ManagerHoldingPenetrationItem,
   ManagerHoldingsBlock
 } from "@/api/products/managerDeep";
-import { concentrationBarPercent, pctText } from "../deepModel";
+import {
+  concentrationBarPercent,
+  holdingBasisLabel,
+  pctText,
+  plainBasisText
+} from "../deepModel";
 
 /**
  * 持仓穿透对照（#4041）：重仓股 vs 基准同期涨幅 + 集中度趋势。
@@ -52,23 +58,28 @@ const quoteTone = (v: number | undefined): string => {
   if (v < 0) return "is-fall";
   return "is-flat";
 };
+
+const basisTip = computed(() => plainBasisText(props.block?.basis_note));
 </script>
 
 <template>
   <section class="dhold">
-    <h4 class="dhold__title">持仓穿透</h4>
+    <div class="dhold__head">
+      <h4 class="dhold__title">持仓穿透</h4>
+      <BasisTip :text="basisTip" aria-label="持仓穿透口径说明" />
+    </div>
     <p v-if="!block?.available" class="dhold__reason">
       {{ block?.reason || "暂无持仓披露" }}
     </p>
     <template v-else>
       <p class="dhold__lead">
         <span class="dhold__period">
-          {{ block.period }}（{{ block.holding_basis }}）</span
-        >
+          {{ block.period }} · {{ holdingBasisLabel(block.holding_basis) }}
+        </span>
         <span class="dhold__meta">{{ coverageText }}</span>
         <span v-if="block.report_date" class="dhold__meta">
-          披露日 {{ block.report_date }}</span
-        >
+          披露日 {{ block.report_date }}
+        </span>
       </p>
 
       <table class="detail-table dhold__table">
@@ -120,7 +131,14 @@ const quoteTone = (v: number | undefined): string => {
       </table>
 
       <div v-if="periods.length" class="dhold__trend">
-        <p class="dhold__subtitle">前十大集中度趋势</p>
+        <div class="dhold__subtitle-row">
+          <p class="dhold__subtitle">前十大集中度趋势</p>
+          <BasisTip
+            v-if="block.concentration_note"
+            :text="block.concentration_note"
+            aria-label="集中度趋势口径说明"
+          />
+        </div>
         <ul class="dhold__bars">
           <li v-for="p in periods" :key="p.period" class="dhold__bar-row">
             <span class="dhold__bar-period">{{ p.period }}</span>
@@ -131,14 +149,11 @@ const quoteTone = (v: number | undefined): string => {
               />
             </span>
             <span class="dhold__bar-value">{{ p.top10_ratio ?? "—" }}%</span>
-            <span class="dhold__bar-meta"
-              >{{ p.basis }} · {{ p.stock_count }} 只</span
-            >
+            <span class="dhold__bar-meta">
+              {{ holdingBasisLabel(p.basis) }} · {{ p.stock_count }} 只
+            </span>
           </li>
         </ul>
-        <p v-if="block.concentration_note" class="dhold__note">
-          {{ block.concentration_note }}
-        </p>
       </div>
 
       <ul v-if="block.skipped_periods?.length" class="dhold__skipped">
@@ -146,8 +161,6 @@ const quoteTone = (v: number | undefined): string => {
           {{ s.period }} 未计入趋势：{{ s.reason }}
         </li>
       </ul>
-
-      <p class="dhold__foot">{{ block.basis_note }}</p>
     </template>
   </section>
 </template>
@@ -157,21 +170,27 @@ const quoteTone = (v: number | undefined): string => {
 
 .dhold {
   padding: var(--space-4);
-  margin-top: var(--space-3);
+  margin-top: var(--space-5);
   background: var(--bg-subtle, var(--bg-card));
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
 }
 
+.dhold__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-1);
+}
+
 .dhold__title {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
 .dhold__reason,
-.dhold__note,
-.dhold__foot,
 .dhold__skipped {
   margin: var(--space-1) 0 0;
   font-size: var(--text-small);
@@ -233,16 +252,24 @@ const quoteTone = (v: number | undefined): string => {
   margin-top: var(--space-3);
 }
 
+.dhold__subtitle-row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
 .dhold__subtitle {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   font-size: var(--text-small);
+  font-weight: 600;
   color: var(--text-secondary);
 }
 
 .dhold__bars {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   padding: 0;
   margin: 0;
   list-style: none;

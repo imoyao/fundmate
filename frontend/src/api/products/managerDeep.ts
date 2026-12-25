@@ -252,11 +252,13 @@ export interface ManagerReviewConditionsBlock {
   basis: string;
 }
 
-/** 因子腿口径（#4042）：页面必须能说清「这套结论按什么算」 */
+/** 对比方案（#4042）：页面必须能说清「这套结论按什么基准算」 */
 export interface ManagerLegs {
   key: string;
   label: string;
   market: string;
+  /** 比较基准的中文名（如「偏股混合型基金指数」） */
+  market_label?: string;
   small: string;
   growth: string;
   value: string;
@@ -344,9 +346,9 @@ export interface ManagerDeepAnalysisResult {
   scale_trend: ManagerScaleTrendBlock;
   conclusion: ManagerConclusionBlock;
   review_conditions: ManagerReviewConditionsBlock;
-  /** 本次使用的因子腿口径（#4042） */
+  /** 本次使用的对比方案（#4042） */
   legs: ManagerLegs;
-  /** 可切换的腿预设（顺序即展示顺序） */
+  /** 可切换的对比方案预设（顺序即展示顺序） */
   legs_options: ManagerLegOption[];
   /** 持仓穿透对照（#4041） */
   holdings: ManagerHoldingsBlock;
@@ -363,7 +365,7 @@ export interface ManagerDeepAnalysisResult {
 export function getManagerDeepAnalysis(params: {
   mgr_code: string;
   refresh?: boolean;
-  /** 因子腿预设（#4042）：切换口径会走不同指纹，不会串用上一次的缓存 */
+  /** 对比方案预设（#4042）：切换方案会走不同指纹，不会串用上一次的缓存 */
   legs?: string;
 }) {
   return http.request<ApiResponse<ManagerDeepAnalysisResult>>(

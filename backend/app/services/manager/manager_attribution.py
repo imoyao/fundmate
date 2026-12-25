@@ -53,7 +53,7 @@ ALPHA_T_SIGNIFICANT = 2.0
 #: 回归样本不足此天数则标注（结论不可用，但数值照给）
 MIN_REGRESSION_DAYS = 250
 
-BASIS_REGRESSION = '日收益三因子 OLS（市场 + 小盘 + 成长价值，含截距）'
+BASIS_REGRESSION = '按日收益拟合三类因素（比较基准涨跌、小盘风格、成长价值风格）'
 
 
 @dataclass(frozen=True)
@@ -216,7 +216,7 @@ ALPHA_PRIOR_SD_ANNUAL = 0.05
 #: 区间宽度：95%（正态近似）
 SHRINKAGE_Z = 1.96
 BASIS_SHRINKAGE = (
-    '正态-正态共轭：先验 α ~ N(0, 5%)，以回归估计的年化 α 与其标准误按精度加权；区间为后验 95%，**不参与结论判定**'
+    '按保守假设（长期平均超额接近 0）折算后的 95% 超额参考区间，用来看超额里有多少可能是运气；不参与结论档位'
 )
 
 
@@ -305,7 +305,7 @@ class QuadrantResult:
     #: 而 `cells` 是聚合结果、看不出"现在在哪一格"——由这里显式给出，
     #: 免得调用方自己去拼（拼法一多就会出现两套口径）。
     current_key: Optional[str] = None
-    basis: str = '按自然月：风格腿涨幅定成长/价值，小盘腿涨幅定大/小盘'
+    basis: str = '按自然月划分：成长价值参照指数的强弱定成长/价值，小盘参照指数相对比较基准的强弱定大/小盘'
 
 
 def _monthly_compound(returns: Mapping[date, float]) -> Dict[str, float]:

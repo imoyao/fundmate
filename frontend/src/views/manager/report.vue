@@ -42,12 +42,11 @@
           <b>{{ series.window.end }}</b></span
         >
         <span
-          >基准 <b>{{ series.benchmark?.code }}</b></span
+          >比较基准
+          <b>{{
+            series.benchmark?.label || series.benchmark?.code || "—"
+          }}</b></span
         >
-        <span
-          >口径版本 <b>{{ report?.algo_version || "—" }}</b></span
-        >
-        <span v-if="report?.cached">命中缓存（同一份数据不重算）</span>
       </div>
     </header>
 
@@ -84,7 +83,9 @@
             title="同期基准"
             :value="pctPoint(benchTotal)"
             unit="%"
-            :caption="series?.benchmark?.code || '—'"
+            :caption="
+              series?.benchmark?.label || series?.benchmark?.code || '—'
+            "
           />
           <MetricCard
             title="年化 α"
@@ -127,9 +128,11 @@
             :digits="2"
           />
           <p class="rpt__cap">
-            累计净值指数（起点 = 1）、基准为
-            <b>{{ series?.benchmark?.code }}</b>。 只算共同交易日，停牌日不补
-            0——补 0 会造出一段凭空走平的曲线。
+            累计净值指数（起点 = 1），比较基准为
+            <b>{{
+              series?.benchmark?.label || series?.benchmark?.code || "—"
+            }}</b>。只算共同交易日，停牌日不补 0——补 0
+            会造出一段凭空走平的曲线。
           </p>
         </CardBlock>
       </section>

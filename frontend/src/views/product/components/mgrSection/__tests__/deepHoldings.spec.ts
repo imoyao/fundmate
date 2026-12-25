@@ -17,6 +17,7 @@ const read = (rel: string) =>
 
 const holdings = read("../deep/DeepHoldings.vue");
 const host = read("../ManagerDeepAnalysis.vue");
+const subjectBar = read("../deep/DeepSubjectBar.vue");
 const factor = read("../deep/DeepFactor.vue");
 const api = read("../../../../../api/products/managerDeep.ts");
 
@@ -77,9 +78,21 @@ describe("可变口径（#4042）", () => {
     expect(api).toMatch(/legs\?:\s*string/);
   });
 
-  it("页面说明当前是哪套口径", () => {
-    expect(host).toContain("data.legs?.note");
-    expect(host).toContain("data.legs.note");
+  it("页面说明当前是哪套对比方案（说明收进问号，不露内部行话）", () => {
+    expect(subjectBar).toContain("legsTip");
+    expect(subjectBar).toContain("plainBasisText");
+    expect(subjectBar).toContain("对比基准");
+    for (const jargon of ["因子腿", "市场腿", "小盘腿", "成长价值腿"]) {
+      expect(subjectBar).not.toContain(jargon);
+      expect(host).not.toContain(jargon);
+    }
+  });
+
+  it("算法版本与缓存命中不展示给普通用户", () => {
+    expect(host).not.toContain("algo_version");
+    expect(host).not.toContain("命中缓存");
+    expect(subjectBar).not.toContain("algo_version");
+    expect(subjectBar).not.toContain("命中缓存");
   });
 
   it("收缩区间标明「不参与结论」", () => {

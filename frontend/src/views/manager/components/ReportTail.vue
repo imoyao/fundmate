@@ -41,12 +41,16 @@
         累计净值（分红不造假跌），起点为任职窗口首日。
       </li>
       <li>
-        基准：<b>{{ series?.benchmark?.code }}</b
-        >（{{ report.legs.market }}），当前口径为「{{ report.legs.label }}」。
+        比较基准：<b>{{
+          series?.benchmark?.label || series?.benchmark?.code
+        }}</b
+        >（{{
+          report.legs.market_label || report.legs.market
+        }}），当前对比方案为「{{ report.legs.label }}」。
       </li>
       <li>
-        归因：{{ report.legs.style_label }} /
-        {{ report.legs.size_label }} 两腿，股息漂移已校正（{{
+        风格参照：成长价值为 {{ report.legs.style_label }}，小盘为
+        {{ report.legs.size_label }}，股息漂移已校正（{{
           fmt(report.attribution.style_div_drift_annual, 2)
         }}%/年）。
       </li>
@@ -55,7 +59,6 @@
         异常点：已剔除 {{ series.points.dropped }} 个单日涨跌超过 ±30%
         的脏点（剔除后不做插值）。
       </li>
-      <li>{{ report.legs.note }}</li>
     </ul>
     <p class="rpt__foot-note">本页所有数字由本地库计算，不构成投资建议。</p>
   </footer>

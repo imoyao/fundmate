@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import type { ManagerQuadrantBlock } from "@/api/products";
+import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
+import type { ManagerQuadrantBlock, ManagerQuadrantCell } from "@/api/products";
 import {
   MIN_QUADRANT_MONTHS,
   excessColorVar,
+  orderedQuadrantCells,
   pctText,
+  plainBasisText,
   quadrantSparse
 } from "../deepModel";
 
@@ -15,44 +19,81 @@ import {
  *
  * **均值必须与胜率并列**：实测有经理在「价值+大盘」格月均 +1.72% 但胜率仅 40%
  * ——只看均值会得出「他在这个环境也能赚」的反向结论。
+ *
+ * 行轴 = 小盘 / 大盘，列轴 = 成长 / 价值：没有轴的四格图读起来只是四个方块，
+ * 用户得逐个读标签才知道自己在看哪个象限。
  */
-defineProps<{ block: ManagerQuadrantBlock | null }>();
+const props = defineProps<{ block: ManagerQuadrantBlock | null }>();
+
+const ordered = computed<Array<ManagerQuadrantCell | null>>(() =>
+  orderedQuadrantCells(props.block?.cells)
+);
+
+const rows = computed(() => [
+  { label: "小盘", cells: ordered.value.slice(0, 2) },
+  { label: "大盘", cells: ordered.value.slice(2, 4) }
+]);
+
+const cols = ["成长", "价值"];
+
+const quadTip = computed(() => {
+  const basis = plainBasisText(props.block?.basis);
+  const tail =
+    "月均超额为该基金减比较基准；均值与胜率要一起看，少数月份大赚会把均值拉正，而胜率仍可能很低。";
+  return basis ? `${basis}。${tail}` : tail;
+});
 </script>
 
 <template>
   <section class="dquad">
-    <h4 class="dquad__title">风格环境适应性</h4>
+    <div class="dquad__head">
+      <h4 class="dquad__title">风格环境适应性</h4>
+      <BasisTip :text="quadTip" aria-label="风格环境适应性说明" />
+    </div>
     <p v-if="!block?.available" class="dquad__reason">
       {{ block?.reason || "暂无象限数据" }}
     </p>
     <template v-else>
-      <div class="dquad__grid">
-        <div
-          v-for="cell in block.cells || []"
-          :key="cell.key"
-          class="dquad__cell"
-          :class="{ 'is-sparse': quadrantSparse(cell) }"
+      <div class="dquad__matrix">
+        <span class="dquad__corner" aria-hidden="true" />
+        <span
+          v-for="col in cols"
+          :key="col"
+          class="dquad__axis dquad__axis--col"
         >
-          <span class="dquad__label">{{ cell.label }}</span>
-          <span
-            class="dquad__value"
-            :style="{ color: excessColorVar(cell.mean_excess) }"
-          >
-            {{ pctText(cell.mean_excess, 2, true) }}
-          </span>
-          <span class="dquad__meta">
-            {{ cell.months }} 个月 · 胜率
-            {{ cell.win_rate == null ? "—" : `${cell.win_rate.toFixed(0)}%` }}
-          </span>
-          <span v-if="quadrantSparse(cell)" class="dquad__sparse">
-            样本偏少（&lt; {{ MIN_QUADRANT_MONTHS }} 月）
-          </span>
-        </div>
+          {{ col }}
+        </span>
+        <template v-for="row in rows" :key="row.label">
+          <span class="dquad__axis dquad__axis--row">{{ row.label }}</span>
+          <template v-for="(cell, ci) in row.cells" :key="`${row.label}-${ci}`">
+            <div
+              v-if="cell"
+              class="dquad__cell"
+              :class="{ 'is-sparse': quadrantSparse(cell) }"
+              :aria-label="`${cell.label}：月均超额 ${pctText(cell.mean_excess, 2, true)}`"
+            >
+              <span
+                class="dquad__value"
+                :style="{ color: excessColorVar(cell.mean_excess) }"
+              >
+                {{ pctText(cell.mean_excess, 2, true) }}
+              </span>
+              <span class="dquad__meta">
+                {{ cell.months }} 个月 · 胜率
+                {{
+                  cell.win_rate == null ? "—" : `${cell.win_rate.toFixed(0)}%`
+                }}
+              </span>
+              <span v-if="quadrantSparse(cell)" class="dquad__sparse">
+                样本偏少（&lt; {{ MIN_QUADRANT_MONTHS }} 月）
+              </span>
+            </div>
+            <div v-else class="dquad__cell is-empty">
+              <span class="dquad__meta">暂无样本</span>
+            </div>
+          </template>
+        </template>
       </div>
-      <p class="dquad__note">
-        月均超额为「该基金 − 偏股混合型基金指数」。均值与胜率必须一起看：
-        少数月份大赚会把均值拉正，而胜率仍可能很低。
-      </p>
     </template>
   </section>
 </template>
@@ -65,27 +106,52 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
   margin-top: var(--space-5);
 }
 
+.dquad__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
 .dquad__title {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
-.dquad__reason,
-.dquad__note {
+.dquad__reason {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
 
-.dquad__note {
-  margin-top: var(--space-2);
+.dquad__matrix {
+  display: grid;
+  grid-template-columns: 36px repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: stretch;
 }
 
-.dquad__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+.dquad__corner {
+  display: block;
+}
+
+.dquad__axis {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+}
+
+.dquad__axis--col {
+  padding-bottom: 2px;
+}
+
+.dquad__axis--row {
+  writing-mode: vertical-rl;
+  letter-spacing: 2px;
 }
 
 .dquad__cell {
@@ -98,18 +164,21 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
   border-radius: var(--radius-md);
 }
 
-.dquad__cell.is-sparse {
+.dquad__cell.is-sparse,
+.dquad__cell.is-empty {
   border-style: dashed;
 }
 
-.dquad__label {
-  font-size: var(--text-small);
-  color: var(--text-secondary);
+.dquad__cell.is-empty {
+  justify-content: center;
+  align-items: center;
 }
 
 .dquad__value {
-  font-size: var(--text-label);
+  font-size: var(--text-heading);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
 .dquad__meta,
@@ -119,8 +188,13 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
 }
 
 @include bp.below("sm") {
-  .dquad__grid {
-    grid-template-columns: minmax(0, 1fr);
+  .dquad__matrix {
+    grid-template-columns: 28px repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+
+  .dquad__cell {
+    padding: var(--space-2);
   }
 }
 </style>

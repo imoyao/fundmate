@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerScaleTrendBlock } from "@/api/products/managerDeep";
-import { pctText, scaleTrendGeometry } from "../deepModel";
+import { pctText, plainBasisText, scaleTrendGeometry } from "../deepModel";
 
 /**
  * 规模稀释 × 资金流双轴图（S5）。
  *
- * 柱=季报期末净资产（亿元，从 0 基线起），线=滚动 52 周三因子年化 α（%，0 中线）。
- * 两者共用后端同一份因子回归口径——前端只画，不重算 α。
+ * 柱=季报期末净资产（亿元，从 0 基线起），线=滚动 52 周风格调整后年化超额（%，0 中线）。
+ * 两者共用后端同一份回归口径——前端只画，不重算 α。
  *
  * 红正绿负遵循 A 股涨跌语义；α 折线本身用墨色，避免把「跨 0 的一段」笼统涂成一种颜色，
  * 每个节点的圆点按正负着色。缺 α 的点直接断线，不跨缺口插值制造假趋势。
@@ -38,11 +39,20 @@ const alphaDots = computed(() => {
 });
 
 const recent = computed(() => points.value.slice(-8).reverse());
+
+const basisTip = computed(
+  () =>
+    plainBasisText(props.block?.basis) ||
+    "柱为季报期末净资产（亿元，从 0 起）；线为滚动 52 周年化超额（%，0 中线）；缺数据点断开不插值。"
+);
 </script>
 
 <template>
   <section class="dstrend">
-    <h4 class="dstrend__title">规模稀释与资金流</h4>
+    <div class="dstrend__head">
+      <h4 class="dstrend__title">规模稀释与资金流</h4>
+      <BasisTip :text="basisTip" aria-label="规模与资金流口径说明" />
+    </div>
     <p v-if="!block?.available" class="dstrend__reason">
       {{ block?.reason || "暂无季频规模与份额数据" }}
     </p>
@@ -51,6 +61,16 @@ const recent = computed(() => points.value.slice(-8).reverse());
         {{ block.reason }}
       </p>
       <div class="dstrend__chart">
+        <div class="dstrend__legend">
+          <span class="dstrend__legend-item">
+            <span class="dstrend__swatch dstrend__swatch--bar" />
+            期末净资产（亿元）
+          </span>
+          <span class="dstrend__legend-item">
+            <span class="dstrend__swatch dstrend__swatch--line" />
+            滚动 52 周年化超额（%，红正绿负）
+          </span>
+        </div>
         <svg
           :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
           class="dstrend__svg"
@@ -89,12 +109,6 @@ const recent = computed(() => points.value.slice(-8).reverse());
           />
         </svg>
       </div>
-      <p class="dstrend__legend">
-        柱=期末净资产（亿元，峰值 {{ geometry.maxAssets.toFixed(2) }}，从 0
-        起）； 线=滚动 52 周年化 α（%，0 中线，红正绿负，峰值 ±{{
-          geometry.maxAlphaAbs.toFixed(0)
-        }}%）。
-      </p>
 
       <div v-if="recent.length" class="dstrend__table-wrap">
         <table class="detail-table detail-table--fixed dstrend__table">
@@ -102,7 +116,7 @@ const recent = computed(() => points.value.slice(-8).reverse());
             <tr>
               <th>报告期</th>
               <th class="detail-table__num">净资产(亿)</th>
-              <th class="detail-table__num">滚动 α</th>
+              <th class="detail-table__num">滚动超额</th>
               <th class="detail-table__num">份额净流入</th>
             </tr>
           </thead>
@@ -131,7 +145,6 @@ const recent = computed(() => points.value.slice(-8).reverse());
           </tbody>
         </table>
       </div>
-      <p class="dstrend__note">{{ block.basis }}</p>
     </template>
   </section>
 </template>
@@ -143,34 +156,64 @@ const recent = computed(() => points.value.slice(-8).reverse());
   margin-top: var(--space-5);
 }
 
+.dstrend__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
 .dstrend__title {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
-.dstrend__reason,
-.dstrend__legend,
-.dstrend__note {
+.dstrend__reason {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
 
-.dstrend__legend {
-  margin-top: var(--space-1);
-}
-
-.dstrend__note {
-  margin-top: var(--space-2);
-  color: var(--text-tertiary-ink);
-}
-
 .dstrend__chart {
-  padding: var(--space-2);
+  padding: var(--space-3);
   background: var(--bg-subtle, var(--bg-card));
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
+}
+
+.dstrend__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.dstrend__legend-item {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.dstrend__swatch {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.dstrend__swatch--bar {
+  background: var(--brand-100);
+  border: 1px solid var(--border-light);
+}
+
+.dstrend__swatch--line {
+  width: 14px;
+  height: 2px;
+  background: var(--text-primary);
 }
 
 .dstrend__svg {
