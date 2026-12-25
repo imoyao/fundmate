@@ -180,22 +180,20 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
     sans-serif
   );
 
-  /* 控件圆角刻度（#3622）：EP 的圆角由 --el-border-radius-base 自己推，于是同一屏
-     出现三档——small 按钮 calc(base-1px)=3px、默认按钮 base=4px、输入框
-     --input-radius=6px。设计侧以为按钮是 6px，实测 4/3，判据与实现分离
-     （`--radius-button` 声明在 design-tokens.css:56 却**无人消费**，同 #1606 的空转类问题）。
-     这里把 EP 的基座接到自绘层同一个令牌上，让「控件层」只有一条刻度：
-       --radius-sm(6px) === --radius-button → 按钮 / 输入 / tag 同值；
-     --el-border-radius-small 是 EP 另一条隐线（默认 2px，用于 badge 之类），
-     接到 --radius-xs(4px)，免得它变成第四档。
-     影响面是全站控件（alert / autocomplete 面板 / check-tag / cascader 均读 base），
-     这正是「收口」的本意；自绘层不受影响（它们用 --radius-* 而不读 --el-*）。 */
+  /* 控件圆角刻度（#3622 收口，2026-12-25 升级为全站胶囊按钮）：
+     EP 的圆角由 --el-border-radius-base 自己推，故 small 按钮曾算成 3px、默认 4px，
+     与输入框 --input-radius=6px 三档同屏。这里把基座接到 --radius-button（= --radius-pill），
+     让「按钮 / 按钮形态元素」只有一条刻度；输入框 / 文本域 / 下拉在各自读取者身上
+     另行覆盖为 --input-radius(--radius-sm, 6px)，不随按钮改形。
+     --el-border-radius-small 是 EP 另一条隐线（默认 2px），接到 --radius-xs(4px)。
+     对账中心此前用 reconButtons.scss 局部覆写 .el-button 为胶囊，现全站已是同一基线，
+     例外文件已删；任何页面不得再自写按钮圆角。 */
   --el-border-radius-base: var(--radius-button);
   --el-border-radius-small: var(--radius-xs);
 
-  /* tag 的半径是 EP 的独立变量（默认 4px），不跟 base ⇒ 单独接到同一条刻度，
-     否则「标签 4px + 按钮 6px」又是两种圆角同屏 */
-  --el-tag-border-radius: var(--radius-button);
+  /* tag 的半径是 EP 的独立变量，:root 这条是给其它读取者用的基座；
+     .el-tag 自身直接声明同名局部变量，须在元素选择器上覆写才会生效（见下） */
+  --el-tag-border-radius: var(--radius-pill);
 }
 
 /* 抹掉 EP 的 size 圆角档差（#3622）：只有 small 走 `calc(base - 1px)`（large 与默认
@@ -203,6 +201,13 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
    特异性 (0,1,0) 与 EP 同权重，靠后加载取胜——不提高权重，避免以后有人再叠 !important。 */
 .el-button--small {
   border-radius: var(--radius-button);
+}
+
+/* EP 的 .el-tag 自带 `--el-tag-border-radius: 4px` 局部变量，元素上直接声明的
+   自定义属性优先于从 :root 继承，故只改 :root 基线是空转（实测仍 4px）。
+   写在 .el-tag 上与 design.md「Badge / Tag」胶囊规范对齐。 */
+.el-tag {
+  --el-tag-border-radius: var(--radius-pill);
 }
 
 /* 确保按钮等组件使用品牌色 */

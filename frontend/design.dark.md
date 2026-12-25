@@ -316,16 +316,16 @@
 
 | 变体 | 背景 | 文字 | 圆角 | 高度 | 用途 |
 |------|------|------|------|------|------|
-| 主按钮 | `#C94A33`（静息）/ `--brand-800`（hover）/ `--brand-500`（active） | `#FFFFFF` | `--radius-sm` | 40px | 主要操作 |
+| 主按钮 | `#C94A33`（静息）/ `--brand-800`（hover）/ `--brand-500`（active） | `#FFFFFF` | `--radius-pill` | 40px | 主要操作 |
 
 > **主按钮底色（#1600）**：原静息 `--brand-700(#D45A44)` 白字 3.93:1 未达 WCAG AA。暗色 brand 阶 `900/1000` 反转（更浅），故不套用亮色下移逻辑，改取：static `#C94A33`(4.66:1)、hover `--brand-800`(4.78:1)、active `--brand-500`(6.48:1)。三值色相同族，全达标。
-| 次按钮 | 透明 / `--bg-card` | `--text-primary` | `--radius-sm` | 40px | 次要操作 |
-| 文本按钮 | 透明 | `--text-secondary` | `--radius-sm` | 40px | 轻量操作 |
-| **涨按钮** | `--color-rise` | `#FFFFFF` | `--radius-sm` | 40px | 买入 / 盈利操作 |
-| **跌按钮** | `--color-fall` | `#FFFFFF` | `--radius-sm` | 40px | 卖出 / 亏损操作 |
-| **危险按钮** | 透明 | `--color-danger-system` | `--radius-sm` | 40px | 删除/错误/破坏性操作 |
-| **软涨按钮** | `--brand-200` | `--brand-700` | `--brand-400` | 40px | 已选中/候补操作 |
-| **软跌按钮** | `#1A3325` | `#5DAF85` | `#2D4A38` | 40px | 已选中/候补操作 |
+| 次按钮 | 透明 / `--bg-card` | `--text-primary` | `--radius-pill` | 40px | 次要操作 |
+| 文本按钮 | 透明 | `--text-secondary` | `--radius-pill` | 40px | 轻量操作 |
+| **涨按钮** | `--color-rise` | `#FFFFFF` | `--radius-pill` | 40px | 买入 / 盈利操作 |
+| **跌按钮** | `--color-fall` | `#FFFFFF` | `--radius-pill` | 40px | 卖出 / 亏损操作 |
+| **危险按钮** | 透明 | `--color-danger-system` | `--radius-pill` | 40px | 删除/错误/破坏性操作 |
+| **软涨按钮** | `--brand-200` | `--brand-700` | `--radius-pill` | 40px | 已选中/候补操作（边框 `--brand-400`） |
+| **软跌按钮** | `#1A3325` | `#5DAF85` | `--radius-pill` | 40px | 已选中/候补操作（边框 `#2D4A38`） |
 
 > **文字色与亮色对齐（v1.5 修订）**：实底按钮（主 / 涨 / 跌）文字统一为 **`#FFFFFF`**，与 `design.md` 亮色主按钮「白色文字」原则一致。主按钮实底底色（#1600）：亮色静息 `--brand-800` 白字 4.92:1 / 暗色 `#C94A33` 白字 4.66:1，均达 AA（详见 Button 表）。**禁止**使用 `--bg-card` 作按钮文字——暗色下 `--bg-card` 为深色 `#242120`，在实底珊瑚按钮上不可读，且违反了 design.md「文字不引用背景色」的编码红线。
 

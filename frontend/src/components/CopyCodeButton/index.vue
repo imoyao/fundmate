@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-button);
   opacity: 0;
   transition:
     opacity 150ms ease,

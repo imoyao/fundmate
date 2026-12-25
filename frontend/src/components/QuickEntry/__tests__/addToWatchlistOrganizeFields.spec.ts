@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  *    搜索词留在输入框；旧代码写 `el.query = ""` 是 EP 2.x 旧 API（现为
  *    `states.inputValue`），于是出现「医药 × 医药」重复显示。必须显式关掉。
  * 2. 分组 / 标签两个 select 用同一套 flex 几何，下拉宽度才一致。
- * 3. 行内「+」不再自写 32×32 正圆，交回全局 `el-button--small`（32px 高 / 6px 圆角）。
+ * 3. 行内「+」不再自写 32×32 正圆，交回全局 `el-button--small`（32px 高 / 胶囊圆角，见 #4106）。
  * 4. 识别卡复用全局 `.facts-grid`（_detail-common.scss），不自写 label/value 网格。
  */
 const src = (rel: string) =>

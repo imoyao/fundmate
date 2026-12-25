@@ -419,12 +419,12 @@
 
 | Token | 值 | Tailwind | 用途 |
 |-------|-----|----------|------|
-| `--radius-sm` | 6px | `rounded` | 按钮、输入框、标签 |
+| `--radius-sm` | 6px | `rounded` | 输入框、信息块（非按钮） |
 | `--radius-md` | 12px | `rounded-xl` | 卡片、弹窗（默认） |
 | `--radius-lg` | 16px | `rounded-2xl` | 大卡片、模态框 |
-| `--radius-pill` | 9999px | `rounded-full` | 胶囊形状、Badge、Toggle |
+| `--radius-pill` | 9999px | `rounded-full` | 按钮（`--radius-button`）、胶囊形状、Badge、Toggle |
 
-**胶囊形状**用于：Toggle / Switch、Badge / Tag、分段控制器、搜索框、数字徽章。
+**胶囊形状**用于：全站按钮（含小尺寸按钮）、Toggle / Switch、Badge / Tag、分段控制器、搜索框、数字徽章。按钮圆角唯一来源是 `--radius-button`（= `--radius-pill`），页面不得各自覆写；输入框仍走 `--input-radius`（`--radius-sm`），不随按钮改形。
 
 
 ## Components
@@ -666,16 +666,16 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 
 | 变体 | 背景 | 文字 | 圆角 | 高度 | 用途 |
 |------|------|------|------|------|------|
-| 主按钮 | `--brand-800`（静息）/ `--brand-900`（hover）/ `--brand-1000`（active） | `#FFFFFF` | `--radius-sm` | 40px | 主要操作（保存、确认） |
+| 主按钮 | `--brand-800`（静息）/ `--brand-900`（hover）/ `--brand-1000`（active） | `#FFFFFF` | `--radius-pill` | 40px | 主要操作（保存、确认） |
 
 > **主按钮底色（#1600）**：原静息 `--brand-700(#E34F38)` 白字 3.86:1 未达 WCAG AA，故实底静息下移至 `--brand-800(#CC3D27,4.92:1)`，hover/active 顺延至 `--brand-900(6.98:1)`/`--brand-1000(10.29:1)`。三值 HSL 色相 7.9–9.1° 同族，全达标。暗色端见 `design.dark.md`（static `#C94A33`/hover `--brand-800`/active `--brand-500`）。
-| 次按钮 | 透明 / `--bg-card` | `--text-primary` | `--radius-sm` | 40px | 次要操作（取消、重置） |
-| 文本按钮 | 透明 | `--text-secondary` | `--radius-sm` | 40px | 轻量操作 |
-| **涨按钮** | `--color-rise` | 白色 | `--radius-sm` | 40px | 买入 / 盈利操作 |
-| **跌按钮** | `--color-fall` | 白色 | `--radius-sm` | 40px | 卖出 / 亏损操作 |
-| **危险按钮** | 透明 | `--color-danger-system` | `--radius-sm` | 40px | 删除/错误/破坏性操作 |
-| **软涨按钮** | `--brand-100` | `--brand-700` | `--brand-400` | 40px | 已选中/候补操作 |
-| **软跌按钮** | `#F0F9F2` | `#38A354` | `#D4E8DB` | 40px | 已选中/候补操作 |
+| 次按钮 | 透明 / `--bg-card` | `--text-primary` | `--radius-pill` | 40px | 次要操作（取消、重置） |
+| 文本按钮 | 透明 | `--text-secondary` | `--radius-pill` | 40px | 轻量操作 |
+| **涨按钮** | `--color-rise` | 白色 | `--radius-pill` | 40px | 买入 / 盈利操作 |
+| **跌按钮** | `--color-fall` | 白色 | `--radius-pill` | 40px | 卖出 / 亏损操作 |
+| **危险按钮** | 透明 | `--color-danger-system` | `--radius-pill` | 40px | 删除/错误/破坏性操作 |
+| **软涨按钮** | `--brand-100` | `--brand-700` | `--radius-pill` | 40px | 已选中/候补操作（边框 `--brand-400`） |
+| **软跌按钮** | `#F0F9F2` | `#38A354` | `--radius-pill` | 40px | 已选中/候补操作（边框 `#D4E8DB`） |
 
 > **危险按钮交互补偿**：为弥补 `--color-danger-system: #D4364A` 视觉警示力不足的问题，采用"幽灵按钮 + 悬停填充"模式。
 
@@ -1416,8 +1416,7 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
 - **动作区吸底**：会随内容滚走的动作不是可用动作。有「返回 / 处理 / 补录」等操作的抽屉，动作统一由 `AppDrawer` footer 承载；聚焦态的返回入口同样在 footer，不在列表内部。
 - **内容卡片单一外壳**：对账中心小卡片统一走 `ReconCard`（`--bg-card` + `--border-light` + `--radius-md` + `--shadow-raised`），内部不再套第二层卡片外壳；产品标题走 `ReconProductDisplay` / `ProductDisplay`，小卡片标题 14/500、辅助元信息 13，禁止自写字号与产品单元格。
 - **上下文 chip 悬贴**：事实 chip（如份额 / 账本 / 流水数）直接置于头部下方，不外套浅色大背景容器占用纵向空间。
-- **对账中心按钮统一语言**（owner 2026-12-24 复提）：这是**对账中心作用域内的局部例外**，只覆写 `.recon-workbench-page` / `.recon-detail-drawer` / `.recon-trail-drawer` / `.recon-dialog`（含 `ElMessageBox` 的 `customClass`）下的 `.el-button`，不改全站 6px 按钮圆角。
-  - **形状**：动作按钮一律胶囊（`--radius-pill`），不再混用页头胶囊与页内 6px 方角。
+- **按钮语言全站统一（2026-12-25 owner 拍板，取消对账中心例外）**：形状、尺寸与语义不再按页面分叉，全站按钮走 `--radius-button`（= `--radius-pill`）；对账中心此前 `.recon-workbench-page` / `.recon-detail-drawer` / `.recon-trail-drawer` / `.recon-dialog` 下的局部 `.el-button` 圆角覆写已删除。**无理由的例外一律不保留**：任何页面不得再自写按钮 `border-radius`。
   - **尺寸两档**：卡片 / 表格 / 清单行内 `size="small"`（32px）；页头主行动、抽屉 footer、弹窗与确认框默认尺寸（40px），同一行不混用。
   - **语义**：页头主 CTA、弹窗确认 `type="primary"`（实底）；卡片 / 行内 / 抽屉主操作 `type="primary" plain`；次要 / 中性用默认按钮；破坏性 / 撤销 `type="danger" plain`。
   - **禁用变体**：动作按钮一律 `el-button`，不再用 `text` / `link` 变体或原生 `<button>` 模拟动作入口（折叠头、可点标题、筛选 chips 除外）；同组按钮用 `gap` 排布并清掉 `.el-button + .el-button` 的左外边距。

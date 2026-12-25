@@ -112,6 +112,6 @@ async function connect() {
   color: var(--brand-ink);
   background: var(--brand-100);
   border: 1px solid var(--brand-400);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
 }
 </style>
