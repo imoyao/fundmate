@@ -9,6 +9,12 @@
   justify-content: space-between;
 }
 
+.fund-compare__head-acts {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
 .fund-compare__title {
   margin: 0;
   font-size: var(--text-title);

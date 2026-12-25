@@ -19,3 +19,4 @@ export * from "./products/managerTenure";
 export * from "./products/trend";
 export * from "./products/advisor";
 export * from "./products/pro";
+export * from "./products/compare";

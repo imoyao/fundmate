@@ -1,0 +1,178 @@
+@use "@/style/breakpoints" as bp;
+
+/* 交互元素键盘焦点：design.md 双环 --focus-ring */
+.compare-slot__remove:focus-visible,
+.compare-slot--add:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.compare-page {
+  padding: 0 var(--space-standard) var(--space-loose);
+  font-variant-numeric: tabular-nums;
+
+  @include bp.below("md") {
+    padding: 0 var(--space-compact) var(--space-loose);
+  }
+}
+
+.compare-page__kinds {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: var(--space-compact);
+}
+
+.compare-page__section {
+  margin-bottom: var(--space-compact);
+}
+
+.compare-page__card {
+  padding: var(--space-compact);
+  margin-bottom: var(--space-compact);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.compare-page__state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-loose) var(--space-compact);
+  text-align: center;
+}
+
+.compare-page__empty-title {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.compare-page__empty-hint {
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+/* 标的槽位行 */
+.compare-slots {
+  display: grid;
+  grid-auto-columns: minmax(160px, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+
+.compare-slot {
+  min-width: 0;
+  padding: var(--space-2);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.compare-slot__top {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.compare-slot__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.compare-slot__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.compare-slot__remove {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  margin-left: auto;
+  color: var(--text-tertiary-ink);
+  cursor: pointer;
+  background: none;
+  border: none;
+  transition: color 150ms ease;
+}
+
+.compare-slot__remove:hover {
+  color: var(--brand-700);
+}
+
+.compare-slot__meta {
+  display: flex;
+  gap: var(--space-1);
+  padding-left: 14px;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.compare-slot--add {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background-color: transparent;
+  border-color: var(--border-default);
+  border-style: dashed;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.compare-slot--add:hover {
+  color: var(--brand-700);
+  background-color: var(--brand-100);
+  border-color: var(--brand-400);
+}
+
+/* 口径条 */
+.compare-basisbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-compact);
+  align-items: center;
+  padding: var(--space-2) var(--space-compact);
+}
+
+.compare-basisbar__basis,
+.compare-basisbar__asof {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.compare-basisbar__asof {
+  margin-left: auto;
+}
+
+.compare-page__foot {
+  padding: var(--space-compact);
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  text-align: center;
+}
+
+.compare-page__caveat {
+  margin-top: var(--space-compact);
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+}

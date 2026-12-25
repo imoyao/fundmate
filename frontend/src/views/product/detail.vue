@@ -14,6 +14,8 @@ import { isDetailAssetType, parseProductRef } from "@/utils/productIdentity";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import ProductDetailSections from "./components/ProductDetailSections.vue";
 import ProductWatchToggle from "./components/ProductWatchToggle.vue";
+import CompareToggle from "@/components/CompareToggle/index.vue";
+import { COMPARE_KINDS, type CompareKind } from "@/composables/compareBasket";
 import ProductAlertButton from "./components/ProductAlertButton.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
@@ -68,6 +70,12 @@ const headerTitle = computed(() => product.value?.display_name || "产品详情"
 const headerSubtitle = computed(() =>
   product.value ? assetTypeLabel(product.value.asset_type) : ""
 );
+
+/** 产品品类 → 对比篮子品类；不在第一期三品类内的标的（如股票）不渲染对比入口 */
+const compareKind = computed<CompareKind | null>(() => {
+  const t = product.value?.asset_type;
+  return COMPARE_KINDS.find(k => k === t) ?? null;
+});
 
 /** 实时估值只对场内品类有意义（场外基金走净值；指数无行情源；基金经理无行情）。
  *  ETF 自 #1974 起与股票同属场内，故一并放行。 */
@@ -160,6 +168,12 @@ watch(productRef, loadProduct, { immediate: true });
           :market="product.market"
           :asset-type="product.asset_type"
           :venue="product.venue"
+        />
+        <!-- 对比篮子入口（#1969）：与自选 toggle 同级并列，两者互不写入 -->
+        <CompareToggle
+          v-if="product && compareKind"
+          :kind="compareKind"
+          :symbol="product.symbol"
         />
         <!-- 页内导航（2026-11 形态变更）：从「顶部胶囊 + 右侧 rail」收到**页头右上角下拉**。
              理由见 components/PageTocMenu 头注释：组合详情页六区块的胶囊会挤成两行，
