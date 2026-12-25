@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
+import { createAgentChatStub } from "./support/agent-chat";
 
 /**
  * 基金经理详情页重设计（2026-12-17，方案 v5 路径 A）回归网。
@@ -8,8 +9,9 @@ import { injectSupabaseSession } from "./support/session";
  * 1. **去重**：姓名只由 PageHeaderBar 页头给出，经理卡内零次（#2107）；
  *    「最佳回报」数值只出现一次；基金名只在任职基金列表出现，重仓区标题不再重复它。
  * 2. **风格标签上移**：风格胶囊渲染在指标条之前（头部），且重仓区不再有第二份。
- * 3. **问一问他**：头部按钮点击后落到 `/agent/chat`，query 带 from=manager、
- *    name=经理名；输入框预填经理语义问题（任职回报/回撤），不带 MGR_ 哈希。
+ * 3. **问这个**：页头右上角按钮点击后落到 `/agent/chat`，query 带 from=detail /
+ *    asset_type=manager / auto=1；接收端直接作答（自动发送，thinking=fast），
+ *    首轮问题是经理语义（任职回报/回撤），不带 MGR_ 哈希。
  * 4. **双向联动**：经理页基金名 → 基金详情路由；基金详情经理名 → 经理页路由；
  *    且两处都不再渲染「代表作」徽标（is_classic 真实数据零标记，假绿）。
  *
@@ -18,7 +20,7 @@ import { injectSupabaseSession } from "./support/session";
  * - 在 Identity 卡内恢复姓名 span / 恢复「{{name}} 的现任基金最佳回报」文案 → 去重用例红；
  * - 去掉标签区浅底或把 identity 间距改回 28px → 标签区用例红；
  * - 把风格胶囊移回 ManagerHoldings → 上移用例红；
- * - 把 from 改回 watchlist → 问一问他用例红；
+ * - 把 from 改回 watchlist 或去掉 auto=1 / fast → 问这个用例红；
  * - 去掉基金详情的经理 RouterLink → 反向跳转用例红。
  */
 
@@ -349,27 +351,45 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await expect(page.locator(".mgr-section__rep-tip")).toHaveCount(1);
   });
 
-  test("问一问他：点头部按钮 → AgentChat，from=manager + 预填经理语义", async ({
+  test("问这个：页头右上角入口 → AgentChat，直接作答且 thinking=fast", async ({
     page
   }) => {
+    // 入口带 auto=1 会自动发送，故对话桩必须在点击前装好（否则抢跑）
+    const chat = createAgentChatStub({
+      turns: [
+        {
+          type: "result",
+          content: "已根据经理任职回报整理完毕（E2E 桩响应）。",
+          data: {},
+          session_id: "sess-e2e-manager-ask"
+        }
+      ],
+      fallback: true
+    });
+    await chat.install(page);
+
     await page.goto(`/#/manager/${MGR_SYMBOL}`);
-    const ask = page.locator(".mgr-section__ask");
+    // 2026-12-25：入口从经理卡「基金公司」旁移入页头右上角，避免误读成问公司
+    const ask = page.getByLabel(`问这个：${MGR_NAME}`);
     await expect(ask).toBeVisible();
+    await expect(page.locator(".mgr-section__ask")).toHaveCount(0);
     await ask.click();
     await expect(page).toHaveURL(/#\/agent\/chat\?/);
 
     const url = page.url();
-    expect(url).toContain("from=manager");
+    expect(url).toContain("from=detail");
+    expect(url).toContain("asset_type=manager");
+    expect(url).toContain("auto=1"); // 直接作答标记
     expect(decodeURIComponent(url)).toContain(MGR_NAME);
-    expect(url).not.toContain("MGR_"); // MGR_ 命名空间前缀不进 query（symbol 用裸码）
 
-    // 接收端预填：任职回报语义，不含 MGR_ 哈希
-    const input = page.locator("textarea").first();
-    await expect(input).toBeVisible();
-    const prefill = await input.inputValue();
-    expect(prefill).toContain(MGR_NAME);
-    expect(prefill).toContain("任职回报");
-    expect(prefill).not.toContain("MGR_");
+    // 接收端自动发出首轮：经理语义问题、不含 MGR_ 哈希、强制 fast 不深度思考
+    await expect(page.getByText("E2E 桩响应")).toBeVisible({ timeout: 60_000 });
+    expect(chat.payloads).toHaveLength(1);
+    const payload = JSON.parse(chat.payloads[0]);
+    expect(payload.thinking).toBe("fast");
+    expect(payload.message).toContain(MGR_NAME);
+    expect(payload.message).toContain("任职回报");
+    expect(payload.message).not.toContain("MGR_");
   });
 
   test("双向跳转：经理页基金名→基金详情，基金页经理名→经理页", async ({

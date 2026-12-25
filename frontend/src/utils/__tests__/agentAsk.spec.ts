@@ -106,6 +106,71 @@ describe("agentAsk 纯函数（#1764 单一真相源）", () => {
       })
     ).toBe("已带上基金经理 董辰 上下文");
   });
+
+  it("detail 入口 query 带 asset_type + auto=1（直接作答标记）", () => {
+    const query = agentAskQuery({
+      symbol: "005827",
+      name: "易方达蓝筹",
+      from: "detail",
+      assetType: "fund",
+      autoSend: true
+    });
+    expect(query).toEqual({
+      symbol: "005827",
+      name: "易方达蓝筹",
+      from: "detail",
+      asset_type: "fund",
+      auto: "1"
+    });
+    expect(
+      parseAgentAskQuery({ ...query, asset_type: ["fund"], auto: ["1"] })
+    ).toEqual({
+      symbol: "005827",
+      name: "易方达蓝筹",
+      from: "detail",
+      assetType: "fund",
+      autoSend: true
+    });
+  });
+
+  it("detail 预填问句按品类命中对应工具语义，经理分支不带 MGR_ 哈希", () => {
+    const base = {
+      symbol: "717c44d674bf",
+      name: "董辰",
+      from: "detail" as const
+    };
+    const cases: Array<[string, string[]]> = [
+      ["fund", ["收益", "回撤", "费率"]],
+      ["portfolio", ["表现", "调仓"]],
+      ["stock", ["股价", "财务"]],
+      ["etf", ["跟踪误差", "折溢价"]],
+      ["index", ["估值分位", "走势"]],
+      ["bond", ["条款", "转股溢价率"]]
+    ];
+    for (const [assetType, cues] of cases) {
+      const text = agentAskPrefill({ ...base, assetType });
+      expect(text).toContain("董辰");
+      for (const cue of cues) expect(text).toContain(cue);
+    }
+    const mgr = agentAskPrefill({ ...base, assetType: "manager" });
+    expect(mgr).toContain("任职回报");
+    expect(mgr).not.toContain("MGR_");
+    // 未知品类回退通用句，不给出空问句
+    expect(agentAskPrefill({ ...base, assetType: "unknown" })).toContain(
+      "最近的收益情况怎么样"
+    );
+  });
+
+  it("detail autoSend 轻提示带「正在直接作答」", () => {
+    expect(
+      agentAskHint({
+        symbol: "005827",
+        name: "易方达蓝筹",
+        from: "detail",
+        autoSend: true
+      })
+    ).toBe("已带上 易方达蓝筹 上下文，正在直接作答");
+  });
 });
 
 function src(relFromSrc: string): string {
@@ -125,6 +190,8 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
   );
   const inventoryPage = src("views/asset/inventory/index.vue");
   const agentPage = src("views/agent/index.vue");
+  const productDetail = src("views/product/detail.vue");
+  const productAskButton = src("views/product/components/ProductAskButton.vue");
   const managerIdentity = src(
     "views/product/components/mgrSection/ManagerIdentity.vue"
   );
@@ -153,18 +220,26 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
     expect(inventoryPage).toContain('name: "AgentChat"');
   });
 
-  it("精灵页消费 query：预填 + 轻提示；且刻意不摘 query（fullPath key 重挂载防回归）", () => {
+  it("精灵页消费 query：预填 + 轻提示；auto=1 时直接作答并强制 fast；刻意不摘 query", () => {
     expect(agentPage).toContain("parseAgentAskQuery(");
     expect(agentPage).toContain("input.value = agentAskPrefill(ctx)");
     expect(agentPage).toContain("ElMessage.info(agentAskHint(ctx))");
+    expect(agentPage).toContain(
+      'if (ctx.autoSend) void send(undefined, "fast")'
+    );
     // lay-content 以 fullPath 为 router-view key：摘 query 会重挂载清空会话（#1764 踩过）
     expect(agentPage).not.toMatch(/route[Rr]outer\.replace/);
   });
 
-  it("经理头部有「问这个」出口且 from=manager（接线防回退）", () => {
-    expect(managerIdentity).toContain('aria-label="问这个：基金经理"');
-    expect(managerIdentity).toContain("agentAskQuery({");
-    expect(managerIdentity).toContain('from: "manager"');
-    expect(managerIdentity).toContain('name: "AgentChat"');
+  it("详情页页头右上角「问这个」出口：from=detail + autoSend（接线防回退）", () => {
+    expect(productDetail).toContain('<ProductAskButton v-if="product"');
+    expect(productAskButton).toContain("agentAskQuery({");
+    expect(productAskButton).toContain('from: "detail"');
+    expect(productAskButton).toContain("autoSend: true");
+    expect(productAskButton).toContain("assetType: props.product.asset_type");
+    expect(productAskButton).toContain('name: "AgentChat"');
+    // 经理卡身份行不再放按钮（避免与「基金公司」并排被误读）
+    expect(managerIdentity).not.toContain("mgr-section__ask");
+    expect(managerIdentity).not.toContain("agentAskQuery");
   });
 });
