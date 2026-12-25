@@ -18,7 +18,7 @@ from app.services.storage import blob_registry, byo_storage, research_materials
 ENDPOINT = 'https://acct123.r2.cloudflarestorage.com'
 BUCKET = 'my-private-research'
 ACCESS_KEY = 'AKIA_BYO_ACCESS_KEY'
-SECRET_KEY = 'super-secret-byo-token-9876'
+SECRET_KEY = 'fake-byo-token-xxxx-9876'
 
 
 class _S3Error(Exception):
