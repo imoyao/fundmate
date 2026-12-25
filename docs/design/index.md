@@ -68,7 +68,7 @@ title: 设计哲学与决策记录 (ADR)
 | `overlap-compare-redesign-2026-12-16.md` | 持仓重叠度筛选与 1:1 对比抽屉重设计：入口「1:1 对比」→「重叠度分析」并放行需留意档、筛选条改决策分层+0值禁用、抽屉对决条按指标含义判优劣（方向复用 SORTABLE_METRICS）、接近阈值 5%、备注 5→2 条；循证纠正「只有一个重叠」实为金额闸门把 1176 对压进弱提醒 | 已实施（PR #3710） |
 | `explore-overview-l0-v2.md` | 探市概览 L0 改版：温度卡 featured → sm 入口卡（去冗余进度条）、新增国家队 ETF 锚点卡（护盘红/减持绿 + P1/P2 徽章 + 结论行，点击切 ?view=etf）、`GET /api/nt-signal/overview/` 只读缓存绝不回源、缓存缺失 data=null 空态 | 已实现（feat/prefs-cloud-sync，PR #3676） |
 | `strategy-diagnosis-in-notifications.md` | 策略诊断进消息流：`/notifications` 顶部「当前策略信号」区块（实时只读 `getEngineDiagnosis()`，独立三态、不入分段计数）、首页「近期动态」换实时信号并拆出 `WelcomeSignalFeed`、产品详情 `ProductSignalSection`（`nav-signal`）+ `?section=` 深链（`watch(items)` 触发，不靠延时）、消息中心 UI 对齐 §7.3/§8 并删掉无端点支撑的「标为未读」；含收录排序规则、`productRoute` 失败回退与 7 条单测判据 | 已实现（feat/notify-diagnosis-feed，2026-12-19） |
-| `manager-report-product-design.md` | 基金经理深度报告产品设计：可证伪的条件 + 倾向性产品推荐（禁「买多少/分几笔/买哪个」）、事实层/LM 判断层/渲染层三层、Vue 在线阅读 + 单文件 HTML 交付 + `@media print` PDF 定稿、异步任务与缓存优先、热集=关注度∩数据完备（不按收益排）、数据库层独立权限门槛（与付费解耦）、样张改版、外部观点双向互证与「定性带时间维度」三层证据、配色对齐系统色板；§9.10 特别关注「标的复盘档案」（研究输入/append-only 认知快照/成长时间线/按 user 私有隔离 + 视觉与 WCAG AA 规范） | 讨论稿 v0.8（2026-12-25），持续修订 |
+| `manager-report-product-design.md` | 基金经理深度报告产品设计：可证伪的条件 + 倾向性产品推荐（禁「买多少/分几笔/买哪个」）、事实层/LM 判断层/渲染层三层、Vue 在线阅读 + 单文件 HTML 交付 + `@media print` PDF 定稿、异步任务与缓存优先、热集=关注度∩数据完备（不按收益排）、数据库层独立权限门槛（与付费解耦）、样张改版、外部观点双向互证与「定性带时间维度」三层证据、配色对齐系统色板；§9.9/§9.10 特别关注「标的复盘档案」（多类型自动分流 + AI 摘要 / 我的备注 / append-only 认知快照 / 成长时间线 / 反收藏夹三处隔离 / 按 user 私有隔离 + 视觉与 WCAG AA 规范） | 讨论稿 v0.9（2026-12-25），持续修订 |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 
