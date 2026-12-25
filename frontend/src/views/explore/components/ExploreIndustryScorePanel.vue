@@ -9,6 +9,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import SectionHeader from "@/components/SectionHeader/index.vue";
 import {
   getQiangungunIndustry,
   type QiangungunIndustryData
@@ -25,6 +26,10 @@ defineOptions({ name: "ExploreIndustryScorePanel" });
 const loading = ref(false);
 const data = ref<QiangungunIndustryData | null>(null);
 const failed = ref(false);
+
+const INFO_TEXT =
+  "中欧财富行业投资价值分（0-100），分数越高代表相对更值得关注；并非估值温度、情绪恐贪或涨跌预测，" +
+  "建议档位以上游口径为准，不构成投资建议。与「行业恐贪」的情绪快照口径不同。";
 
 const FOOT_NOTE =
   "数据来源：中欧财富 qiangungun（仅供参考，非官方合作）。投资分越高代表相对更值得关注，" +
@@ -55,12 +60,17 @@ onMounted(fetchData);
 
 <template>
   <section class="score-panel">
-    <div class="score-panel__head">
-      <h2 class="score-panel__title">本周值得投</h2>
-      <span v-if="updatedText" class="score-panel__date"
-        >{{ updatedText }} 更新</span
-      >
-    </div>
+    <SectionHeader
+      title="本周值得投"
+      :info="INFO_TEXT"
+      info-label="本周值得投口径说明"
+    >
+      <template #action>
+        <span v-if="updatedText" class="score-panel__date"
+          >{{ updatedText }} 更新</span
+        >
+      </template>
+    </SectionHeader>
 
     <CardBlock v-if="loading" class="score-panel__state"
       >正在读取行业投资分…</CardBlock
@@ -96,16 +106,10 @@ onMounted(fetchData);
 </template>
 
 <style lang="scss" scoped>
-.score-panel__head {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  margin-bottom: 12px;
-}
-
-.score-panel__title {
-  font-size: var(--text-title);
-  font-weight: 600;
+/* 深度档内嵌区块：与相邻 ExploreStockBondPanel / MetricDetailTable 统一 24px 区块下边距，
+   避免连续区块贴死（外层 ExploreDetailPanel 只管 max-width / padding）。 */
+.score-panel {
+  margin-bottom: 24px;
 }
 
 .score-panel__date {
@@ -125,7 +129,7 @@ onMounted(fetchData);
 }
 
 .score-card {
-  padding: 12px 14px;
+  padding: var(--space-compact);
 }
 
 .score-card__head {

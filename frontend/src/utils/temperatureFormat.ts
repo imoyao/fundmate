@@ -11,8 +11,6 @@ import {
   CROWDING_HIGH_THRESHOLD,
   CROWDING_LOW_THRESHOLD
 } from "@/constants/temperature";
-import { tempSourceLabel } from "@/constants";
-
 /** 数值夹取到 [min, max] 区间 */
 export function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -79,11 +77,6 @@ export function crowdingColorClass(pct: number | null | undefined): string {
 export function crowdingBarStyle(pct: number | null | undefined) {
   const v = pct === null || pct === undefined ? 0 : clamp(pct, 0, 100);
   return { width: `${v}%` };
-}
-
-/** 来源标识 -> 中文显示名（未命中时原样返回），统一走 src/constants 单一真相源 */
-export function displaySource(source?: string): string {
-  return tempSourceLabel(source);
 }
 
 /**

@@ -31,7 +31,7 @@ title: 组件使用规范（设计语言实现层）
 - `TemperatureGaugeCard` — 温度环形卡（探市 / 温度计 / 达报三页复用）
 - `TemperatureContextCard` — 温度上下文解读卡
 - `PageHeaderBar` — 页面统一页头
-- `PageNav` / `PageToc` — 长页面页内导航两级形态（<xl 顶部锚点胶囊 / xl+ 右侧目录 rail），state 收口在共享 `usePageNav`；**接入判据与接线模式见「长页面页内导航」章节**
+- `PageNav` / `PageToc` / `PageTocMenu` — 长页面页内导航的**两派形态、三个展示组件**（形态 A：`PageNav` <xl 顶部胶囊 + `PageToc` xl+ 右侧目录 rail，断点互斥；形态 B：`PageTocMenu` 页头右上角下拉、滚动后悬浮）。三者消费同一份 `usePageNav` 状态（`items / activeId / goTo`），是同一状态引擎的不同投影，不是两套实现；**选型判据、接入判据与接线模式见「长页面页内导航」章节**
 - `SegmentedControl` — 分段控制器（`role="tablist"` 的「多选一、选项少 2–6」**一律**走此组件：视图 / 维度 / 档位 / 筛选 / 排序；`default` / `small` 两档 + `block` 铺满 + 可选 `count` 数量徽章；#1717 收敛、#1731 扩边到「全部手写 tablist 按钮组」，禁再用 `el-segmented`、页面自写 `.xxx-segmented` 样式块、或手写 `role="tablist"` 按钮组——**仅两类登记例外**：「分组胶囊 Tab」与「水平滑动胶囊栏」，判别见 `frontend/design.md`「Segmented（分段控制器）」的「语言边界」）
 - `PnlCalendar` — 收益日历卡（**唯一**实现，welcome 嵌入卡 / 账户详情 / panorama「资产大类」三处容器共用；#1925 起带日 / 月 / 年三粒度；#1942 起**三粒度各有两形态**：`PnlCalendarGrid`（日·日历图）/ `PnlCalendarPeriodGrid`（月·12 格 / 年·投资以来每年一格，可点击下钻）与 `PnlCalendarBars`（三粒度共用的柱状几何）。格子的**七态**视觉与文案只有 `PnlCalendarTile` 一处实现，区间 / 文案 / 色深规则在 `helpers.ts`——禁止各页重写格子、柱或另起一套配色。第二轮（同日）：日历图**默认 5 列（一~五）**，周末不占格（该月有周末日不是 `closed` 时自动回 7 列）；表头多一个**金额 / 收益率**口径开关（两个口径的数都由后端下发，切换不发请求）；悬浮提示由原生 `title` 换成两个共享卡片——`PnlCalendarUnitTip`（单格：日期含星期 + 金额与收益率同显 + 态说明）与 `PnlCalendarCaliberTip`（标题行 (i)：口径 3 条 + 七态图例），气泡样式走全局 `style/el-tooltip.css` 的 `rich-tip`；`SectionHeader` 因此多了 `#info` 富内容插槽与 `infoLabel`）
 
@@ -77,18 +77,31 @@ title: 组件使用规范（设计语言实现层）
 - 与 `MetricCard` / `TemperatureGaugeCard` 标题行视觉一致（16px / 600 / `--text-primary`，右侧操作槽垂直居中）。
 - **`#action` 收缩契约（#2039）**：`__action` 是 `flex-shrink: 1; min-width: 0` 的 flex 项，窄容器下**会收缩到自身 min-content 以下**。因此 `#action` 里若有**多枚控件**（最典型的反例是 `PnlCalendar`——那排粒度 / 范围 / 币种控件实测宽 588px），调用方**必须**在内层套一个 `flex-wrap: wrap` 容器承接折行，否则收缩只会把控件压扁 / 压溢出卡片，叠到左侧 ⓘ 上。反向约束：**禁止给 `__action` 写回 `flex-shrink: 0`**——那会让它恒为 max-content，把负空间全甩给 `min-width: 0` 的 title-group（正是 #2039 的根因）。宽容器下负空间为 0，两条声明均不生效，宽屏排版逐像素不变。
 
-## 长页面页内导航（PageNav / PageToc + usePageNav）
+## 长页面页内导航（PageNav / PageToc / PageTocMenu + usePageNav）
 
 自产品详情页 #1968 上提（2026-10-25 通用化），给「纵向区块多、一屏装不下」
-的页面提供位置感——解决「往下滚不知道滑到哪」：
+的页面提供位置感——解决「往下滚不知道滑到哪」。
 
-- **形态（两级互斥）**：`< xl` 用 `PageNav`（`frontend/src/components/PageNav/index.vue`，内容区顶部锚点胶囊，sticky 于页头下、横向可滑不换行）；`xl+`（≥1280）用 `PageToc`（`frontend/src/components/PageToc/index.vue`，右侧 sticky 目录 rail，宽 160px）。两者共用同一份 `items / activeId`，由父页面调用 `usePageNav` 下发。
+**一套引擎、两派形态、三个展示组件**：`usePageNav` 是唯一的导航状态与
+scroll-spy 引擎（`items / activeId / goTo`、锚点扫描、跳转动画、用户接管全收口在
+它和 `scrollGeometry.ts` 里）；`PageNav` / `PageToc` / `PageTocMenu` 只是把同一份
+状态投影成不同 UI，**不是两套重复实现，禁止为新形态另写 scroll-spy 或锚点扫描**。
+选型按下表按需取用，不必把已有页面从一派迁到另一派：
+
+| 形态 | 组件 | 呈现 | 适用页面 | 取舍 |
+|---|---|---|---|---|
+| **A · 断点响应式常驻** | `PageNav`（`<xl`）+ `PageToc`（`xl+`） | 窄屏顶部胶囊、宽屏右侧 160px sticky rail，两级互斥 | 正文宽度不敏感、右侧补空不抢宽的常规详情页（组合 / 账户 / 复盘 / 智能分析） | 目录项常驻可见、随时回答「现在在哪一节」；代价是 `xl+` 固定吃掉 160px 内容宽 |
+| **B · 页头下拉 + 悬浮** | `PageTocMenu` | 页头右上角下拉按钮，按钮上实时显示当前项名；页头滚出后转视口右上角悬浮 | 正文宽度敏感（多列网格 / 宽图表 / 密集表格），或区块多到胶囊会挤成两行的页面（产品详情、探市深度档） | 正文拿到完整内容宽、滚动到深处仍可点；代价是目录收进下拉、非一眼扫全 |
+
+- **形态 A 的两级互斥**：`< xl` 用 `PageNav`（`frontend/src/components/PageNav/index.vue`，内容区顶部锚点胶囊，sticky 于页头下、横向可滑不换行）；`xl+`（≥1280）用 `PageToc`（`frontend/src/components/PageToc/index.vue`，右侧 sticky 目录 rail，宽 160px）。两者共用同一份 `items / activeId`，由父页面调用 `usePageNav` 下发。
+- **形态 B 的接线与悬浮约束**（`frontend/src/components/PageTocMenu/index.vue`，2026-11 投顾组合详情重设计引入）：挂在 `PageHeaderBar` 的 `#action` 槽——悬浮判定用 `root.closest(".page-header")` 比对滚动容器上沿，脱离该祖先则逻辑失效；`evaluate()` 每帧现取页头节点（路由内重渲染会换掉页头，缓存引用会让判据停在挂载那一刻），**不用 IntersectionObserver**（页头是被滚动容器而非视口裁掉，`boundingClientRect` 是视口坐标，渐进滚动下 `floating` 永久为 false，实测见组件注释）；悬浮顶边由 `measureFloatTop()` 现算以避开吸顶工具栏。形态 B 的页面没有 `.page-nav`，`scrollGeometry.ts::scrollerProbe()` 已兜底用任一 `[id^="nav-"]` 锚点找滚动宿主，故 `usePageNav` 一行不用改。
+- **选型一句话**：正文能被 160px rail 挤坏的（宽网格 / 宽图 / 多到胶囊折行的）用形态 B，否则形态 A；两者都先过下面的「接入判据」。
 - **state 来源**：`src/composables/usePageNav.ts`——锚点**不是静态清单**，而是扫描容器内真实存在的 `nav-*` id（DOM 存在性过滤，异步到位的区块由 MutationObserver 补扫），`v-if` 整块消失的区块自动不留死链；scroll-spy / 跳转动画（每帧重读目标 rect + 末段吸附 + 停摆看门狗）/ 用户接管 / keep-alive 清理全在 composable 内（踩坑推导见该文件头）。**滚动几何（谁在滚 / 定位线 / 可滚余量）已剥离为无状态模块** `src/composables/pageNav/scrollGeometry.ts`（#2922）：它只按布局做 DOM 度量、与「哪个页面在用」无关，`usePageNav` 只剩状态机；改导航行为看前者，排查「滚动容器认错 / 定位线偏一截」看后者。页面只提供 `labels`（锚点 → 标签映射，**与区块 SectionHeader 标题逐字一致**——读屏与视觉同一套词汇）。
 - **接入判据（防止无脑全站挂）**：纵向独立区块 ≥ 4 且页面明显超过一屏才接；**纯**横向 tabs / 视图切换页不接（资产总览的多维视图）。但**主体是纵向区块、tabs 在末端**的长页**可以**接——账户详情页即此形态（正文 7 个纵向分析区块，末端才是持仓明细 / 交易记录的 `el-tabs`）：tabs 区本身**不进目录**（一个锚点指不到两个 tab 中的哪一个，硬挂一个必然指错），且它是页面最后一屏，自然滚动即达。
 - **接线模式**（参考 `views/asset/portfolio/detail.vue`、`views/asset/ledgers/detail.vue`、`views/asset/IntelligentAnalysis.vue`）：`PageNav` 放页头（及跨页指路条）之后；正文包一层 `__body`（`display:flex; gap: var(--space-5)`）+ `__main`（`flex:1; min-width:0`）+ `PageToc`；锚点 id 经 attribute fallthrough 挂在区块根元素上（根节点是 template 分片的组件——如 `PnlAttribution`——由调用方包一层 div 承接；多根且整块条件渲染的组件——如 `LedgerCashLikeCard`——走 `anchor-id` prop，把锚点挂在**块内**，块不渲染即消失）。
 - **为什么右栏不做左栏**：全局 NavVertical 已在左（240px），双左栏视觉打架且随折叠宽度抖动（调研 `docs/working-notes/product-detail-research-2026-10-12.md` §5.2/§5.3，Agent 页 session-history 是反面先例）；右侧补空不抢宽（xl 视口下卡片仍有约 860px，图表与横向滚动表格都够用）。
 - **语义**：胶囊 / rail 是「跳转」不是「切换视图」，**不挂 tablist 角色**（guard_segmented 白名单不收第三类）；rail 无视觉标题，可访问名由 `aria-label="本页目录"` 提供。
-- **已接入**：产品详情页（#1968）、组合详情页、复盘页（2026-10-25）、账户详情页（#2739，2026-10-29）。
+- **已接入**：形态 A —— 组合详情页（#1968）、复盘页（2026-10-25）、账户详情页（#2739，2026-10-29）、资产分析页、组合账户详情页；形态 B —— 产品详情页（2026-11 由 A 切至 B）、探市深度档（2026-12-25 接入）。
 
 ## 设置页 · 单栏居中布局（D13）
 
