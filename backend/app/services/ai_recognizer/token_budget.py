@@ -34,13 +34,17 @@ from app.domains.usage.models import UserUsage
 TOKEN_FEATURE = 'ark_tokens'
 SYSTEM_USER_ID = 0  # 全站口径，不是任何真实用户
 WARN_RATIO = 0.8  # 达到预算 80% 时告警一次（可观测诉求，不建表不加端点）
+#: 全站系统档 token 预算唯一 ENV 常量（#4080）：仅未配置自己模型的用户受此上限，
+#: BYOK（charge=user）与 OpenRouter 免费档（charge=free）不占。次数配额按 feature
+#: 维持原样（OCR_DAILY_QUOTA / AGENT_FREE_DAILY_LIMIT 等），不并入本常量。
+DEFAULT_DAILY_TOKEN_BUDGET = 300000
 
 _warned_periods: set = set()
 
 
 def daily_budget() -> int:
-    """当日预算上限（token，env 可调）。"""
-    return int(os.getenv('ARK_DAILY_TOKEN_BUDGET', '300000'))
+    """当日预算上限（token，env 可调）；非正数兜底为 1，避免误配锁死全站。"""
+    return max(1, int(os.getenv('ARK_DAILY_TOKEN_BUDGET', str(DEFAULT_DAILY_TOKEN_BUDGET))))
 
 
 def _period() -> date:
