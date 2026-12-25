@@ -109,9 +109,9 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
 }
 
 .drev__group {
+  padding-top: var(--space-2);
   margin-top: var(--space-3);
   border-top: 1px solid var(--border-light);
-  padding-top: var(--space-2);
 }
 
 .drev__summary {
@@ -127,9 +127,9 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
   }
 
   &::before {
-    content: "▸";
     font-size: var(--text-small);
     color: var(--text-tertiary-ink);
+    content: "▸";
     transition: transform 0.15s ease;
   }
 

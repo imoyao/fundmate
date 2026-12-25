@@ -150,8 +150,8 @@ const quadTip = computed(() => {
 }
 
 .dquad__axis--row {
-  writing-mode: vertical-rl;
   letter-spacing: 2px;
+  writing-mode: vertical-rl;
 }
 
 .dquad__cell {
@@ -170,8 +170,8 @@ const quadTip = computed(() => {
 }
 
 .dquad__cell.is-empty {
-  justify-content: center;
   align-items: center;
+  justify-content: center;
 }
 
 .dquad__value {

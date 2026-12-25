@@ -297,8 +297,8 @@ const shrinkageText = computed(() => {
 }
 
 .dfac__shrink {
-  margin-top: var(--space-3);
   padding: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
   background: var(--bg-subtle, var(--bg-card));
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
