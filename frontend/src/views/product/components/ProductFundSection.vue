@@ -7,6 +7,7 @@ import type { FundProfileResult } from "@/api/products";
 import { fetchFundProfile } from "./productProfileCache";
 import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
+import FundTradeTimeline from "./FundTradeTimeline.vue";
 import {
   purchaseFeeText,
   redeemFeeLadder,
@@ -225,6 +226,7 @@ watch(() => props.symbol, load, { immediate: true });
       <!-- 费率科普（#1015）：唯一没有后端字段归属的维度——费率数字属 data，
            「怎么读」属知识，故落在前端静态文案里（子组件，主区块不再长行数）。 -->
       <FundFeeGuide :tiers="redeemTiers" />
+      <FundTradeTimeline />
 
       <!-- 来源给站点名：净值 / 费率 / 基础资料整条链路都走天天基金（#1969） -->
       <p class="section-footnote">数据来源：{{ profile.source }}</p>
