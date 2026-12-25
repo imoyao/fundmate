@@ -12,16 +12,15 @@
     <span class="text-xs mb-1 block" :style="{ color: 'var(--text-secondary)' }"
       >加入分组（可选）</span
     >
-    <div class="flex gap-2">
+    <div class="flex items-center gap-2">
       <el-select
-        ref="groupSelectRef"
         v-model="groupIdsModel"
         multiple
         filterable
+        :reserve-keyword="false"
         placeholder="选择分组"
-        class="w-full"
+        class="flex-1 min-w-0"
         size="small"
-        @change="handleGroupSelect"
       >
         <el-option
           v-for="g in groups"
@@ -56,20 +55,22 @@
     <span class="text-xs mb-1 block" :style="{ color: 'var(--text-secondary)' }"
       >标签（可选）</span
     >
-    <div class="flex gap-2">
+    <div class="flex items-center gap-2">
       <el-select
-        ref="tagSelectRef"
         v-model="tagIdsModel"
         multiple
         filterable
+        :reserve-keyword="false"
+        collapse-tags
+        collapse-tags-tooltip
+        :max-collapse-tags="2"
         placeholder="选择标签"
-        class="flex-1 tag-select"
+        class="flex-1 min-w-0 tag-select"
         size="small"
         filter-placeholder="搜索标签"
-        @change="tagChange"
       >
         <el-option
-          v-for="tag in tags"
+          v-for="tag in sortedTags"
           :key="tag.id"
           :label="tag.name"
           :value="tag.id"
@@ -84,6 +85,11 @@
             <span>{{ tag.name }}</span>
           </div>
         </el-option>
+        <template #footer>
+          <div class="tag-select__footer">
+            共 {{ tags.length }} 个标签 · 输入关键字筛选
+          </div>
+        </template>
       </el-select>
       <el-button
         aria-label="新建标签"
@@ -101,7 +107,7 @@
 // 已选资产的「归组编排」区：置顶开关 + 加入分组 + 标签，行内「+」复用全局新建弹窗。
 // #980 拆分自 AddToWatchlistModal.vue，受控 v-model，状态留在父层（脏检查要读它）。
 // 多根片段：与拆分前 DOM 结构一致，父层不必多包一层 div。
-import { computed, nextTick, ref, type ComponentPublicInstance } from "vue";
+import { computed } from "vue";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import type { WatchlistGroup, WatchlistTag } from "@/api/watchlist";
 
@@ -137,34 +143,13 @@ const tagIdsModel = computed({
   set: val => emit("update:tagIds", val)
 });
 
-const groupSelectRef = ref<ComponentPublicInstance | null>(null);
-const tagSelectRef = ref<ComponentPublicInstance | null>(null);
-
-const handleGroupSelect = () => {
-  const el = groupSelectRef.value as unknown as {
-    query: string;
-    visible: boolean;
-  } | null;
-  if (el) {
-    el.query = "";
-    el.visible = false;
-  }
-};
-
-const tagChange = () => {
-  const el = tagSelectRef.value as unknown as {
-    query: string;
-    visible: boolean;
-  } | null;
-  if (el) el.visible = false;
-  nextTick(() => {
-    const el2 = tagSelectRef.value as unknown as {
-      query: string;
-      visible: boolean;
-    } | null;
-    if (el2) el2.query = "";
-  });
-};
+/** 已选标签前置：标签多时下拉前几行就是当前选择，不必逐条翻找 */
+const sortedTags = computed(() => {
+  const selected = new Set(props.tagIds);
+  return [...props.tags].sort(
+    (a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id))
+  );
+});
 </script>
 
 <style scoped>
@@ -177,23 +162,18 @@ const tagChange = () => {
   border-color: var(--brand-400);
 }
 
-/* 行内「新建」入口按钮，与工具栏 icon-tool-btn 视觉一致 */
-.inline-add-btn {
-  width: 32px;
-  height: 32px;
-  padding: 0;
+.tag-select__footer {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-label);
   color: var(--text-tertiary-ink);
-  background-color: transparent;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
-  transition:
-    color 150ms ease,
-    background-color 150ms ease,
-    border-color 150ms ease;
+  text-align: center;
+  border-top: 1px solid var(--border-light);
 }
 
-.inline-add-btn:hover {
-  color: var(--text-primary);
-  background-color: var(--bg-hover);
+/* 行内「+」只补正方形几何：高度 32px / 圆角 --radius-button / 配色与 hover
+   全部继承全局 el-button--small（design.md Button 表），不再自写正圆按钮 */
+.inline-add-btn {
+  width: 32px;
+  padding: 0;
 }
 </style>

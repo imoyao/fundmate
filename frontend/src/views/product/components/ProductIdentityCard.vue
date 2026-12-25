@@ -65,25 +65,24 @@ const showHeroQuote = computed(() =>
 
 <template>
   <CardBlock v-if="hasIdentity" class="product-detail__hero">
-    <dl class="product-detail__facts">
+    <!-- 统一走详情页 facts-grid（_detail-common.scss）：等宽列 + label/value 上下左对齐，
+         组件内不再自写同款网格与字号（用户 2026-12-25 反馈手写 flex 排版文字不对齐）。 -->
+    <dl class="facts-grid product-detail__facts">
       <!-- 代码项按品类隐藏（#2216 / #2228 · 设计 §2.6）：组合 / 经理类的 symbol 是
            **内部编码**（`MGR_98CE0328FFF1` 经 resolve 大写化、投顾组合的平台原生码），
            对使用者没有任何意义 —— 这两类靠「名称 + 品类 + 平台 / 主理人」识别
            （经理靠「姓名 + 任职基金」）。其余品类照常展示。判定收口在
            `productIdentityFacts.showsCodeItem`（含单测）。 -->
-      <div
-        v-if="showsCodeItem(product.asset_type)"
-        class="product-detail__fact"
-      >
-        <dt class="product-detail__fact-label">代码</dt>
-        <dd class="product-detail__fact-value product-detail__symbol">
+      <div v-if="showsCodeItem(product.asset_type)" class="facts-grid__cell">
+        <dt class="facts-grid__label">代码</dt>
+        <dd class="facts-grid__value product-detail__symbol">
           <span>{{ product.symbol }}</span>
           <CopyCodeButton :value="product.symbol" label="复制产品代码" />
         </dd>
       </div>
-      <div v-if="product.venue" class="product-detail__fact">
-        <dt class="product-detail__fact-label">场所</dt>
-        <dd class="product-detail__fact-value">
+      <div v-if="product.venue" class="facts-grid__cell">
+        <dt class="facts-grid__label">场所</dt>
+        <dd class="facts-grid__value">
           {{ venueLabel(product.venue) }}
         </dd>
       </div>
@@ -91,24 +90,24 @@ const showHeroQuote = computed(() =>
            它是个**状态**，而且必须可操作（取消 / 看分组标签），识别卡只能陈述不能操作；
            两处并存还会互相打脸——页头取消自选后，这里的「已关注」不会消失。
            自选状态的唯一真相源是页头。 -->
-      <div v-if="product.has_position === true" class="product-detail__fact">
-        <dt class="product-detail__fact-label">持仓</dt>
-        <dd class="product-detail__fact-value">已持有</dd>
+      <div v-if="product.has_position === true" class="facts-grid__cell">
+        <dt class="facts-grid__label">持仓</dt>
+        <dd class="facts-grid__value">已持有</dd>
       </div>
       <!-- 市场 / 场所走 /enums 中文标签：#1969 前此处把 CN_A / SH / EXCHANGE
            这些内部词表原键直接排版给用户看，等于让用户去猜我们的枚举 -->
-      <div v-if="product.market" class="product-detail__fact">
-        <dt class="product-detail__fact-label">市场</dt>
-        <dd class="product-detail__fact-value">
+      <div v-if="product.market" class="facts-grid__cell">
+        <dt class="facts-grid__label">市场</dt>
+        <dd class="facts-grid__value">
           {{ marketLabel(product.market) }}
         </dd>
       </div>
       <!-- 申万行业背景指标（2026-12-16）：股票/ETF 单行业，作为概览卡的一个
            事实项塞进来，不独占整行卡片；基金/指数多行业仍走完整「市场背景」卡。
            取数与口径见 useMarketContext / ProductMarketContextSection(compact)。 -->
-      <div v-if="$slots.marketContext" class="product-detail__fact">
-        <dt class="product-detail__fact-label">申万行业</dt>
-        <dd class="product-detail__fact-value">
+      <div v-if="$slots.marketContext" class="facts-grid__cell">
+        <dt class="facts-grid__label">申万行业</dt>
+        <dd class="facts-grid__value">
           <slot name="marketContext" />
         </dd>
       </div>
@@ -131,22 +130,10 @@ const showHeroQuote = computed(() =>
   justify-content: space-between;
 }
 
+/* 仅补 flex 子项几何；列网格 / label / value 字号颜色全部来自全局 .facts-grid */
 .product-detail__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-  margin: 0;
-}
-
-.product-detail__fact-label {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.product-detail__fact-value {
-  margin: 4px 0 0;
-  font-size: var(--text-small);
-  color: var(--text-primary);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* 代码原样展示：不做缩写 / 不补前缀 / 不剥市场前缀 */
