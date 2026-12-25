@@ -150,7 +150,11 @@ watch(productRef, loadProduct, { immediate: true });
 
 <template>
   <div class="product-detail" :style="{ backgroundColor: 'var(--bg-page)' }">
-    <PageHeaderBar :title="headerTitle" :subtitle="headerSubtitle">
+    <PageHeaderBar
+      :title="headerTitle"
+      :subtitle="headerSubtitle"
+      scroll-on-overflow
+    >
       <template #action>
         <!-- 自选状态的唯一落点（2026-11-26 用户实测：识别卡里那行「已关注」既不能点
              取消、也不说分组标签 ⇒ 改成页头可操作控件）。未登录时 in_watchlist 为

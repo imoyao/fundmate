@@ -14,7 +14,14 @@
 <template>
   <header class="page-header">
     <div class="page-header__text">
+      <OverflowScrollTitle
+        v-if="scrollOnOverflow && !hideTitle"
+        :text="title"
+        class="page-header__title"
+        :class="[titleClass]"
+      />
       <h1
+        v-else
         class="page-header__title"
         :class="[titleClass, { 'page-header__title--sr-only': hideTitle }]"
       >
@@ -39,6 +46,8 @@
 </template>
 
 <script setup lang="ts">
+import OverflowScrollTitle from "./OverflowScrollTitle.vue";
+
 withDefaults(
   defineProps<{
     title?: string;
@@ -52,6 +61,8 @@ withDefaults(
      */
     titleClass?: string;
     subtitleClass?: string;
+    /** 标题真实溢出时横向滚动展示（#1968；仅长名称页面按需开启，默认关闭） */
+    scrollOnOverflow?: boolean;
     /**
      * 视觉隐藏 H1 但保留其语义（读屏器 / 文档大纲 / SEO）。
      * 用于页面身份已由上方导航 badge 表达、再显示大标题会重复的页面（如探市）。
@@ -65,6 +76,7 @@ withDefaults(
     updatedAt: "",
     titleClass: "",
     subtitleClass: "",
+    scrollOnOverflow: false,
     hideTitle: false
   }
 );
