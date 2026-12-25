@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import BasisTip from "@/components/BasisTip/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import type { ManagerProfileFund, ManagerProfileResult } from "@/api/products";
 import { productRoute } from "@/utils/productIdentity";
@@ -54,6 +55,16 @@ const visibleFunds = computed<ManagerProfileFund[]>(() => {
 });
 
 const DASH = "—";
+
+/**
+ * 现状两列的口径说明（表头 ⓘ 悬停，不铺页脚正文）：
+ * 两个规模源不等价、0 仓位是真实值，用户看到「—」或报告期标签时需要能追溯，
+ * 但解释性文字常驻页脚会污染页面，故拆到各自表头的 BasisTip。
+ */
+const SCALE_BASIS =
+  "规模为当前估算（份额×净值），无估算时用最近季报期末净资产并标报告期。";
+const POSITION_BASIS =
+  "股票仓位为最近披露期，未披露显示「—」（债基 0% 是真实值）。";
 
 function periodText(v: number | null | undefined): string {
   return v == null ? DASH : signedPercentText(v, 2);
@@ -158,8 +169,15 @@ function tenureCell(f: ManagerProfileFund): string {
           </span>
         </template>
       </el-table-column>
-      <!-- 现状两列（#4040）：横向一眼比「谁大、谁更满仓」，是逐只有没有可比性的关键 -->
+      <!-- 现状两列（#4040）：横向一眼比「谁大、谁更满仓」，是逐只有没有可比性的关键；
+           口径说明走表头 ⓘ 悬停，不铺页脚正文 -->
       <el-table-column label="规模" align="right" width="96">
+        <template #header>
+          <span class="mgr-section__fund-head">
+            规模
+            <BasisTip :text="SCALE_BASIS" aria-label="规模口径说明" />
+          </span>
+        </template>
         <template #default="{ row }">
           <span class="mgr-section__fund-num">{{
             scaleText(row as ManagerProfileFund)
@@ -173,6 +191,12 @@ function tenureCell(f: ManagerProfileFund): string {
         </template>
       </el-table-column>
       <el-table-column label="股票仓位" align="right" width="88">
+        <template #header>
+          <span class="mgr-section__fund-head">
+            股票仓位
+            <BasisTip :text="POSITION_BASIS" aria-label="股票仓位口径说明" />
+          </span>
+        </template>
         <template #default="{ row }">
           <span class="mgr-section__fund-num">{{
             positionText(row as ManagerProfileFund)
@@ -224,10 +248,6 @@ function tenureCell(f: ManagerProfileFund): string {
         共 {{ profile.fund_count }} 只，当前仅返回前
         {{ profile.funds.length }} 只。
       </p>
-      <p class="mgr-section__note">
-        规模为当前估算（份额×净值），无估算时用最近季报期末净资产并标报告期；股票仓位为最近
-        披露期，未披露显示「—」（债基 0% 是真实值）。
-      </p>
     </div>
   </div>
   <p v-else class="mgr-section__hint">暂无关联的任职基金</p>
@@ -262,6 +282,13 @@ function tenureCell(f: ManagerProfileFund): string {
     outline: 2px solid var(--brand-700);
     outline-offset: 2px;
   }
+}
+
+/* 表头文字 + 口径问号：inline-flex 让二者垂直居中，对齐右对齐的列头 */
+.mgr-section__fund-head {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .mgr-section__fund-ret {
