@@ -224,15 +224,6 @@
     :mgr-code="product.symbol"
   />
 
-  <!-- 经理横向对比（#1945 · #1941 P1）：2–4 位并排，仅经理品类渲染。
-       入参同 manager-profile：**原样透传** product.symbol，归一由后端收口。
-       只给客观数值并排，不排序、不做推荐（D112）。 -->
-  <ManagerCompareSection
-    v-if="product.asset_type === 'manager'"
-    id="nav-manager-compare"
-    :mgr-code="product.symbol"
-  />
-
   <!-- 投顾组合（#1975）：仅投顾组合品类渲染。入参是平台组合码
        （advisor_portfolios.code，如 ZH012926）——路由 `/portfolio/<symbol>`
        传下来的就是它。组合类标的**不展示代码**（设计 §2.6），靠「名称 + 平台 +
@@ -302,7 +293,6 @@ import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
 import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
-import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";

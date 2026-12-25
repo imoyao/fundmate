@@ -174,6 +174,7 @@ watch(productRef, loadProduct, { immediate: true });
           v-if="product && compareKind"
           :kind="compareKind"
           :symbol="product.symbol"
+          :name="product.display_name"
         />
         <!-- 页内导航（2026-11 形态变更）：从「顶部胶囊 + 右侧 rail」收到**页头右上角下拉**。
              理由见 components/PageTocMenu 头注释：组合详情页六区块的胶囊会挤成两行，

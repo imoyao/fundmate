@@ -253,3 +253,123 @@ GET /api/products/compare/?type=fund&symbols=021179,017960,001470
 - 组件复用：`PageHeaderBar`（含 `#action`）、`CardBlock` + `SectionHeader`、`SegmentedControl`（区间/口径）、
   `BasisTip`（口径问号）、`RiseFallText`（涨跌数值）、`ProductDisplay`（标的单元格）、`SegmentedControl` 不手写 tablist；
 - **不铺解释性文案**：口径与公式一律进 `BasisTip` / `SectionHeader info`（`guard_inline_formula_copy` 纪律）。
+
+## 10. 体验升级（2026-12-25，两批落地）
+
+> 背景：统一对比页首版上线后按「用户怎么更省事地进入对比、看清走势与表格优劣」逐条复盘。
+> 本节是**增量设计**，不推翻 §1–§9 的框架与合规边界（仍只给事实、不打分、不排序）。
+
+### 10.1 动线：页内搜索加入，不再跳自选
+
+- **对比页「添加标的」**（槽位行 `+ 添加标的` 与空态按钮）改为打开 `CompareAddDialog`：
+  页内搜索并直接加入当前品类桶，按当前 `kind` 过滤搜索结果；manager 搜索剥 `MGR_` 前缀
+  （与既有 `ManagerComparePicker` 同口径）。用户淘汰某个标的后可立即搜索替换。
+- **详情页顶部「对比」**（`CompareToggle`）：点击先加入篮子（已满且未加入时只提示），
+  再弹出**同一个 `CompareAddDialog`**（已选 chips + 当前品类搜索框 +「开始对比(N)」）。
+  选到第 2 位可直接进入 `/compare/:kind?symbols=...`；不继续选可关闭，已选保留在篮子。
+  `CompareAddDialog` 自行完成加入/移除/写名字/跳转，两个宿主只负责开关。
+- **篮子显示名称**：`compareBasket` 值新增可选 `names` 映射（`kind → symbol → name`），
+  云端 `normalizeBasket` 校验并保留；`rememberName(kind, symbol, name)` 写入，
+  `nameOf(kind, symbol)` 无名字时回退 symbol。来源：添加弹窗搜索结果、详情页 `CompareToggle`
+  的 `name` prop；Dock 与槽位优先显示名称。
+- **底部悬浮栏收起**：Dock 增加「收起」按钮，收起后缩成一枚「对比篮（N）」胶囊（可再次展开），
+  收起态仅本机 UI 状态（localStorage），不写云端偏好；「清空」保留。
+
+### 10.2 走势：全部区间 + 配色 + 高亮
+
+- **区间新增「全部」（`ALL`）**：后端不再把 `ALL` 映射为 `5Y`，原样下发 `range='ALL'`。
+  - 基金：优先本地 `daily_worth` 全量；本地覆盖不足（首点晚于成立/明显短于全史）时
+    **在线**经 `XalphaAdapter.fetch_fund_nav(code)` 一次取全历史（`pingzhongdata`），
+    进程文件层 TTL 缓存（24h，不落库）；在线失败降级为本地可用段，块级 `reason` 不变。
+  - 指数：本地 `index_daily` 全量（起点 1990-01-01），无日线照旧诚实降级。
+  - 经理：以代表作基金净值代理（见 10.4）。
+- **分类色令牌 `--cat-01..08`**：现有 `--chart-01..08` 同属暖色系，多线无法区分。新增一组
+  差异明显的莫兰迪分类色 token（亮/暗两套），**不改 `--chart-*`**（其它图表继续用）；
+  对比页槽位色点、走势线、Dock 色点统一改读 `--cat-01..08`（`COMPARE_DOT_TOKENS`）。
+  令牌定义同步进 `frontend/design.md` / `design.dark.md`。
+- **focus / hover 高亮**：走势图与图例联动——hover 图例项或点击/悬停曲线时，对应曲线加粗
+  （`stroke-width` 2→3.5）且其余曲线降透明度；键盘 focus 图例项同样触发（`aria-pressed` 或
+  `tabindex=0` + Enter/Space 切换固定高亮）；高亮状态存于 `CompareTrendCard` 本地 `ref`。
+
+### 10.3 表格：判优、对齐、去重复列头、吸顶
+
+- **区间收益判优**：收益块与风险块同一套 `verdict`（服务端 `table_row(..., 'higher')` 已下发）；
+  跨类 `basis='percentile'` 时按既有纪律抑制（`judge=False`）。
+- **相对业绩基准**：保留并逐项标优（`higher` / `lower` 已有），`benchmark_names` 作为基准名
+  在块说明中展示。
+- **表格竖向对齐**：所有 table 块统一 `colgroup`：首列（指标列）固定宽度，其余列等宽
+  （`table-layout: fixed` + 百分比），使不同块的同名列上下对齐；窄屏横向滚动首列 sticky。
+- **去重复列头与「指标」表头**：第二批随吸顶方案 A 一起做——滚到指标区后顶部吸附一行
+  （当前块标题 + 色点名称），各表不再重复渲染列名行与「指标」表头；本批先保留表头，
+  只做对齐与列宽。**（注：与吸顶耦合，避免本批半成品）**
+- **指标列可上浮**：第二批评估；本批不做。
+
+### 10.4 基金经理对比
+
+- **不显示内部 ID**：列信息不再把 `mgr_code` 作为可见 `code` 下发/渲染；槽位行只显示姓名 +
+  公司（`type_label`）。列 `key` 仍回传入参 token（移除要命中）。
+- **代表作名称 + 内链**：`CompareColumn` 增加 `representative_name`，表头在经理名下以小字
+  显示代表作名；身份块「代表作」行支持行内链接（`RouterLink` → `productRoute({assetType:'fund',
+  symbol: fund_code})`，`target="_blank"` 新标签页打开）。后端身份块行携带 `links` 数组
+  （与 `values` 同序，可为 null），前端仅对 `links[i]` 非空时渲染链接。
+- **代表作风险**：保留绝对指标与方向；新增「同类分位」块（`peer_percentiles`，越大越好，
+  样本不足给「—」），补齐原内联区块的同类分位；跨类型时风险块只比分位（与基金一致）。
+- **资历补齐**：身份块补「最佳回报」（`best_return_display`）等原内联 `columnFacts` 字段。
+- **经理走势**：以代表作基金净值代理，复用基金走势链路（含 `ALL`），列 key 用经理 token；
+  图注/口径写明「以代表作基金净值代理」；代表作缺失该经理不画线（其余照画）。
+- **风格 / 重仓重叠**：沿用现有块；重叠矩阵保留（图形化热力图为第二批）。
+- **长文字折行**：表格单元格允许换行（`white-space: normal`），数字与单位可分行、单位小一号
+  （`CompareBlockCard` 内 `.compare-value__unit`）。
+- **内联「经理横向对比」区块下线**：经理详情页顶部已有「对比」入口，内联区块与统一对比页共用
+  `manager_compare.build_manager_compare`、内容重复，后续改动只在统一对比页落地。清理：
+  `ProductDetailSections.vue` 挂载与 import、`useProductPageNav.ts` 的 `nav-manager-compare`
+  标签、`views/product/components/managerCompare/` 整目录、`api/products/managerCompare.ts`
+  与 `api/products.ts` barrel 导出及 `productsBarrel.spec.ts` 对应用例。
+  **后端 `GET /api/products/manager-compare/` 与 `services/manager/manager_compare.py` 保留**
+  （API 契约不变，`docs/spec/api.md` 与 `backend/tests/services/test_manager_compare.py` 继续有效）。
+
+### 10.5 骨架屏、导航与刷新
+
+- **骨架屏**：`PageSkeleton` 的网格/卡片比例修正（对比页 loading 改用与真实页同构的
+  槽位行 + 走势 + 表格行），消除当前「怪异条条」；不引入新依赖。
+- **右侧锚点导航**：对比页较长，增加右侧悬浮 TOC（复用 `PageTocMenu` 或同风格轻量锚点），
+  项为「走势对比 / 各指标块标题 / 我的持有」，滚动高亮；窄屏隐藏。实现须遵守
+  `guard_segmented.py`（不手写 `-segmented` 类）与 `guard_inline_formula_copy.py`。
+- **整页刷新**：现状 `onKindChange` / `onRemove` / Dock 跳转均走 vue-router 同页 query 变更，
+  理论上是 SPA 内导航；`compare/index.vue` 的 `watch` 已按 `kind + symbols + range` 触发重载。
+  若真机仍观察到整页刷新，根因是路由/布局 key 变化，届时单独排查（本批不引入刷新逻辑）。
+- **「我的持有」与基础资料**：内容不动（沿用现有块与作用域）。
+
+### 10.6 分批与验证
+
+- **第一批（本次）**：`CompareAddDialog` + 顶部入口改造 + Dock 名称/收起 + 分类色 token +
+  走势高亮 + 区间收益判优（校验）+ `ALL` 区间（在线拉取 + TTL + 降级）+ 经理 ID 隐藏 /
+  代表作名与内链 / 同类分位与资历 / 代表作代理走势 + 表格 `colgroup` 对齐 + 骨架屏修复 +
+  右侧 TOC + 内联 `managerCompare` 下线清理。
+- **第二批**：吸顶列头（方案 A：页级吸顶 + 去掉各表重复列头与「指标」行）、重仓热力图、
+  费率在线拉取与 A/C 平衡天数、指标列上浮评估。
+- **验证**：后端 `pytest backend/tests/services/test_product_compare.py -p no:xdist -q`
+  （主仓解释器）；`python scripts/guard_service_size.py`；前端 `pnpm typecheck` +
+  相关 vitest（`views/compare/__tests__`、`api/__tests__/productsBarrel.spec.ts`、
+  `components/CompareDock`/`CompareToggle` 若新增用例）；真机走查三品类。
+
+### 10.7 第二批的落地与评估结论（2026-12-25 同日）
+
+- **吸顶（方案 A）与重仓热力图已随本批落地**，不再留到「第二批」：
+  - 页级吸顶条 `.compare-metrics__sticky` 吸附在指标区顶部，标题跟随当前块（复用 TOC 的
+    active id，不另起第二套滚动监听），右侧是各列色点 + 名称（经理另带代表作小字）；
+  - `table` 布局的列名 thead 改为**视觉隐藏但保留语义**（读屏仍能关联列），视觉上只由吸顶条
+    展示一次；matrix 的标签行保留（它是矩阵的行列索引，删掉就读不懂）；
+  - 重仓重叠矩阵按重叠度给 `color-mix(var(--cat-01))` 热力底色（不引入新色值）。
+- **指标列上浮（省一行）**：**不做**。吸顶条已承担列名，再上浮会把首行指标名挤到吸顶条里，
+  滚动时反而失去「这一行是什么」的锚点；收益小于认知成本。
+- **费率在线拉取（天天基金）**：**评估为可做但不进本批**。理由：
+  - 天天基金 f10 费率页可抓，但需要新增适配器 + 反爬/限流 + TTL 缓存，属于新的外部源接入，
+    按项目纪律要先过数据准入四问（谁在用 / 什么场景 / 缺了怎样 / 成本），不能顺手塞进对比页；
+  - 现有 `fee_ratios` / `purchase_rules` / `redeem_rules` 已能覆盖用户触达过的基金，
+    缺数的基金显示「—」（不补 0、不猜），对比页不会因此出错；
+  - **A/C 平衡天数**：库里没有现成服务，需两只份额的申购/赎回/销售服务费齐备后纯计算；
+    缺任一份额就退化为「—」。可做，但应与「费率在线拉取」同一张卡立项，避免两套口径。
+- **整页刷新核查**：`ProductCompare` 是 `component: () => import(...)` 的常规路由，三处跳转
+  （品类切换 / 移除标的 / Dock / 搜索弹层）均走 `vue-router`，**没有** `location.href` 或
+  `reload`。首次进入的短暂空白来自异步 chunk 加载 + 骨架屏，不是整页刷新；无需改动。

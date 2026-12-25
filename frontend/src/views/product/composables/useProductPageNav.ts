@@ -38,8 +38,6 @@ const NAV_LABELS: Record<string, string> = {
   "nav-financials": "财报红旗",
   // 基金经理详情：卡标题已改「投资档案」（与页头副标「基金经理」去重，#1734）
   "nav-manager": "投资档案",
-  // 经理横向对比（#1945）：两位以上经理并排，标签与 SectionHeader 标题逐字一致
-  "nav-manager-compare": "经理横向对比",
   // 投顾组合（2026-11 重设计）：从「一张卡」拆成六块，各自可跳。
   // 标签与各区块 SectionHeader 标题**逐字一致**（读屏与视觉同一套词汇）。
   "nav-advisor": "概览",

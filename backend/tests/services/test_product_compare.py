@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from contextlib import closing
 
 import pytest
@@ -220,7 +221,9 @@ def _fake_manager_compare(db_, raw):
                 'fund_count': 3,
                 'scale_display': {'text': '100.00 亿'},
                 'tenure_display': {'text': '8.5 年'},
-                'representative': {'fund_name': '甲代表作'},
+                'representative': {'fund_name': '甲代表作', 'fund_code': '110010'},
+                'best_return_display': {'text': '+120.00%'},
+                'peer_percentiles': {'sharpe': 88.0, 'annual_return': 70.0},
                 'style_labels': [{'label': '大盘成长'}],
                 'style_drift': {
                     'available': True,
@@ -237,7 +240,9 @@ def _fake_manager_compare(db_, raw):
                 'fund_count': 2,
                 'scale_display': {'text': '60.00 亿'},
                 'tenure_display': {'text': '5.0 年'},
-                'representative': {'fund_name': '乙代表作'},
+                'representative': {'fund_name': '乙代表作', 'fund_code': '110011'},
+                'best_return_display': {'text': '+60.00%'},
+                'peer_percentiles': {'sharpe': 40.0, 'annual_return': 20.0},
                 'style_labels': [{'label': '中小盘成长'}],
                 'style_drift': {'available': False},
                 'risk': {'metrics': {'sharpe': 1.2, 'annual_volatility': 25.0}},
@@ -261,7 +266,11 @@ def test_manager_compare_assembles_four_blocks(market, monkeypatch):
     assert data['kind'] == 'manager'
     assert data['limits'] == {'min': 2, 'max': 4, 'type': 'manager'}
     assert [c['key'] for c in data['columns']] == ['aaa111', 'bbb222']
-    assert [b['key'] for b in data['blocks']] == ['identity', 'risk', 'style', 'overlap']
+    assert [b['key'] for b in data['blocks']] == ['identity', 'risk', 'percentiles', 'style', 'overlap']
+    # 内部 mgr_code 不作为可见代码下发（§10.4），公司走 type_label
+    assert all(c['code'] is None for c in data['columns'])
+    assert [c['type_label'] for c in data['columns']] == ['易方达基金', '嘉实基金']
+    assert data['columns'][0]['representative_name'] == '甲代表作'
     overlap = next(b for b in data['blocks'] if b['key'] == 'overlap')
     assert overlap['layout'] == 'matrix'
     assert overlap['cells'][0][1] == 12.5 and overlap['cells'][1][0] == 12.5
@@ -273,12 +282,13 @@ def test_manager_compare_assembles_four_blocks(market, monkeypatch):
     assert vol['direction'] == 'lower'
 
 
-def test_all_range_accepted_as_longest_window(market):
-    """前端「成立以来」档传 ``ALL``：映射到最长可用窗口，不报 400。"""
+def test_all_range_is_kept_as_all(market):
+    """前端「全部」档传 ``ALL``：原样下发，不再偷偷映射成 5Y（否则名不副实）。"""
     _seed_fund('110016', '窗口甲')
     _seed_fund('110017', '窗口乙')
     data = pc.build_compare(market, 'fund', '110016,110017', range_key='ALL')
-    assert data['range'] == '5Y'
+    assert data['range'] == 'ALL'
+    assert data['trend']['range'] == 'ALL'
 
 
 def test_column_keys_echo_input_tokens(market):
@@ -305,7 +315,8 @@ def test_manager_column_key_echoes_prefixed_token(market, monkeypatch):
     monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
     data = pc.build_compare(market, 'manager', 'MGR_AAA111,mgr_bbb222')
     assert [c['key'] for c in data['columns']] == ['MGR_AAA111', 'mgr_bbb222']
-    assert [c['code'] for c in data['columns']] == ['aaa111', 'bbb222']
+    # 内部 ID 不对用户展示（§10.4）
+    assert all(c['code'] is None for c in data['columns'])
 
 
 def test_fund_holdings_block_lists_top10_rows(db, monkeypatch):
@@ -421,3 +432,81 @@ def test_manager_trend_reports_unavailable_with_reason(market, monkeypatch):
     assert trend['available'] is False
     assert trend['series'] == []
     assert trend['reason']
+    assert trend['proxy'] == 'representative'
+
+
+def test_manager_identity_links_and_best_return(market, monkeypatch):
+    """代表作要能点进基金详情（links 与 values 同序），并补「最佳回报」行。"""
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    data = pc.build_compare(market, 'manager', 'aaa111,bbb222')
+    identity = next(b for b in data['blocks'] if b['key'] == 'identity')
+    rows = {r['key']: r for r in identity['rows']}
+    assert rows['best_return']['values'] == ['+120.00%', '+60.00%']
+    rep = rows['representative']
+    assert rep['values'] == ['甲代表作', '乙代表作']
+    assert rep['links'][0] == {'asset_type': 'fund', 'symbol': '110010'}
+    assert rep['links'][1] == {'asset_type': 'fund', 'symbol': '110011'}
+
+
+def test_manager_percentiles_block_uses_peer_percentiles(market, monkeypatch):
+    """同类分位块：取代表作的 peer_percentiles，越大越好（跨类型也可用）。"""
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    data = pc.build_compare(market, 'manager', 'aaa111,bbb222')
+    block = next(b for b in data['blocks'] if b['key'] == 'percentiles')
+    rows = {r['key']: r for r in block['rows']}
+    assert rows['sharpe']['values'] == [88.0, 40.0]
+    assert rows['sharpe']['verdict'] == ['best', None]
+    assert rows['sharpe']['direction'] == 'higher'
+    # 没有分位的指标给 None（前端「—」），不补 0
+    assert rows['calmar']['values'] == [None, None]
+
+
+def test_manager_trend_uses_representative_fund_as_proxy(market, monkeypatch):
+    """经理走势用代表作基金净值代理，series key 仍是经理 token（移除要命中）。"""
+    from app.services import product_compare_trend
+
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    monkeypatch.setattr(
+        product_compare_trend,
+        'points_for',
+        lambda db_, symbol, asset_type, range_key: [['2026-01-02', 100.0], ['2026-06-30', 112.0]],
+    )
+    data = pc.build_compare(market, 'manager', 'MGR_AAA111,bbb222')
+    trend = data['trend']
+    assert trend['available'] is True
+    assert trend['proxy'] == 'representative'
+    assert [s['key'] for s in trend['series']] == ['MGR_AAA111', 'bbb222']
+    assert any('代表作' in c and '代理' in c for c in data['caveats'])
+
+
+def test_all_range_uses_online_series_for_fund(market, monkeypatch):
+    """「全部」区间：本地盖不住时在线补全（不落库），并把 ALL 原样带进 trend。"""
+    from app.services import product_compare_trend
+
+    _seed_fund('110040', '全史甲')
+    _seed_fund('110041', '全史乙')
+    monkeypatch.setattr(product_compare_trend, '_online_allowed', lambda: True)
+
+    def fake_online(code: str):
+        return [(dt.date(2005, 1, 4), 1.0), (dt.date(2026, 6, 30), 2.5)]
+
+    monkeypatch.setattr(product_compare_trend, '_online_fund_series', fake_online)
+    data = pc.build_compare(market, 'fund', '110040,110041', range_key='ALL')
+    assert data['range'] == 'ALL'
+    assert data['trend']['available'] is True
+    first = data['trend']['series'][0]['points']
+    assert first[0] == ['2005-01-04', 100.0]
+    assert first[-1][1] == 250.0
+
+
+def test_all_range_degrades_to_local_when_online_fails(market, monkeypatch):
+    """在线取数失败：降级为本地可用段；本地也没有就诚实空态，不报 500。"""
+    from app.services import product_compare_trend
+
+    _seed_fund('110042', '降级甲')
+    _seed_fund('110043', '降级乙')
+    monkeypatch.setattr(product_compare_trend, '_online_allowed', lambda: True)
+    monkeypatch.setattr(product_compare_trend, '_online_fund_series', lambda code: [])
+    data = pc.build_compare(market, 'fund', '110042,110043', range_key='ALL')
+    assert data['trend']['available'] is False
+    assert data['trend']['reason']

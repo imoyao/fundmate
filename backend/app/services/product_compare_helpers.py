@@ -11,13 +11,31 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
-#: 走势可选区间档（与 ``product_trend.RANGE_DAYS`` 同键；前端 SegmentedControl 的选项）
-TREND_WINDOWS = ('1M', '3M', '6M', '1Y', '3Y', '5Y')
+#: 走势可选区间档（与 ``product_trend.RANGE_DAYS`` 同键 + ``ALL`` 全历史；
+#: 前端 SegmentedControl 的选项）。``ALL`` 不在 ``RANGE_DAYS`` 里——它走
+#: ``product_compare_trend`` 的全历史分支，不复用档位天数。
+TREND_WINDOWS = ('1M', '3M', '6M', '1Y', '3Y', '5Y', 'ALL')
 
 #: 逐项「优 / 接近」的接近阈值：相对最优值的差 ≤ 5% 视为接近（与重叠度抽屉同一规则）
 CLOSE_RATIO = 0.05
+
+#: 风险块指标表（顺序即行顺序；方向读 ``SORTABLE_METRICS``）。
+#: 基金与基金经理（代表作快照）共用同一批字段，故放公共件，避免两处各抄一份。
+RISK_ROWS: Sequence[tuple] = (
+    ('annual_return', '年化收益', '%'),
+    ('annual_volatility', '年化波动', '%'),
+    ('max_drawdown', '最大回撤', '%'),
+    ('current_drawdown', '本轮回撤', '%'),
+    ('sharpe', '夏普', ''),
+    ('sortino', '索提诺', ''),
+    ('calmar', '卡玛', ''),
+    ('ulcer_index', '溃疡指数', ''),
+    ('upi', 'UPI', ''),
+    ('return_drawdown_ratio', '收益回撤比', ''),
+    ('win_rate', '胜率', '%'),
+)
 
 
 def num(value: Any) -> Optional[float]:
@@ -122,6 +140,28 @@ def trend_block(range_key: Optional[str], series: List[Dict[str, Any]], reason: 
     }
 
 
+def safe_blocks(
+    builders: Sequence[Callable[[], Optional[Dict[str, Any]]]],
+) -> List[Dict[str, Any]]:
+    """逐块组装：某块抛异常就跳过它（不拖垮整页），返回的那些保持原顺序。
+
+    块级降级是既定纪律（与 ``fund_compare`` 同款）：一块缺数/算错只让该块缺席，
+    不让整页对比 500。
+    """
+    from loguru import logger
+
+    out: List[Dict[str, Any]] = []
+    for build in builders:
+        try:
+            block = build()
+        except Exception:  # noqa: BLE001 — 块级降级（既定纪律）
+            logger.warning('产品对比：块组装失败，已跳过该块')
+            continue
+        if block:
+            out.append(block)
+    return out
+
+
 def normalized_points(trend: Optional[Dict[str, Any]]) -> List[List[Any]]:
     """把走势序列归一到起点 = 100（同区间起点同刻度，才比得出相对强弱）。"""
     if not trend:
@@ -142,12 +182,14 @@ def normalized_points(trend: Optional[Dict[str, Any]]) -> List[List[Any]]:
 
 __all__ = [
     'CLOSE_RATIO',
+    'RISK_ROWS',
     'TREND_WINDOWS',
     'block',
     'direction_flag',
     'facts_row',
     'normalized_points',
     'num',
+    'safe_blocks',
     'table_row',
     'trend_block',
     'verdicts',
