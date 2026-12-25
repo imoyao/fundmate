@@ -14,7 +14,6 @@ import AdvisorHoldingsTable from "./advisorSection/AdvisorHoldingsTable.vue";
 import AdvisorTimeline from "./advisorSection/AdvisorTimeline.vue";
 import AdvisorDirectionCompare from "./advisorSection/AdvisorDirectionCompare.vue";
 import AdvisorArchive from "./advisorSection/AdvisorArchive.vue";
-import AdvisorWeeklySignal from "./advisorSection/AdvisorWeeklySignal.vue";
 import { fetchAdvisorProfile } from "./advisorSection/advisorProfileCache";
 import type { HeldPosition } from "./advisorSection/advisorModel";
 
@@ -137,8 +136,6 @@ watch(() => props.code, load, { immediate: true });
     <!-- 五块各自挂锚点：子件单根（CardBlock），id 经 attribute fallthrough 落到 section 上。
          本组件是多根，**不要**给本组件本身传 id —— Vue 会报 extraneous attribute。 -->
     <AdvisorReturns id="nav-advisor-returns" :profile="profile" />
-
-    <AdvisorWeeklySignal />
 
     <AdvisorHoldingsTable
       id="nav-advisor-holdings"
