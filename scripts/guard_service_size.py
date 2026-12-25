@@ -1791,7 +1791,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 表域注册是新表唯一允许的存量文件增量，读写/编排/structure 逻辑全在新模块
     # services/manager/manager_say_do.py（672 行 / max_func 65 / max_cc 18，走 NEW_FILE_LIMITS）；
     # max_func/max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1141, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-25 #4082：DATA_DOMAIN_REGISTRY 登记 content_blob / blob_acl 两表
+    # （全局 SHA-256 内容池与私有读 ACL，均属 user 域）1141→1143，纯注册类增长；
+    # max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1143, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
