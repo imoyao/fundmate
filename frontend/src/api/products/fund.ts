@@ -77,6 +77,10 @@ export interface FundProfileResult {
       fee_amount: number | null;
     }[];
     redeem: { start_day: number; end_day: number | null; rate: number }[];
+    /** A/C 份额持有成本平衡天数（天；不适用或缺数时为 null） */
+    ac_balance_days?: number | null;
+    /** A/C 平衡天数缺数原因（有值时 balance_days 为 null） */
+    ac_balance_reason?: string | null;
   } | null;
   /** 数据来源站点名（如「天天基金」）；#1969 前脚注写的是 daily_worth 这类表名 */
   source: string;

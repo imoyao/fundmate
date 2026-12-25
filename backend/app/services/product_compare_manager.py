@@ -236,4 +236,30 @@ def _manager_trend(
     return trend
 
 
-__all__ = ['assemble_manager']
+def build_manager_trend(
+    db: Session,
+    symbols: Sequence[str],
+    range_key: str,
+) -> Dict[str, Any]:
+    """只算经理代表作代理走势（切换区间时不重算身份/风险/重叠块）。"""
+    from app.services.manager.manager_code import bare_manager_code
+    from app.services.manager.manager_compare import build_manager_compare
+
+    data = build_manager_compare(db, list(symbols))
+    token_by_code = {bare_manager_code(raw): raw for raw in symbols}
+    columns = [
+        {
+            'key': token_by_code.get(m['mgr_code'], m['mgr_code']),
+            'name': m['name'],
+            'code': None,
+            'type_label': m.get('company') or '基金经理',
+            'representative_name': (m.get('representative') or {}).get('fund_name'),
+            'badges': [],
+            'asset_type': 'manager',
+        }
+        for m in data['managers']
+    ]
+    return _manager_trend(db, data['managers'], columns, range_key)
+
+
+__all__ = ['assemble_manager', 'build_manager_trend']

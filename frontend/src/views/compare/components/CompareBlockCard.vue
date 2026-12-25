@@ -76,6 +76,12 @@
           <tr v-for="row in block.rows || []" :key="row.key">
             <th scope="row">
               {{ row.label }}
+              <span
+                v-if="block.compare_on === 'percentile'"
+                class="compare-row__basis"
+              >
+                同类分位
+              </span>
               <BasisTip v-if="row.tip" :text="row.tip" />
             </th>
             <td
@@ -87,39 +93,15 @@
                 'is-close': verdictOf(row, i) === 'close'
               }"
             >
-              <RouterLink
-                v-if="linkOf(row, i)"
-                class="compare-link"
-                :to="linkTo(linkOf(row, i)!)"
-                target="_blank"
-                rel="noopener"
-              >
-                {{ valueText(value) }}
-                <span
-                  v-if="valueUnit(value, row.unit)"
-                  class="compare-value__unit"
-                >
-                  {{ valueUnit(value, row.unit) }}
-                </span>
-              </RouterLink>
-              <template v-else>
-                {{ valueText(value)
-                }}<span
-                  v-if="valueUnit(value, row.unit)"
-                  class="compare-value__unit"
-                >
-                  {{ valueUnit(value, row.unit) }}
-                </span>
-              </template>
-              <span v-if="verdictOf(row, i) === 'best'" class="compare-verdict">
-                优
-              </span>
-              <span
-                v-else-if="verdictOf(row, i) === 'close'"
-                class="compare-verdict"
-              >
-                接近
-              </span>
+              <CompareCell
+                :value="value"
+                :unit="row.unit"
+                :verdict="verdictOf(row, i)"
+                :link="linkOf(row, i)"
+                :part="cellPartOf(row, i)"
+                :reference="referenceOf(row, i)"
+                :percentile="block.compare_on === 'percentile'"
+              />
             </td>
           </tr>
         </tbody>
@@ -132,25 +114,23 @@
 </template>
 
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
 import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type {
   CompareBlock,
+  CompareCellPart,
   CompareColumn,
   CompareLink,
   CompareTableRow
 } from "@/api/products/compare";
-import { productRoute } from "@/utils/productIdentity";
 import {
   blockHint,
   formatCompareValue,
   heatStyle,
-  valueText,
-  valueUnit,
   verdictOf
 } from "../compareModel";
+import CompareCell from "./CompareCell.vue";
 
 defineOptions({ name: "CompareBlockCard" });
 
@@ -159,13 +139,19 @@ defineProps<{
   columns: CompareColumn[];
 }>();
 
-/** 该列是否有内链（无则走纯文本分支） */
 function linkOf(row: CompareTableRow, index: number): CompareLink | null {
   return row.links?.[index] ?? null;
 }
 
-function linkTo(link: CompareLink) {
-  return productRoute({ assetType: link.asset_type, symbol: link.symbol });
+function cellPartOf(
+  row: CompareTableRow,
+  index: number
+): CompareCellPart | null {
+  return row.cell_parts?.[index] ?? null;
+}
+
+function referenceOf(row: CompareTableRow, index: number): string | null {
+  return row.reference_values?.[index] ?? null;
 }
 </script>
 
@@ -178,9 +164,26 @@ function linkTo(link: CompareLink) {
   overflow-x: auto;
 }
 
-/* 列宽：首列 26%，其余等分（table-layout: fixed 下同名列上下对齐） */
+/* 列宽：首列与吸顶条共用 --compare-label-col（定义于 compare-page.scss），
+   其余等分（table-layout: fixed 下同名列上下对齐） */
+.compare-table,
+.compare-matrix {
+  table-layout: fixed;
+}
+
 .compare-col--label {
-  width: 26%;
+  width: var(--compare-label-col, 160px);
+}
+
+.compare-row__basis {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--brand-ink);
+  background-color: var(--brand-100);
+  border-radius: var(--radius-pill);
 }
 
 .compare-table th,
@@ -241,48 +244,6 @@ function linkTo(link: CompareLink) {
 
 .compare-table .is-close {
   color: var(--text-primary);
-}
-
-/* 单位小一号、可换行：净值 4.8124% 这类长值在窄列里不撑破单元格 */
-.compare-value__unit {
-  margin-left: 1px;
-  font-size: var(--text-label);
-  font-weight: 400;
-  color: var(--text-tertiary-ink);
-  white-space: nowrap;
-}
-
-.compare-link {
-  color: var(--brand-ink);
-  text-decoration: none;
-}
-
-.compare-link:hover {
-  text-decoration: underline;
-}
-
-.compare-link:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.compare-verdict {
-  display: inline-block;
-  padding: 0 5px;
-  margin-left: var(--space-1);
-  font-size: var(--text-label);
-  font-weight: 400;
-  border-radius: var(--radius-pill);
-}
-
-.is-best .compare-verdict {
-  color: var(--color-rise-ink);
-  background-color: var(--brand-100);
-}
-
-.is-close .compare-verdict {
-  color: var(--text-tertiary-ink);
-  background-color: var(--bg-subtle);
 }
 
 .compare-page__caveats {

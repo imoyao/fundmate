@@ -23,10 +23,15 @@ export const COMPARE_RANGES = [
 
 export type CompareRange = (typeof COMPARE_RANGES)[number]["value"];
 
-/** 右侧锚点导航条目（TOC 与页面共用同一形状） */
-export interface CompareTocItem {
-  id: string;
-  label: string;
+/** 切换区间时只替换「全部」历史说明，避免重复追加旧区间的 caveat */
+export function mergeTrendCaveat(
+  caveats: string[],
+  caveat: string | null
+): string[] {
+  const kept = (caveats || []).filter(
+    c => !c.startsWith("「全部」按") && !c.startsWith("「全部」以代表作")
+  );
+  return caveat ? [...kept, caveat] : kept;
 }
 
 /** 缺数一律「—」，不补 0 */

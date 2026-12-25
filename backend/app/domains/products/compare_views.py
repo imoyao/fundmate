@@ -23,7 +23,7 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.product_compare import build_compare
+from app.services.product_compare import build_compare, build_compare_trend
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 compare_bp = APIBlueprint('product_compare', __name__, url_prefix='/api/products')
@@ -80,6 +80,25 @@ def product_compare():
                 portfolio_id=portfolio_id,
                 range_key=request.args.get('range') or '1Y',
             )
+        except LookupError as e:
+            abort(404, str(e))
+        except ValueError as e:
+            abort(400, str(e))
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@compare_bp.get('/compare/trend/')
+def product_compare_trend():
+    """只重算归一化走势：切区间时前端局部替换 trend，不重建指标表。"""
+    kind = (request.args.get('type') or '').strip()
+    symbols = _symbols_arg().strip()
+    if not kind:
+        abort(422, '缺少 type（fund / index / manager）')
+    if not symbols:
+        abort(422, '缺少 symbols（逗号分隔的标的代码，至少 2 个）')
+    with get_db() as db:
+        try:
+            data = build_compare_trend(db, kind, symbols, range_key=request.args.get('range') or '1Y')
         except LookupError as e:
             abort(404, str(e))
         except ValueError as e:
