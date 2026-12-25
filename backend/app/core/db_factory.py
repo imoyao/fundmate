@@ -620,6 +620,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # #4083：BYO 单目标写入授权与 research_material 主记录（断链预期态载体，均含 user_id）
     'user_storage_configs': DOMAIN_USER,  # 用户 R2/S3 scoped token 密文（Fernet，绝不落市场库）
     'research_material': DOMAIN_USER,  # 外部素材权威记录，原件可达性实时派生、撤销授权不级联删
+    'research_snapshot': DOMAIN_USER,  # 认知快照 append-only（#4084：零存储状态列，撤销授权不级联删）
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录

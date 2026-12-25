@@ -5,7 +5,10 @@
   我方全局池或用户 BYO bucket，并登记一条 ``research_material``；
 - ``GET /api/research/materials/``：按 user_id 隔离列出素材；
 - ``GET /api/research/materials/<id>/``：单条详情，原件可达性实时派生，
-  断链返回「原件不可见，重新授权后可恢复」而非 404。
+  断链返回「原件不可见，重新授权后可恢复」而非 404；
+- ``GET /api/research/archive/``：档案时间线聚合（#4084），素材可达性实时派生、
+  判断快照零存储状态字段，撤销授权前后条数不变；
+- ``POST /api/research/snapshots/``：显式「记一条判断」，append-only，仅用户写。
 """
 
 from apiflask import APIBlueprint
@@ -13,7 +16,7 @@ from flask import abort, g, jsonify, request
 
 from app.core.database import get_db
 from app.core.exceptions import SBException
-from app.services.storage import research_materials
+from app.services.storage import research_archive, research_materials
 
 research_bp = APIBlueprint('research', __name__, url_prefix='/api/research')
 
@@ -67,4 +70,32 @@ def get_material(material_id: int):
         data = research_materials.get_material(db, _current_user_id(), material_id)
     if data is None:
         abort(404, description='素材不存在')
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@research_bp.get('/archive/')
+def get_archive():
+    with get_db() as db:
+        data = research_archive.archive_timeline(
+            db, _current_user_id(), subject_key=request.args.get('subject_key') or None
+        )
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@research_bp.post('/snapshots/')
+def create_snapshot():
+    payload = request.get_json(silent=True) or {}
+    with get_db() as db:
+        data = research_archive.create_snapshot(
+            db,
+            _current_user_id(),
+            subject_key=payload.get('subject_key', ''),
+            title=payload.get('title', ''),
+            body=payload.get('body', ''),
+            occurred_at=payload.get('occurred_at'),
+            direction=payload.get('direction', 'open'),
+            kind=payload.get('kind', 'judgment'),
+            linked_material_ids=payload.get('linked_material_ids') or [],
+            is_current=bool(payload.get('is_current')),
+        )
     return jsonify({'data': data, 'message': 'ok'})
