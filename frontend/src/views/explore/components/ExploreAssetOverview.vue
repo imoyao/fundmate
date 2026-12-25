@@ -61,6 +61,11 @@ const collapsedCategories = ASSET_CATEGORIES;
 /** 已加载的标的总数；尚未加载时回退到区块标称的 20 个，仅用于按钮文案 */
 const loadedAssetCount = computed(() => loadedAssetCountOf(groups.value));
 
+/** 展开/收起按钮文案（唯一入口，固定在标题栏）：折叠态带标的数量，展开态为「收起」 */
+const toggleLabel = computed(() =>
+  expanded.value ? "收起" : `展开查看 ${loadedAssetCount.value} 个标的`
+);
+
 /** 仅在「还没数据且没在取」时取数：展开过之后直接复用已加载的数据，不会每次展开都重打接口 */
 const ensureLoaded = () => {
   if (overview.value === null && !loading.value) {
@@ -92,17 +97,19 @@ onMounted(() => {
 
 <template>
   <section class="asset-overview">
-    <!-- 区块标题 + 展开/收起（复用 SectionHeader 的 #action 槽，不另造标题行） -->
+    <!-- 区块标题 + 展开/收起（复用 SectionHeader 的 #action 槽，不另造标题行）
+         展开/收起共用标题栏这一处固定位置，避免按钮在折叠/展开间跳动让用户困惑 -->
     <SectionHeader title="大类资产观察">
       <template #action>
         <button
           type="button"
           class="asset-overview__toggle"
+          :class="{ 'asset-overview__toggle--expand': !expanded }"
           :aria-expanded="expanded ? 'true' : 'false'"
           aria-controls="asset-overview-body"
           @click="toggleExpand"
         >
-          {{ expanded ? "收起" : "展开" }}
+          {{ toggleLabel }}
           <IconifyIconOffline
             :icon="expanded ? 'ep:arrow-up' : 'ep:arrow-down'"
           />
@@ -124,16 +131,6 @@ onMounted(() => {
           />
         </li>
       </ul>
-      <button
-        type="button"
-        class="collapse-summary__btn"
-        :aria-expanded="expanded ? 'true' : 'false'"
-        aria-controls="asset-overview-body"
-        @click="toggleExpand"
-      >
-        展开查看 {{ loadedAssetCount }} 个标的
-        <IconifyIconOffline icon="ep:arrow-down" />
-      </button>
     </div>
 
     <!-- 展开态：首次展开才取数，随后渲染 20 张卡 -->
@@ -306,32 +303,6 @@ onMounted(() => {
     gap: 8px;
     align-items: center;
   }
-
-  &__btn {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    align-self: flex-start;
-    padding: 6px 14px;
-    font-family: inherit;
-    font-size: var(--text-label);
-    font-weight: 500;
-    color: var(--brand-700);
-    cursor: pointer;
-    background: var(--brand-100);
-    border: 1px solid var(--brand-400);
-    border-radius: var(--radius-pill);
-    transition: background-color 150ms ease;
-
-    &:hover {
-      background: var(--brand-200);
-    }
-
-    &:focus-visible {
-      outline: none;
-      box-shadow: var(--focus-ring);
-    }
-  }
 }
 
 .asset-overview__toggle {
@@ -353,6 +324,19 @@ onMounted(() => {
   &:hover {
     color: var(--text-primary);
     background: var(--bg-hover);
+  }
+
+  /* 折叠态承接原下方主按钮的品牌强调，展开态「收起」回归低权重次要样式 */
+  &--expand {
+    font-weight: 500;
+    color: var(--brand-700);
+    background: var(--brand-100);
+    border-color: var(--brand-400);
+
+    &:hover {
+      color: var(--brand-700);
+      background: var(--brand-200);
+    }
   }
 
   &:focus-visible {
