@@ -58,6 +58,26 @@
             >已移出特别关注</span
           >
         </div>
+        <div class="arch-actions">
+          <button
+            type="button"
+            class="arch-action"
+            @click="emit('open-material', activeSubject.subjectKey)"
+          >
+            ＋ 增加线索
+          </button>
+          <button
+            type="button"
+            class="arch-action"
+            @click="emit('open-snapshot', activeSubject.subjectKey)"
+          >
+            ＋ 记一次复盘
+          </button>
+        </div>
+        <div v-if="current" class="arch-current">
+          <span class="arch-current__label">现行一句话结论</span>
+          <b>{{ current.title }}</b>
+        </div>
         <p v-if="!loading && !entries.length" class="arch-empty">
           这个标的还没有复盘或线索。
         </p>
@@ -91,6 +111,7 @@ import {
   mergeTimeline,
   type ArchivedSubject
 } from "../researchArchiveModel";
+import { currentSnapshotOf } from "../researchForms";
 
 defineOptions({ name: "RoadArchiveDrawer" });
 
@@ -102,10 +123,14 @@ const props = defineProps<{
   knownNames?: Record<string, string>;
   /** 当前仍在特别关注的 symbol 集合，用于标「已移出特别关注」 */
   favoriteSymbols?: string[];
+  /** 写入成功后递增，触发档案重新拉取 */
+  refreshKey?: number;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
+  "open-material": [subjectKey: string];
+  "open-snapshot": [subjectKey: string];
 }>();
 
 const loading = ref(false);
@@ -131,6 +156,15 @@ const subjects = computed(() =>
   )
 );
 const entries = computed(() => mergeTimeline(all.value));
+const current = computed(() =>
+  activeSubject.value
+    ? currentSnapshotOf(
+        all.value.snapshots.filter(
+          s => s.subject_key === activeSubject.value?.subjectKey
+        )
+      )
+    : null
+);
 
 async function loadAll() {
   loading.value = true;
@@ -181,6 +215,13 @@ watch(
       activeSubject.value = null;
       void loadAll();
     }
+  }
+);
+
+watch(
+  () => props.refreshKey,
+  () => {
+    if (props.modelValue) void loadAll();
   }
 );
 </script>
@@ -287,6 +328,39 @@ watch(
   margin: 0;
   font-size: var(--text-body);
   font-weight: 600;
+}
+
+.arch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.arch-action {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: var(--text-label);
+  color: var(--brand-ink);
+  background: var(--brand-100);
+  border: 1px solid var(--brand-400);
+  border-radius: var(--radius-pill);
+}
+
+.arch-current {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--brand-100);
+  border-left: 3px solid var(--brand-700);
+  border-radius: var(--radius-sm);
+}
+
+.arch-current__label {
+  font-size: var(--text-label);
+  color: var(--brand-ink);
 }
 
 .arch-tag {

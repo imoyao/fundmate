@@ -30,6 +30,8 @@
       @update:sort-by="onSortChange"
       @update:preview-mode="previewMode = $event"
       @open-archive="openArchive(null)"
+      @open-material="openWriter('material', null)"
+      @open-snapshot="openWriter('snapshot', null)"
       @toggle-manage="toggleManage"
     />
 
@@ -92,6 +94,28 @@
       :subject-key="archiveSubjectKey"
       :known-names="knownNames"
       :favorite-symbols="favoriteSymbols"
+      :refresh-key="archiveRefreshKey"
+      @open-material="key => openWriter('material', key)"
+      @open-snapshot="key => openWriter('snapshot', key)"
+    />
+
+    <RoadMaterialDrawer
+      v-model="materialOpen"
+      :subject-key="draftSubjectKey"
+      :subject-name="draftSubjectName"
+      :subject-options="subjectOptions"
+      @update:subject-key="draftSubjectKey = $event"
+      @saved="onResearchSaved"
+    />
+
+    <RoadSnapshotDrawer
+      v-model="snapshotOpen"
+      :subject-key="draftSubjectKey"
+      :subject-name="draftSubjectName"
+      :subject-options="subjectOptions"
+      :materials="draftMaterials"
+      @update:subject-key="draftSubjectKey = $event"
+      @saved="onResearchSaved"
     />
   </div>
 </template>
@@ -105,6 +129,9 @@ import RoadBatchToolbar from "./components/RoadBatchToolbar.vue";
 import RoadCard from "./components/RoadCard.vue";
 import RoadEmptyState from "./components/RoadEmptyState.vue";
 import RoadArchiveDrawer from "./components/RoadArchiveDrawer.vue";
+import RoadMaterialDrawer from "./components/RoadMaterialDrawer.vue";
+import RoadSnapshotDrawer from "./components/RoadSnapshotDrawer.vue";
+import { getResearchArchive, type ResearchMaterialItem } from "@/api/research";
 import { useRoadNotTaken } from "./composables/useRoadNotTaken";
 import { PAGE_SIZE } from "./constants";
 import type { RoadItem } from "@/types/favorites";
@@ -160,6 +187,46 @@ const favoriteSymbols = computed(() => allItems.value.map(i => i.symbol));
 function openArchive(symbol: string | null) {
   archiveSubjectKey.value = symbol;
   archiveOpen.value = true;
+}
+
+/** 增加线索 / 记一次复盘：优先沿用档案里选中的标的，否则取当前列表第一张卡 */
+const materialOpen = ref(false);
+const snapshotOpen = ref(false);
+const draftSubjectKey = ref("");
+const archiveRefreshKey = ref(0);
+const archiveMaterials = ref<ResearchMaterialItem[]>([]);
+const draftSubjectName = computed(
+  () => knownNames.value[draftSubjectKey.value] || draftSubjectKey.value
+);
+const subjectOptions = computed(() => {
+  const names = { ...knownNames.value };
+  for (const m of archiveMaterials.value) {
+    if (!names[m.subject_key]) names[m.subject_key] = m.title || m.subject_key;
+  }
+  return Object.entries(names).map(([key, label]) => ({ key, label }));
+});
+const draftMaterials = computed(() =>
+  archiveMaterials.value.filter(m => m.subject_key === draftSubjectKey.value)
+);
+
+async function loadArchiveMaterials() {
+  try {
+    const res = await getResearchArchive();
+    archiveMaterials.value = res.data?.materials || [];
+  } catch {
+    archiveMaterials.value = [];
+  }
+}
+function openWriter(kind: "material" | "snapshot", symbol: string | null) {
+  draftSubjectKey.value =
+    symbol || archiveSubjectKey.value || pagedItems.value[0]?.symbol || "";
+  void loadArchiveMaterials();
+  if (kind === "material") materialOpen.value = true;
+  else snapshotOpen.value = true;
+}
+function onResearchSaved() {
+  archiveRefreshKey.value += 1;
+  void loadArchiveMaterials();
 }
 
 /**
