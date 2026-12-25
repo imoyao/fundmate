@@ -41,10 +41,9 @@ from app.services.ai_recognizer import (
     agent_memory,
     cancellation,
     chat_stream,
-    guards,
     llm_free_quota,
     llm_selection,
-    llm_user_config,
+    llm_user_scope,
     session_purge,
     session_store,
     turn_messages,
@@ -77,8 +76,8 @@ def agent_chat():
     lease = None
     try:
         with database.user_session() as db:
-            selection = llm_user_config.resolve_selection(db, user_id)
-            guards.assert_available(user_id, check_budget=selection.is_system)
+            selection = llm_user_scope.resolve_user_selection(db, user_id)
+            llm_user_scope.assert_selection_available(user_id, selection)
             lease = agent_concurrency.acquire(user_id, payload.session_id, turn_id=payload.turn_id)
             if selection.kind == llm_selection.OPENROUTER_FREE:
                 llm_free_quota.consume_free_quota(user_id)
@@ -136,8 +135,8 @@ def agent_chat_stream():
     handed_off = False
     try:
         with database.user_session() as db:
-            selection = llm_user_config.resolve_selection(db, user_id)
-            guards.assert_available(user_id, check_budget=selection.is_system)
+            selection = llm_user_scope.resolve_user_selection(db, user_id)
+            llm_user_scope.assert_selection_available(user_id, selection)
             lease = agent_concurrency.acquire(user_id, payload.session_id, turn_id=payload.turn_id)
             if selection.kind == llm_selection.OPENROUTER_FREE:
                 llm_free_quota.consume_free_quota(user_id)
