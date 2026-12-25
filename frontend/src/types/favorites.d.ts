@@ -43,9 +43,9 @@ export interface RoadItem {
 }
 
 export type RoadEntityType =
-  "stock" | "fund" | "manager" | "portfolio" | "index";
+  "stock" | "fund" | "manager" | "portfolio" | "index" | "bond";
 
 export type RoadHoldingState = "holding" | "watching" | "cleared";
 
-/** 二级状态胶囊的 key（含两个虚拟筛选：全部状态 / 待复盘） */
-export type RoadStatusFilter = "all" | "review" | RoadHoldingState;
+/** 二级状态筛选的 key（"all" 仅作内部「未选状态」值，不再渲染「全部」胶囊） */
+export type RoadStatusFilter = "all" | RoadHoldingState;

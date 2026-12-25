@@ -66,7 +66,7 @@
 
     <!-- 默认两行模式：非数据密集页面（持仓/账本/清单明细等）沿用 -->
     <template v-else>
-      <div class="product-name">
+      <div class="product-name" :title="name || symbol || '--'">
         {{ name || symbol || "--" }}
       </div>
       <div class="product-code-row">

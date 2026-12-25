@@ -19,24 +19,23 @@ export interface EntityTab {
 
 export const ENTITY_TABS: EntityTab[] = [
   { key: "all", label: "全部" },
-  { key: "stock", label: "股票" },
-  { key: "fund", label: "基金" },
-  { key: "portfolio", label: "组合" },
   { key: "manager", label: "经理" },
-  { key: "index", label: "指数" }
+  { key: "fund", label: "基金" },
+  { key: "stock", label: "股票" },
+  { key: "bond", label: "可转债" },
+  { key: "index", label: "指数" },
+  { key: "portfolio", label: "投顾组合" }
 ];
 
-/** 二级胶囊：状态（子维度，含「待复盘」虚拟筛选） */
+/** 二级胶囊：状态（只保留三档真实状态，不再出现第二个「全部」） */
 export interface StatusTab {
   key: RoadStatusFilter;
   label: string;
 }
 
 export const STATUS_TABS: StatusTab[] = [
-  { key: "all", label: "全部状态" },
-  { key: "review", label: "待复盘" },
-  { key: "holding", label: "持仓中" },
   { key: "watching", label: "观察中" },
+  { key: "holding", label: "持仓中" },
   { key: "cleared", label: "已清仓" }
 ];
 
@@ -49,7 +48,8 @@ export const ENTITY_COLOR: Record<RoadEntityType, string> = {
   fund: "var(--asset-cat-fund)",
   index: "var(--asset-cat-index)",
   portfolio: "var(--asset-cat-portfolio)",
-  manager: "var(--asset-cat-manager)"
+  manager: "var(--asset-cat-manager)",
+  bond: "var(--asset-cat-bond)"
 };
 
 export const ENTITY_LABEL: Record<RoadEntityType, string> = {
@@ -57,7 +57,8 @@ export const ENTITY_LABEL: Record<RoadEntityType, string> = {
   fund: "基金",
   index: "指数",
   portfolio: "投顾组合",
-  manager: "经理"
+  manager: "经理",
+  bond: "可转债"
 };
 
 export const HOLDING_STATE_LABEL: Record<RoadHoldingState, string> = {
@@ -70,8 +71,9 @@ export const HOLDING_STATE_LABEL: Record<RoadHoldingState, string> = {
 export { VENUE_LABELS as VENUE_LABEL } from "@/constants/market";
 
 /**
- * 资产类型 → 一级胶囊归类（ETF/可转债归入股票，与其交易属性一致）。
+ * 资产类型 → 一级胶囊归类。
  * 输入大小写归一为小写后再判断，与后端 asset_types 单一来源（stock/etf/fund/bond/index/portfolio/manager）保持一致（#1171）。
+ * 其中 `bond` 在本仓明确为「可转债」，一级筛选可单列；`etf` 与历史别名 `cb` 仍归股票。
  * 注意：卡片上的中文标签不再在此手抄，统一走 useEnumLabels.assetTypeLabel（后端 /enums 单一来源，回退前端镜像）。
  */
 export function toEntityType(
@@ -86,6 +88,8 @@ export function toEntityType(
       return "portfolio";
     case "manager":
       return "manager";
+    case "bond":
+      return "bond";
     case "etf":
     case "cb":
     case "stock":
@@ -177,7 +181,7 @@ export const DEMO_ITEMS: RoadItem[] = [
       "看他从易方达中小盘到蓝筹精选的风格迁移，重点观察回撤控制与仓位集中度。",
     add_reason: "跟踪经理生涯",
     tag_ids: [],
-    trend: demoTrend(7),
+    trend: [],
     current_price: null,
     price_at_added: null,
     holding_quantity: null,
@@ -371,7 +375,7 @@ export const DEMO_ITEMS: RoadItem[] = [
       "医药主题基金经理，波动大，观察其回撤与择时能力再决定是否跟投。",
     add_reason: "跟踪经理",
     tag_ids: [],
-    trend: demoTrend(9),
+    trend: [],
     current_price: null,
     price_at_added: null,
     holding_quantity: null,

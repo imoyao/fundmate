@@ -29,6 +29,7 @@
       @update:keyword="onKeywordChange"
       @update:sort-by="onSortChange"
       @update:preview-mode="previewMode = $event"
+      @open-archive="openArchive(null)"
       @toggle-manage="toggleManage"
     />
 
@@ -61,6 +62,7 @@
             @save="onSave"
             @pin="togglePin"
             @remove="confirmRemove"
+            @open-archive="item => openArchive(item.symbol)"
           />
         </div>
 
@@ -84,6 +86,13 @@
         @toggle-preview="previewMode = !previewMode"
       />
     </div>
+
+    <RoadArchiveDrawer
+      v-model="archiveOpen"
+      :subject-key="archiveSubjectKey"
+      :known-names="knownNames"
+      :favorite-symbols="favoriteSymbols"
+    />
   </div>
 </template>
 
@@ -95,6 +104,7 @@ import RoadFilterBar from "./components/RoadFilterBar.vue";
 import RoadBatchToolbar from "./components/RoadBatchToolbar.vue";
 import RoadCard from "./components/RoadCard.vue";
 import RoadEmptyState from "./components/RoadEmptyState.vue";
+import RoadArchiveDrawer from "./components/RoadArchiveDrawer.vue";
 import { useRoadNotTaken } from "./composables/useRoadNotTaken";
 import { PAGE_SIZE } from "./constants";
 import type { RoadItem } from "@/types/favorites";
@@ -105,6 +115,7 @@ defineOptions({ name: "Favourites" });
 const GAP = 20;
 
 const {
+  items: allItems,
   tags,
   loading,
   entityFilter,
@@ -138,6 +149,18 @@ const {
 } = useRoadNotTaken();
 
 const listHostRef = ref<HTMLElement | null>(null);
+
+/** 历史复盘档案抽屉：以 symbol 作为 subject_key，与后端研究记录同口径 */
+const archiveOpen = ref(false);
+const archiveSubjectKey = ref<string | null>(null);
+const knownNames = computed<Record<string, string>>(() =>
+  Object.fromEntries(allItems.value.map(i => [i.symbol, i.display_name]))
+);
+const favoriteSymbols = computed(() => allItems.value.map(i => i.symbol));
+function openArchive(symbol: string | null) {
+  archiveSubjectKey.value = symbol;
+  archiveOpen.value = true;
+}
 
 /**
  * 列数随容器实宽响应式计算（侧栏收起 / 分屏 / 窗口缩放都会改变容器宽度，
@@ -191,7 +214,7 @@ function selectAllOnPage() {
 async function confirmRemove(item: RoadItem) {
   try {
     await ElMessageBox.confirm(
-      `把「${item.display_name}」移回普通自选？写过的笔记会保留。`,
+      `移出后「${item.display_name}」不再出现在卡片流，但写过的复盘与线索会保留，仍可在「历史复盘档案」回看。`,
       "移出特别关注",
       { type: "warning", confirmButtonText: "移出", cancelButtonText: "再想想" }
     );

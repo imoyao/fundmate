@@ -3,22 +3,28 @@
 
   小红书式「封面大图」在这里不是照片，而是标的自己的价格曲线：
   用类型色渲染区域渐变 + 折线，涨红跌绿（--color-rise / --color-fall）。
-  无历史数据时降级为「走势积累中」，不画假曲线（AGENTS.md：禁止编造数值）。
+  无历史数据时降级为类型色纹理，不画假曲线（AGENTS.md：禁止编造数值）。
 
-  实现要点：viewBox 固定 + preserveAspectRatio="none" 自适应卡片宽度，
-  折线用 vector-effect="non-scaling-stroke" 避免横向拉伸导致线宽变形。
+  封面按「真实有没有曲线」分两类：
+  - 股票 / 基金 / 指数 / 可转债：按封面实际宽高比重算 SVG viewBox，
+    preserveAspectRatio="none" + vector-effect="non-scaling-stroke" 保证
+    曲线纵向不失真、线宽不变形；
+  - 经理 / 投顾组合：本来就没有价格曲线，不画走势、不编造净值，
+    显示「无价格曲线 · 看人而非看线」，只留字标与类型色底。
+
+  字标由 display_name 首字前端派生，空或纯符号退回类型字标，零新增字段。
 -->
 <template>
   <div
     class="road-cover"
-    :class="{ 'is-empty': !points }"
-    :style="{ '--cover-color': color }"
+    :class="{ 'is-empty': !points, 'is-no-trend': Boolean(noTrendText) }"
+    :style="{ '--cover-color': color, '--cover-ratio': ratio }"
   >
     <div class="road-cover__tint" />
     <svg
       v-if="points"
       class="road-cover__chart"
-      :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
+      :viewBox="`0 0 ${WIDTH} ${svgHeight}`"
       preserveAspectRatio="none"
       aria-hidden="true"
     >
@@ -39,11 +45,12 @@
         vector-effect="non-scaling-stroke"
       />
     </svg>
-    <!-- 无走势数据的封底面：类型色斜纹渐隐纹理 + 折线水印，压成矮条。
-         不再放「走势积累中」灰字——类型胶囊已说明这是什么标的，多一句占位文案
-         只会叠加出「半成品」观感。折线水印给出「走势待积累」的语义锚点，
-         且是装饰线稿（非数据），不违反「禁止编造数值」。 -->
-    <div v-else class="road-cover__pattern" aria-hidden="true">
+    <!-- 无走势数据的封底面：类型色斜纹渐隐纹理 + 折线水印（装饰线稿，非数据） -->
+    <div
+      v-else-if="!noTrendText"
+      class="road-cover__pattern"
+      aria-hidden="true"
+    >
       <svg
         class="road-cover__placeholder"
         viewBox="0 0 120 24"
@@ -63,6 +70,13 @@
         <circle cx="118" cy="10" r="1.6" fill="currentColor" />
       </svg>
     </div>
+    <span v-if="coverMark" class="road-cover__mark" aria-hidden="true">{{
+      coverMark
+    }}</span>
+    <span v-if="noTrendText" class="road-cover__caption">{{
+      noTrendText
+    }}</span>
+    <span v-else-if="reason" class="road-cover__reason">{{ reason }}</span>
     <div v-if="metricLabel" class="road-cover__metric">{{ metricLabel }}</div>
     <slot />
   </div>
@@ -74,19 +88,39 @@ import { trendChangePct } from "../helpers";
 
 const props = withDefaults(
   defineProps<{
-    /** 收盘价序列；长度 < 2 时降级为占位文案 */
+    /** 收盘价序列；长度 < 2 时降级为占位纹理 */
     series: number[];
     /** 类型主色（封面色层与曲线的基色） */
     color?: string;
     /** 封面标注（净值/价格/点位），空字符串不渲染 */
     metricLabel?: string;
+    /** 封面宽高比，如 "4/3"、"4/5"；viewBox 随它重算，避免横图硬拉竖版 */
+    ratio?: string;
+    /** 名称首字派生的字标；空串不渲染 */
+    coverMark?: string;
+    /** 关注理由（add_reason），空串不渲染 */
+    reason?: string;
+    /** 无价格曲线时的说明（经理 / 投顾组合）；非空则不画占位纹理 */
+    noTrendText?: string;
   }>(),
-  { color: "var(--asset-cat-stock)", metricLabel: "" }
+  {
+    color: "var(--asset-cat-stock)",
+    metricLabel: "",
+    ratio: "4/3",
+    coverMark: "",
+    reason: "",
+    noTrendText: ""
+  }
 );
 
-const WIDTH = 300;
-const HEIGHT = 120;
+const WIDTH = 280;
 const PADDING = 10;
+
+/** 按封面宽高比重算 viewBox 高度，曲线比例与容器一致 */
+const svgHeight = computed(() => {
+  const [rw, rh] = (props.ratio || "4/3").split("/").map(Number);
+  return rw > 0 && rh > 0 ? Math.round((WIDTH * rh) / rw) : 210;
+});
 
 // 同一页面多张卡片时保证渐变 id 唯一
 let seed = 0;
@@ -103,7 +137,8 @@ const coordinates = computed<string[]>(() => {
   const step = (WIDTH - PADDING * 2) / (series.length - 1);
   return series.map((value, index) => {
     const x = PADDING + step * index;
-    const y = PADDING + (HEIGHT - PADDING * 2) * (1 - (value - min) / range);
+    const y =
+      PADDING + (svgHeight.value - PADDING * 2) * (1 - (value - min) / range);
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   });
 });
@@ -116,7 +151,7 @@ const areaPoints = computed(() => {
   if (!coordinates.value.length) return "";
   const last = coordinates.value[coordinates.value.length - 1].split(",")[0];
   const first = coordinates.value[0].split(",")[0];
-  return `${first},${HEIGHT} ${points.value} ${last},${HEIGHT}`;
+  return `${first},${svgHeight.value} ${points.value} ${last},${svgHeight.value}`;
 });
 
 /** 曲线颜色按区间涨跌走涨跌语义令牌（类型色只做封面底色） */
@@ -130,16 +165,17 @@ const strokeColor = computed(() => {
 <style scoped>
 .road-cover {
   position: relative;
-  height: 132px;
+  min-height: 150px;
+  aspect-ratio: var(--cover-ratio, 4/3);
   overflow: hidden;
   background: var(--bg-soft);
-  transition: height 0.2s ease;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
 }
 
-/* 无走势数据：封底面压缩成矮条，让整卡重心回到正文。
-   有数据时才撑开 132px 展示完整走势图，不再用大片灰块浪费首屏高度。 */
-.road-cover.is-empty {
-  height: 64px;
+.road-cover.is-no-trend {
+  min-height: 180px;
 }
 
 /* 类型色层：用 opacity 而非 color-mix，兼容性更稳且令牌可换肤 */
@@ -150,8 +186,7 @@ const strokeColor = computed(() => {
   opacity: 0.16;
 }
 
-/* 无数据时 tint 让位给斜纹纹理，避免 16% 平铺 + 斜纹叠加过重 */
-.road-cover.is-empty .road-cover__tint {
+.road-cover.is-empty:not(.is-no-trend) .road-cover__tint {
   display: none;
 }
 
@@ -162,9 +197,7 @@ const strokeColor = computed(() => {
   height: 100%;
 }
 
-/* 无数据封底面：类型色斜纹渐隐纹理（45° 细斜纹 + 底部色带），
-   用真实类型色而非中性灰块，让「没攒够走势」也有一致的品牌质感。
-   repeating-linear-gradient 画斜纹，叠加一层顶部渐隐避免满屏纹理过重。 */
+/* 无数据封底面：类型色斜纹渐隐纹理 */
 .road-cover__pattern {
   position: absolute;
   inset: 0;
@@ -184,8 +217,6 @@ const strokeColor = computed(() => {
     );
 }
 
-/* 折线水印：横跨封面、类型色描边，给出「走势待积累」的语义锚点。
-   preserveAspectRatio=none 让折线随卡片宽度自然伸展，non-scaling-stroke 保持线宽不变。 */
 .road-cover__placeholder {
   width: calc(100% - 48px);
   height: 24px;
@@ -193,9 +224,45 @@ const strokeColor = computed(() => {
   opacity: 0.9;
 }
 
-/* 暗色下类型色本身偏暗，提亮水印避免「存在感过弱」融入背景 */
 :root.dark .road-cover__placeholder {
   color: color-mix(in srgb, var(--cover-color) 55%, var(--text-primary));
+}
+
+/* 大号字标：与走势同层，名称首字派生，不新起字段 */
+.road-cover__mark {
+  position: absolute;
+  right: 12px;
+  bottom: 28px;
+  font-size: var(--text-display-lg);
+  font-weight: 600;
+  line-height: 1;
+  color: rgb(255 255 255 / 42%);
+  letter-spacing: -0.06em;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 关注理由（没有走势图时位于中部；有走势图时位于底部上方） */
+.road-cover__reason,
+.road-cover__caption {
+  position: absolute;
+  bottom: 38px;
+  left: 10px;
+  z-index: 1;
+  max-width: calc(100% - 20px);
+  padding: 2px 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: var(--glass-bg);
+  border-radius: var(--radius-pill);
+}
+
+.road-cover__caption {
+  bottom: 50%;
+  transform: translateY(50%);
 }
 
 /* 封面标注（净值 / 价格 / 点位），与类型胶囊区分层级 */
