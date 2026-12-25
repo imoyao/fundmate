@@ -1,10 +1,10 @@
 <!--
   RoadFilterBar · 两级筛选（design.md「Filter & Selection」硬规范）
 
-  - 一级（主维度）：全部 / 股票 / 基金 / 经理 / 指数 → **`SegmentedControl`**（#1731 收敛，
-    逐项数量走 `count` 徽章）。它属「多选一、选项少」的分段控制器语义，不是筛选胶囊栏。
-  - 二级（子维度）：全部状态 / 待复盘 / 持仓中 / 观察中 / 已清仓——**水平滑动胶囊栏**
-    （design.md 的二级筛选语言，本组件保留手写），超宽横向滚动不换行（严禁塞进左侧边栏）
+  - 一级（主维度）：全部 / 经理 / 基金 / 股票 / 可转债 / 指数 / 投顾组合 →
+    **`SegmentedControl`**；「全部」是整页唯一的清除入口，点它同时清掉状态筛选。
+  - 二级（子维度）：观察中 / 持仓中 / 已清仓——**水平滑动胶囊栏**，再点一次取消；
+    不再渲染第二个「全部」
   - 右侧工具：搜索、排序、管理模式、设计预览开关
 
   语言边界见 `components/SegmentedControl/index.vue` 头注释与
@@ -46,6 +46,9 @@
             :value="option.value"
           />
         </el-select>
+        <el-button size="small" @click="$emit('open-archive')"
+          >历史复盘档案</el-button
+        >
         <el-button
           size="small"
           :type="manageMode ? 'primary' : 'default'"
@@ -66,15 +69,19 @@
     </div>
 
     <div class="road-filter__row road-filter__row--sub">
-      <div class="road-pills road-pills--scroll" role="tablist">
+      <div
+        class="road-pills road-pills--scroll"
+        role="group"
+        aria-label="关注状态筛选"
+      >
         <button
           v-for="tab in STATUS_TABS"
           :key="tab.key"
           type="button"
-          role="tab"
           class="road-pill road-pill--soft"
           :class="{ 'is-active': statusFilter === tab.key }"
-          :aria-selected="statusFilter === tab.key"
+          :aria-pressed="statusFilter === tab.key"
+          title="再点一次取消"
           @click="$emit('update:statusFilter', tab.key)"
         >
           {{ tab.label }}
@@ -112,6 +119,7 @@ const emit = defineEmits<{
   (e: "update:keyword", value: string): void;
   (e: "update:sortBy", value: string): void;
   (e: "update:previewMode", value: boolean): void;
+  (e: "open-archive"): void;
   (e: "toggle-manage"): void;
 }>();
 

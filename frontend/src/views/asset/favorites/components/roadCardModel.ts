@@ -76,6 +76,53 @@ export function metricKindLabelOf(entity: string): string {
   return METRIC_KIND[entity] ?? "";
 }
 
+/** 封面宽高比：按实体确定性派生，不新增字段，给信息流制造错落节奏 */
+const COVER_RATIO: Record<string, string> = {
+  manager: "3/4",
+  portfolio: "3/4",
+  fund: "4/5",
+  bond: "1/1",
+  index: "1/1",
+  stock: "4/3"
+};
+
+export function coverRatioOf(entity: string): string {
+  return COVER_RATIO[entity] ?? "4/3";
+}
+
+/** 封面字标：display_name 首字；空或纯符号退回类型字标，零新增字段 */
+const TYPE_MARK: Record<string, string> = {
+  manager: "人",
+  portfolio: "组",
+  fund: "基",
+  bond: "债",
+  index: "指",
+  stock: "股"
+};
+
+export function coverMarkOf(
+  displayName: string | null | undefined,
+  entity: string
+): string {
+  const ch = (displayName || "").trim().charAt(0);
+  return /[\u4e00-\u9fa5A-Za-z]/.test(ch) ? ch : (TYPE_MARK[entity] ?? "记");
+}
+
+/** 经理 / 投顾组合没有价格曲线，不画走势、不编造净值 */
+export function noTrendTextOf(entity: string): string {
+  if (entity === "manager" || entity === "portfolio") {
+    return "无价格曲线 · 看人而非看线";
+  }
+  return "";
+}
+
+/**
+ * 是否与 ProductDisplay 一致显示编码：经理 / 投顾组合的平台编码对用户无意义（2026-09-09 拍板隐藏）。
+ */
+export function showCodeOf(entity: string): boolean {
+  return entity !== "manager" && entity !== "portfolio";
+}
+
 /**
  * 状态胶囊配色（语义色，非涨跌）。
  *
