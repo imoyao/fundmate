@@ -315,7 +315,7 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '不带 role 的手写切换控件仍不覆盖（登记于 #1731 C 项）',
     },
     'scripts/guard_transaction_edit_single_source.mjs': {
-        'rule': '编辑交易只有一个弹窗 / 一个 PATCH 调用点；新增入口必须复用 TransactionEditDialog',
+        'rule': '编辑交易只有一个弹窗 / 一个 PATCH 调用点；表格与时间线行操作复用 TransactionActionProvider / TransactionTableWithActions（宿主禁止裸用 TransactionTable）',
         'runner': 'ci',
         'tests': 'scripts/tests/guard_transaction_edit_single_source.test.js',
         'covered': (

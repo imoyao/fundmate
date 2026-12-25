@@ -37,12 +37,18 @@ const props = defineProps<{
   txn: TransactionRecord;
   /** 正在定位轮次的行 id：只有这一行转 loading */
   resolvingId?: number | null;
+  /** 行级编辑置灰判据（未归账本），与表格视图同一份 */
+  editDisabledReason?: (row: TransactionRecord) => string;
 }>();
 
 const emit = defineEmits<{
   edit: [row: TransactionRecord];
+  delete: [row: TransactionRecord];
   cycle: [row: TransactionRecord];
 }>();
+
+/** 空串 = 可编辑；非空 = 置灰原因（tooltip 与 disabled 共用） */
+const editBlocked = computed(() => props.editDisabledReason?.(props.txn) ?? "");
 
 /** 账户 / 状态单元格共用 `TransactionRow` 口径（与表格视图完全同一份实现） */
 const row = computed<TransactionRow>(() => ({
@@ -126,7 +132,24 @@ const dayText = computed(() => {
         @click="emit('cycle', txn)"
         >轮次</el-button
       >
-      <el-button text size="small" @click="emit('edit', txn)">编辑</el-button>
+      <el-tooltip
+        :disabled="!editBlocked"
+        :content="editBlocked"
+        placement="top"
+      >
+        <span class="txn-row__action-slot">
+          <el-button
+            text
+            size="small"
+            :disabled="!!editBlocked"
+            @click="emit('edit', txn)"
+            >编辑</el-button
+          >
+        </span>
+      </el-tooltip>
+      <el-button text size="small" type="danger" @click="emit('delete', txn)"
+        >删除</el-button
+      >
     </span>
   </li>
 </template>
@@ -317,6 +340,11 @@ const dayText = computed(() => {
   opacity: 0;
   transform: translateY(-50%);
   transition: opacity 200ms ease-out;
+}
+
+/* 置灰按钮的 tooltip 触发层：与按钮同尺寸的透明 span（同 TransactionActionsCell） */
+.txn-row__action-slot {
+  display: inline-flex;
 }
 
 .txn-row:hover .txn-row__actions {

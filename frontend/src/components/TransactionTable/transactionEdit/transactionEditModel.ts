@@ -72,24 +72,6 @@ export interface TxnRecordLike {
 }
 const asTxn = (v: object): TxnRecordLike => v as TxnRecordLike;
 
-/**
- * 保存成功后是否需要重拉列表：分红行可能新增 / 删除配对买入，局部 assign 追不上。
- *
- * 四个宿主共用这一条判据——各写一份 `dividend_mode != null` 迟早会漏掉一个；
- * `reload` 完成后再通知外层（emit / 汇总刷新），避免「列表已变、外层数字还是旧的」。
- */
-export function reloadAfterDividendEdit(
-  record: { dividend_mode?: DividendMode | null } | null | undefined,
-  reload: () => Promise<unknown> | unknown,
-  notify?: () => void
-): boolean {
-  if (record?.dividend_mode == null) return false;
-  void Promise.resolve()
-    .then(reload)
-    .finally(() => notify?.());
-  return true;
-}
-
 /** 分红类流水（现金分红两个历史码都认） */
 export function isDividendRecord(record: TxnRecordLike): boolean {
   const type = (record?.txn_type || record?.type || "").toLowerCase();

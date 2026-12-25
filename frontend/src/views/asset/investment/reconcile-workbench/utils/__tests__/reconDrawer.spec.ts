@@ -9,13 +9,13 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { transactionEditBlockReason as trailEditBlockReason } from "@/utils/transactionEditBlock";
 import type { ReconQueueItem, ReconQueuePayload } from "../reconQueue";
 import {
   hasReconActionPanel,
   reconItemAsset,
   reconLedgerRef,
-  reconTrailQuery,
-  trailEditBlockReason
+  reconTrailQuery
 } from "../reconDrawer";
 
 /**

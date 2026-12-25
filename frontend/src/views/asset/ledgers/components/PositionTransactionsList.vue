@@ -8,52 +8,39 @@
     </div>
 
     <template v-else>
-      <!-- 表格本体走全站统一的 TransactionTable（#2104 验收「同一组件」）。
+      <!-- 表格 + 行操作走全站统一的 TransactionTableWithActions（#2104 / 2026-12-24 收敛）。
            抽屉单持仓视图：无产品列（抽屉头部已显示持仓名）、无账户列，
            基金品类走「确认净值/确认份额」标签（fund 确认语义）。 -->
-      <TransactionTable
+      <TransactionTableWithActions
         :rows="rows"
+        :reload="fetchTransactions"
+        :asset-type="assetType"
+        :symbol="symbol"
+        :delete-confirm-text="deleteConfirmText"
         mode="compact"
         show-fee
-        show-edit
-        show-delete
         :price-label="isFund ? '确认净值' : '单价'"
         :quantity-label="isFund ? '确认份额' : '数量'"
-        @edit="openEdit"
-        @delete="onDelete"
+        @changed="emit('changed', $event)"
       />
 
       <p v-if="transactionsList.length === 0" class="pd-hint pt-empty">
         暂无交易记录
       </p>
     </template>
-
-    <!-- 行内编辑弹窗 -->
-    <TransactionEditDialog
-      v-model="editDialogVisible"
-      :transaction="editingTxn"
-      :asset-type="assetType"
-      :symbol="symbol"
-      @saved="handleSaved"
-    />
   </DrawerSection>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
 import { getPositionTransactions } from "@/api/positions";
-import { deleteTransaction } from "@/api/transaction";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
-import TransactionTable from "@/components/TransactionTable/index.vue";
+import TransactionTableWithActions from "@/components/TransactionTable/WithActions.vue";
 import {
   isTransferRow,
   type TransactionRow
 } from "@/components/TransactionTable/model";
-import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
-import { reloadAfterDividendEdit } from "./transactionEdit/transactionEditModel";
-import TransactionEditDialog from "./TransactionEditDialog.vue";
 
 /**
  * 持仓抽屉的交易明细列表（#980 拆分自 `PositionTransactionsDrawer.vue`）。
@@ -116,8 +103,6 @@ interface PositionTxnRow {
   reinvest_nav?: number | null;
   reinvest_shares?: number | null;
 }
-const asTxnRow = (v: unknown): PositionTxnRow => v as PositionTxnRow;
-
 const loadingTransactions = ref(false);
 const transactionsList = ref<PositionTxnRow[]>([]);
 const transactionsTotal = ref(0);
@@ -157,87 +142,13 @@ async function fetchTransactions() {
   }
 }
 
-// 行内编辑
-const editDialogVisible = ref(false);
-const editingTxn = ref<PositionTxnRow | null>(null);
-
-function openEdit(row: unknown) {
-  editingTxn.value = asTxnRow(row);
-  editDialogVisible.value = true;
-}
-
-function handleSaved(raw: unknown) {
-  const data = asTxnRow(raw);
-  if (
-    reloadAfterDividendEdit(data, fetchTransactions, () =>
-      emit("changed", data?.id)
-    )
-  )
-    return;
-  const idx = transactionsList.value.findIndex(t => t.id === data?.id);
-  if (idx !== -1) {
-    Object.assign(transactionsList.value[idx], {
-      quantity: data.quantity,
-      price: data.price,
-      amount: data.amount,
-      fee: data.fee,
-      trade_date: data.trade_date || data.confirm_date || null,
-      confirm_date: data.confirm_date,
-      notes: data.notes,
-      import_hash: data.import_hash
-    });
-  }
-  // 改数量/价格同样会改份额与成本，外层持仓行过期
-  emit("changed", data?.id);
-}
-
-/**
- * 删除单笔流水（DELETE /api/transactions/<id>/，后端随后按剩余流水重算持仓）。
- *
- * 为什么要确认框：删掉建仓那笔后该持仓会失去成本来源（后续只剩卖出/分红），
- * 只剩浮盈而没有成本基准，纠错成本比删一笔高得多。
- * 确认文案是共享纯函数 transactionDeleteConfirmText（对账抽屉投资轨迹同用，
- * 禁止再抄第二份），这里只接弹窗与删除后的刷新控制流。
- */
-async function onDelete(row: unknown) {
-  const raw = asTxnRow(row);
-  if (raw.id == null) return;
-  const txn = {
-    ...raw,
-    id: raw.id,
-    type: raw.txn_type || ""
-  } as TransactionRow;
-
-  const label = props.positionName || props.symbol || "该持仓";
-  const isTransfer = isTransferRow(txn) || Boolean(txn.transfer_group);
-  try {
-    await ElMessageBox.confirm(
-      transactionDeleteConfirmText(label, { isTransfer }),
-      isTransfer ? "删除整组转托管？" : "删除这笔交易？",
-      { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
-    );
-  } catch {
-    return; // 用户取消
-  }
-
-  try {
-    const res = await deleteTransaction(txn.id);
-    const deletedCount = res?.data?.deleted_count ?? 1;
-    if (res?.data?.orphan_leg) {
-      ElMessage.success(`已清理「${label}」的转托管残留，持仓已重算`);
-    } else if (deletedCount > 1) {
-      ElMessage.success(
-        `已删除「${label}」的整组转托管（${deletedCount} 条），持仓已重算`
-      );
-    } else {
-      // #3871：成功提示带对象（哪一笔），保留「持仓已重算」这一影响说明
-      ElMessage.success(`已删除「${label}」，持仓已重算`);
-    }
-    await fetchTransactions();
-    emit("changed", txn.id);
-  } catch (e) {
-    ElMessage.error(errorMessageOf(e) || "删除失败");
-  }
+/** 删除确认里点明是哪只持仓（抽屉头部有名称，表格行只有代码） */
+function deleteConfirmText(row: TransactionRow): string {
+  const label =
+    props.positionName || row.position_name || props.symbol || "该持仓";
+  return transactionDeleteConfirmText(label, {
+    isTransfer: isTransferRow(row) || Boolean(row.transfer_group)
+  });
 }
 
 onMounted(() => fetchTransactions());

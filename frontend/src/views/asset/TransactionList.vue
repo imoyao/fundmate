@@ -20,8 +20,7 @@ import {
 import type { TransactionRecord, TransactionSummary } from "@/api/transactions";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import { ElMessage } from "element-plus";
-import TransactionEditDialog from "./ledgers/components/TransactionEditDialog.vue";
-import { reloadAfterDividendEdit } from "./ledgers/components/transactionEdit/transactionEditModel";
+import TransactionActionProvider from "@/components/TransactionTable/TransactionActionProvider.vue";
 import ClearedCycleDrawer from "./cleared-cycles/ClearedCycleDrawer.vue";
 import { useTxnCycle } from "./cleared-cycles/useTxnCycle";
 import TransactionSummaryBar from "./transactionList/TransactionSummaryBar.vue";
@@ -52,9 +51,6 @@ const pageSize = ref(10);
 const filters = ref<TransactionFilters>(defaultFilters());
 
 /** 表格视图的实例：编辑保存后要清它的展开详情缓存（否则展开行还显示改之前的备注） */
-const tableViewRef = ref<InstanceType<typeof TransactionTableView> | null>(
-  null
-);
 
 async function fetchData(isLoadMore = false) {
   if (loading.value || loadingMore.value) return;
@@ -158,52 +154,6 @@ function clearSymbolFilter() {
 function clearAllFilters() {
   filters.value = defaultFilters();
   resetAndFetch();
-}
-
-// 行内编辑
-/** 保存回写后用于就地刷新表格行的字段（来自编辑弹窗 saved 载荷） */
-interface SavedTxn {
-  id?: number;
-  asset_type?: string;
-  symbol?: string;
-  quantity?: number | null;
-  price?: number | null;
-  amount?: number | null;
-  fee?: number | null;
-  trade_date?: string | null;
-  confirm_date?: string | null;
-  notes?: string | null;
-  import_hash?: string | null;
-  /** 非 null = 编辑的是分红行：可能新增 / 删除配对买入，必须重拉列表 */
-  dividend_mode?: import("@/constants").DividendMode | null;
-}
-
-const editDialogVisible = ref(false);
-const editingTxn = ref<SavedTxn | null>(null);
-function openEdit(row: unknown) {
-  editingTxn.value = row as SavedTxn;
-  editDialogVisible.value = true;
-}
-function handleSaved(raw: unknown) {
-  const data = raw as SavedTxn;
-  if (reloadAfterDividendEdit(data, reloadKeepPage)) return;
-  const idx = transactions.value.findIndex(t => t.id === data?.id);
-  if (idx !== -1) {
-    Object.assign(transactions.value[idx], {
-      quantity: data.quantity,
-      price: data.price,
-      amount: data.amount,
-      fee: data.fee,
-      trade_date: data.trade_date,
-      confirm_date: data.confirm_date,
-      notes: data.notes,
-      import_hash: data.import_hash
-    });
-  }
-  // 展开详情是「取一次就缓存」的：不清掉的话，改完备注再展开那一行仍显示改前的内容。
-  tableViewRef.value?.clearDetails();
-  // 金额 / 手续费可能被改过，汇总要跟着变——否则改完一笔，上面那行数字还说旧话。
-  fetchSummary();
 }
 
 /**
@@ -317,41 +267,39 @@ onMounted(() => {
 
         <TransactionTableView
           v-else-if="viewMode === 'table'"
-          ref="tableViewRef"
           :transactions="transactions"
           :loading="loading"
           :total="total"
           :current-page="currentPage"
           :page-size="pageSize"
+          :reload="reloadKeepPage"
           :resolving-id="resolvingId"
           @page-change="onPageChange"
           @size-change="onSizeChange"
-          @edit="openEdit"
           @cycle="openByTxn"
         />
 
-        <TransactionTimelineView
+        <TransactionActionProvider
           v-else-if="viewMode === 'timeline'"
-          :transactions="transactions"
-          :loading="loading"
-          :loading-more="loadingMore"
-          :has-more="hasMore"
-          :resolving-id="resolvingId"
-          @edit="openEdit"
-          @cycle="openByTxn"
-          @load-more="onLoadMore"
-        />
+          :reload="reloadKeepPage"
+        >
+          <template #default="{ openEdit, onDelete, editBlocked }">
+            <TransactionTimelineView
+              :transactions="transactions"
+              :loading="loading"
+              :loading-more="loadingMore"
+              :has-more="hasMore"
+              :resolving-id="resolvingId"
+              :edit-disabled-reason="editBlocked"
+              @edit="openEdit"
+              @delete="onDelete"
+              @cycle="openByTxn"
+              @load-more="onLoadMore"
+            />
+          </template>
+        </TransactionActionProvider>
       </el-card>
     </div>
-
-    <!-- 行内编辑弹窗 -->
-    <TransactionEditDialog
-      v-model="editDialogVisible"
-      :transaction="editingTxn"
-      :asset-type="editingTxn?.asset_type"
-      :symbol="editingTxn?.symbol"
-      @saved="handleSaved"
-    />
 
     <!-- 轮次明细抽屉（卖出行「所属轮次」的落点）：与账户页 / 产品页 / 复盘页同一个
          组件，这里不重画任何口径，只负责「这一笔落在哪一轮」的定位 -->

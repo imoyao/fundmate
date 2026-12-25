@@ -30,7 +30,6 @@ const read = (rel: string) =>
 
 const tableView = read("../TransactionTableView.vue");
 const table = read("../../../../components/TransactionTable/index.vue");
-const page = read("../../TransactionList.vue");
 
 /** 只取 `<script setup>` 段：模板与样式里的字符串不能参与判据 */
 function scriptOf(source: string): string {
@@ -42,7 +41,6 @@ function scriptOf(source: string): string {
 
 const tableViewScript = scriptOf(tableView);
 const tableScript = scriptOf(table);
-const pageScript = scriptOf(page);
 
 describe("展开详情 · 按需请求", () => {
   it("详情接口只在 loadDetail 里调用一次（没有第二处取数）", () => {
@@ -70,11 +68,13 @@ describe("展开详情 · 按需请求", () => {
   });
 
   it("编辑保存后清掉详情缓存（否则展开行还显示改之前的备注）", () => {
-    const handleSaved = pageScript.slice(
-      pageScript.indexOf("function handleSaved"),
-      pageScript.indexOf("// 导出全部交易流水")
+    // 控制流已收口到 TransactionActionProvider：保存后 emit changed；
+    // 表格容器监听 changed 并清详情缓存。
+    const provider = read(
+      "../../../../components/TransactionTable/TransactionActionProvider.vue"
     );
-    expect(handleSaved).toContain("clearDetails()");
+    expect(provider).toContain('emit("changed", data?.id)');
+    expect(tableView).toContain('@changed="clearDetails"');
   });
 });
 

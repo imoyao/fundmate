@@ -930,7 +930,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 - 已接入组件：
   - `QuickEntry/BuyForm.vue` — 传 `symbol`，自动回填净值到 `form.price`。
   - `QuickEntry/SellForm.vue` — 不传 `symbol`，仅算确认日用于展示 + 估算赎回费。
-  - `ledgers/components/TransactionEditDialog.vue` — 传 `symbol`，自动回填净值 + 确认日。
+  - `components/TransactionTable/TransactionEditDialog.vue` — 传 `symbol`，自动回填净值 + 确认日。
 - **禁止**在上述组件或新增的交易录入页面中重新手写 `calcFundConfirmDate` + `fetchFundNav` 调用链，统一走本 composable。
 
 ## 文案基调（页面级落地示例）

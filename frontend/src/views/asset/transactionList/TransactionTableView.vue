@@ -13,7 +13,7 @@ import { errorMessageOf } from "@/utils/errorMessage";
 import { computed, ref } from "vue";
 import type { TransactionDetail, TransactionRecord } from "@/api/transactions";
 import { getTransactionDetail } from "@/api/transactions";
-import TransactionTable from "@/components/TransactionTable/index.vue";
+import TransactionTableWithActions from "@/components/TransactionTable/WithActions.vue";
 import TransactionEmptyState from "./TransactionEmptyState.vue";
 import {
   isSellRow,
@@ -27,6 +27,8 @@ const props = defineProps<{
   total: number;
   currentPage: number;
   pageSize: number;
+  /** 保存 / 删除成功后重拉列表（父层持有分页与筛选状态） */
+  reload: () => Promise<unknown> | unknown;
   /** 正在定位轮次的行 id（父层持有）：只有那一行的入口按钮转 loading */
   resolvingId?: number | null;
 }>();
@@ -34,7 +36,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   "page-change": [page: number];
   "size-change": [size: number];
-  edit: [row: TransactionRow];
   /** 点了卖出行「所属轮次」——定位与抽屉由父层负责（要跨组件共享取数缓存） */
   cycle: [row: TransactionRow];
 }>();
@@ -105,12 +106,6 @@ function clearDetails() {
 }
 
 defineExpose({ clearDetails });
-
-/** 编辑弹窗需要原始记录（含 ledger_id / source 等），按 id 回查 */
-function onEdit(row: TransactionRow) {
-  const original = props.transactions.find(t => t.id === row.id);
-  emit("edit", (original ?? row) as unknown as TransactionRow);
-}
 </script>
 
 <template>
@@ -118,8 +113,9 @@ function onEdit(row: TransactionRow) {
        外层卡片由页面统一提供：筛选卡头与列表同处一张卡（设计 §六），
        这里再包一层 el-card 就会变成「卡中卡」。 -->
   <div v-loading="loading" class="txn-table-view">
-    <TransactionTable
+    <TransactionTableWithActions
       :rows="rows"
+      :reload="reload"
       mode="full"
       show-asset
       show-account
@@ -127,10 +123,9 @@ function onEdit(row: TransactionRow) {
       show-fee
       show-status
       show-notes
-      show-edit
       sortable
       :detail-of="detailOf"
-      @edit="onEdit"
+      @changed="clearDetails"
       @expand="onExpand"
       @retry-detail="onRetryDetail"
     >
@@ -156,7 +151,7 @@ function onEdit(row: TransactionRow) {
           </template>
         </el-table-column>
       </template>
-    </TransactionTable>
+    </TransactionTableWithActions>
 
     <!-- 分页 -->
     <div v-if="total > 0" class="flex justify-end mt-4">

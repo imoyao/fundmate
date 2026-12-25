@@ -40,7 +40,7 @@ test("源码里确实有「基线为 null 视为不脏」这行（防实现与�
   // #980 起 TransactionEditDialog 的表单状态机搬进 useTransactionEditForm.ts，
   // 判据跟着代码走（否则这条守门会因为「文件里不再有那行」而假红）。
   for (const f of [
-    "frontend/src/views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts",
+    "frontend/src/components/TransactionTable/transactionEdit/useTransactionEditForm.ts",
     "frontend/src/views/asset/inventory/components/AssetEditDialog.vue",
     "frontend/src/views/asset/ledgers/components/CreateAccountDialog.vue"
   ]) {
@@ -67,7 +67,7 @@ test("#1880：弹窗关闭侧也必须复位基线（否则「保存后」仍弹
       mustMatch: /fillOnOpen\(val/
     },
     {
-      f: "frontend/src/views/asset/ledgers/components/TransactionEditDialog.vue",
+      f: "frontend/src/components/TransactionTable/TransactionEditDialog.vue",
       // 挂 @close（关闭后复位）而不是 before-close（那是「询问是否关闭」）
       mustMatch: /@close="resetAfterClose"/
     }
@@ -166,7 +166,7 @@ test("#1884：成功路径内必须复位脏基线（打开时复位不算）", 
     },
     {
       // #980：handleSave 从 SFC 搬进 useTransactionEditForm.ts，判据跟着代码走
-      f: "frontend/src/views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts",
+      f: "frontend/src/components/TransactionTable/transactionEdit/useTransactionEditForm.ts",
       fn: "handleSave",
       reset: /markClean\(\)/
     },
