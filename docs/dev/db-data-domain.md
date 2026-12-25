@@ -62,6 +62,8 @@
 | `user_preferences`（含 `watchlist-column-settings` 等键） | 用户私有偏好键值（按 `user_id`，非 family；#1337） | 每用户每键一行 |
 | `user_mcp_credentials`（S5） | 用户私有 MCP 凭据：按 `user_id` 隔离，Fernet 密文 + `key_version`，同时承载 OAuth2 授权码与用户粘贴的 API Key 两种连接方式；无 `url` 列（防 SSRF） | 每用户每 provider 一行（唯一约束） |
 | `content_blob` / `blob_acl`（#4082） | 全局 SHA-256 内容池（单一物理对象池，`visibility=public/private` 只是可见性视图）与私有内容的 `(user_id, blob_sha256)` 读授权；读取一律经 ACL，不按用户建库 | 按全局唯一内容数增长，与用户数无关；私有引用按授权数增长 |
+| `user_storage_configs`（#4083） | 用户自带 R2/S3 bucket 与 scoped token（Fernet 密文 + `key_version`，每人至多一条激活配置）；BYO 写入只走用户 bucket，我方不留副本 | 每用户至多一行 |
+| `research_material`（#4083） | 特别关注研究档案外部素材权威记录：`ai_summary` / `note` / 原文引用分层；`storage_backend` + `object_key` 指向原件，可达性实时派生、不设持久化可用态、撤销授权不级联删 | 按用户投喂条数增长 |
 | `mcp_oauth_states`（S5b） | 浏览器授权码流程的一次性 state：绑定 `user_id` / provider，PKCE verifier 加密存储，`used_at` 原子消费；回调不携带 JWT，state 是唯一归属凭据 | 每次发起授权一行，5 分钟后过期；成功后置 `used_at` |
 | `mcp_oauth_clients`（S5b） | DCR 注册结果持久化（服务级，无 `user_id`）：`refresh_token` 绑定注册时的 client_id，重启换 id = 存量刷新全部失效 ⇒ 必须落库复用；`provider` 唯一约束兜多进程并发注册 | 每 provider 一行；竞态时保留先写者，后写者读回返回 |
 | `ledgers` | 账户（FK → portfolios / sales_institutions） | 增长慢 |
