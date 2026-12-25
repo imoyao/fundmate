@@ -236,10 +236,9 @@ const handleSubmit = async () => {
       name: selectedAsset.value.name,
       market: selectedAsset.value.market,
       asset_type: selectedAsset.value.type,
-      // venue 用 ?? 兜底：无市场实体（经理/组合）后端返回空串，须原样透传而非转 EXCHANGE
-      venue:
-        selectedAsset.value.venue ??
-        (selectedAsset.value.type === "fund" ? "OTC" : "EXCHANGE"),
+      // 空串视同未指定：详情只读 resolver 对场内品种不回填 venue，而经理/组合/理财的
+      // 空串又有 NO_VENUE 语义，统一交后端按 core/venues 单一权威推断，前端不猜场所
+      venue: selectedAsset.value.venue || undefined,
       add_reason: addReason.value || undefined,
       is_pinned: pinToTop.value
     });

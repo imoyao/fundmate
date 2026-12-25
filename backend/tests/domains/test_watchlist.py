@@ -1023,6 +1023,38 @@ class TestWatchlistItemStandardization:
         assert data['symbol'] == 'SH510050'
         assert data['venue'] == 'EXCHANGE'
 
+    def test_empty_venue_infers_from_asset_type(self, client, db):
+        """空串 venue 视同未指定：详情只读 resolver 对场内品种不回填 venue，
+        添加自选须按 core/venues 单一权威推断，而非报「无效的 venue 值: 」。"""
+        cases = [
+            ('SH603259', 'stock', ('SH603259', 'SH', 'EXCHANGE')),
+            ('SZ159915', 'etf', ('SZ159915', 'SZ', 'EXCHANGE')),
+            ('004369', 'fund', ('004369', 'CN_A', 'OTC')),
+            ('SH970164', 'money_fund', ('SH970164', 'SH', 'EXCHANGE')),
+            ('CSI930950', 'index', ('CSI930950', 'CSI', '')),
+            ('ZH0001', 'portfolio', ('ZH0001', '', '')),
+            ('Z_123456', 'bank_wealth', ('Z_123456', '', '')),
+        ]
+        for symbol, asset_type, expected in cases:
+            resp = _post(
+                client,
+                '/api/watchlist/items/',
+                {'symbol': symbol, 'asset_type': asset_type, 'venue': ''},
+            )
+            assert resp.status_code == 200, (symbol, resp.get_json())
+            data = resp.get_json()['data']
+            assert (data['symbol'], data['market'], data['venue']) == expected, symbol
+
+    def test_invalid_venue_still_400(self, client, db):
+        """非空非法 venue 仍拒绝，不放宽为猜测。"""
+        resp = _post(
+            client,
+            '/api/watchlist/items/',
+            {'symbol': 'SH603259', 'asset_type': 'stock', 'venue': 'WEIRD'},
+        )
+        assert resp.status_code == 400
+        assert '无效的 venue 值' in resp.get_json()['message']
+
 
 # ─────────────── 持仓分组 = 全部真实持仓（方案 A）───────────────
 class TestHoldingGroupRealPositions:
