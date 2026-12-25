@@ -52,8 +52,10 @@
   --shadow-card: var(--shadow-raised);
   --shadow-popover: var(--shadow-float);
 
-  /* 圆角语义（三个均为换名别名；--radius-pill 已由 colors.css 定义） */
-  --radius-button: var(--radius-sm);
+  /* 圆角语义（--radius-button 是全站按钮形态的唯一圆角来源；--radius-pill 已由 colors.css 定义）
+     2026-12-25 owner 拍板：按钮统一胶囊，取消对账中心作用域内的局部例外。
+     输入框几何另由 element-plus.scss 的 --input-radius(--radius-sm) 承载，互不连带。 */
+  --radius-button: var(--radius-pill);
   --radius-card: var(--radius-md);
   --radius-modal: var(--radius-lg);
   /* 面板 / 分区这一层（介于控件 6 与卡片 12 之间）。components.md 的
