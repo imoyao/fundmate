@@ -4,6 +4,7 @@ import VChart from "vue-echarts";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import TrendSectionControls from "./trendSection/TrendSectionControls.vue";
+import TrendHowToRead from "./trendSection/TrendHowToRead.vue";
 import ProductProfitPanel from "./ProductProfitPanel.vue";
 import { useProductTrend } from "../composables/useProductTrend";
 import { useManagerTenure } from "../composables/useManagerTenure";
@@ -280,6 +281,7 @@ const chartOption = computed(() =>
       <!-- 有流水却一个点也落不下时的说明（#2857）：区分「行情只覆盖到某天」与
            「本区间内没有买卖」。不说的话，界面与「功能坏了」完全一致。 -->
       <p v-if="markersHint" class="trend-section__hint">{{ markersHint }}</p>
+      <TrendHowToRead />
       <!-- 来源说「哪个网站」，口径说「怎么算的」——后端分开给，前端只排版，
            不在这里推断「close 就等于前复权」（#1969）。
            空心买卖点（#2171 P1）：成交价低于当时持仓成本——低吸 / 割肉。 -->
