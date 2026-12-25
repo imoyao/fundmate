@@ -77,8 +77,18 @@ describe("现状三列（#4040）", () => {
     expect(fundList).toMatch(/equity_position_period/);
   });
 
-  it("页脚写明缺失口径，用户看到「—」时知道为什么", () => {
+  it("口径说明走表头问号悬停，不铺页脚正文", () => {
+    // 两个口径常量与 BasisTip 同在，用户 hover 表头 ⓘ 才能看到「—」的原因
+    expect(fundList).toContain("BasisTip");
+    expect(fundList).toContain("SCALE_BASIS");
+    expect(fundList).toContain("POSITION_BASIS");
     expect(fundList).toContain("未披露显示「—」");
     expect(fundList).toContain("最近季报期末净资产");
+    // 模板里不得再常驻这句解释（它只允许出现在 <script> 的 tooltip 常量里）
+    const template =
+      fundList.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? "";
+    expect(template).not.toContain("最近季报期末净资产");
+    expect(template).not.toContain("未披露显示「—」");
+    expect((template.match(/#header/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });
