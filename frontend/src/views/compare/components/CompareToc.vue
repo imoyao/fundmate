@@ -9,7 +9,11 @@
   - 锚点仍是 <a href="#id">：无 JS 时也能跳转；点击时 preventDefault 走平滑滚动。
 -->
 <template>
-  <nav v-if="items.length > 1" class="compare-toc" aria-label="对比页导航">
+  <nav
+    v-if="items.length > 1"
+    class="compare-toc soft-col-divider"
+    aria-label="对比页导航"
+  >
     <a
       v-for="item in items"
       :key="item.id"
@@ -102,7 +106,6 @@ watch(activeId, id => emit("update:active", id));
   max-height: 60vh;
   padding: var(--space-2) var(--space-1);
   overflow-y: auto;
-  border-left: 1px solid var(--border-light);
   transform: translateY(-50%);
 
   @include bp.below("lg") {

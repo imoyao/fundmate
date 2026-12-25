@@ -228,7 +228,7 @@ function linkTo(link: CompareLink) {
 /* 窄屏横向滚动：首列（指标名）sticky，背景不透明以遮住滚过内容 */
 .compare-table th[scope="row"],
 .compare-matrix th[scope="row"] {
-  position: sticky;
+  position: sticky; /* sticky-table-allow: 仅首列横向吸附，非表头吸顶；本表无固定高度/内部纵向滚动 */
   left: 0;
   z-index: 1;
   background-color: var(--bg-card);
