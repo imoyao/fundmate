@@ -39,20 +39,7 @@ def upload_blob():
             visibility=visibility,
             mime=mime,
         )
-    return jsonify(
-        {
-            'data': {
-                'sha256': access.sha256,
-                'size': access.size,
-                'mime': access.mime,
-                'visibility': access.visibility,
-                'visibility_hint': access.visibility_hint,
-                'public_hit': access.public_hit,
-                'url': f'/api/storage/blobs/{access.sha256}/',
-            },
-            'message': 'ok',
-        }
-    )
+    return jsonify({'data': access.as_response(), 'message': 'ok'})
 
 
 @storage_bp.get('/blobs/<sha256>/')
@@ -64,16 +51,4 @@ def read_blob(sha256: str):
             # 无权与不存在同响应，避免私有内容存在性侧信道（§9.11.6）
             abort(404, description='内容不存在')
         url = blob_registry.presign_read(db, user_id, sha256)
-    return jsonify(
-        {
-            'data': {
-                'sha256': access.sha256,
-                'size': access.size,
-                'mime': access.mime,
-                'visibility': access.visibility,
-                'visibility_hint': access.visibility_hint,
-                'url': url,
-            },
-            'message': 'ok',
-        }
-    )
+    return jsonify({'data': access.as_response(download_url=url), 'message': 'ok'})

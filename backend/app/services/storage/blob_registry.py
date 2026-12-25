@@ -49,6 +49,18 @@ class BlobAccess:
     visibility_hint: str
     public_hit: bool = False
 
+    def as_response(self, *, download_url: Optional[str] = None) -> dict:
+        """视图层直接透传的响应体（可见性判定与文案只在本服务内出现）。"""
+        return {
+            'sha256': self.sha256,
+            'size': self.size,
+            'mime': self.mime,
+            'visibility': self.visibility,
+            'visibility_hint': self.visibility_hint,
+            'public_hit': self.public_hit,
+            'url': download_url or f'/api/storage/blobs/{self.sha256}/',
+        }
+
 
 class _SessionProtocol(Protocol):
     def query(self, model): ...
