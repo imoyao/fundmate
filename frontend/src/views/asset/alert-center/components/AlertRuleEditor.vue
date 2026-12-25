@@ -17,6 +17,7 @@ import type {
   WatchlistAlertType
 } from "@/api/watchlistAlerts";
 import { useAlertRuleEditor } from "../composables/useAlertRuleEditor";
+import type { AlertRulePrefill } from "../composables/useAlertRuleEditor";
 import AlertRuleFields from "./AlertRuleFields.vue";
 import type { AlertRuleDraft } from "../alertCenterModel";
 
@@ -30,8 +31,10 @@ const props = withDefaults(
     showQuote?: boolean;
     /** 允许在字段行尾删除该类型的自有规则（详情页抽屉；提醒中心卡片已有动作） */
     manageable?: boolean;
+    /** 详情页快捷标签预填：打开时把对应字段启用并设为该阈值 */
+    prefill?: AlertRulePrefill | null;
   }>(),
-  { saving: false, showQuote: true, manageable: false }
+  { saving: false, showQuote: true, manageable: false, prefill: null }
 );
 
 const emit = defineEmits<{
@@ -52,7 +55,10 @@ const {
   latestText,
   holdingText,
   buildDrafts
-} = useAlertRuleEditor(() => props.row);
+} = useAlertRuleEditor(
+  () => props.row,
+  () => props.prefill
+);
 
 function save() {
   const drafts = buildDrafts();

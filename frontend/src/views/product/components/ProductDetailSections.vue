@@ -104,6 +104,10 @@
     v-if="product.asset_type === 'fund'"
     id="nav-fund"
     :symbol="product.symbol"
+    :market="product.market"
+    :venue="product.venue"
+    :asset-type="product.asset_type"
+    :display-name="product.display_name"
   />
 
   <!-- 业绩与风险（#2029 卡 B）：仅基金品类渲染。区间收益 + 最大回撤 + 年化波动率，

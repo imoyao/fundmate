@@ -20,6 +20,7 @@ import type {
 } from "@/api/watchlistAlerts";
 import { formatPrice } from "@/utils/pricePrecision";
 import AlertRuleEditor from "./AlertRuleEditor.vue";
+import type { AlertRulePrefill } from "../composables/useAlertRuleEditor";
 import { identityOf } from "../alertCenterModel";
 import type { AlertRuleDraft } from "../alertCenterModel";
 
@@ -37,8 +38,16 @@ const props = withDefaults(
     total?: number;
     /** 允许删单条规则（详情页入口用：那里没有规则列表承载删除动作） */
     manageable?: boolean;
+    /** 详情页快捷标签预填：打开时应用对应字段 */
+    prefill?: AlertRulePrefill | null;
   }>(),
-  { saving: false, index: 0, total: 1, manageable: false }
+  {
+    saving: false,
+    index: 0,
+    total: 1,
+    manageable: false,
+    prefill: null
+  }
 );
 
 const emit = defineEmits<{
@@ -102,6 +111,7 @@ const hasNext = computed(() => props.index + 1 < props.total);
       :saving="saving"
       :show-quote="false"
       :manageable="manageable"
+      :prefill="prefill"
       @save="emit('save', $event)"
       @delete-type="emit('delete-type', $event)"
     />

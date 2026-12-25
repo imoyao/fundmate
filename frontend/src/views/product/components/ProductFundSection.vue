@@ -8,6 +8,7 @@ import { fetchFundProfile } from "./productProfileCache";
 import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
 import FundTradeTimeline from "./FundTradeTimeline.vue";
+import ProductAlertButton from "./ProductAlertButton.vue";
 import {
   purchaseFeeText,
   redeemFeeLadder,
@@ -35,6 +36,10 @@ import { formatEquityPositionText } from "./fundPositionFormat";
 
 const props = defineProps<{
   symbol: string;
+  market?: string | null;
+  venue?: string | null;
+  assetType?: string | null;
+  displayName?: string | null;
 }>();
 
 const loading = ref(false);
@@ -227,6 +232,14 @@ watch(() => props.symbol, load, { immediate: true });
            「怎么读」属知识，故落在前端静态文案里（子组件，主区块不再长行数）。 -->
       <FundFeeGuide :tiers="redeemTiers" />
       <FundTradeTimeline />
+      <ProductAlertButton
+        variant="chips"
+        :symbol="symbol"
+        :market="market"
+        :venue="venue"
+        :asset-type="assetType ?? 'fund'"
+        :display-name="displayName"
+      />
 
       <!-- 来源给站点名：净值 / 费率 / 基础资料整条链路都走天天基金（#1969） -->
       <p class="section-footnote">数据来源：{{ profile.source }}</p>
