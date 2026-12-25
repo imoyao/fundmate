@@ -46,6 +46,12 @@
             :value="option.value"
           />
         </el-select>
+        <el-button type="primary" size="small" @click="$emit('open-material')"
+          >＋ 增加线索</el-button
+        >
+        <el-button type="primary" size="small" @click="$emit('open-snapshot')"
+          >＋ 记一次复盘</el-button
+        >
         <el-button size="small" @click="$emit('open-archive')"
           >历史复盘档案</el-button
         >
@@ -120,6 +126,8 @@ const emit = defineEmits<{
   (e: "update:sortBy", value: string): void;
   (e: "update:previewMode", value: boolean): void;
   (e: "open-archive"): void;
+  (e: "open-material"): void;
+  (e: "open-snapshot"): void;
   (e: "toggle-manage"): void;
 }>();
 
