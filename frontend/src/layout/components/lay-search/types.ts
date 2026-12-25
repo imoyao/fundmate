@@ -12,9 +12,29 @@ interface dragItem {
   newIndex: number;
 }
 
-interface Props {
+/** 结果列表项（菜单结果无 history/collect 的 type 字段） */
+interface SearchResultOption {
+  path: string;
+  meta?: {
+    icon?: string;
+    title?: string;
+  };
+}
+
+interface ResultProps {
+  value: string;
+  options: Array<SearchResultOption>;
+}
+
+interface HistoryProps {
   value: string;
   options: Array<optionsItem>;
 }
 
-export type { optionsItem, dragItem, Props };
+export type {
+  optionsItem,
+  dragItem,
+  SearchResultOption,
+  ResultProps,
+  HistoryProps
+};

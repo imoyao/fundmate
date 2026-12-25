@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Props } from "../types";
+import type { ResultProps as Props } from "../types";
 import { useResizeObserver } from "@pureadmin/utils";
 import { useEpThemeStoreHook } from "@/store/modules/epTheme";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";

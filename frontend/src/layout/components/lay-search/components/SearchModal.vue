@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { match } from "pinyin-pro";
-import { getConfig } from "@/config";
-import { useRouter } from "vue-router";
+import { computed, ref } from "vue";
+import { useNav } from "@/layout/hooks/useNav";
 import SearchResult from "./SearchResult.vue";
 import SearchFooter from "./SearchFooter.vue";
-import { useNav } from "@/layout/hooks/useNav";
 import SearchHistory from "./SearchHistory.vue";
+import ProductSearchResult from "./ProductSearchResult.vue";
+import { useHeaderSearch } from "../composables/useHeaderSearch";
 import type { optionsItem, dragItem } from "../types";
-import { ref, computed, shallowRef, watch } from "vue";
-import { useDebounceFn, onKeyStroke } from "@vueuse/core";
-import { usePermissionStoreHook } from "@/store/modules/permission";
-import { cloneDeep, isAllEmpty, storageLocal } from "@pureadmin/utils";
 import SearchIcon from "~icons/ri/search-line";
 
 interface Props {
@@ -22,251 +18,71 @@ interface Emits {
   (e: "update:value", val: boolean): void;
 }
 
-const { device } = useNav();
 const emit = defineEmits<Emits>();
 const props = withDefaults(defineProps<Props>(), {});
+const { device } = useNav();
 
-const router = useRouter();
-
-const HISTORY_TYPE = "history";
-const COLLECT_TYPE = "collect";
-const LOCALEHISTORYKEY = "menu-search-history";
-const LOCALECOLLECTKEY = "menu-search-collect";
-
-const keyword = ref("");
+const show = computed({
+  get: () => props.value,
+  set: (val: boolean) => emit("update:value", val)
+});
+const productResultRef = ref();
 const resultRef = ref();
 const historyRef = ref();
 const scrollbarRef = ref();
-const activePath = ref("");
-const historyPath = ref("");
-const resultOptions = shallowRef([]);
-const historyOptions = shallowRef([]);
-const handleSearch = useDebounceFn(search, 300);
-const historyNum = getConfig().MenuSearchHistory;
 const inputRef = ref<HTMLInputElement | null>(null);
 
-/** 菜单树形结构 */
-const menusData = computed(() => {
-  return cloneDeep(usePermissionStoreHook().wholeMenus);
-});
+const search = useHeaderSearch(show);
 
-const show = computed({
-  get() {
-    return props.value;
-  },
-  set(val: boolean) {
-    emit("update:value", val);
-  }
-});
+function scrollTo(index: number) {
+  const target = search.showProductResult.value
+    ? productResultRef.value
+    : search.showMenuResult.value
+      ? resultRef.value
+      : historyRef.value;
+  const scrollTop = target?.handleScroll(index) ?? 0;
+  scrollbarRef.value?.setScrollTop(scrollTop);
+}
 
-watch(
-  () => props.value,
-  newValue => {
-    if (newValue) getHistory();
-  }
-);
-
-const showSearchResult = computed(() => {
-  return keyword.value && resultOptions.value.length > 0;
-});
-
-const showSearchHistory = computed(() => {
-  return !keyword.value && historyOptions.value.length > 0;
-});
-
-const showEmpty = computed(() => {
-  return (
-    (!keyword.value && historyOptions.value.length === 0) ||
-    (keyword.value && resultOptions.value.length === 0)
+function handleProductClick(row: (typeof search.productRows.value)[number]) {
+  const index = search.productRows.value.findIndex(
+    item => item.key === row.key
   );
-});
-
-function getStorageItem(key) {
-  return storageLocal().getItem<optionsItem[]>(key) || [];
+  search.handleProductClick(row);
+  if (index >= 0) scrollTo(index);
 }
 
-function setStorageItem(key, value) {
-  storageLocal().setItem(key, value);
-}
-
-/** 将菜单树形结构扁平化为一维数组，用于菜单查询 */
-function flatTree(arr) {
-  const res = [];
-  function deep(arr) {
-    arr.forEach(item => {
-      res.push(item);
-      item.children && deep(item.children);
-    });
-  }
-  deep(arr);
-  return res;
-}
-
-/** 查询 */
-function search() {
-  const flatMenusData = flatTree(menusData.value);
-  resultOptions.value = flatMenusData.filter(menu =>
-    keyword.value
-      ? menu.meta?.title
-          .toLocaleLowerCase()
-          .includes(keyword.value.toLocaleLowerCase().trim()) ||
-        !isAllEmpty(
-          match(
-            menu.meta?.title.toLocaleLowerCase(),
-            keyword.value.toLocaleLowerCase().trim()
-          )
-        )
-      : false
+function handleProductEnter() {
+  const row = search.productRows.value.find(
+    item => item.key === search.productActiveKey.value
   );
-  activePath.value =
-    resultOptions.value?.length > 0 ? resultOptions.value[0].path : "";
+  if (row) handleProductClick(row);
+}
+
+function handleEnter() {
+  search.handleEnter();
+}
+
+function handleDelete(item: optionsItem) {
+  search.handleDelete(item);
+}
+
+function handleCollect(item: optionsItem) {
+  search.handleCollect(item);
+}
+
+function handleDrag(item: dragItem) {
+  search.handleDrag(item);
 }
 
 function handleClose() {
-  show.value = false;
-  /** 延时处理防止用户看到某些操作 */
-  setTimeout(() => {
-    resultOptions.value = [];
-    historyPath.value = "";
-    keyword.value = "";
-  }, 200);
+  search.handleClose();
 }
 
-function scrollTo(index) {
-  const ref = resultOptions.value.length ? resultRef.value : historyRef.value;
-  const scrollTop = ref.handleScroll(index);
-  scrollbarRef.value.setScrollTop(scrollTop);
+function handleTabChange(tab: string | number) {
+  search.switchTab(tab);
+  inputRef.value?.focus();
 }
-
-/** 获取当前选项和路径 */
-function getCurrentOptionsAndPath() {
-  const isResultOptions = resultOptions.value.length > 0;
-  const options = isResultOptions ? resultOptions.value : historyOptions.value;
-  const currentPath = isResultOptions ? activePath.value : historyPath.value;
-  return { options, currentPath, isResultOptions };
-}
-
-/** 更新路径并滚动到指定项 */
-function updatePathAndScroll(newIndex, isResultOptions) {
-  if (isResultOptions) {
-    activePath.value = resultOptions.value[newIndex].path;
-  } else {
-    historyPath.value = historyOptions.value[newIndex].path;
-  }
-  scrollTo(newIndex);
-}
-
-/** key up */
-function handleUp() {
-  const { options, currentPath, isResultOptions } = getCurrentOptionsAndPath();
-  if (options.length === 0) return;
-  const index = options.findIndex(item => item.path === currentPath);
-  const prevIndex = (index - 1 + options.length) % options.length;
-  updatePathAndScroll(prevIndex, isResultOptions);
-}
-
-/** key down */
-function handleDown() {
-  const { options, currentPath, isResultOptions } = getCurrentOptionsAndPath();
-  if (options.length === 0) return;
-  const index = options.findIndex(item => item.path === currentPath);
-  const nextIndex = (index + 1) % options.length;
-  updatePathAndScroll(nextIndex, isResultOptions);
-}
-
-/** key enter */
-function handleEnter() {
-  const { options, currentPath, isResultOptions } = getCurrentOptionsAndPath();
-  if (options.length === 0 || currentPath === "") return;
-  const index = options.findIndex(item => item.path === currentPath);
-  if (index === -1) return;
-  if (isResultOptions) {
-    saveHistory();
-  } else {
-    updateHistory();
-  }
-  router.push(options[index].path);
-  handleClose();
-}
-
-/** 删除历史记录 */
-function handleDelete(item) {
-  const key = item.type === HISTORY_TYPE ? LOCALEHISTORYKEY : LOCALECOLLECTKEY;
-  let list = getStorageItem(key);
-  list = list.filter(listItem => listItem.path !== item.path);
-  setStorageItem(key, list);
-  getHistory();
-}
-
-/** 收藏历史记录 */
-function handleCollect(item) {
-  let searchHistoryList = getStorageItem(LOCALEHISTORYKEY);
-  let searchCollectList = getStorageItem(LOCALECOLLECTKEY);
-  searchHistoryList = searchHistoryList.filter(
-    historyItem => historyItem.path !== item.path
-  );
-  setStorageItem(LOCALEHISTORYKEY, searchHistoryList);
-  if (!searchCollectList.some(collectItem => collectItem.path === item.path)) {
-    searchCollectList.unshift({ ...item, type: COLLECT_TYPE });
-    setStorageItem(LOCALECOLLECTKEY, searchCollectList);
-  }
-  getHistory();
-}
-
-/** 存储搜索记录 */
-function saveHistory() {
-  const { path, meta } = resultOptions.value.find(
-    item => item.path === activePath.value
-  );
-  const searchHistoryList = getStorageItem(LOCALEHISTORYKEY);
-  const searchCollectList = getStorageItem(LOCALECOLLECTKEY);
-  const isCollected = searchCollectList.some(item => item.path === path);
-  const existingIndex = searchHistoryList.findIndex(item => item.path === path);
-  if (!isCollected) {
-    if (existingIndex !== -1) searchHistoryList.splice(existingIndex, 1);
-    if (searchHistoryList.length >= historyNum) searchHistoryList.pop();
-    searchHistoryList.unshift({ path, meta, type: HISTORY_TYPE });
-    storageLocal().setItem(LOCALEHISTORYKEY, searchHistoryList);
-  }
-}
-
-/** 更新存储的搜索记录 */
-function updateHistory() {
-  let searchHistoryList = getStorageItem(LOCALEHISTORYKEY);
-  const historyIndex = searchHistoryList.findIndex(
-    item => item.path === historyPath.value
-  );
-  if (historyIndex !== -1) {
-    const [historyItem] = searchHistoryList.splice(historyIndex, 1);
-    searchHistoryList.unshift(historyItem);
-    setStorageItem(LOCALEHISTORYKEY, searchHistoryList);
-  }
-}
-
-/** 获取本地历史记录 */
-function getHistory() {
-  const searchHistoryList = getStorageItem(LOCALEHISTORYKEY);
-  const searchCollectList = getStorageItem(LOCALECOLLECTKEY);
-  historyOptions.value = [...searchHistoryList, ...searchCollectList];
-  historyPath.value = historyOptions.value[0]?.path;
-}
-
-/** 拖拽改变收藏顺序 */
-function handleDrag(item: dragItem) {
-  const searchCollectList = getStorageItem(LOCALECOLLECTKEY);
-  const [reorderedItem] = searchCollectList.splice(item.oldIndex, 1);
-  searchCollectList.splice(item.newIndex, 0, reorderedItem);
-  storageLocal().setItem(LOCALECOLLECTKEY, searchCollectList);
-  historyOptions.value = [
-    ...getStorageItem(LOCALEHISTORYKEY),
-    ...getStorageItem(LOCALECOLLECTKEY)
-  ];
-  historyPath.value = reorderedItem.path;
-}
-
-onKeyStroke("Enter", handleEnter);
-onKeyStroke("ArrowUp", handleUp);
-onKeyStroke("ArrowDown", handleDown);
 </script>
 
 <template>
@@ -277,21 +93,32 @@ onKeyStroke("ArrowDown", handleDown);
     :show-close="false"
     :width="device === 'mobile' ? '80vw' : '40vw'"
     :before-close="handleClose"
-    :style="{
-      borderRadius: '6px'
-    }"
+    :style="{ borderRadius: '6px' }"
     append-to-body
     @opened="inputRef.focus()"
     @closed="inputRef.blur()"
   >
+    <el-tabs
+      :model-value="search.activeTab.value"
+      @tab-change="handleTabChange"
+    >
+      <el-tab-pane label="产品资源" name="asset" />
+      <el-tab-pane label="菜单" name="menu" />
+    </el-tabs>
     <el-input
       ref="inputRef"
-      v-model="keyword"
+      v-model="search.keyword.value"
       size="large"
       clearable
-      placeholder="搜索菜单（支持拼音搜索）"
-      aria-label="搜索菜单"
-      @input="handleSearch"
+      :placeholder="
+        search.activeTab.value === 'asset'
+          ? '搜索基金、股票、可转债、基金经理（名称或代码）'
+          : '搜索菜单（支持拼音搜索）'
+      "
+      :aria-label="
+        search.activeTab.value === 'asset' ? '搜索产品资源' : '搜索菜单'
+      "
+      @input="search.handleSearch"
     >
       <template #prefix>
         <IconifyIconOffline
@@ -301,29 +128,42 @@ onKeyStroke("ArrowDown", handleDown);
       </template>
     </el-input>
     <div class="search-content">
-      <el-scrollbar ref="scrollbarRef" max-height="calc(90vh - 140px)">
-        <el-empty v-if="showEmpty" description="暂无搜索结果" />
+      <el-scrollbar ref="scrollbarRef" max-height="calc(90vh - 180px)">
+        <el-empty
+          v-if="search.showEmpty.value"
+          :description="search.emptyText.value"
+        />
         <SearchHistory
-          v-if="showSearchHistory"
+          v-if="search.showSearchHistory.value"
           ref="historyRef"
-          v-model:value="historyPath"
-          :options="historyOptions"
+          v-model:value="search.historyPath.value"
+          :options="search.historyOptions.value"
           @click="handleEnter"
           @delete="handleDelete"
           @collect="handleCollect"
           @drag="handleDrag"
         />
+        <ProductSearchResult
+          v-if="search.showProductResult.value"
+          ref="productResultRef"
+          v-model:value="search.productActiveKey.value"
+          :options="search.productRows.value"
+          :navigable="
+            Boolean(search.productPaths.value[search.productActiveKey.value])
+          "
+          @enter="handleProductEnter"
+        />
         <SearchResult
-          v-if="showSearchResult"
+          v-if="search.showMenuResult.value"
           ref="resultRef"
-          v-model:value="activePath"
-          :options="resultOptions"
+          v-model:value="search.menuActivePath.value"
+          :options="search.menuResultOptions.value"
           @click="handleEnter"
         />
       </el-scrollbar>
     </div>
     <template #footer>
-      <SearchFooter :total="resultOptions.length" />
+      <SearchFooter :total="search.total.value" />
     </template>
   </el-dialog>
 </template>
