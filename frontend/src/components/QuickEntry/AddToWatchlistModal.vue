@@ -349,11 +349,6 @@ const resetForm = () => {
   color: var(--text-tertiary-ink);
 }
 
-:deep(.el-select) {
-  box-sizing: border-box;
-  width: 100%;
-}
-
 .add-watchlist-dialog :deep(.el-dialog__body) {
   padding: 20px;
   font-size: var(--text-body);
