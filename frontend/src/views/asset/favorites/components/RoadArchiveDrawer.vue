@@ -62,52 +62,11 @@
           这个标的还没有复盘或线索。
         </p>
         <ol v-else class="arch-timeline">
-          <li v-for="entry in entries" :key="entry.key" class="arch-entry">
-            <div class="arch-entry__head">
-              <span class="arch-entry__date">{{ entry.date || "—" }}</span>
-              <span class="arch-chip">
-                {{ entry.kind === "snapshot" ? "我的复盘" : "线索" }}
-              </span>
-              <span
-                v-if="directionLabelOf(entry)"
-                class="arch-chip arch-chip--dir"
-              >
-                {{ directionLabelOf(entry) }}
-              </span>
-            </div>
-
-            <template v-if="entry.kind === 'snapshot'">
-              <h5 class="arch-entry__title">{{ entry.data.title }}</h5>
-              <p class="arch-entry__body">{{ entry.data.body }}</p>
-            </template>
-
-            <template v-else>
-              <h5 class="arch-entry__title">{{ entry.data.title }}</h5>
-              <p class="arch-entry__source">
-                {{ entry.data.site || entry.data.source_type }}
-                <a
-                  v-if="entry.data.url"
-                  :href="entry.data.url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >原文 ↗</a
-                >
-              </p>
-              <p
-                v-if="entry.data.original_status === 'unavailable'"
-                class="arch-broken"
-              >
-                {{ entry.data.original_hint || CURRENT_HINT }}
-              </p>
-              <div v-if="entry.data.ai_summary" class="arch-ai">
-                <b>AI 摘要</b><span class="arch-flag">自动生成 · 待核对</span>
-                <p>{{ entry.data.ai_summary }}</p>
-              </div>
-              <div v-if="entry.data.note" class="arch-note">
-                <b>我的备注：</b>{{ entry.data.note }}
-              </div>
-            </template>
-          </li>
+          <RoadArchiveEntry
+            v-for="entry in entries"
+            :key="entry.key"
+            :entry="entry"
+          />
         </ol>
       </template>
 
@@ -122,13 +81,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
+import RoadArchiveEntry from "./RoadArchiveEntry.vue";
 import {
   getResearchArchive,
   type ResearchArchiveResponse
 } from "@/api/research";
 import {
-  CURRENT_HINT,
-  directionLabelOf,
   groupArchivedSubjects,
   mergeTimeline,
   type ArchivedSubject
@@ -331,96 +289,12 @@ watch(
   font-weight: 600;
 }
 
-.arch-tag,
-.arch-chip {
+.arch-tag {
   padding: 1px 8px;
   font-size: var(--text-label);
-  color: var(--text-secondary);
-  background: var(--bg-soft);
+  color: var(--brand-ink);
+  background: var(--brand-100);
   border-radius: var(--radius-pill);
-}
-
-.arch-tag {
-  color: var(--brand-ink);
-  background: var(--brand-100);
-}
-
-.arch-entry {
-  padding: var(--space-3);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-left: 3px solid var(--brand-700);
-  border-radius: var(--radius-sm);
-}
-
-.arch-entry__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-bottom: var(--space-1);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.arch-chip--dir {
-  color: var(--brand-ink);
-  background: var(--brand-100);
-}
-
-.arch-entry__title {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-small);
-  font-weight: 600;
-}
-
-.arch-entry__body {
-  margin: 0;
-  color: var(--text-secondary);
-}
-
-.arch-entry__source {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.arch-broken {
-  padding: var(--space-2);
-  margin: var(--space-2) 0;
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  background: var(--brand-100);
-  border: 1px dashed var(--brand-400);
-  border-radius: var(--radius-sm);
-}
-
-.arch-ai {
-  padding: var(--space-2) var(--space-3);
-  margin: var(--space-2) 0;
-  font-size: var(--text-label);
-  background: var(--ai-bg, var(--bg-soft));
-  border-radius: var(--radius-sm);
-}
-
-.arch-flag {
-  margin-left: var(--space-2);
-  color: var(--text-tertiary-ink);
-}
-
-.arch-ai p {
-  margin: var(--space-1) 0 0;
-}
-
-.arch-note {
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  background: var(--brand-100);
-  border-radius: var(--radius-sm);
 }
 
 .arch-footnote {

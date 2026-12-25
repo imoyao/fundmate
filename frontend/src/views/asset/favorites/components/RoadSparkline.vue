@@ -233,7 +233,6 @@ const strokeColor = computed(() => {
   position: absolute;
   right: 12px;
   bottom: 28px;
-  font-family: var(--font-serif, serif);
   font-size: var(--text-display-lg);
   font-weight: 600;
   line-height: 1;
