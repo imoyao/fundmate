@@ -13,7 +13,7 @@
   「快照 + 快照日之后流水」推演；**无锚点**（迁移产物只回填了日期、份额已丢失）退回
   全量流水净额 —— 两种口径见 `reconciliation_theory` 模块 docstring。
 - 孤儿检测（§6.1）：流水推演净份额 > 0 但系统无对应持仓 → 报 orphan。
-- 数量差异：理论值与实际（positions.quantity）不一致 → 报 quantity；无锚点、**active**
+- 数量差异：理论值与实际（positions.quantity）不一致 → 报 quantity；落在平台舍入尾差上限内不报；无锚点、**active**
   且净额 > 0 时报 no_anchor（#3125：缺基准不是数据错，补录解决不了，卡片给「以此为准」
   写锚点）。净额 ≤ 0 却仍有份额是 #3127 的幽灵持仓/超卖，保持 quantity 交人工；
   判据共用 `is_missing_baseline` / `flow_disproves_position`（#3135 收尾常驻巡检）。
@@ -31,8 +31,8 @@ from app.services.position_share_audit import report_to_summary
 from app.services.position_write_support import _find_existing_position
 from app.services.reconciliation_buckets import build_detection_buckets
 from app.services.reconciliation_integrity import refresh_domain_c_orphans
+from app.services.reconciliation_theory import diff_needs_report, is_missing_baseline
 from app.services.reconciliation_theory import find_holding as _find_holding
-from app.services.reconciliation_theory import is_missing_baseline
 from app.services.reconciliation_theory import theoretical_qty as _theoretical_qty
 
 # 数量轧差的流水类型见 reconciliation_theory；分红/税费 quantity=0 不影响份额。
@@ -111,7 +111,7 @@ def run_reconciliation(
             continue
 
         diff = pos.quantity - theoretical_qty
-        if diff != 0:
+        if diff_needs_report(diff, txns, pos, symbol=symbol):
             # 「缺基准」不等于「流水与持仓对不上」：净额 ≤ 0 却仍有份额是 #3127
             # 的幽灵持仓 / 超卖（真错），判成 no_anchor 会被「以此为准」固化。
             # 判据与写锚点动作共用一个函数，见 reconciliation_theory（含时点差说明）。

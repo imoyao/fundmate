@@ -6,7 +6,7 @@
 
 """数据库工具函数，如批量插入去重等"""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List
 
 from loguru import logger
@@ -144,7 +144,7 @@ class SafeNumeric(TypeDecorator):
         if value is None:
             return None
         if isinstance(value, Decimal) and value.as_tuple()[2] < self.quantize_exp:
-            value = value.quantize(self.quantize_val)
+            value = value.quantize(self.quantize_val, rounding=ROUND_HALF_UP)
 
         # SQLite 严格模式下 REAL 列拒绝字符串，必须传入数值
         if dialect.name == 'sqlite':

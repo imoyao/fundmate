@@ -7,7 +7,7 @@ from cryptography.fernet import Fernet
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.services.connectors import ttfund_data, ttskill
-from app.services.importer.connector_flow import commit_connector_flows, preview_connector_flows
+from app.services.importer.connector_flow import _derive_triplet, commit_connector_flows, preview_connector_flows
 from app.services.importer.mcp_flow import FlowPreviewError
 from app.services.mcp import user_credentials
 
@@ -537,3 +537,28 @@ def test_api_preview_and_accounts_dispatch(client, ttfund_cred, fake_gateway, mo
     groups = accounts.get_json()['data']['groups']
     assert groups and groups[0]['group'] == 'connector'
     assert groups[0]['accounts'][0]['id'] == 'ttfund'
+
+
+# ─────────────── _derive_triplet：份额 4 位 + ROUND_HALF_UP（#1967） ───────────────
+
+
+def test_derive_triplet_missing_qty_uses_4_decimals_and_half_up():
+    """缺确认份额反推：4 位小数（不再截成平台 2 位）+ ROUND_HALF_UP（非银行家舍入）。"""
+    from decimal import Decimal
+
+    # 1.0001 / 2 = 0.50005：HALF_UP → 0.5001（HALF_EVEN 会舍成 0.5000；旧 2 位会截成 0.50）
+    qty, nav, amount = _derive_triplet({'confirmVol': None, 'confirmAmount': '1.0001', 'nav': '2'})
+    assert qty == Decimal('0.5001')
+    assert amount == Decimal('1.0001') and nav == Decimal('2')
+
+    # 10.00 / 3 = 3.3333… → 3.3333（旧 2 位只有 3.33）
+    qty, _, _ = _derive_triplet({'confirmVol': None, 'confirmAmount': '10.00', 'nav': '3'})
+    assert qty == Decimal('3.3333')
+
+
+def test_derive_triplet_missing_amount_uses_half_up():
+    from decimal import Decimal
+
+    # 0.005 × 1 = 0.005 → HALF_UP 0.01（HALF_EVEN 会舍成 0.00）
+    _, _, amount = _derive_triplet({'confirmVol': '0.005', 'confirmAmount': None, 'nav': '1'})
+    assert amount == Decimal('0.01')

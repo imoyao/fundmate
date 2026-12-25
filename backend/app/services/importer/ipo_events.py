@@ -65,7 +65,7 @@ N 行折叠成 1 行 `buy`，产出的仍是 `StandardTransactionRecord`：
 
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Dict, FrozenSet, List, Optional, Protocol, Sequence, Tuple
 
 from loguru import logger
@@ -178,7 +178,7 @@ class IpoEvent:
             return ZERO
         # 限 4 位小数：新股发行价可能是 7.35 这类除不尽的数，
         # 不约束会把无限精度 Decimal 直接塞给落库字段。
-        return (self.principal / self.anchor_price).quantize(Decimal('0.0001'))
+        return (self.principal / self.anchor_price).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
 
     @property
     def event_key(self) -> str:

@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Tuple
 
 #: 合成行的操作名（不是上游原始 opName；在 ``mcp_flow.STOCK_OP_MAP`` 里登记映射）
@@ -91,7 +91,7 @@ def fold_bond_redemptions(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         merged = dict(rows[cash[0]])
         merged['opName'] = REDEEM_OP_NAME
         merged['entryCount'] = str(qty)
-        merged['entryPrice'] = str((amount / qty).quantize(Decimal('0.0001')))
+        merged['entryPrice'] = str((amount / qty).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP))
         merged['entryMoney'] = str(amount)
         result[cash[0]] = merged
         drop.update(shares)
