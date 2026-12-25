@@ -5,7 +5,12 @@ import type {
   ManagerHoldingPenetrationItem,
   ManagerHoldingsBlock
 } from "@/api/products/managerDeep";
-import { concentrationBarPercent, pctText } from "../deepModel";
+import {
+  concentrationBarPercent,
+  holdingBasisLabel,
+  pctText,
+  plainBasisText
+} from "../deepModel";
 
 /**
  * 持仓穿透对照（#4041）：重仓股 vs 基准同期涨幅 + 集中度趋势。
@@ -27,13 +32,6 @@ const props = defineProps<{ block: ManagerHoldingsBlock | null }>();
 
 const items = computed<ManagerHoldingPenetrationItem[]>(
   () => props.block?.items ?? []
-);
-
-/** 口径说明走表头 ⓘ：优先后端 basis_note（单点真相），缺失时给兜底文案 */
-const basisNote = computed(
-  () =>
-    props.block?.basis_note ||
-    "同期涨幅 = 报告期截止日（或该股首个可得交易日）至最新交易日；基准与个股取共同交易日首尾；价格用前复权（缺失才回落未复权）"
 );
 
 const coverageText = computed(() => {
@@ -60,23 +58,28 @@ const quoteTone = (v: number | undefined): string => {
   if (v < 0) return "is-fall";
   return "is-flat";
 };
+
+const basisTip = computed(() => plainBasisText(props.block?.basis_note));
 </script>
 
 <template>
   <section class="dhold">
-    <h4 class="dhold__title">持仓穿透</h4>
+    <div class="dhold__head">
+      <h4 class="dhold__title">持仓穿透</h4>
+      <BasisTip :text="basisTip" aria-label="持仓穿透口径说明" />
+    </div>
     <p v-if="!block?.available" class="dhold__reason">
       {{ block?.reason || "暂无持仓披露" }}
     </p>
     <template v-else>
       <p class="dhold__lead">
         <span class="dhold__period">
-          {{ block.period }}（{{ block.holding_basis }}）</span
-        >
+          {{ block.period }} · {{ holdingBasisLabel(block.holding_basis) }}
+        </span>
         <span class="dhold__meta">{{ coverageText }}</span>
         <span v-if="block.report_date" class="dhold__meta">
-          披露日 {{ block.report_date }}</span
-        >
+          披露日 {{ block.report_date }}
+        </span>
       </p>
 
       <table class="detail-table dhold__table">
@@ -84,10 +87,7 @@ const quoteTone = (v: number | undefined): string => {
           <tr>
             <th scope="col">重仓股</th>
             <th scope="col" class="detail-table__num">占净值</th>
-            <th scope="col" class="detail-table__num">
-              同期涨幅
-              <BasisTip :text="basisNote" aria-label="同期涨幅口径说明" />
-            </th>
+            <th scope="col" class="detail-table__num">同期涨幅</th>
             <th scope="col" class="detail-table__num">基准同期</th>
             <th scope="col" class="detail-table__num">超额</th>
           </tr>
@@ -131,14 +131,14 @@ const quoteTone = (v: number | undefined): string => {
       </table>
 
       <div v-if="periods.length" class="dhold__trend">
-        <p class="dhold__subtitle">
-          前十大集中度趋势
+        <div class="dhold__subtitle-row">
+          <p class="dhold__subtitle">前十大集中度趋势</p>
           <BasisTip
             v-if="block.concentration_note"
             :text="block.concentration_note"
-            aria-label="前十大集中度趋势口径说明"
+            aria-label="集中度趋势口径说明"
           />
-        </p>
+        </div>
         <ul class="dhold__bars">
           <li v-for="p in periods" :key="p.period" class="dhold__bar-row">
             <span class="dhold__bar-period">{{ p.period }}</span>
@@ -149,9 +149,9 @@ const quoteTone = (v: number | undefined): string => {
               />
             </span>
             <span class="dhold__bar-value">{{ p.top10_ratio ?? "—" }}%</span>
-            <span class="dhold__bar-meta"
-              >{{ p.basis }} · {{ p.stock_count }} 只</span
-            >
+            <span class="dhold__bar-meta">
+              {{ holdingBasisLabel(p.basis) }} · {{ p.stock_count }} 只
+            </span>
           </li>
         </ul>
       </div>
@@ -170,15 +170,23 @@ const quoteTone = (v: number | undefined): string => {
 
 .dhold {
   padding: var(--space-4);
-  margin-top: var(--space-3);
+  margin-top: var(--space-5);
   background: var(--bg-subtle, var(--bg-card));
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
 }
 
+.dhold__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-1);
+}
+
 .dhold__title {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -244,19 +252,24 @@ const quoteTone = (v: number | undefined): string => {
   margin-top: var(--space-3);
 }
 
-.dhold__subtitle {
-  display: inline-flex;
+.dhold__subtitle-row {
+  display: flex;
   gap: var(--space-1);
   align-items: center;
-  margin: 0 0 var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.dhold__subtitle {
+  margin: 0;
   font-size: var(--text-small);
+  font-weight: 600;
   color: var(--text-secondary);
 }
 
 .dhold__bars {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   padding: 0;
   margin: 0;
   list-style: none;

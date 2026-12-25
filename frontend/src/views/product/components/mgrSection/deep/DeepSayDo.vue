@@ -5,6 +5,7 @@ import type {
   ManagerSayDoBlock,
   ManagerSayDoNode
 } from "@/api/products/managerDeep";
+import { plainBasisText } from "../deepModel";
 
 /**
  * 「说与做」一致性块（P2，#4037）：季报原文 → 可定位引句 → 三档枚举标签。
@@ -45,18 +46,16 @@ const quoteText = computed(() => {
   if (!counts) return "";
   return `${counts.quote_verbatim}/${counts.total} 条可在季报原文中定位`;
 });
+
+const basisTip = computed(() => plainBasisText(props.block?.basis));
 </script>
 
 <template>
   <section v-if="block" class="dsay">
-    <h4 class="dsay__title">
-      说与做
-      <BasisTip
-        v-if="block.basis"
-        :text="block.basis"
-        aria-label="说与做口径说明"
-      />
-    </h4>
+    <div class="dsay__head-row">
+      <h4 class="dsay__title">说与做</h4>
+      <BasisTip :text="basisTip" aria-label="说与做对照口径说明" />
+    </div>
 
     <template v-if="block.available">
       <p class="dsay__lead">
@@ -98,8 +97,12 @@ const quoteText = computed(() => {
         </li>
       </ul>
 
-      <!-- 强制出处标注常驻，口径解释走标题 ⓘ -->
-      <p v-if="block.source_note" class="dsay__foot">{{ block.source_note }}</p>
+      <p class="dsay__foot">
+        {{ block.basis
+        }}<template v-if="block.source_note">
+          · {{ block.source_note }}</template
+        >
+      </p>
     </template>
 
     <p v-else class="dsay__hint">{{ block.reason || "暂无说与做对照" }}</p>
@@ -111,18 +114,23 @@ const quoteText = computed(() => {
 
 .dsay {
   padding: var(--space-4);
-  margin-top: var(--space-3);
+  margin-top: var(--space-5);
   background: var(--bg-subtle, var(--bg-card));
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
 }
 
-.dsay__title {
-  display: inline-flex;
-  gap: var(--space-1);
+.dsay__head-row {
+  display: flex;
+  gap: var(--space-2);
   align-items: center;
-  margin: 0 0 var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.dsay__title {
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -148,10 +156,17 @@ const quoteText = computed(() => {
 .dsay__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: 0;
   margin: var(--space-3) 0 0;
   list-style: none;
+}
+
+.dsay__row {
+  padding: var(--space-3);
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 
 .dsay__head {
@@ -163,6 +178,7 @@ const quoteText = computed(() => {
 
 .dsay__industry {
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -195,8 +211,9 @@ const quoteText = computed(() => {
 
 .dsay__quote {
   padding: 0 0 0 var(--space-2);
-  margin: var(--space-1) 0 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--text-small);
+  line-height: 1.6;
   color: var(--text-secondary);
   border-left: 2px solid var(--border-light);
 }

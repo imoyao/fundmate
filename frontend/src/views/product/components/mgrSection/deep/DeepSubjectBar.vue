@@ -3,28 +3,27 @@ import { computed } from "vue";
 import BasisTip from "@/components/BasisTip/index.vue";
 import type {
   ManagerDeepAnalysisResult,
-  ManagerLegOption
+  ManagerLegOption,
+  ManagerLegs
 } from "@/api/products/managerDeep";
-import { LEG_BASIS } from "../deepModel";
+import { plainBasisText } from "../deepModel";
 
 /**
- * 深度分析标的一行：所有图都以它为对象，不写清就成了「某只基金」的黑箱。
+ * 深度分析顶部信息栏：分析对象（基金名 / 窗口 / 数据日期）+ 对比基准选择。
  *
- * 因子腿口径说明归位到选择器标签 ⓘ，算法版本作为轻量元信息同行显示，
- * 不在整页底部铺常驻口径脚注。
+ * 算法版本与缓存命中是内部实现细节，不上页面；用户只需要知道
+ * 「看的是哪只基金、哪段区间、按什么基准对比」。
  */
 const props = defineProps<{
   subject: ManagerDeepAnalysisResult["subject"];
   window: ManagerDeepAnalysisResult["window"];
   asOf: string | null;
-  algoVersion: string;
-  cached: boolean;
+  legsInfo: ManagerLegs | null;
   legsOptions: ManagerLegOption[];
-  legsNote: string | null;
   loading: boolean;
 }>();
 
-const legs = defineModel<string>("legs", { required: true });
+const legsKey = defineModel<string>("legs", { required: true });
 const emit = defineEmits<{ change: [] }>();
 
 const subjectText = computed(() => {
@@ -37,9 +36,24 @@ const subjectText = computed(() => {
 
 const windowText = computed(() =>
   props.window
-    ? `${props.window.start} ~ ${props.window.end}（${props.window.years} 年窗口）`
+    ? `${props.window.start} ~ ${props.window.end}（${props.window.years} 年）`
     : ""
 );
+
+/** 悬停说明：当前方案 + 比较基准 / 风格参照 / 小盘参照（统一清掉内部行话） */
+const legsTip = computed(() => {
+  const l = props.legsInfo;
+  if (!l) return "";
+  const head = `当前方案：${l.label}`;
+  const note = plainBasisText(l.note);
+  if (note) return `${head}。${note}`;
+  return [
+    head,
+    `比较基准：${l.market_label || "偏股混合型基金指数"}`,
+    `成长价值参照：${plainBasisText(l.style_label)}`,
+    `小盘参照：${plainBasisText(l.size_label)}`
+  ].join("。");
+});
 
 function onChange() {
   emit("change");
@@ -47,22 +61,21 @@ function onChange() {
 </script>
 
 <template>
-  <div class="dsbar__subject">
-    <span class="dsbar__subject-name">{{ subjectText }}</span>
-    <span class="dsbar__subject-meta">{{ windowText }}</span>
-    <span v-if="asOf" class="dsbar__subject-meta">数据截至 {{ asOf }}</span>
-    <span class="dsbar__subject-meta"
-      >口径版本 {{ algoVersion }}{{ cached ? " · 命中缓存" : "" }}</span
-    >
-    <!-- 口径可切换（#4042）：换腿即换一套回归口径，说明文字跟着变 -->
-    <label v-if="legsOptions.length > 1" class="dsbar__legs">
-      <span class="dsbar__subject-meta">
-        因子腿
-        <BasisTip :text="LEG_BASIS" aria-label="因子腿口径说明" />
+  <div class="dsb">
+    <div class="dsb__subject">
+      <span class="dsb__fund">{{ subjectText }}</span>
+      <span v-if="windowText" class="dsb__meta">{{ windowText }}</span>
+      <span v-if="asOf" class="dsb__meta">数据截至 {{ asOf }}</span>
+    </div>
+
+    <label v-if="legsOptions.length > 1" class="dsb__bench">
+      <span class="dsb__bench-label">
+        对比基准
+        <BasisTip :text="legsTip" aria-label="对比基准说明" />
       </span>
       <select
-        v-model="legs"
-        class="dsbar__legs-select"
+        v-model="legsKey"
+        class="dsb__select"
         :disabled="loading"
         @change="onChange"
       >
@@ -71,51 +84,85 @@ function onChange() {
         </option>
       </select>
     </label>
+    <span v-else-if="legsTip" class="dsb__bench-label">
+      对比基准
+      <BasisTip :text="legsTip" aria-label="对比基准说明" />
+    </span>
   </div>
-  <p v-if="legsNote" class="dsbar__legs-note">
-    {{ legsNote }}（α 与象限都按这套口径计算）
-  </p>
 </template>
 
 <style lang="scss" scoped>
 @use "../mgr-base";
 
-.dsbar__subject {
+.dsb {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
   margin-top: var(--space-3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 
-.dsbar__subject-name {
+.dsb__subject {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.dsb__fund {
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
-.dsbar__subject-meta {
+.dsb__meta {
   font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
 }
 
-.dsbar__legs {
+.dsb__bench {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-items: center;
 }
 
-.dsbar__legs-select {
-  padding: 0 var(--space-1);
+.dsb__bench-label {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   font-size: var(--text-small);
   color: var(--text-secondary);
-  background: var(--bg-subtle, var(--bg-card));
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm, 4px);
 }
 
-.dsbar__legs-note {
-  margin: var(--space-1) 0 0;
+.dsb__select {
+  height: 28px;
+  padding: 0 var(--space-2);
   font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
+  color: var(--text-primary);
+  cursor: pointer;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-pill);
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-default);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
 }
 </style>

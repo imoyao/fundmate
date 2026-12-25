@@ -42,6 +42,8 @@ CALIBER_VERSION = 'v1'
 
 #: 默认市场腿：偏股混合型基金指数（同类平均，比合同基准更能说明真实能力）
 DEFAULT_MARKET = '885001.WI'
+#: 默认比较基准的中文名（给界面展示用，不让用户只看一串指数代码）
+DEFAULT_MARKET_LABEL = '偏股混合型基金指数'
 
 
 @dataclass(frozen=True)
@@ -71,43 +73,43 @@ class LegPreset:
 PRESETS: Mapping[str, LegPreset] = {
     'default': LegPreset(
         key='default',
-        label='默认（大盘成长 − 大盘价值 + 微盘）',
+        label='默认对比方案',
         growth='399372.SZ',
         value='399373.SZ',
         small='8841431.WI',
-        style_label='大盘成长 − 大盘价值（市值中性）',
+        style_label='大盘成长减大盘价值',
         size_label='万得微盘股',
-        note='默认口径：风格腿市值中性，小盘腿用微盘股',
+        note='比较基准为偏股混合型基金指数；成长价值参照为大盘成长减大盘价值，小盘参照为万得微盘股指数',
     ),
     'gem_style': LegPreset(
         key='gem_style',
-        label='成长腿换创业板指',
+        label='成长改用创业板指对比',
         growth='399006.SZ',
         value='399373.SZ',
         small='8841431.WI',
-        style_label='创业板指 − 大盘价值（成长更强）',
+        style_label='创业板指减大盘价值',
         size_label='万得微盘股',
-        note='成长腿换成创业板指：对偏成长经理更敏感，但含中盘成分、与市值腿部分共线',
+        note='成长参照由大盘成长换成创业板指：对偏成长的经理更敏感，但会混入中盘股表现',
     ),
     'csi500_size': LegPreset(
         key='csi500_size',
-        label='小盘腿换中证500',
+        label='小盘改用中证500对比',
         growth='399372.SZ',
         value='399373.SZ',
         small='000905.SH',
-        style_label='大盘成长 − 大盘价值（市值中性）',
+        style_label='大盘成长减大盘价值',
         size_label='中证500',
-        note='小盘腿换成中证500：看「小盘暴露」里有多少其实是中盘，微盘暴露会被低估',
+        note='小盘参照由微盘股换成中证500：用来分辨小盘风格中有多少其实来自中盘股',
     ),
     'gem_csi500': LegPreset(
         key='gem_csi500',
-        label='两个维度都换（极端口径）',
+        label='成长与小盘同时替换',
         growth='399006.SZ',
         value='399373.SZ',
         small='000905.SH',
-        style_label='创业板指 − 大盘价值（成长更强）',
+        style_label='创业板指减大盘价值',
         size_label='中证500',
-        note='两个维度同时换：只用于看 α 的稳健性，不作为默认结论',
+        note='同时替换成长与小盘参照指数：只用于检验超额结论是否稳健，不作为默认结论',
     ),
 }
 
@@ -143,6 +145,7 @@ def describe(preset: LegPreset) -> Dict[str, str]:
         'key': preset.key,
         'label': preset.label,
         'market': market,
+        'market_label': DEFAULT_MARKET_LABEL,
         'small': small,
         'growth': growth,
         'value': value,

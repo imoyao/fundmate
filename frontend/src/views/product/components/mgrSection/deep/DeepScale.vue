@@ -2,11 +2,7 @@
 import { computed } from "vue";
 import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerScaleBlock } from "@/api/products";
-
-/** 指标卡口径走标签 ⓘ，不在卡片下方铺常驻脚注 */
-const BASIS_ASSETS = "季报期末净资产（亿元），与『当前估算』口径不同，不混用";
-const BASIS_PERCENTILE = "同市值档池内位置；池不足 20 只或档位未判定时不出分位";
-const BASIS_REDEEM = "分母为窗口期初份额，负数代表净申购";
+import { plainBasisText, scaleFlowCard } from "../deepModel";
 
 /**
  * 季报规模与申赎（P1）：给结论带里「规模未过载 / 无赎回负反馈」两条提供原始口径。
@@ -19,50 +15,38 @@ const BASIS_REDEEM = "分母为窗口期初份额，负数代表净申购";
 const props = defineProps<{ block: ManagerScaleBlock | null }>();
 
 const pct = computed(() => props.block?.scale_percentile);
-const redeem = computed(() => props.block?.redeem);
+const flow = computed(() => scaleFlowCard(props.block?.redeem));
 
-const redeemText = computed(() => {
-  const r = redeem.value;
-  if (!r?.available || r.ratio == null) return r?.reason || "暂无数据";
-  const abs = Math.abs(r.ratio).toFixed(1);
-  return r.ratio < 0
-    ? `净申购 ${abs}%（近 ${r.quarters} 季）`
-    : `净赎回 ${abs}%（近 ${r.quarters} 季）`;
-});
+const basisTip = computed(
+  () =>
+    plainBasisText(props.block?.basis) ||
+    "规模取季报期末净资产；分位为同市值档基金池内的位置；净赎回以期初份额为分母。"
+);
 </script>
 
 <template>
   <section class="dscale">
-    <h4 class="dscale__title">规模与申赎</h4>
+    <div class="dscale__head">
+      <h4 class="dscale__title">规模与申赎</h4>
+      <BasisTip :text="basisTip" aria-label="规模与申赎口径说明" />
+    </div>
     <p v-if="!block?.available" class="dscale__reason">
       {{ block?.reason || "暂无季报规模与份额数据" }}
     </p>
     <template v-else>
       <div class="dscale__grid">
         <div class="dscale__item">
-          <span class="dscale__label">
-            期末净资产
-            <BasisTip :text="BASIS_ASSETS" aria-label="期末净资产口径说明" />
-          </span>
+          <span class="dscale__label">期末净资产</span>
           <span class="dscale__value">
-            {{
-              block.net_assets == null
-                ? "—"
-                : `${block.net_assets.toFixed(2)} 亿`
-            }}
+            {{ block.net_assets == null ? "—" : block.net_assets.toFixed(2) }}
+            <span v-if="block.net_assets != null" class="dscale__unit">亿</span>
           </span>
           <span class="dscale__meta"
             >{{ block.net_assets_period || "" }} · 季报口径</span
           >
         </div>
         <div class="dscale__item">
-          <span class="dscale__label">
-            同档规模分位
-            <BasisTip
-              :text="BASIS_PERCENTILE"
-              aria-label="同档规模分位口径说明"
-            />
-          </span>
+          <span class="dscale__label">同档规模分位</span>
           <span class="dscale__value">
             {{
               pct?.available && pct.percentile != null
@@ -73,18 +57,18 @@ const redeemText = computed(() => {
           <span class="dscale__meta">
             {{
               pct?.available
-                ? `池 ${pct.pool_size} 只`
+                ? `同类池 ${pct.pool_size} 只`
                 : pct?.reason || "不可用"
             }}
           </span>
         </div>
         <div class="dscale__item">
-          <span class="dscale__label">
-            份额变动
-            <BasisTip :text="BASIS_REDEEM" aria-label="份额变人口径说明" />
+          <span class="dscale__label">{{ flow.title }}</span>
+          <span class="dscale__value">
+            {{ flow.value
+            }}<span v-if="flow.unit" class="dscale__unit">{{ flow.unit }}</span>
           </span>
-          <span class="dscale__value">{{ redeemText }}</span>
-          <span class="dscale__meta">分母为窗口期初份额</span>
+          <span class="dscale__meta">{{ flow.caption }}</span>
         </div>
       </div>
     </template>
@@ -99,9 +83,17 @@ const redeemText = computed(() => {
   margin-top: var(--space-5);
 }
 
+.dscale__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
 .dscale__title {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -133,20 +125,23 @@ const redeemText = computed(() => {
   color: var(--text-secondary);
 }
 
-.dscale__label {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
 .dscale__meta {
   color: var(--text-tertiary-ink);
 }
 
 .dscale__value {
-  font-size: var(--text-label);
+  font-size: var(--text-heading);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
   color: var(--text-primary);
+}
+
+.dscale__unit {
+  margin-left: 2px;
+  font-size: var(--text-small);
+  font-weight: 400;
+  color: var(--text-tertiary-ink);
 }
 
 @include bp.below("sm") {

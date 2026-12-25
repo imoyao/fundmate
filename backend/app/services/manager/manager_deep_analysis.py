@@ -521,7 +521,7 @@ def _scale_block(db: Session, subject: Optional[str], tier: Optional[str]) -> Di
             'opening_shares': redeem.opening_shares,
             'reason': redeem.reason,
         },
-        'basis': '规模=季报期末净资产；分位为同市值档池内位置；净赎回分母为期初份额',
+        'basis': '规模取季报期末净资产；分位为该市值档同类基金池内的位置；净赎回以期初份额为分母',
     }
 
 

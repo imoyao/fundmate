@@ -14,7 +14,7 @@ import {
   isUsageLimitExceeded,
   type ProPanelFailure
 } from "../proEntitlement";
-import { suggestionText, tierLabel, tierSourceLabel } from "./deepModel";
+import DeepCapTier from "./deep/DeepCapTier.vue";
 import DeepConclusion from "./deep/DeepConclusion.vue";
 import DeepGatePreview from "./deep/DeepGatePreview.vue";
 import DeepCorrelation from "./deep/DeepCorrelation.vue";
@@ -25,8 +25,8 @@ import DeepQuadrant from "./deep/DeepQuadrant.vue";
 import DeepReviewConditions from "./deep/DeepReviewConditions.vue";
 import DeepSayDo from "./deep/DeepSayDo.vue";
 import DeepScale from "./deep/DeepScale.vue";
-import DeepSubjectBar from "./deep/DeepSubjectBar.vue";
 import DeepScaleTrend from "./deep/DeepScaleTrend.vue";
+import DeepSubjectBar from "./deep/DeepSubjectBar.vue";
 
 /**
  * 经理「深度分析」区块（2026-12-23 S4）。
@@ -76,7 +76,7 @@ const data = ref<ManagerDeepAnalysisResult | null>(null);
 const sayDo = ref<ManagerSayDoBlock | null>(null);
 
 /**
- * 因子腿口径（#4042）：切换即重算（不同 legs 走不同指纹，缓存互不干扰）。
+ * 对比方案（#4042）：切换即重算（不同方案走不同指纹，缓存互不干扰）。
  * 选项来自后端 `legs_options`（注册表的唯一来源），前端不硬编码任何指数代码。
  */
 const legsKey = ref("default");
@@ -136,7 +136,7 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
   <CardBlock class="mda">
     <SectionHeader
       title="深度分析"
-      info="超额来源、风格适应性与回撤特征的可验证拆解。数值口径由后端统一计算，本页不做换算；每块独立降级，缺数据的块会说明原因。"
+      info="看这位经理的超额靠什么赚、在什么风格环境下顺、什么环境下容易失灵。各块独立取数，缺数据的会说明原因。"
     >
       <!-- 详情页是索引、报告页是叙事（#4056）：同一份数据两种容器，入口放在这里 -->
       <template #action>
@@ -158,8 +158,7 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
     <div v-else-if="quotaExceeded" class="mda__gate">
       <p class="mda__gate-title">本月经理深度分析额度已用完</p>
       <p class="mda__gate-body">
-        已开通家庭每月可首次分析 N
-        个经理；同一经理重复查看不扣额。额度下月自动恢复。
+        已开通家庭每月可分析的经理个数有限；同一经理再次查看不重复计数，额度下月自动恢复。
       </p>
     </div>
 
@@ -170,15 +169,14 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
     <p v-else-if="!data" class="mda__hint">暂无可展示的深度分析</p>
 
     <template v-else>
+      <!-- 顶部信息栏：分析对象 + 对比基准选择（说明收进问号，不展示内部版本/缓存） -->
       <DeepSubjectBar
         v-model:legs="legsKey"
         :subject="data.subject"
         :window="data.window"
         :as-of="data.as_of"
-        :algo-version="data.algo_version"
-        :cached="data.cached"
+        :legs-info="data.legs ?? null"
         :legs-options="legsOptions"
-        :legs-note="data.legs?.note"
         :loading="loading"
         @change="onLegsChange"
       />
@@ -188,28 +186,7 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
       <DeepConclusion :block="data.conclusion" />
       <DeepReviewConditions :block="data.review_conditions" />
 
-      <section class="mda__tier-block">
-        <h4 class="mda__title">市值档</h4>
-        <div v-if="capTier?.available" class="mda__tier">
-          <span class="mda__tier-value">{{
-            tierLabel(capTier.effective)
-          }}</span>
-          <span class="mda__chip">{{ tierSourceLabel(capTier.source) }}</span>
-          <span class="mda__tier-note">
-            建议 {{ tierLabel(capTier.inferred) }} ·
-            {{ suggestionText(capTier.confidence, capTier.threshold_met) }}
-          </span>
-        </div>
-        <p v-else class="mda__hint">
-          {{ capTier?.reason || "暂无持仓披露，无法判定市值档" }}
-        </p>
-        <p v-if="capTier?.conflict" class="mda__warn">
-          {{ capTier.conflict_note }}
-        </p>
-        <p v-else-if="capTier?.user_note" class="mda__hint">
-          你的依据：{{ capTier.user_note }}
-        </p>
-      </section>
+      <DeepCapTier :block="capTier" />
 
       <DeepQuadrant :block="data.quadrants" />
       <DeepFactor :block="data.attribution" />
@@ -283,47 +260,5 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
-}
-
-.mda__tier-block {
-  margin-top: var(--space-5);
-}
-
-.mda__title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-primary);
-}
-
-.mda__tier {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: baseline;
-}
-
-.mda__tier-value {
-  font-size: var(--text-hero);
-  color: var(--text-primary);
-}
-
-.mda__tier-note {
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
-}
-
-.mda__chip {
-  padding: 0 var(--space-2);
-  font-size: var(--text-small);
-  line-height: 20px;
-  color: var(--brand-ink);
-  background: var(--brand-100);
-  border-radius: var(--radius-pill);
-}
-
-.mda__warn {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-small);
-  color: var(--color-fall-ink);
 }
 </style>

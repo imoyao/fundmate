@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerReviewConditionsBlock } from "@/api/products/managerDeep";
+import { plainBasisText } from "../deepModel";
 
 /**
  * 改判条件面板（S5）。
@@ -13,29 +14,28 @@ import type { ManagerReviewConditionsBlock } from "@/api/products/managerDeep";
  *
  * 缺口分两类：可评估但不满足（有实测值）、待数据接入（有原因）。
  * 两者都列出来，用户才知道「还差哪几条」以及「哪几条根本还没法判」。
+ * 两组各自可折叠——默认只展开最需要行动的上调缺口，避免整块变成文字墙。
  */
 defineProps<{ block: ManagerReviewConditionsBlock | null }>();
 </script>
 
 <template>
   <section v-if="block?.available" class="drev">
-    <h4 class="drev__title">
-      改判条件
-      <BasisTip
-        v-if="block.basis"
-        :text="block.basis"
-        aria-label="改判条件口径说明"
-      />
-    </h4>
-    <p class="drev__coverage">
-      当前「{{ block.current_label || "未给结论" }}」· {{ block.coverage }}。
-      {{ block.upgrade.note }}
-    </p>
+    <div class="drev__head">
+      <h4 class="drev__title">改判条件</h4>
+      <BasisTip :text="plainBasisText(block.basis)" aria-label="改判条件说明" />
+      <span class="drev__coverage">
+        当前「{{ block.current_label || "未给结论" }}」· {{ block.coverage }}
+      </span>
+    </div>
 
-    <div v-if="block.upgrade.target" class="drev__group">
-      <p class="drev__subtitle">
-        上调至「{{ block.upgrade.target_label }}」的缺口
-      </p>
+    <details v-if="block.upgrade.target" class="drev__group" open>
+      <summary class="drev__summary">
+        <span class="drev__subtitle">
+          上调至「{{ block.upgrade.target_label }}」的缺口
+        </span>
+        <span class="drev__hint">{{ block.upgrade.note }}</span>
+      </summary>
       <ul class="drev__list">
         <li v-for="gap in block.upgrade.gaps" :key="gap.key" class="drev__row">
           <span class="drev__mark">{{ gap.available ? "✗" : "—" }}</span>
@@ -45,10 +45,13 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
           </span>
         </li>
       </ul>
-    </div>
+    </details>
 
-    <div v-if="block.downgrade.signals.length" class="drev__group">
-      <p class="drev__subtitle">需要复核的信号（当前已满足，翻转即改判）</p>
+    <details v-if="block.downgrade.signals.length" class="drev__group">
+      <summary class="drev__summary">
+        <span class="drev__subtitle">需要复核的信号</span>
+        <span class="drev__hint">{{ block.downgrade.note }}</span>
+      </summary>
       <ul class="drev__list">
         <li
           v-for="sig in block.downgrade.signals"
@@ -60,10 +63,11 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
           <span class="drev__detail">{{ sig.observed || sig.criterion }}</span>
         </li>
       </ul>
-      <p class="drev__hint">{{ block.downgrade.note }}</p>
-    </div>
+    </details>
 
-    <p v-if="block.anchor_note" class="drev__hint">{{ block.anchor_note }}</p>
+    <p v-if="block.anchor_note" class="drev__hint drev__anchor">
+      {{ block.anchor_note }}
+    </p>
   </section>
 </template>
 
@@ -78,12 +82,17 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
   border-radius: var(--radius-md);
 }
 
-.drev__title {
-  display: inline-flex;
-  gap: var(--space-1);
+.drev__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   align-items: center;
-  margin: 0 0 var(--space-1);
+}
+
+.drev__title {
+  margin: 0;
   font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -94,18 +103,50 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
   color: var(--text-secondary);
 }
 
-.drev__hint {
-  margin-top: var(--space-2);
+.drev__coverage {
+  margin-left: auto;
   color: var(--text-tertiary-ink);
 }
 
 .drev__group {
+  padding-top: var(--space-2);
   margin-top: var(--space-3);
+  border-top: 1px solid var(--border-light);
+}
+
+.drev__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &::before {
+    font-size: var(--text-small);
+    color: var(--text-tertiary-ink);
+    content: "▸";
+    transition: transform 0.15s ease;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm, 4px);
+  }
+}
+
+.drev__group[open] > .drev__summary::before {
+  transform: rotate(90deg);
 }
 
 .drev__subtitle {
-  margin: 0 0 var(--space-1);
   font-size: var(--text-small);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -114,7 +155,7 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
   flex-direction: column;
   gap: var(--space-1);
   padding: 0;
-  margin: 0;
+  margin: var(--space-2) 0 0;
   list-style: none;
 }
 
@@ -139,6 +180,11 @@ defineProps<{ block: ManagerReviewConditionsBlock | null }>();
 }
 
 .drev__detail {
+  color: var(--text-tertiary-ink);
+}
+
+.drev__anchor {
+  margin-top: var(--space-2);
   color: var(--text-tertiary-ink);
 }
 </style>
