@@ -28,6 +28,7 @@ const NAV_LABELS: Record<string, string> = {
   "nav-pbroe": "行业 PB-ROE",
   "nav-score": "本周值得投",
   "nav-stockbond": "股债性价比",
+  "nav-signal": "本周信号",
   "nav-metrics": "全部市场温度指标",
   "nav-asset": "大类资产观察"
 };

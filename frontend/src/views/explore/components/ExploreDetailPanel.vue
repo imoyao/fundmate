@@ -57,6 +57,10 @@
     <!-- 股债性价比打分（中欧财富 qiangungun 周度，投资价值分非温度） -->
     <ExploreStockBondPanel id="nav-stockbond" />
 
+    <!-- 本周信号（中欧财富 qiangungun 周度市场观点；市场级内容，非某个投顾组合专属，
+         2026-12-25 由投顾组合详情页迁入本档，与同源两面板并列） -->
+    <ExploreWeeklySignalPanel id="nav-signal" />
+
     <!-- 全部市场温度指标：紧凑表格 -->
     <MetricDetailTable id="nav-metrics" :items="detailMetrics" />
 
@@ -78,6 +82,7 @@ import TemperatureTrendChart from "./TemperatureTrendChart.vue";
 import IndustryPbroeScatter from "./IndustryPbroeScatter.vue";
 import ExploreIndustryScorePanel from "./ExploreIndustryScorePanel.vue";
 import ExploreStockBondPanel from "./ExploreStockBondPanel.vue";
+import ExploreWeeklySignalPanel from "./ExploreWeeklySignalPanel.vue";
 import ExploreAssetOverview from "./ExploreAssetOverview.vue";
 import MetricDetailTable from "./detail/MetricDetailTable.vue";
 import ExploreDashboardSection from "./detail/ExploreDashboardSection.vue";
