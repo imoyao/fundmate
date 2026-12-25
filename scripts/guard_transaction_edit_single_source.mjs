@@ -9,11 +9,14 @@
  *
  * 判据（三条，任一不满足即红）：
  * 1. `frontend/src` 里 `updateLedgerTransaction(` 的**调用点**只能是
- *    `views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts`
+ *    `components/TransactionTable/transactionEdit/useTransactionEditForm.ts`
  *    （`api/ledger.ts` 是定义，测试文件不参与判据）；
- * 2. 给 `TransactionTable` 传 `show-edit` 的文件只能是已知的 4 个容器
- *    （新增入口必须先想清楚「弹窗在哪」，改这份名单即 review 点）；
- * 3. 渲染 `<TransactionEditDialog>` 的宿主只能是已知的 4 个页面 / 容器。
+ * 2. 给 `TransactionTable` 传 `show-edit` / `show-delete` 的文件只能是表格形态包装
+ *    `WithActions.vue`（宿主一律通过它拿行操作）；
+ * 3. 渲染 `<TransactionEditDialog>` 的宿主只能是 `TransactionActionProvider.vue`
+ *    （表格 / 时间线共用的唯一弹窗宿主）；
+ * 4. 宿主不得直接渲染裸 `<TransactionTable>`——裸表格不会自动接行操作，
+ *    产品详情页就是这么漏掉编辑删除的；正解是 `TransactionTableWithActions`。
  *
  * 边界：判据是**静态字符串**的，不解析模板 / 别名；`showEdit` 这类 prop 名不在判据内
  * （它只在组件内部使用，新增入口仍会落进第 1 条）。
@@ -28,31 +31,39 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-/** 唯一允许调用 PATCH 的文件 */
+/** 唯一允许调用 PATCH 的文件（已随编辑弹窗迁入 TransactionTable 共享目录） */
 export const CALL_FILE =
-  "frontend/src/views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts";
+  "frontend/src/components/TransactionTable/transactionEdit/useTransactionEditForm.ts";
 
-/** 已知给 TransactionTable 传 show-edit 的容器（新增入口必须改这里，review 可见） */
+/** 唯一允许给 TransactionTable 传 show-edit / show-delete 的地方 */
 export const SHOW_EDIT_ALLOW = new Set([
   // 表格组件内部把 show-edit 转给操作列 / 详情面板，不是「入口」
   "frontend/src/components/TransactionTable/index.vue",
-  "frontend/src/views/asset/transactionList/TransactionTableView.vue",
-  "frontend/src/views/asset/ledgers/components/LedgerDetailTransactionsPane.vue",
-  "frontend/src/views/asset/ledgers/components/PositionTransactionsList.vue",
-  "frontend/src/views/asset/investment/reconcile-workbench/components/ReconInvestmentTrail.vue"
+  // 表格形态的包装组件：宿主一律通过它拿行操作
+  "frontend/src/components/TransactionTable/WithActions.vue"
 ]);
 
-/** 已知渲染 TransactionEditDialog 的宿主 */
+/**
+ * 唯一允许直接渲染裸 `<TransactionTable>` 的地方。
+ *
+ * 这条是「产品详情页漏接编辑删除」的机器判据：宿主只要用裸表格，就**必须自己**
+ * 再写一遍弹窗 / 删除 / 刷新（历史上正是这么漏的）；统一走 `TransactionTableWithActions`
+ * 才能保证行操作一定接上。新增宿主的正解是 import `WithActions.vue`，不是裸表格。
+ */
+export const RAW_TABLE_ALLOW = new Set([
+  "frontend/src/components/TransactionTable/WithActions.vue"
+]);
+
+/** 唯一允许渲染 TransactionEditDialog 的宿主（无渲染 provider，表格 / 时间线共用） */
 export const DIALOG_HOST_ALLOW = new Set([
-  "frontend/src/views/asset/TransactionList.vue",
-  "frontend/src/views/asset/ledgers/detail.vue",
-  "frontend/src/views/asset/ledgers/components/PositionTransactionsList.vue",
-  "frontend/src/views/asset/investment/reconcile-workbench/components/ReconInvestmentTrail.vue"
+  "frontend/src/components/TransactionTable/TransactionActionProvider.vue"
 ]);
 
 const CALL_RE = /\bupdateLedgerTransaction\s*\(/;
 const SHOW_EDIT_RE = /\bshow-edit\b/;
 const DIALOG_RE = /<TransactionEditDialog\b/;
+// `\b` 保证 `<TransactionTableWithActions` 不会命中（`e` 与 `W` 之间没有词边界）
+const RAW_TABLE_RE = /<TransactionTable\b/;
 
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -103,6 +114,11 @@ export function scan(root) {
     }
     if (DIALOG_RE.test(text) && !DIALOG_HOST_ALLOW.has(relPath)) {
       violations.push(`${relPath} 渲染了 TransactionEditDialog，但不在已知宿主名单里`);
+    }
+    if (RAW_TABLE_RE.test(text) && !RAW_TABLE_ALLOW.has(relPath)) {
+      violations.push(
+        `${relPath} 直接渲染了裸 TransactionTable；请改用 TransactionTableWithActions，否则行操作会漏接`
+      );
     }
   }
 

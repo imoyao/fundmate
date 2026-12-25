@@ -214,7 +214,7 @@ watch(productRef, loadProduct, { immediate: true });
           <!-- 正文区块栈：识别卡 → 持仓 → 走势 → 交易 → 各品类区块 → 关联标的 → 外链。
                顺序、门控条件与逐块理由见 components/ProductDetailSections.vue；
                本组件保持多根，因此这些卡仍是 .product-detail__main 的直接子节点。 -->
-          <ProductDetailSections :product="product">
+          <ProductDetailSections :product="product" @changed="loadProduct">
             <template #sections><slot name="sections" /></template>
           </ProductDetailSections>
         </div>

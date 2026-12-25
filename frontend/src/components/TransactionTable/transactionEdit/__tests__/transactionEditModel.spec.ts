@@ -5,7 +5,7 @@
  * 资产类型的四级兜底、以及关闭后空表单与打开快照的结构一致性
  * （两者结构不同会让 `useFormDirty` 的 JSON 基线对不上）。
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   allowsNegativeAmount,
   blankForm,
@@ -16,7 +16,6 @@ import {
   quantityMeta,
   recalcAmount,
   recalcShares,
-  reloadAfterDividendEdit,
   resolveAssetType,
   tradeDateOriginOf
 } from "../transactionEditModel";
@@ -376,29 +375,5 @@ describe("tradeDateOriginOf", () => {
     expect(tradeDateOriginOf({ trade_date: "", confirm_date: "" })).toBe(
       "none"
     );
-  });
-});
-
-describe("reloadAfterDividendEdit", () => {
-  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-
-  it("分红行 ⇒ 调 reload，完成后再 notify；返回 true", async () => {
-    const reload = vi.fn().mockResolvedValue(undefined);
-    const notify = vi.fn();
-    expect(
-      reloadAfterDividendEdit({ dividend_mode: "cash" }, reload, notify)
-    ).toBe(true);
-    await flush();
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledTimes(1);
-  });
-
-  it("非分红行 ⇒ 不 reload、不 notify；返回 false", async () => {
-    const reload = vi.fn();
-    const notify = vi.fn();
-    expect(reloadAfterDividendEdit({}, reload, notify)).toBe(false);
-    await flush();
-    expect(reload).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
   });
 });

@@ -86,6 +86,7 @@
     id="nav-transactions"
     :symbol="product.symbol"
     :asset-type="product.asset_type"
+    @changed="emit('changed')"
   />
 
   <!-- 历次清仓轮次：与交易记录同门控，排在它之后——
@@ -324,4 +325,7 @@ defineOptions({ name: "ProductDetailSections" });
 
 /** resolve 出的产品实体：各区块自己按需取数，这里只做分发 */
 defineProps<{ product: ProductResolveResult }>();
+
+/** 交易记录的增删改可能改变 has_history / has_position：上抛给详情页重解析 */
+const emit = defineEmits<{ changed: [] }>();
 </script>

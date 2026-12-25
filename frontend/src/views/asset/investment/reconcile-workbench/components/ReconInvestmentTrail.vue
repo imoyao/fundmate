@@ -28,18 +28,18 @@
     </SoftBanner>
 
     <template v-else-if="rows.length">
-      <TransactionTable
+      <TransactionTableWithActions
         :rows="rows"
+        :reload="load"
+        :asset-type="assetType"
+        :symbol="symbol"
+        :delete-confirm-text="deleteConfirmText"
         mode="compact"
         show-account
         show-fee
-        show-edit
-        show-delete
-        :edit-disabled-reason="editDisabledReason"
         action-style="button"
         table-id="recon-investment-trail"
-        @edit="openEdit"
-        @delete="onDelete"
+        @changed="emit('changed')"
       />
       <p class="recon-trail__tip">{{ tipText }}</p>
       <div v-if="hasMore" class="recon-trail__more">
@@ -53,43 +53,25 @@
       <p>{{ emptyHint }}</p>
       <el-button size="small" @click="goImport">前往交易导入</el-button>
     </div>
-
-    <!-- 行内编辑弹窗：复用账本抽屉的唯一实现，禁止另写一份编辑表单 -->
-    <TransactionEditDialog
-      v-model="editVisible"
-      :transaction="editingTxn"
-      :asset-type="editingAssetType"
-      :symbol="symbol ?? undefined"
-      @saved="handleSaved"
-    />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage, ElMessageBox } from "element-plus";
 import SoftBanner from "@/components/SoftBanner/index.vue";
-import TransactionTable from "@/components/TransactionTable/index.vue";
+import TransactionTableWithActions from "@/components/TransactionTable/WithActions.vue";
 import {
   isTransferRow,
   type TransactionRow
 } from "@/components/TransactionTable/model";
 import { getLedgerTransactions } from "@/api/ledger";
 import { getTransactions } from "@/api/transactions";
-import { deleteTransaction } from "@/api/transaction";
-import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
-import {
-  reloadAfterDividendEdit,
-  type TxnRecordLike
-} from "@/views/asset/ledgers/components/transactionEdit/transactionEditModel";
-import TransactionEditDialog from "@/views/asset/ledgers/components/TransactionEditDialog.vue";
 import {
   buildErrorPrefill,
   saveErrorPrefill
 } from "@/views/asset/investment/mcp-import/components/errorPrefill";
-import { trailEditBlockReason } from "../utils/reconDrawer";
 
 defineOptions({ name: "ReconInvestmentTrail" });
 
@@ -240,74 +222,13 @@ function goManualBuy(): void {
   void router.push("/investment/manual");
 }
 
-/* ── 行内编辑 / 删除 ──────────────────────────────────────────────
- * 编辑弹窗复用 TransactionEditDialog（唯一实现）；删除确认文案走
- * utils/transactionDeleteConfirm（与持仓抽屉共用，不许再写第二份）。 */
-
-const editVisible = ref(false);
-const editingTxn = ref<TxnRecordLike | null>(null);
-const editingAssetType = computed(
-  () => editingTxn.value?.asset_type ?? undefined
-);
-
-/** 未归属账本的行编辑置灰（后端 PATCH 只接受已归账本的流水）；删除照常可用 */
-function editDisabledReason(row: TransactionRow): string {
-  return trailEditBlockReason(row);
-}
-
-function openEdit(row: unknown): void {
-  editingTxn.value = row as TxnRecordLike;
-  editVisible.value = true;
-}
-
-function handleSaved(data: TxnRecordLike): void {
-  const updated = (data ?? {}) as Partial<TransactionRow>;
-  if (reloadAfterDividendEdit(updated, load, () => emit("changed"))) return;
-  const idx = rows.value.findIndex(t => t.id === updated.id);
-  if (idx !== -1) {
-    Object.assign(rows.value[idx], updated);
-  }
-  emit("changed"); // 数量 / 价格同样会改份额与成本：抽屉上方数字与队列卡过期
-}
-/** 删除单笔流水：确认文案与控制流沿用持仓抽屉口径（后端按剩余流水重算持仓） */
-async function onDelete(row: unknown): Promise<void> {
-  const txn = row as TransactionRow;
-  if (txn.id == null) return;
-
-  const label = props.productName || props.symbol || "该产品";
-  const isTransfer = isTransferRow(txn) || Boolean(txn.transfer_group);
-  try {
-    await ElMessageBox.confirm(
-      transactionDeleteConfirmText(label, { isTransfer }),
-      isTransfer ? "删除整组转托管？" : "删除这笔交易？",
-      {
-        confirmButtonText: "删除",
-        cancelButtonText: "取消",
-        type: "warning",
-        customClass: "recon-dialog"
-      }
-    );
-  } catch {
-    return; // 用户取消
-  }
-
-  try {
-    const res = await deleteTransaction(txn.id);
-    const deletedCount = res?.data?.deleted_count ?? 1;
-    if (res?.data?.orphan_leg) {
-      ElMessage.success("已清理转托管残留，持仓已重算");
-    } else if (deletedCount > 1) {
-      ElMessage.success(
-        `已删除整组转托管（${deletedCount} 条），两端持仓已重算`
-      );
-    } else {
-      ElMessage.success("交易已删除，持仓已重算");
-    }
-    await load();
-    emit("changed");
-  } catch (e) {
-    ElMessage.error(errorMessageOf(e) || "删除失败");
-  }
+/** 删除确认里点明是哪只产品（表格行只有代码） */
+function deleteConfirmText(row: TransactionRow): string {
+  const label =
+    props.productName || row.position_name || props.symbol || "该产品";
+  return transactionDeleteConfirmText(label, {
+    isTransfer: isTransferRow(row) || Boolean(row.transfer_group)
+  });
 }
 
 watch(

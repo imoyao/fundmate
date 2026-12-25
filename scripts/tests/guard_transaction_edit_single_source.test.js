@@ -86,6 +86,25 @@ test("新入口传 show-edit ⇒ 转红", () => {
   );
 });
 
+test("宿主直接渲染裸 TransactionTable ⇒ 转红（产品详情页漏接的形态）", () => {
+  withFixture(
+    {
+      [CALL_FILE]: "updateLedgerTransaction(1, 2, {});\n",
+      "frontend/src/views/asset/ReadOnlyList.vue":
+        "<TransactionTable :rows=\"rows\" mode=\"compact\" />\n"
+    },
+    root => {
+      const { violations } = scan(root);
+      assert.ok(
+        violations.some(
+          item => item.includes("ReadOnlyList.vue") && item.includes("裸 TransactionTable")
+        ),
+        violations.join("\n")
+      );
+    }
+  );
+});
+
 test("新文件渲染 TransactionEditDialog ⇒ 宿主名单转红", () => {
   withFixture(
     {

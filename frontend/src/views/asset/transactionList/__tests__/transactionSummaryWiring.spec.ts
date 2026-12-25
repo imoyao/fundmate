@@ -22,6 +22,9 @@ const read = (rel: string) =>
 
 const page = read("../../TransactionList.vue");
 const bar = read("../TransactionSummaryBar.vue");
+const provider = read(
+  "../../../../components/TransactionTable/TransactionActionProvider.vue"
+);
 
 function scriptOf(source: string): string {
   const start = source.indexOf("<script setup");
@@ -38,6 +41,7 @@ function fnBody(source: string, name: string, until: string): string {
 
 const pageScript = scriptOf(page);
 const barScript = scriptOf(bar);
+const providerScript = scriptOf(provider);
 
 describe("汇总条 · 取数", () => {
   it("只有一处汇总取数（第二处通常意味着有人又拼了一份）", () => {
@@ -76,9 +80,16 @@ describe("汇总条 · 取数", () => {
     expect(fnBody(pageScript, "onMounted", "<\/script>")).toContain(
       "fetchSummary()"
     );
+    // 行内编辑保存后的重取已收口到 TransactionActionProvider：它调用宿主传入的
+    // reload，流水页把 reloadKeepPage（内部含 fetchSummary）传给表格 / 时间线。
     expect(
-      fnBody(pageScript, "function handleSaved", "// 导出全部交易流水")
-    ).toContain("fetchSummary()");
+      fnBody(
+        providerScript,
+        "async function onSaved",
+        "function confirmTextFor"
+      )
+    ).toContain("await refresh()");
+    expect(page).toContain(':reload="reloadKeepPage"');
   });
 
   it("过期响应不许覆盖新结果（连点筛选时数字会对不上筛选）", () => {
