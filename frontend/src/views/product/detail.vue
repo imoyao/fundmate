@@ -19,6 +19,7 @@ import { COMPARE_KINDS, type CompareKind } from "@/composables/compareBasket";
 import ProductAlertButton from "./components/ProductAlertButton.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
+import { recordRecentProduct } from "./components/recentProducts";
 
 /**
  * 产品详情页骨架（#1964 · 设计 §4 / §8）。
@@ -116,6 +117,11 @@ async function loadProduct() {
       asset_type: ref.assetType
     });
     product.value = data;
+    recordRecentProduct({
+      symbol: data.symbol,
+      assetType: data.asset_type,
+      name: data.display_name
+    });
   } catch (e) {
     // #3857：区分「确实未收录」（404）与「网络/服务异常」（其余）。后者不能
     // 说成「暂未被收录」——那会把一次网络抖动误导成产品下架。
@@ -144,7 +150,11 @@ watch(productRef, loadProduct, { immediate: true });
 
 <template>
   <div class="product-detail" :style="{ backgroundColor: 'var(--bg-page)' }">
-    <PageHeaderBar :title="headerTitle" :subtitle="headerSubtitle">
+    <PageHeaderBar
+      :title="headerTitle"
+      :subtitle="headerSubtitle"
+      scroll-on-overflow
+    >
       <template #action>
         <!-- 自选状态的唯一落点（2026-11-26 用户实测：识别卡里那行「已关注」既不能点
              取消、也不说分组标签 ⇒ 改成页头可操作控件）。未登录时 in_watchlist 为

@@ -11,7 +11,16 @@ import type {
 } from "@/api/watchlistAlerts";
 import { distanceOf, type AlertRuleDraft } from "../alertCenterModel";
 
-export function useAlertRuleEditor(getRow: () => WatchlistAlertOverviewRow) {
+/** 打开抽屉时预先带入的一条阈值（详情页快捷标签用） */
+export interface AlertRulePrefill {
+  alertType: WatchlistAlertType;
+  threshold: number;
+}
+
+export function useAlertRuleEditor(
+  getRow: () => WatchlistAlertOverviewRow,
+  getPrefill?: () => AlertRulePrefill | null | undefined
+) {
   const assetType = computed(() =>
     (getRow().item.asset_type ?? "").toLowerCase()
   );
@@ -71,9 +80,60 @@ export function useAlertRuleEditor(getRow: () => WatchlistAlertOverviewRow) {
     form.holdingDown.value = hDown ? hDown.threshold_value : 10;
     form.holdingDown.step = hDown?.step_pct ?? 10;
     baseline.value = JSON.stringify(form);
+    applyPrefill();
+  }
+
+  /**
+   * 把快捷标签带来的阈值填进对应字段并启用。
+   *
+   * 只在 `baseline` 之后执行：这样预填值与原规则不同就会把表单标成「有改动」，
+   * 保存按钮可直接点（否则会落入脏门禁的禁用态）。
+   */
+  function applyPrefill() {
+    const p = getPrefill?.();
+    if (!p || !(p.threshold > 0)) return;
+    switch (p.alertType) {
+      case "PRICE_UP":
+        form.priceUp.enabled = true;
+        form.priceUp.value = p.threshold;
+        break;
+      case "PRICE_DOWN":
+        form.priceDown.enabled = true;
+        form.priceDown.value = p.threshold;
+        break;
+      case "CHANGE_PCT":
+        form.pct.enabled = true;
+        form.pct.value = p.threshold;
+        break;
+      case "CHANGE_UP":
+        form.rise.enabled = true;
+        form.rise.value = p.threshold;
+        break;
+      case "DRAWDOWN":
+        form.drawdown.enabled = true;
+        form.drawdown.value = p.threshold;
+        break;
+      case "HOLDING_RETURN_UP":
+        if (!hasHolding.value) break;
+        form.holdingUp.enabled = true;
+        form.holdingUp.value = p.threshold;
+        break;
+      case "HOLDING_RETURN_DOWN":
+        if (!hasHolding.value) break;
+        form.holdingDown.enabled = true;
+        form.holdingDown.value = p.threshold;
+        break;
+    }
   }
 
   watch(() => getRow(), fillFromRow, { immediate: true, deep: true });
+  watch(
+    () => getPrefill?.(),
+    next => {
+      if (next) fillFromRow();
+    },
+    { deep: true }
+  );
 
   /** 与基线逐字段比较（JSON 快照）：改回原值也会重新变干净 */
   const dirty = computed(

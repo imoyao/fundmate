@@ -28,6 +28,7 @@ import type { ProductResolveResult } from "@/api/products";
 import { hasIdentityFacts, showsCodeItem } from "./productIdentityFacts";
 import ProductHeroQuote from "./heroSection/ProductHeroQuote.vue";
 import { HERO_QUOTE_ASSET_TYPES } from "./heroSection/productHeroModel";
+import FundDiagnosisEntry from "./FundDiagnosisEntry.vue";
 
 const props = defineProps<{
   product: ProductResolveResult;
@@ -60,6 +61,11 @@ const showHeroQuote = computed(() =>
   HERO_QUOTE_ASSET_TYPES.includes(
     (props.product.asset_type || "").trim().toLowerCase()
   )
+);
+
+/** 五维基金诊断只对场外基金开放（与诊断区块的门控一致） */
+const showDiagnosisEntry = computed(
+  () => (props.product.asset_type || "").trim().toLowerCase() === "fund"
 );
 </script>
 
@@ -117,7 +123,13 @@ const showHeroQuote = computed(() =>
     <!-- 首屏「第一数字」锚点（#1734）：最新价/净值 + 当日涨跌 + 数据日期。
          此前价格埋在下方资料卡 / 行情卡的 14px 里，首屏只有四格身份小字，
          六张卡权重均等（用户反馈「不够鲜明」）。取数与口径在 heroSection/。 -->
-    <ProductHeroQuote v-if="showHeroQuote" :product="product" />
+    <div
+      v-if="showHeroQuote || showDiagnosisEntry"
+      class="product-detail__side"
+    >
+      <ProductHeroQuote v-if="showHeroQuote" :product="product" />
+      <FundDiagnosisEntry v-if="showDiagnosisEntry" />
+    </div>
   </CardBlock>
 </template>
 
@@ -129,6 +141,13 @@ const showHeroQuote = computed(() =>
   gap: var(--space-compact) var(--space-loose);
   align-items: flex-start;
   justify-content: space-between;
+}
+
+.product-detail__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
 }
 
 .product-detail__facts {

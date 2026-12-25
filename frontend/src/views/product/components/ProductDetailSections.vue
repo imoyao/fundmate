@@ -104,6 +104,10 @@
     v-if="product.asset_type === 'fund'"
     id="nav-fund"
     :symbol="product.symbol"
+    :market="product.market"
+    :venue="product.venue"
+    :asset-type="product.asset_type"
+    :display-name="product.display_name"
   />
 
   <!-- 业绩与风险（#2029 卡 B）：仅基金品类渲染。区间收益 + 最大回撤 + 年化波动率，
@@ -112,6 +116,22 @@
     v-if="product.asset_type === 'fund'"
     id="nav-performance"
     :symbol="product.symbol"
+  />
+
+  <!-- 基金诊断（#1968）：紧跟业绩与风险，用同类内分位给五维雷达 + 一句话结论；
+       卡内直接挂「加入对比 / 设提醒」，不跳走。仅基金品类渲染。 -->
+  <ProductFundDiagnosisSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-diagnosis"
+    :product="product"
+  />
+
+  <!-- 基金对比预判（#1968）：自选 / 最近浏览 / 同赛道 / 热门候选，复用对比篮子；
+       只并排客观数值，不排序不推荐。仅基金品类渲染。 -->
+  <ProductComparePredictSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-compare-predict"
+    :product="product"
   />
 
   <!-- 高级洞察 Pro（#2272 · #994）：**紧跟业绩与风险**（用户反馈：高价值模块
@@ -304,6 +324,8 @@ import ProductManagerSection from "./ProductManagerSection.vue";
 import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
+import ProductFundDiagnosisSection from "./ProductFundDiagnosisSection.vue";
+import ProductComparePredictSection from "./ProductComparePredictSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
