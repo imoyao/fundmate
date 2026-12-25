@@ -113,6 +113,7 @@ from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基
 from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
 from app.models.mcp_sync_task import McpSyncTask  # noqa: F401, E402  # 异步同步任务随 init_db 建表
 from app.models.research_material import ResearchMaterial  # noqa: F401, E402  # 研究档案素材主记录随 init_db 建表
+from app.models.research_snapshot import ResearchSnapshot  # noqa: F401, E402  # 认知快照 append-only 随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
 from app.models.user_storage_config import UserStorageConfig  # noqa: F401, E402  # BYO 存储授权随 init_db 建表

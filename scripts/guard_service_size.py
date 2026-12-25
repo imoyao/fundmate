@@ -1797,7 +1797,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-25 #4083：再登记 user_storage_configs / research_material 两表（均属
     # user 域，BYO 授权与研究档案主记录）1143→1146（+2 表名 + 1 行理由注释）；
     # 纯注册类增长，max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1146, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-25 #4084：DATA_DOMAIN_REGISTRY 登记 research_snapshot 表
+    # （append-only 认知快照、零存储状态列，属 user 域）1146→1147，纯注册类增长；
+    # max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1147, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
