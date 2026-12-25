@@ -1,11 +1,13 @@
 <!--
-  CompareToggle · 统一的「对比」入口按钮（#1969）。
+  CompareToggle · 统一的「对比」入口按钮（#1969 / design §10.1）。
 
   与自选 toggle 同级并列，但不写自选：三态
   - 未加入：`＋ 对比`
-  - 已加入：`✓ 已加入对比`（点一下移出）
-  - 当前品类桶已满：`对比已满 N 个`（点击给引导，不静默丢弃）
-  文案、上限、品类互斥全由 `useCompareBasket` 一份判据驱动，避免三处入口三套文案。
+  - 已加入：`✓ 已加入对比`
+  - 当前品类桶已满：`对比已满 N 个`
+  §10.1 起点击**不再移出**：未加入先加入（已满只提示、不静默丢弃），随后一律
+  打开同一个 `CompareAddDialog`（已选 chips + 同品类搜索 + 开始对比），
+  由弹层负责继续挑选、移除与跳转；不继续选可直接关闭，已选保留在篮子。
 -->
 <template>
   <el-button
@@ -16,9 +18,10 @@
       'is-active': active,
       'is-full': isFull && !active
     }"
-    :disabled="isFull && !active"
-    :title="disabledReason"
+    :title="buttonTitle"
     :aria-label="buttonLabel"
+    aria-haspopup="dialog"
+    :aria-expanded="dialogVisible"
     @click="onToggle"
   >
     <IconifyIconOffline
@@ -27,10 +30,11 @@
     />
     {{ buttonLabel }}
   </el-button>
+  <CompareAddDialog v-model="dialogVisible" :kind="kind" />
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import {
@@ -39,22 +43,25 @@ import {
   COMPARE_KIND_LABELS,
   type CompareKind
 } from "@/composables/compareBasket";
+import CompareAddDialog from "@/components/CompareAddDialog/index.vue";
 
 defineOptions({ name: "CompareToggle" });
 
 const props = defineProps<{
   kind: CompareKind;
   symbol: string;
+  /** 展示名称（详情页产品名）；写入篮子 names 供槽位 / Dock 展示，缺省回退 symbol */
+  name?: string;
 }>();
 
 const basket = useCompareBasket();
+const dialogVisible = ref(false);
 const active = computed(() => basket.has(props.kind, props.symbol));
 const limit = computed(() => COMPARE_LIMITS[props.kind]);
 const isFull = computed(() => basket.countOf(props.kind) >= limit.value);
-const disabledReason = computed(() =>
-  isFull.value && !active.value
-    ? `最多对比 ${limit.value} 个${COMPARE_KIND_LABELS[props.kind]}，先移除一个`
-    : ""
+const fullReason = computed(
+  () =>
+    `最多对比 ${limit.value} 个${COMPARE_KIND_LABELS[props.kind]}，先移除一个`
 );
 const buttonLabel = computed(() =>
   active.value
@@ -63,20 +70,29 @@ const buttonLabel = computed(() =>
       ? `对比已满 ${limit.value} 个`
       : "对比"
 );
+const buttonTitle = computed(() =>
+  isFull.value && !active.value ? fullReason.value : "打开对比并选择更多标的"
+);
 
 function onToggle() {
-  const res = basket.toggle(props.kind, props.symbol);
-  if (res.action === "limit") {
-    ElMessage.warning(disabledReason.value);
+  if (!active.value) {
+    const res = basket.toggle(props.kind, props.symbol);
+    if (res.action === "limit") {
+      ElMessage.warning(fullReason.value);
+    } else if (res.action === "added") {
+      basket.rememberName(props.kind, props.symbol, props.name ?? "");
+    }
+  } else if (props.name) {
+    // 已加入但此前没记住名字（如自选行入口）时顺手补上，槽位 / Dock 显示名称
+    basket.rememberName(props.kind, props.symbol, props.name);
   }
+  // 已加入 / 已满都照样打开弹层：用户能看见已选并自行移除，而不是被按钮拦住
+  dialogVisible.value = true;
 }
 </script>
 
 <style scoped>
 /* 交互元素键盘焦点：design.md 双环 --focus-ring */
-.compare-slot__remove:focus-visible,
-.compare-slot--add:focus-visible,
-.compare-dock__remove:focus-visible,
 .compare-toggle:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -89,7 +105,7 @@ function onToggle() {
     background-color 150ms ease;
 }
 
-.compare-toggle:hover:not(:disabled) {
+.compare-toggle:hover {
   color: var(--brand-700);
   background-color: var(--brand-100);
 }
@@ -101,7 +117,6 @@ function onToggle() {
 }
 
 .compare-toggle.is-full {
-  color: var(--text-disabled);
-  cursor: not-allowed;
+  color: var(--text-tertiary-ink);
 }
 </style>

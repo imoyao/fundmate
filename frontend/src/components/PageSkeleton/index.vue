@@ -30,14 +30,21 @@
       </div>
     </div>
 
-    <!-- 表格卡 -->
+    <!-- 表格卡：表头 + N 行「指标列 + 两个数值列」，与真实表格同构 -->
     <div v-if="tableRows > 0" class="page-skeleton__card page-skeleton__table">
       <div class="page-skeleton__bar page-skeleton__bar--label" />
-      <div
-        v-for="i in tableRows"
-        :key="`row-${i}`"
-        class="page-skeleton__bar page-skeleton__bar--row"
-      />
+      <div class="page-skeleton__thead">
+        <div class="page-skeleton__bar page-skeleton__bar--cell" />
+        <div class="page-skeleton__bar page-skeleton__bar--cell" />
+        <div class="page-skeleton__bar page-skeleton__bar--cell" />
+      </div>
+      <div v-for="i in tableRows" :key="`row-${i}`" class="page-skeleton__tr">
+        <div
+          class="page-skeleton__bar page-skeleton__bar--cell page-skeleton__bar--cell-label"
+        />
+        <div class="page-skeleton__bar page-skeleton__bar--cell" />
+        <div class="page-skeleton__bar page-skeleton__bar--cell" />
+      </div>
     </div>
 
     <!-- 产品卡网格：统一尺寸，匹配聚合页真实产品卡网格（#1266 骨架屏尺寸统一） -->
@@ -72,10 +79,6 @@ withDefaults(
 </script>
 
 <style lang="scss" scoped>
-/* 断点走 bp mixin（#1838）：原先这里是手写的裸宽度媒体查询，会被 guard_breakpoints
-   记进存量基线，阈值一旦与 _breakpoints.scss 分叉就没人知道。 */
-@use "@/style/breakpoints" as bp;
-
 /* 流光本体单一来源：渐变 / 扫光色（--skeleton-wave 令牌）/ keyframes / 减动效降级
    都在 _skeleton.scss 的 wave-bar mixin 里，WatchlistTableSkeleton 共用同一份——
    禁止在本文件另写渐变，否则两处骨架屏的动画节奏会悄悄分叉。 */
@@ -97,24 +100,18 @@ withDefaults(
     box-shadow: var(--shadow-raised);
   }
 
+  /* 列数不再写死 3 / 2：`cards=1` 时一张卡应占满整行（旧实现只占 1/3，
+     视觉上像「页面缺了两块」，这是对比页骨架看起来怪异的主因之一）。 */
   &__cards {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: var(--space-compact);
-
-    @include bp.below("sm") {
-      grid-template-columns: 1fr;
-    }
   }
 
   &__chart-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: var(--space-compact);
-
-    @include bp.below("sm") {
-      grid-template-columns: 1fr;
-    }
   }
 
   &__card--chart {
@@ -124,7 +121,21 @@ withDefaults(
   &__table {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-2);
+    min-height: 240px;
+  }
+
+  &__thead,
+  &__tr {
+    display: grid;
+    grid-template-columns: 24% 1fr 1fr;
+    gap: var(--space-compact);
+    align-items: center;
+  }
+
+  &__thead {
+    padding-bottom: var(--space-1);
+    border-bottom: 1px solid var(--border-light);
   }
 
   /* 占位条：纯 CSS 流光（background-size 动画，GPU 合成，不占主线程），1.8s 慢速。
@@ -152,9 +163,13 @@ withDefaults(
     margin-top: var(--space-3);
   }
 
-  &__bar--row {
+  &__bar--cell {
     width: 100%;
-    height: 32px;
+    height: 14px;
+  }
+
+  &__bar--cell-label {
+    width: 70%;
   }
 
   /* 产品卡网格：与真实 .card-grid 同列宽，卡片统一尺寸（消除三种尺寸不一致的骨架屏） */

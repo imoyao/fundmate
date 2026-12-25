@@ -16,10 +16,18 @@ export const COMPARE_RANGES = [
   { label: "6月", value: "6M" },
   { label: "1年", value: "1Y" },
   { label: "3年", value: "3Y" },
-  { label: "5年", value: "5Y" }
+  { label: "5年", value: "5Y" },
+  // 「全部」= 全历史（基金可在线补全、不落库；见 design §10.2）
+  { label: "全部", value: "ALL" }
 ] as const;
 
 export type CompareRange = (typeof COMPARE_RANGES)[number]["value"];
+
+/** 右侧锚点导航条目（TOC 与页面共用同一形状） */
+export interface CompareTocItem {
+  id: string;
+  label: string;
+}
 
 /** 缺数一律「—」，不补 0 */
 export function formatCompareValue(
@@ -38,7 +46,45 @@ export function verdictOf(row: CompareTableRow, index: number) {
   return row.verdict?.[index] ?? null;
 }
 
-/** 走势图：直接读服务端归一化到 100 的序列，取 CSS 变量（--chart-01..08） */
+/**
+ * 单元格数值文本（不含单位）：数字与单位分开渲染，窄屏时单位可换行、字号更小。
+ * 文本类事实（成立日 / 公司 / 代表作）原样返回，不补单位、不改写。
+ */
+export function valueText(value: number | string | null | undefined): string {
+  if (value == null || value === "") return "—";
+  if (typeof value === "string") return value;
+  const num = Number.isFinite(value) ? value : NaN;
+  if (!Number.isFinite(num)) return "—";
+  return Number.isInteger(num) ? String(num) : num.toFixed(2);
+}
+
+/**
+ * 重仓重叠矩阵的热力底色：把 0–100 的重叠度映射成分类色透明度。
+ * 用 `color-mix` 而不是硬编码 rgba——颜色只从 token 取（design.md 禁硬编码 hex）。
+ */
+export function heatStyle(
+  value: number | null | undefined
+): Record<string, string> {
+  if (value == null || !Number.isFinite(value)) return {};
+  const ratio = Math.max(0, Math.min(100, value)) / 100;
+  const alpha = Math.round(ratio * 45);
+  return {
+    backgroundColor: `color-mix(in srgb, var(--cat-01) ${alpha}%, transparent)`
+  };
+}
+
+/** 单元格单位：只对数值追加（文本事实已自带语义，不追加单位） */
+export function valueUnit(
+  value: number | string | null | undefined,
+  unit?: string | null
+): string {
+  if (value == null || value === "" || typeof value !== "number" || !unit) {
+    return "";
+  }
+  return unit;
+}
+
+/** 走势图：直接读服务端归一化到 100 的序列，取分类色令牌（--cat-01..08） */
 export interface TrendLine {
   key: string;
   colorVar: string;

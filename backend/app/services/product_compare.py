@@ -35,17 +35,20 @@ from sqlalchemy.orm import Session
 
 from app.services.product_compare_helpers import (
     CLOSE_RATIO,
+    RISK_ROWS,
     verdicts,
 )
 from app.services.product_compare_helpers import block as _block
 from app.services.product_compare_helpers import direction_flag as _direction_flag
 from app.services.product_compare_helpers import facts_row as _facts_row
-from app.services.product_compare_helpers import normalized_points as _normalized_points
+from app.services.product_compare_helpers import normalized_points as _normalized_points  # noqa: F401
 from app.services.product_compare_helpers import num as _num
+from app.services.product_compare_helpers import safe_blocks as _safe_blocks
 from app.services.product_compare_helpers import table_row as _table_row
 from app.services.product_compare_helpers import trend_block as _trend_block
+from app.services.product_compare_manager import assemble_manager as _assemble_manager
 
-#: 测试与既有调用点读 `pc._verdicts`；实现已下沉到 helpers 纯函数模块
+#: 测试与既有调用点读 `pc._verdicts` / `pc._normalized_points`；实现已下沉到 helpers 纯函数模块
 _verdicts = verdicts
 
 #: 支持的对比品类（与视图 ``type`` 参数同名）
@@ -59,21 +62,6 @@ DISCLAIMER = '客观参考，非投资建议'
 CAVEATS = (
     '「—」表示该项缺数据、样本不足或算不出，不是 0',
     '逐项标记只表示该指标数值的优劣方向，不做总分、不排序、不构成买卖建议',
-)
-
-#: 基金风险块的指标表（顺序即行顺序；方向读 SORTABLE_METRICS）
-RISK_ROWS: Sequence[tuple] = (
-    ('annual_return', '年化收益', '%'),
-    ('annual_volatility', '年化波动', '%'),
-    ('max_drawdown', '最大回撤', '%'),
-    ('current_drawdown', '本轮回撤', '%'),
-    ('sharpe', '夏普', ''),
-    ('sortino', '索提诺', ''),
-    ('calmar', '卡玛', ''),
-    ('ulcer_index', '溃疡指数', ''),
-    ('upi', 'UPI', ''),
-    ('return_drawdown_ratio', '收益回撤比', ''),
-    ('win_rate', '胜率', '%'),
 )
 
 #: 基准相对块（按 fund_type 映射基准，缺失整块降级）
@@ -343,20 +331,6 @@ def _fund_holdings_xirr(
     return _block('mine', '我的持有', 'table', rows=[row])
 
 
-def _safe_blocks(builders: Sequence[Callable[[], Optional[Dict[str, Any]]]]) -> List[Dict[str, Any]]:
-    """逐块组装：某块抛异常就跳过它（不拖垮整页），返回的那些保持原顺序。"""
-    out: List[Dict[str, Any]] = []
-    for build in builders:
-        try:
-            block = build()
-        except Exception:  # noqa: BLE001 — 块级降级（既定纪律）
-            logger.warning('产品对比：块组装失败，已跳过该块')
-            continue
-        if block:
-            out.append(block)
-    return out
-
-
 def _assemble_fund(
     db: Session,
     symbols: Sequence[str],
@@ -391,6 +365,10 @@ def _assemble_fund(
         ]
     )
     caveats = list(CAVEATS)
+    if range_key == 'ALL':
+        # 全历史优先在线补全，但失败时只能展示本地可用段——把「可能是半段历史」说出来，
+        # 而不是让用户以为曲线起点就是基金成立日。
+        caveats.append('「全部」按可用历史展示；本地历史不足且在线取数失败时，曲线起点可能晚于成立日')
     if basis != 'absolute':
         caveats.append('这几个基金不属于同一类型：风险指标改看同类分位，其余块仍展示绝对值供参考、但不标「优 / 接近」')
     trend = _fund_trend(db, symbols, range_key)
@@ -411,12 +389,11 @@ def _fund_as_of(perfs: Sequence[Optional[Dict[str, Any]]]) -> Optional[str]:
 
 
 def _fund_trend(db: Session, symbols: Sequence[str], range_key: str) -> Dict[str, Any]:
-    from app.services.product_trend import fetch_product_trend
+    from app.services import product_compare_trend
 
     series = []
     for code in symbols:
-        trend = _fund_safe(fetch_product_trend, db, code, 'fund', range_key)
-        points = _normalized_points(trend)
+        points = _fund_safe(product_compare_trend.points_for, db, code, 'fund', range_key) or []
         if points:
             series.append({'key': code, 'points': points})
     return _trend_block(range_key, series, '所选基金缺少可用净值序列，暂无法画走势')
@@ -514,12 +491,11 @@ def _index_weights_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
 
 
 def _index_trend(db: Session, codes: Sequence[str], range_key: str) -> Dict[str, Any]:
-    from app.services.product_trend import fetch_product_trend
+    from app.services import product_compare_trend
 
     series = []
     for code in codes:
-        trend = _fund_safe(fetch_product_trend, db, code, 'index', range_key)
-        points = _normalized_points(trend)
+        points = _fund_safe(product_compare_trend.points_for, db, code, 'index', range_key) or []
         if points:
             series.append({'key': code, 'points': points})
     return _trend_block(range_key, series, '所选指数缺少可用日线，暂无法画走势')
@@ -535,120 +511,21 @@ def _assemble_index(db: Session, symbols: Sequence[str], *, range_key: str, **_u
             lambda: _index_weights_block(db, codes),
         ]
     )
+    caveats = list(CAVEATS)
+    if range_key == 'ALL':
+        caveats.append('「全部」按库内可用日线展示；无日线或历史不足时，曲线起点可能晚于指数发布日')
     return {
         'basis': 'absolute',
         'columns': columns,
         'blocks': blocks,
         'trend': _index_trend(db, codes, range_key),
-        'caveats': list(CAVEATS),
+        'caveats': caveats,
         'sources': ['index_daily', 'index_valuations', 'index_valuation_baselines', 'index_catalog'],
         'as_of': None,
     }
 
 
 # ── 基金经理组装器 ────────────────────────────────────────────────────────
-
-
-def _assemble_manager(db: Session, symbols: Sequence[str], *, range_key: str = '1Y', **_unused: Any) -> Dict[str, Any]:
-    from app.services.manager.manager_compare import build_manager_compare
-
-    data = build_manager_compare(db, list(symbols))
-    managers = data['managers']
-    # 列 key 回填「入参 token」：manager 侧的入参可能是 `MGR_xxx` 也可能是裸码，
-    # 前端篮子存的是它自己传的那个形态——回传原始 token，移除才命中同一格。
-    from app.services.manager.manager_code import bare_manager_code
-
-    token_by_code = {bare_manager_code(raw): raw for raw in symbols}
-    columns = [
-        {
-            'key': token_by_code.get(m['mgr_code'], m['mgr_code']),
-            'name': m['name'],
-            'code': m['mgr_code'],
-            'type_label': m.get('company') or '基金经理',
-            'badges': [],
-            'asset_type': 'manager',
-        }
-        for m in managers
-    ]
-    blocks = _safe_blocks(
-        [
-            lambda: _manager_identity_block(managers),
-            lambda: _manager_risk_block(managers, data['comparison_basis']),
-            lambda: _manager_style_block(managers),
-            lambda: _manager_overlap_block(managers, data['overlaps']),
-        ]
-    )
-    return {
-        'basis': data['comparison_basis'],
-        'columns': columns,
-        'blocks': blocks,
-        'trend': _trend_block(range_key, [], '基金经理对比暂无净值走势，可对比代表作风险与重仓'),
-        'caveats': list(data['caveats']),
-        'sources': ['managers', 'fund_managers', 'fund_holdings', 'fund_risk_metrics'],
-        'as_of': None,
-    }
-
-
-def _manager_identity_block(managers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    rows = [
-        _facts_row('company', '基金公司', [m.get('company') for m in managers]),
-        _facts_row('scale', '在管规模', [(m.get('scale_display') or {}).get('text') for m in managers]),
-        _facts_row('tenure', '从业年限', [(m.get('tenure_display') or {}).get('text') for m in managers]),
-        _facts_row(
-            'fund_count',
-            '在管基金数',
-            [f'{m.get("fund_count")} 只' if m.get('fund_count') else None for m in managers],
-        ),
-        _facts_row('representative', '代表作', [(m.get('representative') or {}).get('fund_name') for m in managers]),
-    ]
-    return _block('identity', '身份与代表作', 'table', rows=rows)
-
-
-def _manager_risk_block(managers: Sequence[Dict[str, Any]], basis: str) -> Dict[str, Any]:
-    rows = []
-    for key, label, unit in RISK_ROWS:
-        values = [_num(((m.get('risk') or {}).get('metrics') or {}).get(key)) for m in managers]
-        direction = _direction_flag(key)
-        row = _table_row(key, label, unit, values, direction)
-        if basis != 'absolute':
-            row['verdict'] = [None] * len(values)
-        rows.append(row)
-    return _block('risk', '代表作风险', 'table', rows=rows)
-
-
-def _manager_style_block(managers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    rows = [
-        _facts_row(
-            'style_dna',
-            '风格 DNA',
-            [' / '.join(lb.get('label', '') for lb in (m.get('style_labels') or [])) or None for m in managers],
-        ),
-        _facts_row('style_drift', '风格漂移', [_drift_text(m.get('style_drift')) for m in managers]),
-    ]
-    return _block('style', '风格', 'table', rows=rows)
-
-
-def _drift_text(drift: Optional[Dict[str, Any]]) -> Optional[str]:
-    if not drift or not drift.get('available'):
-        return None
-    head = f'{drift.get("first_dominant") or "—"} → {drift.get("latest_dominant") or "—"}'
-    return f'{head}（切换 {drift.get("switch_count") or 0} 次）'
-
-
-def _manager_overlap_block(managers: Sequence[Dict[str, Any]], overlaps: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    labels = [m['name'] for m in managers]
-    codes = [m['mgr_code'] for m in managers]
-    index = {code: i for i, code in enumerate(codes)}
-    cells: List[List[Optional[float]]] = [[None] * len(codes) for _ in codes]
-    for pair in overlaps:
-        i = index.get(pair.get('mgr_code_a'))
-        j = index.get(pair.get('mgr_code_b'))
-        if i is None or j is None or not pair.get('available'):
-            continue
-        value = _num(pair.get('weighted_overlap'))
-        cells[i][j] = value
-        cells[j][i] = value
-    return _block('overlap', '代表作重仓重叠（加权重叠 %）', 'matrix', labels=labels, cells=cells)
 
 
 # ── 入口 ──────────────────────────────────────────────────────────────────
@@ -678,7 +555,7 @@ def build_compare(
         raw_symbols: 逗号分隔的标的关键字（或序列）。
         family_id: 家庭 ID（仅「我的持有」块用；None 时该块不出现）。
         ledger_id / portfolio_id: 三级作用域（互斥，由视图层校验）。
-        range_key: 走势区间档（``1M/3M/6M/1Y/3Y/5Y``）。
+        range_key: 走势区间档（``1M/3M/6M/1Y/3Y/5Y`` 或 ``ALL`` 全历史）。
 
     Raises:
         ValueError: 品类非法 / 人数越界 / 区间档非法 → 视图转 400。
@@ -690,9 +567,9 @@ def build_compare(
     if normalized_kind not in KINDS:
         raise ValueError(f'type 仅支持 {" / ".join(KINDS)}，收到 {kind!r}')
     range_upper = (range_key or '1Y').strip().upper()
-    if range_upper == 'ALL':
-        range_upper = '5Y'  # 前端「成立以来」档：最长可用窗口（序列起点即成立以来）
-    if range_upper not in RANGE_DAYS:
+    # ``ALL`` = 全历史档（§10.2）：原样下发，走势走 ``product_compare_trend`` 的
+    # 全历史分支（基金可在线补全、不落库）；不再映射成 5Y——那会让「全部」名不副实。
+    if range_upper != 'ALL' and range_upper not in RANGE_DAYS:
         raise ValueError(f'range 仅支持 {"/".join(RANGE_DAYS)} / ALL，收到 {range_key!r}')
 
     symbols = _parse_symbols(raw_symbols)

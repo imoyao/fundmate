@@ -2,9 +2,12 @@
   统一产品对比页（#1969 · PR #1971 · 遵循 frontend/design.md）。
 
   一套框架、三个品类：PageHeaderBar（一层页头）→ 标的槽位行 → 口径条（SegmentedControl）
-  → 归一化走势（--chart-01..08）→ 指标对比块（.detail-table 稠密阅读表 + matrix）。
+  → 归一化走势（--cat-01..08）→ 指标对比块（.detail-table 稠密阅读表 + matrix）。
   品类差别只在服务端下发的 blocks[]；逐项「优 / 接近」读服务端 verdict，
   不做总分、不做胜出项数（沿用 D112）。
+
+  §10 起：添加标的不再跳自选，改页内搜索弹层（CompareAddDialog）；右侧锚点导航；
+  加载骨架与真实页同构；槽位行 / TOC 拆成子组件，页面本身保持在规模基线以内。
 -->
 <template>
   <div class="compare-page">
@@ -29,9 +32,7 @@
       />
     </div>
 
-    <CardBlock v-if="loading" class="compare-page__state">
-      <PageSkeleton :cards="1" :chart-cols="1" :table-rows="6" />
-    </CardBlock>
+    <PageSkeleton v-if="loading" :cards="1" :chart-cols="1" :table-rows="5" />
 
     <CardBlock v-else-if="loadError" class="compare-page__state">
       <ErrorState
@@ -50,55 +51,22 @@
         再选 1 个{{ COMPARE_KIND_LABELS[kind] }}就能对比
       </p>
       <p class="compare-page__empty-hint">
-        从详情页、自选行或搜索结果点「对比」加入，最少 2 个、最多
-        {{ limit }} 个。
+        页内搜索直接加入，最少 2 个、最多 {{ limit }} 个。
       </p>
-      <el-button type="primary" size="small" @click="goWatchlist"
-        >去自选挑选</el-button
-      >
+      <el-button type="primary" size="small" @click="addOpen = true">
+        添加标的
+      </el-button>
     </CardBlock>
 
     <template v-else-if="result">
-      <!-- 标的槽位行：色点 + 名称 + 代码/类型 + 移除 -->
+      <!-- 标的槽位行：色点 + 名称 + 代码/公司 + 移除 -->
       <div class="compare-page__card">
-        <div class="compare-slots">
-          <div
-            v-for="(col, i) in result.columns"
-            :key="col.key"
-            class="compare-slot"
-          >
-            <div class="compare-slot__top">
-              <i
-                class="compare-slot__dot"
-                :style="{ backgroundColor: `var(${dotToken(i)})` }"
-              />
-              <span class="compare-slot__name" :title="col.name">{{
-                col.name
-              }}</span>
-              <button
-                type="button"
-                class="compare-slot__remove"
-                :aria-label="`移出 ${col.name}`"
-                @click="onRemove(col.key)"
-              >
-                <IconifyIconOffline icon="ep:close" />
-              </button>
-            </div>
-            <div class="compare-slot__meta">
-              <span>{{ col.code || col.key }}</span>
-              <span v-if="col.type_label">· {{ col.type_label }}</span>
-            </div>
-          </div>
-          <button
-            v-if="result.columns.length < limit"
-            type="button"
-            class="compare-slot compare-slot--add"
-            @click="goWatchlist"
-          >
-            <IconifyIconOffline icon="ep:plus" />
-            添加标的
-          </button>
-        </div>
+        <CompareSlots
+          :columns="result.columns"
+          :limit="limit"
+          @remove="onRemove"
+          @add="addOpen = true"
+        />
       </div>
 
       <!-- 口径条：区间 SegmentedControl + 口径说明（进 BasisTip，不铺正文） -->
@@ -122,15 +90,42 @@
       </div>
 
       <!-- 归一化走势：服务端已归一到 100，一图只回答一个问题 -->
-      <CompareTrendCard :result="result" />
+      <CompareTrendCard v-if="showTrend" id="compare-trend" :result="result" />
 
-      <!-- 指标对比块：服务端下发 blocks，前端只有一套渲染器 -->
-      <CompareBlockCard
-        v-for="block in result.blocks"
-        :key="block.key"
-        :block="block"
-        :columns="result.columns"
-      />
+      <!-- 指标区：页级吸顶条统一展示当前块标题 + 各列色点名称（§10.3 方案 A），
+           因此各表不再重复列名行；`compare-metrics` 作为 sticky 的滚动容器边界。 -->
+      <div class="compare-metrics">
+        <div class="compare-metrics__sticky">
+          <span class="compare-metrics__title">
+            {{ stickyTitle }}
+          </span>
+          <span class="compare-metrics__cols">
+            <span
+              v-for="(col, i) in result.columns"
+              :key="col.key"
+              class="compare-metrics__col"
+            >
+              <i
+                class="compare-metrics__dot"
+                :style="{ backgroundColor: `var(${dotToken(i)})` }"
+                aria-hidden="true"
+              />
+              <span class="compare-metrics__name">{{ col.name }}</span>
+              <span v-if="col.representative_name" class="compare-metrics__rep">
+                {{ col.representative_name }}
+              </span>
+            </span>
+          </span>
+        </div>
+
+        <CompareBlockCard
+          v-for="block in result.blocks"
+          :id="blockId(block.key)"
+          :key="block.key"
+          :block="block"
+          :columns="result.columns"
+        />
+      </div>
 
       <!-- 口径脚注 + 免责，不打分不排序 -->
       <div class="compare-page__foot">
@@ -138,6 +133,9 @@
         <p>{{ result.disclaimer || "客观参考，非投资建议" }}</p>
       </div>
     </template>
+
+    <CompareToc :items="tocItems" @update:active="activeTocId = $event" />
+    <CompareAddDialog v-model="addOpen" :kind="kind" />
   </div>
 </template>
 
@@ -145,9 +143,9 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { Icon as IconifyIconOffline } from "@iconify/vue";
 import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import CompareAddDialog from "@/components/CompareAddDialog/index.vue";
 import ErrorState from "@/components/ErrorState/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
@@ -163,9 +161,15 @@ import {
   kindFromPath,
   type CompareKind
 } from "@/composables/compareBasket";
-import { COMPARE_RANGES, type CompareRange } from "./compareModel";
+import {
+  COMPARE_RANGES,
+  type CompareRange,
+  type CompareTocItem
+} from "./compareModel";
+import CompareSlots from "./components/CompareSlots.vue";
 import CompareTrendCard from "./components/CompareTrendCard.vue";
 import CompareBlockCard from "./components/CompareBlockCard.vue";
+import CompareToc from "./components/CompareToc.vue";
 
 defineOptions({ name: "ProductCompare" });
 
@@ -195,6 +199,7 @@ const range = ref<CompareRange>("1Y");
 const result = ref<CompareResult | null>(null);
 const loading = ref(false);
 const loadError = ref(false);
+const addOpen = ref(false);
 
 /** URL 优先并回写篮子（链接可分享）；URL 无 symbols 时取当前品类篮子 */
 const symbols = computed<string[]>(() => {
@@ -204,6 +209,33 @@ const symbols = computed<string[]>(() => {
   }
   return basket.symbolsOf(kind.value);
 });
+
+/** 走势卡与 TOC 用同一判据：有图或有降级原因才占位 */
+const showTrend = computed(
+  () => !!(result.value?.trend?.available || result.value?.trend?.reason)
+);
+
+function blockId(key: string) {
+  return `compare-block-${key}`;
+}
+
+const tocItems = computed<CompareTocItem[]>(() => {
+  if (!result.value) return [];
+  const items: CompareTocItem[] = [];
+  if (showTrend.value) items.push({ id: "compare-trend", label: "走势对比" });
+  for (const block of result.value.blocks) {
+    items.push({ id: blockId(block.key), label: block.title });
+  }
+  return items;
+});
+
+const activeTocId = ref("");
+/** 吸顶条标题跟随当前区块（TOC 已在算当前块，复用同一个 active id） */
+const stickyTitle = computed(
+  () =>
+    tocItems.value.find(item => item.id === activeTocId.value)?.label ??
+    "指标对比"
+);
 
 function dotToken(index: number) {
   return COMPARE_DOT_TOKENS[index % COMPARE_DOT_TOKENS.length];
@@ -259,10 +291,6 @@ async function onShare() {
   } catch {
     ElMessage.info(url);
   }
-}
-
-function goWatchlist() {
-  void router.push("/watchlist");
 }
 
 onMounted(() => void basket.load());

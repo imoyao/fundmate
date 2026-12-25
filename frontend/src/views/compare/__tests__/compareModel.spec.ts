@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   baselineY,
   buildTrendGeometry,
+  COMPARE_RANGES,
   formatCompareValue,
+  heatStyle,
+  valueText,
+  valueUnit,
   verdictOf
 } from "../compareModel";
 import type { CompareResult } from "@/api/products/compare";
@@ -64,6 +68,31 @@ describe("compareModel（#1969）", () => {
     expect(formatCompareValue(undefined)).toBe("—");
     expect(formatCompareValue(12.345, "%")).toBe("12.35%");
     expect(formatCompareValue("共管")).toBe("共管");
+  });
+
+  it("区间档包含「全部」（ALL），不是拿 5Y 冒充", () => {
+    expect(COMPARE_RANGES.map(r => r.value)).toContain("ALL");
+    expect(COMPARE_RANGES[COMPARE_RANGES.length - 1]).toEqual({
+      label: "全部",
+      value: "ALL"
+    });
+  });
+
+  it("数值与单位拆开：文本事实不追加单位，缺数给「—」", () => {
+    expect(valueText(12.345)).toBe("12.35");
+    expect(valueUnit(12.345, "%")).toBe("%");
+    expect(valueText("共管")).toBe("共管");
+    // 文本事实自带语义，不拼单位
+    expect(valueUnit("共管", "%")).toBe("");
+    expect(valueText(null)).toBe("—");
+    expect(valueUnit(null, "%")).toBe("");
+  });
+
+  it("重仓重叠热力底色只取 token，缺数不染色", () => {
+    expect(heatStyle(null)).toEqual({});
+    const style = heatStyle(80);
+    expect(style.backgroundColor).toContain("color-mix");
+    expect(style.backgroundColor).toContain("var(--cat-01)");
   });
 
   it("verdict 只读服务端，不重抄方向表", () => {
