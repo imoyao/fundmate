@@ -69,7 +69,7 @@ function goDiagnosis(): void {
   justify-content: center;
   width: 28px;
   height: 28px;
-  font-size: 16px;
+  font-size: var(--text-body);
   color: var(--brand-ink);
   background: var(--bg-card);
   border-radius: var(--radius-pill);
@@ -89,7 +89,7 @@ function goDiagnosis(): void {
 }
 
 .diagnosis-entry__hint {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 

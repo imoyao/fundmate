@@ -227,11 +227,11 @@ watch(activeCategory, category => {
 .compare-predict__list {
   display: flex;
   flex-direction: column;
+  max-height: 25vh;
   padding: 0;
   margin: 0;
   overflow-y: auto;
   list-style: none;
-  max-height: 25vh;
 }
 
 .compare-predict__row {

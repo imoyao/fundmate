@@ -17,7 +17,8 @@ const CY = 128;
 const R = 78;
 const RINGS = [0.25, 0.5, 0.75, 1];
 
-const angleAt = (index: number): number => -Math.PI / 2 + (index * 2 * Math.PI) / 5;
+const angleAt = (index: number): number =>
+  -Math.PI / 2 + (index * 2 * Math.PI) / 5;
 
 function polar(index: number, ratio: number): { x: number; y: number } {
   const angle = angleAt(index);
@@ -37,9 +38,7 @@ function pointsOf(ratios: number[]): string {
 }
 
 const rings = computed(() =>
-  RINGS.map(ratio =>
-    props.dimensions.map((_, index) => polar(index, ratio))
-  )
+  RINGS.map(ratio => props.dimensions.map((_, index) => polar(index, ratio)))
 );
 
 const axes = computed(() =>
@@ -51,7 +50,9 @@ const axes = computed(() =>
 
 const dataPoints = computed(() =>
   pointsOf(
-    props.dimensions.map(item => Math.max(0, Math.min(100, item.score ?? 0)) / 100)
+    props.dimensions.map(
+      item => Math.max(0, Math.min(100, item.score ?? 0)) / 100
+    )
   )
 );
 
@@ -68,8 +69,7 @@ const labels = computed(() =>
     const x = CX + Math.cos(angle) * (R + 24);
     const y = CY + Math.sin(angle) * (R + 24);
     const cos = Math.cos(angle);
-    const anchor =
-      Math.abs(cos) < 0.3 ? "middle" : cos > 0 ? "start" : "end";
+    const anchor = Math.abs(cos) < 0.3 ? "middle" : cos > 0 ? "start" : "end";
     return {
       key: item.key,
       text: item.label,
@@ -94,9 +94,7 @@ const labels = computed(() =>
       <polygon
         v-for="(ring, index) in rings"
         :key="index"
-        :points="
-          ring.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-        "
+        :points="ring.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')"
       />
       <line
         v-for="(axis, index) in axes"
@@ -169,7 +167,7 @@ const labels = computed(() =>
 }
 
 .fund-radar__labels text {
-  font-size: 12px;
+  font-size: var(--text-label);
   fill: var(--text-secondary);
 }
 </style>

@@ -3,7 +3,10 @@ import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import CompareToggle from "@/components/CompareToggle/index.vue";
-import type { FundPerformanceResult, ProductResolveResult } from "@/api/products";
+import type {
+  FundPerformanceResult,
+  ProductResolveResult
+} from "@/api/products";
 import FundRadarChart from "./FundRadarChart.vue";
 import ProductAlertButton from "./ProductAlertButton.vue";
 import { fetchFundPerformance } from "./productProfileCache";
@@ -30,7 +33,9 @@ const failed = ref(false);
 const perf = ref<FundPerformanceResult | null>(null);
 
 const dimensions = computed(() => fundRadarDimensions(perf.value));
-const hasAny = computed(() => dimensions.value.some(item => item.score !== null));
+const hasAny = computed(() =>
+  dimensions.value.some(item => item.score !== null)
+);
 const canDrawRadar = computed(() => radarReady(dimensions.value));
 const conclusion = computed(() =>
   fundDiagnosisConclusion(perf.value, dimensions.value)
@@ -69,7 +74,10 @@ watch(() => props.product.symbol, load, { immediate: true });
       正在读取同类分位…
     </p>
 
-    <p v-else-if="failed || !perf || !perf.applicable" class="fund-diagnosis__state">
+    <p
+      v-else-if="failed || !perf || !perf.applicable"
+      class="fund-diagnosis__state"
+    >
       暂无可展示的基金诊断数据
     </p>
 

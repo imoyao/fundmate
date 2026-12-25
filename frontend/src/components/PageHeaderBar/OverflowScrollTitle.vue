@@ -121,8 +121,8 @@ watch(
 
   .overflow-title.is-overflowing .overflow-title__text {
     display: inline;
-    animation: none;
     transform: none;
+    animation: none;
   }
 }
 </style>

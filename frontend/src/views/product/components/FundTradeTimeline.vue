@@ -115,7 +115,7 @@ const TIMELINE_TIP =
   justify-content: center;
   width: 20px;
   height: 20px;
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;

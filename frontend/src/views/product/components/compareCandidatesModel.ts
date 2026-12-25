@@ -10,10 +10,7 @@ import type { RecentProduct } from "./recentProducts";
  * 且永远排除当前基金自己。
  */
 export type CompareCandidateCategory =
-  | "watchlist"
-  | "recent"
-  | "similar"
-  | "hot";
+  "watchlist" | "recent" | "similar" | "hot";
 
 export interface CompareCandidate {
   symbol: string;

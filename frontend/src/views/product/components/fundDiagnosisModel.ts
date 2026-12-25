@@ -12,7 +12,8 @@ import type { FundPerformanceResult } from "@/api/products";
  *
  * 缺分位（同类样本不足 / 字段缺失）时该维度为 `null`，不补 0、不画假点。
  */
-export type RadarDimensionKey = "return" | "risk" | "value" | "win" | "stability";
+export type RadarDimensionKey =
+  "return" | "risk" | "value" | "win" | "stability";
 
 export interface RadarDimension {
   key: RadarDimensionKey;
@@ -95,9 +96,7 @@ export function fundRadarDimensions(
 
 /** 五个维度都有分位时才绘制雷达（缺点的多边形会被误读成「这项得 0 分」） */
 export function radarReady(dimensions: RadarDimension[]): boolean {
-  return (
-    dimensions.length > 0 && dimensions.every(item => item.score !== null)
-  );
+  return dimensions.length > 0 && dimensions.every(item => item.score !== null);
 }
 
 function levelText(score: number): string {
@@ -116,8 +115,8 @@ export function fundDiagnosisConclusion(
   dimensions: RadarDimension[]
 ): string {
   const available = dimensions
-    .filter((item): item is RadarDimension & { score: number } =>
-      item.score !== null
+    .filter(
+      (item): item is RadarDimension & { score: number } => item.score !== null
     )
     .sort((a, b) => b.score - a.score);
   if (available.length < 3) {

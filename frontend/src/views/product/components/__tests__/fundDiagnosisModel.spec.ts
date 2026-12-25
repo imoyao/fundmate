@@ -95,10 +95,7 @@ describe("fundDiagnosisConclusion：一句话结论", () => {
 
   it("当前接近新高时明确说出来", () => {
     const dims = fundRadarDimensions(perf());
-    const text = fundDiagnosisConclusion(
-      perf({ current_drawdown: 0 }),
-      dims
-    );
+    const text = fundDiagnosisConclusion(perf({ current_drawdown: 0 }), dims);
     expect(text).toContain("接近区间新高");
   });
 

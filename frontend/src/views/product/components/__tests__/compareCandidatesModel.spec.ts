@@ -124,9 +124,8 @@ describe("各来源的候选映射", () => {
 
 describe("最近浏览记录：读写与去重", () => {
   it("新记录置顶、同标的去重、最多 12 条", async () => {
-    const { recordRecentProduct, readRecentProducts } = await import(
-      "../recentProducts"
-    );
+    const { recordRecentProduct, readRecentProducts } =
+      await import("../recentProducts");
     const store = memoryStorage();
     for (let i = 0; i < 15; i += 1) {
       recordRecentProduct(

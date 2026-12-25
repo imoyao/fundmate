@@ -123,7 +123,10 @@ const showDiagnosisEntry = computed(
     <!-- 首屏「第一数字」锚点（#1734）：最新价/净值 + 当日涨跌 + 数据日期。
          此前价格埋在下方资料卡 / 行情卡的 14px 里，首屏只有四格身份小字，
          六张卡权重均等（用户反馈「不够鲜明」）。取数与口径在 heroSection/。 -->
-    <div v-if="showHeroQuote || showDiagnosisEntry" class="product-detail__side">
+    <div
+      v-if="showHeroQuote || showDiagnosisEntry"
+      class="product-detail__side"
+    >
       <ProductHeroQuote v-if="showHeroQuote" :product="product" />
       <FundDiagnosisEntry v-if="showDiagnosisEntry" />
     </div>

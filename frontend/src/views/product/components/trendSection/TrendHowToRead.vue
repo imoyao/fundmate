@@ -30,7 +30,8 @@ const open = ref(false);
     <div v-show="open" id="trend-how-to-read" class="trend-read__body">
       <p class="trend-read__item">
         场外基金默认画
-        <strong>累计净值</strong>：已把历史分红加回去，比单位净值更适合看长期收益；分红后单位净值会变低，累计净值不会因此出现假下跌。
+        <strong>累计净值</strong
+        >：已把历史分红加回去，比单位净值更适合看长期收益；分红后单位净值会变低，累计净值不会因此出现假下跌。
       </p>
       <p class="trend-read__item">
         切到
