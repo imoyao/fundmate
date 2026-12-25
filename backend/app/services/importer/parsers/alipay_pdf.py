@@ -10,7 +10,7 @@ import os
 import re
 import tempfile
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional, Tuple
 
 import pdfplumber
@@ -193,7 +193,7 @@ class AlipayPDFParser(BaseImportParser):
         fee_val = self._parse_decimal(fee)
         nav = None
         if amount and amount > 0 and shares and shares > 0:
-            nav = (amount / shares).quantize(Decimal('0.0001'))
+            nav = (amount / shares).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
 
         return StandardTransactionRecord(
             confirm_date=confirm_date,

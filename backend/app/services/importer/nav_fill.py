@@ -41,7 +41,7 @@ T+1 的净值，份额随之算错（上例 43.88 会被算成 43.74），且这
 """
 
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import and_, func
@@ -158,12 +158,12 @@ def fill_missing_nav_and_shares(db: Session, records: List) -> int:
             hit = nav_map.get(r.symbol) if r.confirm_date == confirm_date else None
             if not hit:
                 continue
-            r.nav = hit[0].quantize(Decimal('0.0001'))
+            r.nav = hit[0].quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
             if r.amount and r.amount > 0:
-                r.shares = (r.amount / r.nav).quantize(SHARE_QUANT)
+                r.shares = (r.amount / r.nav).quantize(SHARE_QUANT, rounding=ROUND_HALF_UP)
             elif r.shares and r.shares > 0:
                 # 只给了份额（赎回/取出「金额待确认」）→ 金额按份额 × 成交净值补
-                r.amount = (r.shares * r.nav).quantize(AMOUNT_QUANT)
+                r.amount = (r.shares * r.nav).quantize(AMOUNT_QUANT, rounding=ROUND_HALF_UP)
             r.is_calculated = True
             filled += 1
     return filled

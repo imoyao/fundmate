@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.constants import PositionSource
@@ -166,11 +166,11 @@ def _derive_triplet(detail: Dict[str, Any]) -> Tuple[Decimal, Decimal, Decimal]:
     amount = _num(detail.get('confirmAmount'))
     nav = _num(detail.get('nav'))
     if qty <= 0 and amount > 0 and nav > 0:
-        qty = (amount / nav).quantize(Decimal('0.01'))
+        qty = (amount / nav).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
     if amount <= 0 and qty > 0 and nav > 0:
-        amount = (qty * nav).quantize(Decimal('0.01'))
+        amount = (qty * nav).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
     if nav <= 0 and qty > 0 and amount > 0:
-        nav = (amount / qty).quantize(Decimal('0.0001'))
+        nav = (amount / qty).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
     return qty, nav, amount
 
 
@@ -223,7 +223,7 @@ def _conversion_rows(
                 name=_fund_names(trade, detail, redeem_code),
                 op_type=BusinessType.SELL.code,
                 quantity=redeem_vol,
-                price=(redeem_amt / redeem_vol).quantize(Decimal('0.0001')),
+                price=(redeem_amt / redeem_vol).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP),
                 amount=redeem_amt,
                 fee=redeem_fee,
                 account_name=account_name,
@@ -241,7 +241,7 @@ def _conversion_rows(
                 name=_fund_names(trade, detail, subscribe_code),
                 op_type=BusinessType.BUY.code,
                 quantity=subscribe_vol,
-                price=(subscribe_amt / subscribe_vol).quantize(Decimal('0.0001')),
+                price=(subscribe_amt / subscribe_vol).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP),
                 amount=subscribe_amt,
                 fee=subscribe_fee,
                 account_name=account_name,
@@ -278,7 +278,7 @@ def _hqb_dividend_rows(
         if not symbol or qty <= 0:
             continue
         nav = Decimal('1')
-        amount = (qty * nav).quantize(Decimal('0.01'))
+        amount = (qty * nav).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         line_day = _day(line.get('tradeTime')) or trade_day
         line_id = str(line.get('tradeId') or f'{trade.get("tradeId")}:{index}')
         rows.append(

@@ -203,11 +203,18 @@ def test_cli_missing_tables_returns_1(tmp_path, monkeypatch, capsys):
 
 def test_constants_match_application_truth_source():
     from app.core.money import Money
-    from app.services.reconciliation_theory import _ADD_TYPES, _SELL_TYPES
+    from app.services.reconciliation_theory import (
+        _ADD_TYPES,
+        _SELL_TYPES,
+        EXCHANGE_TOL_UNITS,
+        OTC_TOL_UNITS_PER_FLOW,
+    )
 
     assert tuple(m.ADD_TYPES) == tuple(_ADD_TYPES)
     assert tuple(m.SELL_TYPES) == tuple(_SELL_TYPES)
     assert int(m.SHARE_SCALE) == int(Money.SHARE_FACTOR)
+    assert int(m.OTC_TOL_UNITS_PER_FLOW) == int(OTC_TOL_UNITS_PER_FLOW)
+    assert int(m.EXCHANGE_TOL_UNITS) == int(EXCHANGE_TOL_UNITS)
 
 
 @pytest.mark.parametrize(
