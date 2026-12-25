@@ -8,10 +8,11 @@
 2. **凭据**：Key 经 ``llm_credentials`` Fernet 加密落库；接口只回末 4 位，
    日志与异常不回显明文。
 3. **选择**：偏好键 ``agent-model-selection`` 存于 ``user_preferences``：
-   - 缺省 / ``{"kind":"system"}`` → 系统默认档；
+   - 无显式偏好 → 有 BYOK 配置则默认选中最新一条，否则系统默认档；
+   - ``{"kind":"system"}`` → 系统默认档；
    - ``{"kind":"openrouter_free","model":"..."}`` → OpenRouter 免费模型（需在目录内）；
    - ``{"kind":"custom","config_id":N}`` → 用户自己的配置。
-   任何失效选择都 **fail-loud**，不静默回落系统 Key。
+   显式偏好始终优先；任何失效选择都 **fail-loud**，不静默回落系统 Key。
 """
 
 import ipaddress
@@ -343,10 +344,17 @@ def resolve_selection_value(db, user_id: int, value: dict) -> llm_selection.Sele
 
 
 def resolve_selection(db, user_id: int) -> llm_selection.Selection:
-    """读取偏好并解析为可执行的 Selection；任何失效都抛错（不静默回落）。"""
+    """读取偏好并解析为可执行的 Selection；任何失效都抛错（不静默回落）。
+
+    无显式偏好时：有 BYOK 配置则默认选中最新一条，否则走系统默认档；
+    显式偏好（含 system / openrouter_free / custom）始终优先不被覆盖。
+    """
     value = _load_selection_value(db, user_id)
     if value is None:
-        return llm_selection.Selection()
+        row = db.query(UserLlmConfig).filter(UserLlmConfig.user_id == user_id).order_by(UserLlmConfig.id.desc()).first()
+        if row is None:
+            return llm_selection.Selection()
+        return _resolve_custom(db, user_id, {'config_id': row.id})
     return resolve_selection_value(db, user_id, value)
 
 
