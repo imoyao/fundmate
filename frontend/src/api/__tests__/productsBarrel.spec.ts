@@ -4,7 +4,7 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是契约清单里的 36 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 37 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
  * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
  * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
@@ -54,7 +54,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（36 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（37 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
   "fetchEtfTracking",
   "fetchIndexCatalog",
@@ -86,6 +86,7 @@ const ALL_FUNCTIONS = [
   "getManagerSeries",
   "getManagerTenures",
   "getProductCompare",
+  "getProductCompareTrend",
   "getProductTrend",
   "getRelatedSymbols",
   "getStockFinancials",
@@ -97,7 +98,7 @@ const ALL_FUNCTIONS = [
 const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ["resolve", resolve, ["resolveProduct"]],
   ["bond", bond, ["getBondProfile"]],
-  ["compare", compare, ["getProductCompare"]],
+  ["compare", compare, ["getProductCompare", "getProductCompareTrend"]],
   ["fundCheckup", fundCheckup, ["getFundCheckup"]],
   [
     "fund",
@@ -372,6 +373,15 @@ const ENDPOINTS: EndpointCase[] = [
       symbols: ["021179", "017960"],
       range: "1Y"
     })
+  },
+  {
+    name: "getProductCompareTrend",
+    args: [{ type: "fund", symbols: ["021179", "017960"], range: "3Y" }],
+    expected: call("/api/products/compare/trend/", {
+      type: "fund",
+      symbols: ["021179", "017960"],
+      range: "3Y"
+    })
   }
 ];
 
@@ -380,13 +390,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 36 个函数", () => {
+  it("运行时导出恰好是契约里的 37 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十六个子域各自只认领本域函数，合计仍是 36 个", () => {
+  it("十六个子域各自只认领本域函数，合计仍是 37 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
