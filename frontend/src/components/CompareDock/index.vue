@@ -6,7 +6,12 @@
   色点取 --chart-01..08 令牌，与对比页槽位 / 走势图同一序列。
 -->
 <template>
-  <div v-if="symbols.length" class="compare-dock" role="region" aria-label="对比栏">
+  <div
+    v-if="symbols.length"
+    class="compare-dock"
+    role="region"
+    aria-label="对比栏"
+  >
     <span class="compare-dock__label">
       {{ COMPARE_KIND_LABELS[kind] }}对比
     </span>
@@ -43,14 +48,18 @@
         :disabled="symbols.length < COMPARE_MIN"
         @click="openCompare"
       >
-        {{ symbols.length < COMPARE_MIN ? "再选 1 个" : `开始对比（${symbols.length}）` }}
+        {{
+          symbols.length < COMPARE_MIN
+            ? "再选 1 个"
+            : `开始对比（${symbols.length}）`
+        }}
       </el-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import {
@@ -72,6 +81,8 @@ const router = useRouter();
 const basket = useCompareBasket();
 const symbols = computed(() => basket.symbolsOf(props.kind));
 const limit = computed(() => COMPARE_LIMITS[props.kind]);
+
+onMounted(() => void basket.load());
 
 function dotToken(index: number) {
   return COMPARE_DOT_TOKENS[index % COMPARE_DOT_TOKENS.length];
@@ -101,14 +112,15 @@ function openCompare() {
   position: fixed;
   right: var(--space-standard);
   bottom: var(--space-standard);
-  /* 避让右下角「记一笔」FAB（design.md · 三条硬约定） */
-  margin-right: var(--layout-fab-safe, 0px);
   z-index: 20;
   display: flex;
   gap: var(--space-compact);
   align-items: center;
   max-width: calc(100% - var(--space-loose));
   padding: var(--space-2) var(--space-3);
+
+  /* 避让右下角「记一笔」FAB（design.md · 三条硬约定） */
+  margin-right: var(--layout-fab-safe, 0);
   background-color: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
@@ -133,22 +145,22 @@ function openCompare() {
 
 .compare-dock__chip {
   display: inline-flex;
+  flex: none;
   gap: var(--space-1);
   align-items: center;
-  flex: none;
   padding: 2px var(--space-2);
+  font-size: var(--text-label);
   color: var(--text-secondary);
   background-color: var(--bg-card);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: var(--text-label);
 }
 
 .compare-dock__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  flex: none;
 }
 
 .compare-dock__symbol {
@@ -178,8 +190,8 @@ function openCompare() {
 
 .compare-dock__acts {
   display: flex;
+  flex: none;
   gap: var(--space-1);
   align-items: center;
-  flex: none;
 }
 </style>

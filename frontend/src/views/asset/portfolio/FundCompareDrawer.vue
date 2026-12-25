@@ -15,30 +15,23 @@
     <div class="fund-compare">
       <div class="fund-compare__head">
         <h2 class="fund-compare__title">重叠度分析</h2>
-        <el-button text size="small" aria-label="关闭对比" @click="close"
-          >关闭</el-button
-        >
+        <div class="fund-compare__head-acts">
+          <el-button text size="small" @click="goComparePage"
+            >在对比页打开</el-button
+          >
+          <el-button text size="small" aria-label="关闭对比" @click="close"
+            >关闭</el-button
+          >
+        </div>
       </div>
 
       <div class="fund-compare__versus">
         <div class="fund-compare__side">
           <p class="fund-compare__side-name">{{ pair.fund_name_a }}</p>
-          <p class="fund-compare__side-wins">
-            <span v-if="wins.a > 0" class="fund-compare__win-badge"
-              >胜出 {{ wins.a }} 项</span
-            >
-            <span v-else class="fund-compare__muted">胜出 0 项</span>
-          </p>
         </div>
         <span class="fund-compare__vs">VS</span>
         <div class="fund-compare__side fund-compare__side--right">
           <p class="fund-compare__side-name">{{ pair.fund_name_b }}</p>
-          <p class="fund-compare__side-wins">
-            <span v-if="wins.b > 0" class="fund-compare__win-badge"
-              >胜出 {{ wins.b }} 项</span
-            >
-            <span v-else class="fund-compare__muted">胜出 0 项</span>
-          </p>
         </div>
       </div>
 
@@ -159,6 +152,7 @@
 
 <script setup lang="ts">
 import { watch, ref } from "vue";
+import { useRouter } from "vue-router";
 import { getFundCompare } from "@/api/holdingOverlap";
 import {
   formatAmountCents,
@@ -185,9 +179,9 @@ const data = ref<FundCompareData | null>(null);
 const loading = ref(false);
 const error = ref(false);
 
+const router = useRouter();
 const {
   METRIC_GROUPS,
-  wins,
   basisTone,
   caveatList,
   cellValue,
@@ -199,6 +193,18 @@ const {
 } = useFundCompareDuel(data);
 
 const close = () => emit("update:modelValue", false);
+
+/** 去统一对比页（#1969 D8）：把这对基金带过去，页面回答「客观指标长什么样」 */
+function goComparePage() {
+  close();
+  void router.push({
+    name: "ProductCompare",
+    params: { assetType: "fund" },
+    query: {
+      symbols: `${props.pair.fund_code_a},${props.pair.fund_code_b}`
+    }
+  });
+}
 
 const load = async () => {
   loading.value = true;

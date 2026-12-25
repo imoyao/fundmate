@@ -348,3 +348,76 @@ def test_index_weights_block_lists_top10_rows(db, monkeypatch):
     rows = {r['key']: r for r in block['rows']}
     assert rows['weight_1']['values'] == ['茅台 5.50%', '茅台 5.50%']
     assert rows['weight_2']['values'] == ['—', '—']
+
+
+# ── 前后端契约对齐（#1969 联调补齐）───────────────────────────────────────
+
+
+def test_trend_envelope_carries_available_and_reason(market):
+    _seed_fund('110030', '走势甲')
+    _seed_fund('110031', '走势乙')
+    data = pc.build_compare(market, 'fund', '110030,110031')
+    trend = data['trend']
+    assert trend['range'] == '1Y'
+    assert trend['available'] is False
+    assert trend['series'] == []
+    assert trend['reason']
+
+
+def test_every_block_carries_caveats_list(market, monkeypatch):
+    _seed_fund('110032', '口径甲')
+    _seed_fund('110033', '口径乙')
+    data = pc.build_compare(market, 'fund', '110032,110033')
+    assert data['blocks']
+    assert all(isinstance(b.get('caveats'), list) for b in data['blocks'])
+
+
+def test_cross_type_uses_peer_percentiles_and_suppresses_absolute_verdict(market, monkeypatch):
+    type_a = _seed_type('契约测试股票型B')
+    type_b = _seed_type('契约测试债券型B')
+    _seed_fund('110034', '股票基金B', type_a)
+    _seed_fund('110035', '债券基金B', type_b)
+
+    from app.services import fund_risk_ranking as frr
+
+    monkeypatch.setattr(
+        frr,
+        'peer_percentiles_for',
+        lambda db_, codes: {
+            '110034': {'sharpe': 88.0, 'annual_volatility': 60.0},
+            '110035': {'sharpe': 40.0, 'annual_volatility': 20.0},
+        },
+    )
+
+    def fake_perf(db_, code):
+        return {
+            'as_of': '2026-12-24',
+            'intervals': [{'key': '1y', 'label': '近1年', 'value': 20.0 if code == '110034' else 5.0}],
+            'benchmark': {},
+        }
+
+    monkeypatch.setattr(pc, '_fund_perf', fake_perf)
+    data = pc.build_compare(market, 'fund', '110034,110035')
+    assert data['basis'] == 'percentile'
+
+    risk = next(b for b in data['blocks'] if b['key'] == 'risk')
+    assert risk['title'] == '风险与同类分位'
+    sharpe = next(r for r in risk['rows'] if r['key'] == 'sharpe')
+    assert sharpe['values'] == [88.0, 40.0]
+    assert sharpe['verdict'] == ['best', None]
+    assert sharpe['direction'] == 'higher'
+    assert risk['caveats']
+
+    returns = next(b for b in data['blocks'] if b['key'] == 'returns')
+    row = returns['rows'][0]
+    assert row['values'] == [20.0, 5.0]
+    assert row['verdict'] == [None, None]
+
+
+def test_manager_trend_reports_unavailable_with_reason(market, monkeypatch):
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    data = pc.build_compare(market, 'manager', 'aaa111,bbb222')
+    trend = data['trend']
+    assert trend['available'] is False
+    assert trend['series'] == []
+    assert trend['reason']

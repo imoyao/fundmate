@@ -180,14 +180,15 @@ GET /api/products/compare/?type=fund&symbols=021179,017960,001470
   "as_of": "2026-12-23",
   "columns": [{ "key": "021179", "name": "易方达产业机遇混合A", "code": "021179.OF",
                 "type_label": "股票型", "badges": ["股票型", "晨星4星"] }],
-  "basis": "absolute",                  // absolute | percentile（跨类只比分位）
-  "trend": { "windows": ["1M","3M","6M","1Y","3Y","5Y","since"],
+  "basis": "absolute",                  // absolute | percentile（跨类风险块看同类分位）
+  "trend": { "range": "1Y", "windows": ["1M","3M","6M","1Y","3Y","5Y"],
+             "available": true, "reason": null,
              "series": [{ "key": "021179", "points": [["2026-01-02", 100.0], ...] }] },
   "blocks": [
-    { "key": "returns", "title": "区间收益", "layout": "table",
+    { "key": "returns", "title": "区间收益", "layout": "table", "caveats": [],
       "rows": [{ "key": "ret_1y", "label": "近1年", "unit": "%", "direction": "higher",
                  "values": [91.0, 21.61, 20.08], "verdict": ["best", "close", "close"] }] },
-    { "key": "overlap", "title": "重仓重叠", "layout": "matrix",
+    { "key": "overlap", "title": "重仓重叠", "layout": "matrix", "caveats": [],
       "labels": ["易方达…", "招商…", "融通…"],
       "cells": [[null, 0.70, 0.56], [0.70, null, 0.56], [0.56, 0.56, null]] }
   ],
@@ -199,6 +200,10 @@ GET /api/products/compare/?type=fund&symbols=021179,017960,001470
 
 - `direction` / `verdict` **服务端算**（读 `SORTABLE_METRICS` 权威表，前端不重抄方向表，与 1:1 抽屉同一纪律）；
 - 每块**独立降级**（块内缺数给 `null` + 可选 `reason`），**不拖垮整页**；
+- `blocks[].caveats` 与顶层 `caveats` 同为必填数组（可为 `[]`）；`trend.available=false`
+  时带 `reason`，前端只展示原因、不画空曲线；
+- 跨基金类型时 `basis='percentile'`：风险块改用 `peer_percentiles_for` 同类分位（越大越好），
+  其余块仍展示绝对值供参考但 `verdict` 全为 `null`（不拿绝对值跨类标优/接近）；
 - 人数闸门：`symbols` 2–5 个（`manager` 2–4，见 D1），少于 2 或多于上限 → 400 带原因（不静默截断）；
 - `type` 与任一 `symbol` 实际品类不符 → 400（同一品类才能比）；
 - 现有 `/api/funds/compare/` **保留**（1:1 抽屉的接口契约不动），但内部改为复用同一套组装器，

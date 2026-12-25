@@ -1,4 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// compareBasket 模块级会创建 useSyncedPreference 单例，其链路引到 userPreference → http → supabase；
+// node 环境没有 VITE_SUPABASE_* / window，故与 useSyncedPreference.spec.ts 同款：
+// 挂最小 localStorage 假实现 + mock 掉云端读写。
+vi.hoisted(() => {
+  const ls = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (k: string) => ls.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        ls.set(k, v);
+      },
+      removeItem: (k: string) => {
+        ls.delete(k);
+      }
+    }
+  });
+});
+
+vi.mock("@/api/userPreference", () => ({
+  getUserPreference: vi.fn(async () => ({ data: null })),
+  putUserPreference: vi.fn(async () => ({ data: {} }))
+}));
+
 import {
   COMPARE_LIMITS,
   COMPARE_MIN,
@@ -46,15 +70,17 @@ describe("compareBasket（#1969）", () => {
 
   it("云端值必须是 JSON 对象（{ buckets }），拒绝裸数组", () => {
     expect(normalizeBasket(["021179", "017960"])).toBeNull();
-    expect(normalizeBasket({ buckets: { fund: ["021179"] } })?.buckets.fund).toEqual([
-      "021179"
-    ]);
+    expect(
+      normalizeBasket({ buckets: { fund: ["021179"] } })?.buckets.fund
+    ).toEqual(["021179"]);
     expect(normalizeBasket({ buckets: { fund: "021179" } })).toBeNull();
   });
 
   it("归一化时截断超上限并去重", () => {
     const list = Array.from({ length: 8 }, (_, i) => `F${i}`);
     const normalized = normalizeBasket({ buckets: { fund: [...list, "F0"] } });
-    expect(normalized?.buckets.fund).toEqual(list.slice(0, COMPARE_LIMITS.fund));
+    expect(normalized?.buckets.fund).toEqual(
+      list.slice(0, COMPARE_LIMITS.fund)
+    );
   });
 });
