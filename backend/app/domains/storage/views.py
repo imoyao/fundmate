@@ -12,7 +12,7 @@ from flask import abort, g, jsonify, request
 
 from app.core.database import get_db
 from app.core.exceptions import SBException
-from app.services.storage import blob_registry
+from app.services.storage import blob_registry, byo_storage
 
 storage_bp = APIBlueprint('storage', __name__, url_prefix='/api/storage')
 
@@ -52,3 +52,36 @@ def read_blob(sha256: str):
             abort(404, description='内容不存在')
         url = blob_registry.presign_read(db, user_id, sha256)
     return jsonify({'data': access.as_response(download_url=url), 'message': 'ok'})
+
+
+@storage_bp.post('/byo/')
+def configure_byo_storage():
+    """配置/替换用户自己的 R2/S3 bucket 与 scoped token（密文落库，不回显明文）。"""
+    payload = request.get_json(silent=True) or {}
+    with get_db() as db:
+        data = byo_storage.configure_byo(
+            db,
+            _current_user_id(),
+            endpoint_url=payload.get('endpoint_url', ''),
+            bucket=payload.get('bucket', ''),
+            access_key_id=payload.get('access_key_id', ''),
+            secret_access_key=payload.get('secret_access_key', ''),
+            provider=payload.get('provider', 'r2'),
+            region=payload.get('region', ''),
+        )
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@storage_bp.get('/byo/')
+def get_byo_storage():
+    with get_db() as db:
+        data = byo_storage.byo_status(byo_storage.active_byo_config(db, _current_user_id()))
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@storage_bp.delete('/byo/')
+def revoke_byo_storage():
+    """撤销 BYO 授权：只删凭证，research_material 记录与摘要保留（断链预期态）。"""
+    with get_db() as db:
+        data = byo_storage.revoke_byo(db, _current_user_id())
+    return jsonify({'data': data, 'message': 'ok'})

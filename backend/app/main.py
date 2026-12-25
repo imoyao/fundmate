@@ -80,6 +80,7 @@ from app.domains.reconciliation.freshness_views import bp as reconciliation_fres
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
 from app.domains.recurring.views import recurring_bp  # noqa: E402
+from app.domains.research.views import research_bp  # noqa: E402
 from app.domains.search.views import bp as search_bp  # noqa: E402
 from app.domains.securities.views import bp as securities_bp  # noqa: E402
 from app.domains.stocks.models import StockValuation  # noqa: F401, E402  # 个股估值快照（#4035）随 init_db 建表
@@ -111,8 +112,10 @@ from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAut
 from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
 from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
 from app.models.mcp_sync_task import McpSyncTask  # noqa: F401, E402  # 异步同步任务随 init_db 建表
+from app.models.research_material import ResearchMaterial  # noqa: F401, E402  # 研究档案素材主记录随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
+from app.models.user_storage_config import UserStorageConfig  # noqa: F401, E402  # BYO 存储授权随 init_db 建表
 from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402
 from app.services.mcp.provider_catalog import seed_provider_catalog  # noqa: E402
 
@@ -209,6 +212,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(asset_metadata_bp)
     app.register_blueprint(ocr_bp)
     app.register_blueprint(storage_bp)
+    app.register_blueprint(research_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)
     app.register_blueprint(importers_guess_bp)

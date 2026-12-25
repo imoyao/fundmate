@@ -617,6 +617,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'user_llm_configs': DOMAIN_USER,  # 用户自定义 LLM 配置（BYOK：含 user_id + 加密 Key，绝不落市场库）
     'content_blob': DOMAIN_USER,  # 全局 SHA-256 内容池（#4082：可见性视图，非物理分库）
     'blob_acl': DOMAIN_USER,  # 私有 blob 的用户级读授权（#4082：含 user_id）
+    # #4083：BYO 单目标写入授权与 research_material 主记录（断链预期态载体，均含 user_id）
+    'user_storage_configs': DOMAIN_USER,  # 用户 R2/S3 scoped token 密文（Fernet，绝不落市场库）
+    'research_material': DOMAIN_USER,  # 外部素材权威记录，原件可达性实时派生、撤销授权不级联删
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录
