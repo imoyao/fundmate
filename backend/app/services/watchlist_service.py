@@ -16,6 +16,7 @@ from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import MANAGER_SYMBOL_PREFIX, TYPE_LABELS
 from app.core.money import Money
 from app.core.symbol_utils import get_normalizer
+from app.core.venues import asset_types_of_venue, venue_of_asset_type, venue_of_symbol_form
 from app.domains.funds.models import AdvisorPortfolio, DailyWorth, Fund, Manager
 from app.domains.indices.models import IndexCatalog
 from app.domains.ledgers.visibility import restrict_visible
@@ -436,12 +437,15 @@ def normalize_and_infer_venue(
             idx_market = ''
         return {'symbol': symbol, 'market': idx_market, 'venue': venue or ''}
 
-    # 如果没有 venue，必须根据 asset_type 推断，否则报错
+    # 空串视同未指定（详情只读 resolver 对场内品种不回填 venue），缺省推断收口 core/venues
+    venue = (venue or '').strip().upper() or None
     if venue is None:
-        if asset_type == 'fund':
-            venue = 'OTC'
-        else:
+        inferred = venue_of_symbol_form(symbol, asset_type) or venue_of_asset_type(asset_type)
+        if not inferred and (asset_type or '').strip().lower() in asset_types_of_venue(''):
+            return {'symbol': symbol, 'market': '', 'venue': ''}
+        if not inferred:
             raise ValueError('缺少 asset_type 或 venue，无法判断资产类型')
+        venue = inferred
 
     # 场外基金直接返回原始代码
     if venue == 'OTC':
@@ -451,14 +455,10 @@ def normalize_and_infer_venue(
     if venue == 'EXCHANGE':
         normalizer = get_normalizer()
         normalized, market, _ = normalizer.normalize(symbol)
-        # market 存的是 **normalizer 命名空间**（SH / SZ / BJ / HK / CR），**不要**把它
-        # 归一成契约市场（CN_A）——`cross_domain._join_key` 直接拿 `watchlist.market`
-        # 当跨域冗余键，而 `to_security_key` 的映射表只认 SH/SZ/BJ/HK；一旦这里改存
-        # CN_A，场内自选的市场侧资料 / 估值会**全部取不到**（2026-10-10 核实）。
-        #
-        # 详情页那类「已持有 vs 暂无持仓记录」的口径问题在**出口**修：resolve 返回前
-        # 经 `app.core.markets.to_contract_market()` 归一（#1969 P0），读侧再用
-        # `market_aliases()` 兼容两种形态。写入口径保持命名空间不动。
+        # market 存 normalizer 命名空间（SH/SZ/BJ/HK/CR），勿归一成契约市场 CN_A：
+        # cross_domain._join_key 拿它当跨域冗余键，to_security_key 只认 SH/SZ/BJ/HK，
+        # 改存 CN_A 会让场内自选的市场侧资料/估值全取不到（2026-10-10 核实）。
+        # 「已持有 vs 暂无持仓」在出口用 to_contract_market 修（#1969 P0），读侧用 market_aliases 兼容；写入口径不动。
         return {'symbol': normalized or symbol, 'market': market or 'UNKNOWN', 'venue': 'EXCHANGE'}
 
     # 其他未知 venue 也报错
