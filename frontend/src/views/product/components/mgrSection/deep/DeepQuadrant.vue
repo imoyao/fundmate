@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerQuadrantBlock } from "@/api/products";
 import {
   MIN_QUADRANT_MONTHS,
@@ -21,7 +22,13 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
 
 <template>
   <section class="dquad">
-    <h4 class="dquad__title">风格环境适应性</h4>
+    <h4 class="dquad__title">
+      风格环境适应性
+      <BasisTip
+        text="月均超额为「该基金 − 偏股混合型基金指数」。均值与胜率必须一起看：少数月份大赚会把均值拉正，而胜率仍可能很低。"
+        aria-label="风格环境适应性口径说明"
+      />
+    </h4>
     <p v-if="!block?.available" class="dquad__reason">
       {{ block?.reason || "暂无象限数据" }}
     </p>
@@ -49,10 +56,6 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
           </span>
         </div>
       </div>
-      <p class="dquad__note">
-        月均超额为「该基金 − 偏股混合型基金指数」。均值与胜率必须一起看：
-        少数月份大赚会把均值拉正，而胜率仍可能很低。
-      </p>
     </template>
   </section>
 </template>
@@ -66,20 +69,18 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
 }
 
 .dquad__title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-2);
   font-size: var(--text-label);
   color: var(--text-primary);
 }
 
-.dquad__reason,
-.dquad__note {
+.dquad__reason {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
-}
-
-.dquad__note {
-  margin-top: var(--space-2);
 }
 
 .dquad__grid {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type {
   ManagerSayDoBlock,
   ManagerSayDoNode
@@ -48,7 +49,14 @@ const quoteText = computed(() => {
 
 <template>
   <section v-if="block" class="dsay">
-    <h4 class="dsay__title">说与做</h4>
+    <h4 class="dsay__title">
+      说与做
+      <BasisTip
+        v-if="block.basis"
+        :text="block.basis"
+        aria-label="说与做口径说明"
+      />
+    </h4>
 
     <template v-if="block.available">
       <p class="dsay__lead">
@@ -90,12 +98,8 @@ const quoteText = computed(() => {
         </li>
       </ul>
 
-      <p class="dsay__foot">
-        {{ block.basis
-        }}<template v-if="block.source_note">
-          · {{ block.source_note }}</template
-        >
-      </p>
+      <!-- 强制出处标注常驻，口径解释走标题 ⓘ -->
+      <p v-if="block.source_note" class="dsay__foot">{{ block.source_note }}</p>
     </template>
 
     <p v-else class="dsay__hint">{{ block.reason || "暂无说与做对照" }}</p>
@@ -114,6 +118,9 @@ const quoteText = computed(() => {
 }
 
 .dsay__title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-1);
   font-size: var(--text-label);
   color: var(--text-primary);

@@ -1,5 +1,6 @@
 import type {
   ManagerAttributionBlock,
+  ManagerCorrelationBlock,
   ManagerCorrelationPair,
   ManagerQuadrantCell
 } from "@/api/products";
@@ -32,6 +33,10 @@ export function tierLabel(tier: string | null | undefined): string {
   if (!tier) return "—";
   return TIER_LABELS[tier] ?? tier;
 }
+
+/** 因子腿口径定义（ManagerDeepAnalysis 的因子腿标签 ⓘ，不放页脚常驻文字） */
+export const LEG_BASIS =
+  "市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值（已做股息漂移校正）；α 与象限都按这套口径计算。";
 
 /** 档位来源文案：用户必须一眼看出「这是算的」还是「你指定的」 */
 export function tierSourceLabel(source: string | undefined): string {
@@ -162,6 +167,147 @@ export function corrCellText(
   if (!pair || pair.corr == null) return "—";
   const base = pair.corr.toFixed(2);
   return pair.sample_short ? `${base}（样本不足）` : base;
+}
+
+/**
+ * 矩阵格的紧凑文案：`0.94†` 用上标标「样本不足」，完整解释放 cell `title` 悬停。
+ * 矩阵里塞「0.94（样本不足）」会把每格撑变形，与 `HoldingCorrelationMatrix` 同纪律。
+ */
+export const CORR_SHORT_MARK = "†";
+
+export function corrMatrixText(
+  pair: ManagerCorrelationPair | null | undefined
+): string {
+  if (!pair || pair.corr == null) return "—";
+  return `${pair.corr.toFixed(2)}${pair.sample_short ? CORR_SHORT_MARK : ""}`;
+}
+
+export function corrMatrixTitle(
+  pair: ManagerCorrelationPair | null | undefined,
+  nameA: string,
+  nameB: string
+): string {
+  if (!pair) return "共同交易日不足，无法计算";
+  if (pair.corr == null) return `${nameA} 与 ${nameB}：样本不足，无法计算`;
+  return `${nameA} 与 ${nameB}：${pair.corr.toFixed(2)} · 共同交易日 ${pair.days} 天${
+    pair.sample_short ? "（样本不足，仅供参考）" : ""
+  }`;
+}
+
+/** 强度文字（与 `corrToneLabel` 的旧兼容语义分开：null 是「无数据」不是「样本不足」） */
+export function corrStrengthLabel(corr: number | null | undefined): string {
+  const tone = corrTone(corr);
+  if (tone === "high") return "高度同质";
+  if (tone === "mid") return "部分重叠";
+  if (tone === "low") return "差异明显";
+  return "—";
+}
+
+export interface CorrelationMatrixCell {
+  code: string;
+  name: string;
+  corr: number | null;
+  days: number | null;
+  sampleShort: boolean;
+  text: string;
+  title: string;
+  tone: CorrTone | "self" | "none";
+}
+
+export interface CorrelationListPair {
+  a: string;
+  b: string;
+  nameA: string;
+  nameB: string;
+  corr: number | null;
+  days: number;
+  sampleShort: boolean;
+  text: string;
+  title: string;
+  tone: CorrTone | "none";
+  strength: string;
+}
+
+export interface CorrelationMatrixView {
+  funds: Array<{ code: string; name: string }>;
+  rows: Array<{
+    fund: { code: string; name: string };
+    cells: CorrelationMatrixCell[];
+  }>;
+  /** 按相关系数降序，null 末尾；列表视图用 */
+  pairs: CorrelationListPair[];
+}
+
+/**
+ * 从后端 `correlation` 块派生对称矩阵 + 排序列表（纯函数，可单测）。
+ * 基金名称优先取 `block.funds`，缺后端名称时降级为代码，绝不显示空白轴。
+ */
+export function buildCorrelationMatrixView(
+  block: ManagerCorrelationBlock | null | undefined
+): CorrelationMatrixView {
+  const funds = (
+    block?.funds?.length
+      ? block.funds
+      : (block?.codes ?? []).map(code => ({ code, name: code }))
+  ).map(f => ({
+    code: f.code,
+    name: f.name || f.code
+  }));
+  const nameOf = (code: string): string =>
+    funds.find(f => f.code === code)?.name ?? code;
+  const pairMap = new Map<string, ManagerCorrelationPair>();
+  for (const p of block?.pairs ?? []) {
+    pairMap.set([p.a, p.b].sort().join("|"), p);
+  }
+  const lookup = (a: string, b: string): ManagerCorrelationPair | undefined =>
+    pairMap.get([a, b].sort().join("|"));
+
+  const rows = funds.map(rowFund => ({
+    fund: rowFund,
+    cells: funds.map(colFund => {
+      if (rowFund.code === colFund.code) {
+        return {
+          code: colFund.code,
+          name: colFund.name,
+          corr: 1,
+          days: null,
+          sampleShort: false,
+          text: "—",
+          title: `${rowFund.name}（自比）`,
+          tone: "self" as const
+        };
+      }
+      const pair = lookup(rowFund.code, colFund.code);
+      return {
+        code: colFund.code,
+        name: colFund.name,
+        corr: pair?.corr ?? null,
+        days: pair?.days ?? null,
+        sampleShort: pair?.sample_short ?? false,
+        text: corrMatrixText(pair),
+        title: corrMatrixTitle(pair, rowFund.name, colFund.name),
+        tone: corrTone(pair?.corr) ?? ("none" as const)
+      };
+    })
+  }));
+
+  const pairs: CorrelationListPair[] = (block?.pairs ?? [])
+    .map(p => ({
+      a: p.a,
+      b: p.b,
+      nameA: nameOf(p.a),
+      nameB: nameOf(p.b),
+      corr: p.corr,
+      days: p.days,
+      sampleShort: p.sample_short,
+      text: corrCellText(p),
+      title: corrMatrixTitle(p, nameOf(p.a), nameOf(p.b)),
+      tone: corrTone(p.corr) ?? ("none" as const),
+      strength: corrStrengthLabel(p.corr)
+    }))
+    .sort((x, y) => (y.corr ?? -2) - (x.corr ?? -2));
+
+  return { funds, rows, pairs };
 }
 
 /** 百分比（后端已给百分数，**不要再 ×100**） */

@@ -58,7 +58,7 @@ function ruleClass(available: boolean, passed: boolean | null): string {
       </li>
     </ul>
     <p class="dcon__note">
-      档位是**跟踪强度**（值不值得花时间盯），不是买卖建议。判据阈值与实测值见下。
+      档位表示跟踪强度（值不值得花时间盯），不是买卖建议。
     </p>
   </section>
 </template>

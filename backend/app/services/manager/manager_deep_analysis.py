@@ -58,12 +58,11 @@ from app.services.manager.manager_cap_tier import (
 )
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
+from app.services.manager.manager_correlation import build_correlation_block
 from app.services.manager.manager_holdings_penetration import build_holdings_penetration
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
-    MIN_SAMPLE_DAYS,
     build_return_series,
-    correlation_matrix,
     deep_drawdown_anchor,
     drawdown_stat,
 )
@@ -80,7 +79,8 @@ from app.services.manager.manager_scale_trend import build_scale_trend
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值。
 #: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、
 #: 可选腿（#4042，口径见 `manager_legs.CALIBER_VERSION`）。
-ALGO_VERSION = 'v2'
+#: v3（2026-12-25）：在管基金相关性排除同基金 A/C 份额，并下发基金中文名。
+ALGO_VERSION = 'v3'
 
 #: 回归与象限窗口（自然年）
 WINDOW_YEARS = 3
@@ -443,37 +443,6 @@ def _quadrant_block(
     }
 
 
-def _correlation_block(db: Session, fund_codes: Sequence[str], since: date) -> Dict[str, Any]:
-    """在管基金两两相关：默认近一年；共同交易日 < 250 标 `sample_short` 但**照给数值**。"""
-    series: Dict[str, Dict[date, float]] = {}
-    for code in fund_codes[:MAX_CORR_FUNDS]:
-        points = _load_nav_points(db, code, since)
-        if len(points) >= 2:
-            series[code] = build_return_series(points).series
-    if len(series) < 2:
-        return {'available': False, 'reason': '可算净值的在管基金不足 2 只'}
-    matrix = correlation_matrix(series)
-    return {
-        'available': True,
-        'window': {'start': since.isoformat(), 'end': date.today().isoformat()},
-        'codes': matrix.codes,
-        'pairs': [
-            {
-                'a': p.a,
-                'b': p.b,
-                'corr': None if p.corr is None else round(p.corr, 4),
-                'days': p.days,
-                'sample_short': p.sample_short,
-            }
-            for p in matrix.pairs
-        ],
-        'insufficient': matrix.insufficient,
-        'min_sample_days': MIN_SAMPLE_DAYS,
-        'truncated_funds': max(0, len(fund_codes) - MAX_CORR_FUNDS),
-        'basis': matrix.basis,
-    }
-
-
 def _drawdown_block(points: Sequence[Tuple[date, Any]]) -> Dict[str, Any]:
     if len(points) < 2:
         return {'available': False, 'reason': '净值点不足'}
@@ -631,7 +600,13 @@ def _assemble(
         'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative, override),
         'attribution': _attribution_block(fund_returns, factor_returns, dropped, legs),
         'quadrants': _quadrant_block(fund_returns, factor_returns, legs, market_code),
-        'correlation': _correlation_block(db, fund_codes, corr_since),
+        'correlation': build_correlation_block(
+            db,
+            fund_codes,
+            corr_since,
+            load_nav_points=_load_nav_points,
+            max_funds=MAX_CORR_FUNDS,
+        ),
         'drawdown': _drawdown_block(nav_points),
         # 腿的口径与指数代码都进响应：页面要能说清「现在这套结论按什么算」，
         # 用户切过口径之后更需要这句（否则两个页面的 α 不同却看不出为什么）

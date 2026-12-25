@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerAttributionBlock } from "@/api/products";
 import {
   FACTOR_LABELS,
@@ -38,7 +39,13 @@ const rows = computed(() => {
 
 <template>
   <section class="dfac">
-    <h4 class="dfac__title">因子暴露</h4>
+    <h4 class="dfac__title">
+      因子暴露
+      <BasisTip
+        text="暴露为回归系数（β），不是收益贡献；β 条从 0 中线向两侧延伸，α 为三因子回归年化截距。"
+        aria-label="因子暴露口径说明"
+      />
+    </h4>
     <p v-if="!block?.available" class="dfac__reason">
       {{ block?.reason || "暂无回归结果" }}
     </p>
@@ -70,11 +77,9 @@ const rows = computed(() => {
         </li>
       </ul>
       <p class="dfac__note">
-        暴露为回归系数（β），不是收益贡献；R²={{
-          block.r2?.toFixed(2) ?? "—"
-        }}， 样本 {{ block.n }} 个交易日{{
+        R²={{ block.r2?.toFixed(2) ?? "—" }} · 样本 {{ block.n }} 个交易日{{
           block.sample_short ? "（样本偏少）" : ""
-        }}。
+        }}
       </p>
       <!-- 收缩区间（#4042）：只回答「这点 α 有多少可能是运气」，不参与结论档位 -->
       <p v-if="block.shrinkage?.available" class="dfac__shrink">
@@ -102,6 +107,9 @@ const rows = computed(() => {
 }
 
 .dfac__title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0 0 var(--space-2);
   font-size: var(--text-label);
   color: var(--text-primary);

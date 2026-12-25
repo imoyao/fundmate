@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerScaleTrendBlock } from "@/api/products/managerDeep";
 import { pctText, scaleTrendGeometry } from "../deepModel";
+
+/** 表头口径：解释归位到各列 ⓘ，不在表格下方铺常驻脚注 */
+const BASIS_REPORT = "季报期末披露日；净资产与份额均取该报告期";
+const BASIS_ASSETS = "季报期末净资产（亿元），与『当前估算』口径不同，不混用";
+const BASIS_ALPHA =
+  "截至报告期最近 252 个交易日三因子回归年化截距（与因子暴露块同源）";
+const BASIS_FLOW =
+  "净流入 = 期间申购 − 赎回，分母为上期末总份额（正数=净流入）";
 
 /**
  * 规模稀释 × 资金流双轴图（S5）。
@@ -100,10 +109,22 @@ const recent = computed(() => points.value.slice(-8).reverse());
         <table class="detail-table detail-table--fixed dstrend__table">
           <thead>
             <tr>
-              <th>报告期</th>
-              <th class="detail-table__num">净资产(亿)</th>
-              <th class="detail-table__num">滚动 α</th>
-              <th class="detail-table__num">份额净流入</th>
+              <th>
+                报告期
+                <BasisTip :text="BASIS_REPORT" aria-label="报告期口径说明" />
+              </th>
+              <th class="detail-table__num">
+                净资产(亿)
+                <BasisTip :text="BASIS_ASSETS" aria-label="净资产口径说明" />
+              </th>
+              <th class="detail-table__num">
+                滚动 α
+                <BasisTip :text="BASIS_ALPHA" aria-label="滚动 α 口径说明" />
+              </th>
+              <th class="detail-table__num">
+                份额净流入
+                <BasisTip :text="BASIS_FLOW" aria-label="份额净流入口径说明" />
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -131,7 +152,6 @@ const recent = computed(() => points.value.slice(-8).reverse());
           </tbody>
         </table>
       </div>
-      <p class="dstrend__note">{{ block.basis }}</p>
     </template>
   </section>
 </template>
@@ -150,8 +170,7 @@ const recent = computed(() => points.value.slice(-8).reverse());
 }
 
 .dstrend__reason,
-.dstrend__legend,
-.dstrend__note {
+.dstrend__legend {
   margin: 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
@@ -159,11 +178,6 @@ const recent = computed(() => points.value.slice(-8).reverse());
 
 .dstrend__legend {
   margin-top: var(--space-1);
-}
-
-.dstrend__note {
-  margin-top: var(--space-2);
-  color: var(--text-tertiary-ink);
 }
 
 .dstrend__chart {

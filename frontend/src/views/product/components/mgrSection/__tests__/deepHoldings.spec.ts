@@ -78,8 +78,10 @@ describe("可变口径（#4042）", () => {
   });
 
   it("页面说明当前是哪套口径", () => {
-    expect(host).toContain("data.legs?.note");
-    expect(host).toContain("data.legs.note");
+    const subjectBar = read("../deep/DeepSubjectBar.vue");
+    expect(host).toContain('legs-note="data.legs?.note"');
+    expect(subjectBar).toContain("legsNote");
+    expect(subjectBar).toContain("LEG_BASIS");
   });
 
   it("收缩区间标明「不参与结论」", () => {
