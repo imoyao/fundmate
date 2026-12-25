@@ -118,6 +118,14 @@
     :symbol="product.symbol"
   />
 
+  <!-- 基金诊断（#1968）：紧跟业绩与风险，用同类内分位给五维雷达 + 一句话结论；
+       卡内直接挂「加入对比 / 设提醒」，不跳走。仅基金品类渲染。 -->
+  <ProductFundDiagnosisSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-diagnosis"
+    :product="product"
+  />
+
   <!-- 高级洞察 Pro（#2272 · #994）：**紧跟业绩与风险**（用户反馈：高价值模块
        不该沉在关联标的之后——业绩与风险答「这只产品本身表现如何」，高级洞察答
        「为什么、接下来怎样」，是同一问题的自然延伸，放一起形成
@@ -308,6 +316,7 @@ import ProductManagerSection from "./ProductManagerSection.vue";
 import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
+import ProductFundDiagnosisSection from "./ProductFundDiagnosisSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";

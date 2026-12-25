@@ -21,6 +21,8 @@ const NAV_LABELS: Record<string, string> = {
   "nav-cleared": "清仓轮次",
   "nav-fund": "基金资料",
   "nav-performance": "业绩与风险",
+  // 基金诊断（#1968）：五维雷达 + 一句话结论，标题与 SectionHeader 逐字一致
+  "nav-diagnosis": "基金诊断",
   // 「行业配置 + 持仓明细」共用一个容器端点（#2029 卡 C），合并为一个入口
   "nav-holdings": "行业与持仓",
   // 相似基金（#2480）：韭圈儿 simfund，详情页独立区块，需可点击跳转
