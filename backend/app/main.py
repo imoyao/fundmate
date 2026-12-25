@@ -84,6 +84,7 @@ from app.domains.search.views import bp as search_bp  # noqa: E402
 from app.domains.securities.views import bp as securities_bp  # noqa: E402
 from app.domains.stocks.models import StockValuation  # noqa: F401, E402  # 个股估值快照（#4035）随 init_db 建表
 from app.domains.stocks.views import bp as stocks_bp  # noqa: E402
+from app.domains.storage.views import storage_bp  # noqa: E402
 from app.domains.strategy.allocation.views import allocation_bp  # noqa: E402
 from app.domains.strategy.engine.views import strategy_engine_bp  # noqa: E402
 from app.domains.summary.views import bp as summary_bp  # noqa: E402
@@ -102,6 +103,7 @@ from app.domains.watchlist.import_views import watchlist_import_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
 from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
+from app.models.content_blob import BlobAcl, ContentBlob  # noqa: F401, E402  # 全局内容池与私有读 ACL 随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
 from app.models.mcp_flow_preview_task import McpFlowPreviewTask  # noqa: F401, E402  # 异步流水预览任务随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
@@ -206,6 +208,7 @@ def create_app() -> APIFlask:
     # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓无自选行也能读写
     app.register_blueprint(asset_metadata_bp)
     app.register_blueprint(ocr_bp)
+    app.register_blueprint(storage_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)
     app.register_blueprint(importers_guess_bp)

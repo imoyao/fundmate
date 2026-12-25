@@ -615,6 +615,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'agent_memory': DOMAIN_USER,  # 账本精灵跨会话长期记忆（D149：偏好/约束，含 user_id）
     'agent_feedback': DOMAIN_USER,  # 账本精灵消息赞踩反馈（#3758 P1：二元 like/dislike，含 user_id）
     'user_llm_configs': DOMAIN_USER,  # 用户自定义 LLM 配置（BYOK：含 user_id + 加密 Key，绝不落市场库）
+    'content_blob': DOMAIN_USER,  # 全局 SHA-256 内容池（#4082：可见性视图，非物理分库）
+    'blob_acl': DOMAIN_USER,  # 私有 blob 的用户级读授权（#4082：含 user_id）
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录
