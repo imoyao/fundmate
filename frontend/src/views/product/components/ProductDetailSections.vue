@@ -126,6 +126,14 @@
     :product="product"
   />
 
+  <!-- 基金对比预判（#1968）：自选 / 最近浏览 / 同赛道 / 热门候选，复用对比篮子；
+       只并排客观数值，不排序不推荐。仅基金品类渲染。 -->
+  <ProductComparePredictSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-compare-predict"
+    :product="product"
+  />
+
   <!-- 高级洞察 Pro（#2272 · #994）：**紧跟业绩与风险**（用户反馈：高价值模块
        不该沉在关联标的之后——业绩与风险答「这只产品本身表现如何」，高级洞察答
        「为什么、接下来怎样」，是同一问题的自然延伸，放一起形成
@@ -317,6 +325,7 @@ import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
 import ProductFundDiagnosisSection from "./ProductFundDiagnosisSection.vue";
+import ProductComparePredictSection from "./ProductComparePredictSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
