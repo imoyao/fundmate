@@ -10,12 +10,10 @@
 -->
 <template>
   <section class="thermometer-matrix">
-    <div class="matrix-head">
-      <h2 class="matrix-head__title">温度计矩阵</h2>
-      <p class="matrix-head__sub">
-        每个温度计都对应一类产品；没有相关持仓的温度计不会给你发提醒
-      </p>
-    </div>
+    <SectionHeader
+      title="温度计矩阵"
+      info="每个温度计都对应一类产品；没有相关持仓的温度计不会给你发提醒。"
+    />
 
     <div v-if="alertError" class="matrix-error" role="alert">
       跨档提醒写入失败：{{ alertError }}（温度数据本身不受影响）
@@ -63,6 +61,7 @@ import {
   type BoundProduct,
   type ThermometerCard as ThermometerCardData
 } from "@/api/thermometers";
+import SectionHeader from "@/components/SectionHeader/index.vue";
 import ThermometerCard from "./ThermometerCard.vue";
 import ThermometerDetail from "./ThermometerDetail.vue";
 import PortfolioCrowdingPanel from "./PortfolioCrowdingPanel.vue";
@@ -114,24 +113,13 @@ onMounted(fetchMatrix);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-bottom: 16px;
-}
+  margin-bottom: 24px;
 
-.matrix-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.matrix-head__title {
-  font-size: var(--text-heading);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.matrix-head__sub {
-  font-size: var(--text-label);
-  color: var(--text-secondary);
+  /* 容器已用 gap 统一子元素间距，覆掉 SectionHeader 自带的 margin-bottom，
+     避免标题与首行之间出现 12+12=24px 的双倍间距 */
+  :deep(.section-header) {
+    margin-bottom: 0;
+  }
 }
 
 .matrix-error {

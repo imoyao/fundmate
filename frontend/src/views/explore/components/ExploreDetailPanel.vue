@@ -22,43 +22,49 @@
       </span>
     </div>
 
-    <!-- 综合仪表盘 + 温度解读 + 市场机会 -->
-    <ExploreDashboardSection :gauge-visible="gaugeVisible" />
+    <!-- 综合仪表盘 + 温度解读 + 市场机会（多根片段，包一层承载 nav 锚点） -->
+    <div id="nav-dashboard">
+      <ExploreDashboardSection :gauge-visible="gaugeVisible" />
+    </div>
 
     <!-- 温度计矩阵：全部温度计 + 与家庭产品的绑定（#3600） -->
-    <ThermometerMatrix />
+    <ThermometerMatrix id="nav-thermometer" />
 
     <!-- 综合温度趋势（自带标题栏、周期切换与取数） -->
-    <TemperatureTrendChart />
+    <TemperatureTrendChart id="nav-trend" />
 
-    <!-- 行业 / 赛道排行（含紧随其后的拥挤度趋势图，两处共用 rankCategory） -->
-    <ExploreRankSection />
+    <!-- 行业 / 赛道排行（含紧随其后的拥挤度趋势图，两处共用 rankCategory；
+         多根片段，包一层承载 nav 锚点） -->
+    <div id="nav-rank">
+      <ExploreRankSection />
+    </div>
 
     <!-- 行业恐贪快照（#2479）：2026-12-15 由原一级 tab 并入深度档。
          上游每次只返回轮换的少数行业，定位为快照而非可趋势化的温度指标；
-         锚点供旧 ?view=emotion 链接滚动定位。 -->
+         外层锚点供旧 ?view=emotion 链接滚动定位，内层 nav-emotion 供 TOC。 -->
     <div id="industry-emotion-anchor" class="industry-emotion-anchor">
-      <ExploreIndustryEmotionPanel />
+      <ExploreIndustryEmotionPanel id="nav-emotion" />
     </div>
 
     <!-- 行业 PB-ROE 散点（#2481）：韭圈儿免登录源日频快照，读库即回。
          负 ROE 行业在 PB-ROE 模型下有效（x 轴 scale 不裁负值 + ROE=0 参考线）；
          无快照（job 失败日）显示「暂无数据」提示，不影响其它区块。 -->
-    <IndustryPbroeScatter />
+    <IndustryPbroeScatter id="nav-pbroe" />
 
     <!-- 本周值得投行业投资分（qiangungun 公开源，投资价值分非温度） -->
-    <ExploreIndustryScorePanel />
+    <ExploreIndustryScorePanel id="nav-score" />
 
     <!-- 股债性价比打分（中欧财富 qiangungun 周度，投资价值分非温度） -->
-    <ExploreStockBondPanel />
+    <ExploreStockBondPanel id="nav-stockbond" />
 
     <!-- 全部市场温度指标：紧凑表格 -->
-    <MetricDetailTable :items="detailMetrics" />
+    <MetricDetailTable id="nav-metrics" :items="detailMetrics" />
 
     <!-- 大类资产观察（#1671 方案 b：由概览档迁入本档）
-         外层锚点供概览档入口滚动定位；scroll-margin-top 让定位后不被顶部压住 -->
+         外层锚点供概览档入口滚动定位；scroll-margin-top 让定位后不被顶部压住；
+         内层 nav-asset 供 TOC。 -->
     <div id="asset-overview-anchor" class="asset-overview-anchor">
-      <ExploreAssetOverview :default-expanded="assetExpanded" />
+      <ExploreAssetOverview id="nav-asset" :default-expanded="assetExpanded" />
     </div>
   </div>
 </template>

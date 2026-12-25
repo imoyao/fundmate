@@ -19,6 +19,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import SectionHeader from "@/components/SectionHeader/index.vue";
 import { getIndustryEmotion, type IndustryEmotionData } from "@/api/market";
 import {
   emotionLevel,
@@ -33,6 +34,10 @@ const loading = ref(false);
 const data = ref<IndustryEmotionData | null>(null);
 /** 网络异常（非「无快照」）：后端 data=null 是正常空态，catch 才是真失败 */
 const failed = ref(false);
+
+const INFO_TEXT =
+  "韭圈儿行业情绪恐贪值（0-100，五档阈值与原站一致）；PH/TF 为上游指标后缀、语义未实证，" +
+  "口径以上游为准。上游每次仅返回轮换的少数行业，逐日清单可能不同，属情绪快照而非估值温度或投资价值分，不构成投资建议。";
 
 const FOOT_NOTE =
   "数据来源：韭圈儿（仅供参考，非官方合作）。恐贪值 0-100，五档阈值与原站一致；" +
@@ -66,13 +71,18 @@ onMounted(fetchData);
 
 <template>
   <section class="emotion-panel">
-    <!-- 档位头：标题 + 快照日期（不伪装实时） -->
-    <div class="emotion-panel__head">
-      <h2 class="emotion-panel__title">行业恐贪</h2>
-      <span v-if="updatedText" class="emotion-panel__date">
-        {{ updatedText }} 快照
-      </span>
-    </div>
+    <!-- 档位头：SectionHeader 统一标题 + 口径说明，快照日期放右侧操作槽（不伪装实时） -->
+    <SectionHeader
+      title="行业恐贪"
+      :info="INFO_TEXT"
+      info-label="行业恐贪口径说明"
+    >
+      <template #action>
+        <span v-if="updatedText" class="emotion-panel__date">
+          {{ updatedText }} 快照
+        </span>
+      </template>
+    </SectionHeader>
 
     <!-- 加载态 -->
     <CardBlock v-if="loading" class="emotion-panel__state">
@@ -132,18 +142,12 @@ onMounted(fetchData);
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
+  margin-bottom: 24px;
 
-.emotion-panel__head {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-}
-
-.emotion-panel__title {
-  margin: 0;
-  font-size: var(--text-title);
-  color: var(--text-primary);
+  /* 容器已用 gap 统一间距，覆掉 SectionHeader 自带 margin-bottom 避免双倍间距 */
+  :deep(.section-header) {
+    margin-bottom: 0;
+  }
 }
 
 .emotion-panel__date {
@@ -168,7 +172,7 @@ onMounted(fetchData);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px 16px;
+  padding: var(--space-compact);
 }
 
 .emotion-card__head {

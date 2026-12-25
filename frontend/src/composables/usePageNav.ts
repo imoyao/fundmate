@@ -25,10 +25,16 @@ import {
  * 自产品详情页 #1968 子卡上提（2026-10-25 通用化，配合 #2600 组合详情 / 复盘接入）：
  * 原实现 `views/product/composables/useProductPageNav.ts` 里约 85% 是与业务无关的
  * 滚动机制，产品页只贡献「锚点 → 标签」的映射表——把它改成调用方注入的
- * `labels` / `resolveLabel`，其余原样保留。展示组件为 `components/PageNav`
- * （<xl 顶部胶囊）与 `components/PageToc`（xl+ 右侧目录 rail）。
+ * `labels` / `resolveLabel`，其余原样保留。展示组件有三套、分两派形态，均消费本
+ * 文件返回的同一份 `items / activeId / goTo`：形态 A 为 `components/PageNav`
+ * （<xl 顶部胶囊）+ `components/PageToc`（xl+ 右侧目录 rail），形态 B 为
+ * `components/PageTocMenu`（页头右上角下拉 + 滚动悬浮）。
  *
- * ## 形态（调研结论：docs/working-notes/product-detail-research-2026-10-12.md §5.3）
+ * ## 形态与选型
+ * 两派形态的适用页面与取舍见 `docs/design/components.md` §「长页面页内导航」
+ * （一句话：正文会被 160px rail 挤坏的用形态 B，否则形态 A）。本文件是唯一
+ * 状态与 scroll-spy 引擎，新增展示形态只投影状态，禁止另写滚动机制。
+ * 形态 A 的断点调研结论见 docs/working-notes/product-detail-research-2026-10-12.md §5.3：
  * - `< xl`：内容区顶部锚点胶囊（sticky 在页头下，横向可滑不换行）；
  * - `>= xl`：右侧目录 rail（sticky，~160px）。
  * 两级互斥呈现，state 收口在本文件。
