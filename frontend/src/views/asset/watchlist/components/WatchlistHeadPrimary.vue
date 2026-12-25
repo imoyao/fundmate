@@ -241,7 +241,7 @@ const batchMoveGroupId = computed({
   color: var(--text-tertiary-ink);
   background-color: transparent;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     color 150ms ease,
     background-color 150ms ease,
@@ -288,7 +288,7 @@ const batchMoveGroupId = computed({
   color: var(--color-danger);
   background-color: transparent;
   border: 1px solid var(--color-danger);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition: all 0.2s ease;
 }
 

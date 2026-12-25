@@ -439,6 +439,13 @@ jobs:
       - name: 扫描控件裁切回潮（阻断）
         run: python scripts/guard_control_clip.py
 
+      # 按钮圆角唯一来源守卫（2026-12-25 owner 拍板全站胶囊、取消对账中心例外）：
+      # 禁页面级覆写 .el-button 圆角、按钮类自造 border-radius、局部重定义基座变量；
+      # 存量 29 处已收敛到 var(--radius-button)。回归网在 scripts/tests/guard_button_radius.test.js，
+      # 由 scripts_test job 的 node --test 统一收。同属前端设计语言回潮，并入本 job 不动 gate.needs。
+      - name: 扫描按钮圆角局部覆写（阻断）
+        run: python scripts/guard_button_radius.py
+
       # 栏间竖向分割线守卫（#2157）：同一根 1px 线曾被手写 5 份（3 处中 2 处贴住邻栏文字、
       # 且在 lg 以下两栏已堆叠后变成孤线），收口为全局工具类 .soft-col-divider 后，
       # 本守卫防第 5 份拷贝再长出来。存量 4 处冻结在 BASELINE 里（逐处理由见脚本 docstring），

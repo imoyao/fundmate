@@ -219,7 +219,7 @@ function onLoadMoreClick() {
   cursor: pointer;
   background: var(--bg-card);
   border: 1px solid var(--color-primary-ink);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     background 0.15s ease,
     border-color 0.15s ease;

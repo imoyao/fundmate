@@ -105,14 +105,26 @@ export interface ManagerCorrelationPair {
   sample_short: boolean;
 }
 
+/** 同基金不同份额（A/C 等）去重分组：只保留一只代表进入两两相关 */
+export interface ManagerShareClassGroup {
+  base_name: string;
+  kept_code: string;
+  kept_share: string;
+  excluded_codes: string[];
+  company_id: number | null;
+}
+
 export interface ManagerCorrelationBlock {
   available: boolean;
   window?: { start: string; end: string };
   codes?: string[];
+  /** 与 codes 同序的中文名，缺名降级为代码（矩阵/列表展示用，不再露裸编码） */
+  funds?: Array<{ code: string; name: string }>;
   pairs?: ManagerCorrelationPair[];
   insufficient?: string[];
   min_sample_days?: number;
   truncated_funds?: number;
+  share_class_groups?: ManagerShareClassGroup[];
   basis?: string;
   reason?: string;
 }

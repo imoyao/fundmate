@@ -71,7 +71,7 @@ const emit = defineEmits<{
     margin: 0 0 10px;
     background: var(--bg-subtle);
     border-left: 3px solid var(--color-danger);
-    border-radius: var(--radius-button);
+    border-radius: var(--radius-sm);
   }
 
   &__actionable-num {

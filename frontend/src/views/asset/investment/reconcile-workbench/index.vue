@@ -390,5 +390,3 @@ const updatedAt = computed(() =>
   margin: 0;
 }
 </style>
-
-<style lang="scss" src="./styles/reconButtons.scss"></style>

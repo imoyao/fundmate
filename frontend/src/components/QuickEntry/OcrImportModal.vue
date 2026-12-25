@@ -321,7 +321,7 @@ onMounted(() => {
   padding: 0 24px;
   font-size: var(--text-small);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition:
     transform 120ms ease,
     background-color 150ms ease;

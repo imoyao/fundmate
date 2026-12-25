@@ -241,7 +241,7 @@ const rowKey = (cycle: ClearedCycle): string =>
   cursor: pointer;
   background: none;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
 }
 
 .cc-cards__more-btn:hover {
