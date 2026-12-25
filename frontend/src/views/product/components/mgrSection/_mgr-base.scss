@@ -5,7 +5,7 @@
 // 改一个字号只改这里，不会出现「改了两处漏一处」的局部漂移。
 // 引用写 `@use "./mgr-base";`（带下划线的 partial，引用时不写下划线、不写扩展名）。
 .mgr-section {
-  /* 身份行：姓名由页头给出，卡内只有公司（消歧）+ 问这个。
+  /* 身份行：姓名由页头给出，卡内只有公司（消歧）；「问这个」2026-12-25 移入页头右上角。
      与紧随其后的风格标签属同一信息组，组距用 --space-2（8px），
      不再用 --space-6(28px) 把同组内容劈成两截（design.md Spacing）。 */
   &__identity {
@@ -25,28 +25,6 @@
   /* 指标区与身份/标签组之间拉开一档：--space-5（20px，段落间距） */
   &__metrics {
     margin-top: var(--space-5);
-  }
-
-  /* 行内「问这个」（2026-12-17）：头部小按钮，跳精灵页并预填经理语义问题。
-     用文字级品牌色 --brand-ink（AA 达标），键盘焦点可见（#1838）。 */
-  &__ask {
-    padding: 0 var(--space-2);
-    font-size: var(--text-label);
-    line-height: 22px;
-    color: var(--brand-ink);
-    cursor: pointer;
-    background: var(--brand-100);
-    border: 0;
-    border-radius: var(--radius-pill);
-
-    &:hover {
-      background: var(--brand-200, var(--brand-100));
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--brand-700);
-      outline-offset: 2px;
-    }
   }
 
   &__hint {

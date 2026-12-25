@@ -22,7 +22,7 @@ import {
   listAgentFeedback
 } from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
-import type { AgentTurn } from "@/api/agent";
+import type { AgentThinkingMode, AgentTurn } from "@/api/agent";
 import {
   applyFeedbackRatings,
   describeError,
@@ -88,6 +88,8 @@ type ActiveTurn = {
   previous?: ChatMessage;
   preset: boolean;
   originalText: string;
+  /** 本轮实际思考档位（默认跟随全局开关；「问这个」入口强制 fast，直接作答） */
+  thinking: AgentThinkingMode;
   outcome: TurnOutcome;
 };
 
@@ -147,7 +149,7 @@ export function useAgentChat() {
   const statusText = computed(() => {
     if (pending.value) {
       if (streaming.value) return "正在生成中，已给出的部分可以先看";
-      return deepThinking.value
+      return currentTurn.value?.thinking === "deep"
         ? "深度思考中：先想再答，首字可能要 20~50 秒"
         : "正在整理分析结果，约 2~5 秒";
     }
@@ -319,7 +321,7 @@ export function useAgentChat() {
       message: text,
       session_id: turn.sessionId ?? undefined,
       turn_id: turn.turnId,
-      thinking: thinkingMode.value,
+      thinking: turn.thinking,
       regenerate_id: turn.regenerateId
     };
     let finalTurn: AgentTurn | null = null;
@@ -439,7 +441,15 @@ export function useAgentChat() {
     }
   }
 
-  async function send(preset?: string): Promise<void> {
+  /**
+   * @param preset 预填文本（给出则不读输入框、也不清空草稿）
+   * @param thinkingOverride 本轮思考档位覆盖（「问这个」入口传 "fast" 强制直接作答，
+   *   不污染用户的全局深度思考偏好）
+   */
+  async function send(
+    preset?: string,
+    thinkingOverride?: AgentThinkingMode
+  ): Promise<void> {
     const text = (preset ?? input.value).trim();
     if (!text) return;
     const existingKey = currentKey.value;
@@ -462,6 +472,7 @@ export function useAgentChat() {
       thinkingText: "",
       preset: !!preset,
       originalText: text,
+      thinking: thinkingOverride ?? thinkingMode.value,
       outcome: null
     };
     const turn = turns[key];
@@ -499,6 +510,7 @@ export function useAgentChat() {
       previous: target,
       preset: false,
       originalText: "",
+      thinking: thinkingMode.value,
       outcome: null
     };
     const turn = turns[key];

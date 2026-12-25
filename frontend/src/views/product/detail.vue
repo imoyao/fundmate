@@ -17,6 +17,7 @@ import ProductWatchToggle from "./components/ProductWatchToggle.vue";
 import CompareToggle from "@/components/CompareToggle/index.vue";
 import { COMPARE_KINDS, type CompareKind } from "@/composables/compareBasket";
 import ProductAlertButton from "./components/ProductAlertButton.vue";
+import ProductAskButton from "./components/ProductAskButton.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
 
@@ -146,6 +147,10 @@ watch(productRef, loadProduct, { immediate: true });
   <div class="product-detail" :style="{ backgroundColor: 'var(--bg-page)' }">
     <PageHeaderBar :title="headerTitle" :subtitle="headerSubtitle">
       <template #action>
+        <!-- 「问这个」（2026-12-25 移到页头右上角）：指向页头标题这个标的本身，
+             不再贴在经理卡的「基金公司」旁被误读成问公司；所有品类统一入口，
+             带上下文直接作答（auto=1 + fast）。 -->
+        <ProductAskButton v-if="product" :product="product" />
         <!-- 自选状态的唯一落点（2026-11-26 用户实测：识别卡里那行「已关注」既不能点
              取消、也不说分组标签 ⇒ 改成页头可操作控件）。未登录时 in_watchlist 为
              null，控件自身不渲染。 -->

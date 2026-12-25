@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter } from "vue-router";
 import MetricCard from "@/components/MetricCard/index.vue";
 import ManagerAnnualChart from "./ManagerAnnualChart.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
 import type { ManagerProfileResult, StyleLabel } from "@/api/products";
-import { agentAskQuery } from "@/utils/agentAsk";
 import {
   bestReturnValueColor,
   hasTenureData,
@@ -28,7 +26,8 @@ import {
  *   「最佳回报」数值只在指标条出现一次。
  * - **风格标签上移**：风格胶囊紧跟身份行，不再压在重仓区底部（style_labels 来自
  *   holdings 端点，由父组件透传；缺席即不渲染整行，不留空壳）。
- * - **问一问他**：头部行内操作，from=manager 预填经理语义问题（#1764 扩展）。
+ * - **问这个**：2026-12-25 起统一移入页头右上角 `ProductAskButton`（所有品类一致），
+ *   本卡不再放行内按钮——此前它紧贴「基金公司」被误读成问公司。
  * - **不造假年化**：从业年化 / 分年度业绩字段当前契约没有，A 阶段不渲染占位数字；
  *   B 阶段接入 FOF 缓存后再补（方案 §4.2 / §6）。
  * - **口径解释不铺在页面上**（owner 2026-12-21）：原来每张卡底下的「现任基金中最高 /
@@ -42,7 +41,6 @@ const props = defineProps<{
   styleLabels?: StyleLabel[];
 }>();
 
-const router = useRouter();
 const DASH = "—";
 
 const bestColor = computed(() =>
@@ -122,34 +120,15 @@ const styleBadges = computed(() =>
     isKey: styleIsKey(lb.key)
   }))
 );
-
-/** 问一问他：经理名进上下文，MGR_ 编码仅作符号标识（后端归一用），不进预填句 */
-function askAboutManager() {
-  router.push({
-    name: "AgentChat",
-    query: agentAskQuery({
-      symbol: props.profile.mgr_code,
-      name: props.profile.name || "该基金经理",
-      from: "manager"
-    })
-  });
-}
 </script>
 
 <template>
-  <!-- 身份行：公司（重名消歧）+ 行内「问这个」操作。姓名不在这里重复：
+  <!-- 身份行：只留公司（重名消歧）。姓名不在这里重复：
        #2107 已定「页头给出名称与品类，卡内再排一次是纯重复」，
-       页头 PageHeaderBar 已经渲染了经理名与「基金经理」副标。 -->
+       页头 PageHeaderBar 已经渲染了经理名与「基金经理」副标。
+       「问这个」2026-12-25 移入页头右上角，不再与公司名称并排。 -->
   <div class="mgr-section__identity">
     <span class="mgr-section__company">{{ profile.company || DASH }}</span>
-    <button
-      type="button"
-      class="mgr-section__ask"
-      aria-label="问这个：基金经理"
-      @click="askAboutManager"
-    >
-      问这个
-    </button>
   </div>
 
   <!-- 风格标签上移：紧跟身份行，独立成块；维度缺席即整块不渲染，不留空壳。
