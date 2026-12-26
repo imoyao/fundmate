@@ -1,140 +1,106 @@
 <script setup lang="ts">
-import { useResizeObserver } from "@pureadmin/utils";
-import { useEpThemeStoreHook } from "@/store/modules/epTheme";
-import { ref, computed, getCurrentInstance, onMounted } from "vue";
 import EnterOutlined from "@/assets/svg/enter_outlined.svg?component";
+import AssetRowMain from "./AssetRowMain.vue";
 import type { ProductSearchRow } from "../productSearchModel";
 
-interface Props {
-  options: ProductSearchRow[];
-  value: string;
-  /** 是否可进入详情（当前品类暂无详情页时禁用回车与点击） */
-  navigable?: boolean;
-}
+const props = withDefaults(
+  defineProps<{
+    options: ProductSearchRow[];
+    /** 当前高亮行 key（键盘 ↑↓ / 鼠标悬停 / Tab 焦点同步维护） */
+    value: string;
+    /** 行 key → 是否已在自选 */
+    watchedMap?: Record<string, boolean>;
+  }>(),
+  { watchedMap: () => ({}) }
+);
 
-interface Emits {
+const emit = defineEmits<{
   (e: "update:value", val: string): void;
-  (e: "enter"): void;
-}
-
-const resultRef = ref();
-const innerHeight = ref();
-const emit = defineEmits<Emits>();
-const instance = getCurrentInstance()!;
-const props = withDefaults(defineProps<Props>(), { navigable: true });
-
-const itemStyle = computed(() => {
-  return (item: ProductSearchRow) =>
-    item.key === active.value
-      ? {
-          background: useEpThemeStoreHook().epThemeColor,
-          color: "var(--text-inverse)"
-        }
-      : {};
-});
-
-const active = computed({
-  get() {
-    return props.value;
-  },
-  set(val: string) {
-    emit("update:value", val);
-  }
-});
+  /** 点击 / 回车选中某行：直接携带该行对象，不再经 activeKey 间接查找 */
+  (e: "select", row: ProductSearchRow): void;
+  (e: "addWatch", row: ProductSearchRow): void;
+  (e: "openWatchlist"): void;
+}>();
 
 function handleMouse(item: ProductSearchRow) {
-  active.value = item.key;
+  emit("update:value", item.key);
 }
 
 function handleTo(item: ProductSearchRow) {
-  if (!props.navigable) return;
-  active.value = item.key;
-  emit("enter");
+  emit("update:value", item.key);
+  emit("select", item);
 }
-
-function resizeResult() {
-  innerHeight.value = window.innerHeight - window.innerHeight / 10 - 140;
-}
-
-useResizeObserver(resultRef, resizeResult);
-
-function handleScroll(index: number) {
-  const curInstance = instance?.proxy?.$refs[`productItemRef${index}`];
-  if (!curInstance) return 0;
-  const curRef = (
-    Array.isArray(curInstance) ? curInstance[0] : curInstance
-  ) as ElRef;
-  const scrollTop = curRef.offsetTop + 128;
-  return scrollTop > innerHeight.value ? scrollTop - innerHeight.value : 0;
-}
-
-onMounted(() => {
-  resizeResult();
-});
-
-defineExpose({ handleScroll });
 </script>
 
 <template>
-  <div ref="resultRef" class="product-result">
+  <div class="product-result" role="listbox" aria-label="产品搜索结果">
     <div
-      v-for="(item, index) in options"
+      v-for="item in options"
       :key="item.key"
-      :ref="'productItemRef' + index"
-      class="product-result-item dark:bg-[#1d1d1d]"
-      :style="itemStyle(item)"
+      class="product-result-item"
+      :class="{ 'is-active': item.key === props.value }"
       role="button"
       tabindex="0"
-      :aria-disabled="!navigable"
-      @keydown.enter="handleTo(item)"
+      @keydown.enter.stop.prevent="handleTo(item)"
       @click="handleTo(item)"
       @mouseenter="handleMouse(item)"
       @focus="handleMouse(item)"
     >
-      <span class="product-result-name">{{ item.name }}</span>
-      <span v-if="item.sub" class="product-result-sub">{{ item.sub }}</span>
-      <span class="product-result-type">{{ item.type }}</span>
-      <EnterOutlined v-if="navigable" />
+      <AssetRowMain
+        :row="item"
+        :watched="Boolean(props.watchedMap[item.key])"
+        @add-watch="emit('addWatch', item)"
+        @open-watchlist="emit('openWatchlist')"
+      />
+      <EnterOutlined
+        v-if="item.key === props.value"
+        class="product-result-enter"
+      />
     </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .product-result {
-  padding-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) 0 var(--space-2);
+}
 
-  &-item {
-    display: flex;
-    align-items: center;
-    height: 56px;
-    padding: 14px;
-    margin-top: 8px;
-    cursor: pointer;
-    border: 0.1px solid var(--border-default);
-    border-radius: 4px;
-    transition: font-size 0.16s;
+.product-result-item {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background-color 150ms ease;
+
+  &:hover {
+    background-color: var(--bg-hover);
   }
 
-  &-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: 500;
-    white-space: nowrap;
+  /* 选中态用软按钮语言（--brand-100 底），字号恒定 14px 不跳动；
+     不再用实心主题色底 + 白字（低对比度且偏离设计语言）。 */
+  &.is-active {
+    background-color: var(--brand-100);
+
+    :deep(.asset-row-name) {
+      color: var(--brand-700);
+    }
   }
 
-  &-sub {
-    margin-left: 8px;
-    font-size: var(--text-label);
-    color: var(--text-secondary);
-    white-space: nowrap;
+  &:focus-visible {
+    outline: 1px solid var(--brand-400);
+    outline-offset: -1px;
   }
+}
 
-  &-type {
-    margin-left: 8px;
-    font-size: var(--text-label);
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
+.product-result-enter {
+  flex-shrink: 0;
+  color: var(--brand-700);
 }
 </style>
