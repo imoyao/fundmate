@@ -215,3 +215,27 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+// 打印态（#4066 验收 3）：报告页没有隐藏分页，所有 section 始终在 DOM 里，
+// 打印时只需去掉屏读辅助（吸顶目录）并让图/表/小节不被拦腰截断；
+// 图表的重排由 ReportChart 的 beforeprint → resize() 完成，配色沿用当前主题令牌。
+@media print {
+  .rpt {
+    max-width: none;
+    padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .rpt__toc {
+    display: none;
+  }
+
+  .rpt__mast,
+  .rpt__sec,
+  .rpt-chart,
+  .detail-table,
+  .rpt__quad-cell {
+    break-inside: avoid;
+  }
+}
