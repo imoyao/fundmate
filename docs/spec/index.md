@@ -74,6 +74,7 @@ title: 多多贝 项目规范体系（文档枢纽）
 | [agent-paradigm-selection.md](./agent-paradigm-selection.md) | 账本精灵推理范式选型（ReAct / Plan-and-Execute / Reflection + 不改范式第四方案）：第一性区分、12 条已验收约束盘点、决策树、代价对比与裁定留痕 | 选型分析（**已裁定，D115**；§1~§11 为判定依据，P&E 最小编排已落地，§13 记裁定与落地事实） |
 | [agent-rebalance-reference-tool.md](./agent-rebalance-reference-tool.md) | 账本精灵「持仓再平衡参考」工具设计（#3049 Q3 专题）：只读计算型工具 `get_rebalance_reference` 的目标/边界/数据底座/计算逻辑/输出 schema/护栏集成点，与 P&E/A′ 正交 | 设计依据（**v1 + v2 已实施，D115**；§12 记 v1、§13 记 v2；行号绑定历史提交，引用前复核） |
 | [manager-report-series.md](./manager-report-series.md) | 经理报告页图表序列端点契约（#4056）：与 `manager-deep-analysis` 的派生关系（不缓存、不扣额度）、请求参数、响应两态、累计净值/共同交易日对齐/异常点剔除口径 | 事实标准 |
+| [manager-report-lm-contract.md](./manager-report-lm-contract.md) | 经理研究报告 LM 判断层输出契约（#4066 后续）：结构化 JSON v1、`fact_refs` 点分路径、质检三道（数字命中/自相矛盾/禁写措辞与可证伪条件）、缓存键含 `prompt_version`、按 `audience` 裁剪 `representative_products` | 契约 v1（2026-12-27） |
 | [internal-index.md](./internal-index.md) | 内部资产 / 备忘索引（钩子清单） | 索引页（`srcExclude`，不参与构建） |
 
 ## 视觉设计语言（权威入口）
