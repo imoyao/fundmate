@@ -11,11 +11,15 @@
 - ``POST /api/research/snapshots/``：显式「记一条判断」，append-only，仅用户写。
 """
 
+import base64
+
 from apiflask import APIBlueprint
 from flask import abort, g, jsonify, request
 
 from app.core.database import get_db
-from app.core.exceptions import SBException
+from app.core.exceptions import ErrorCode, SBException
+from app.services.research import ai_summary
+from app.services.research import ingest as research_ingest
 from app.services.storage import research_archive, research_materials
 
 research_bp = APIBlueprint('research', __name__, url_prefix='/api/research')
@@ -30,28 +34,57 @@ def _current_user_id() -> int:
 
 @research_bp.post('/materials/')
 def create_material():
+    """一次入口：magic bytes 分流 + 正文解析 + 单目标原件入库（#4069 验收 1/2）。"""
     upload = request.files.get('file')
-    if upload is None or not upload.filename:
-        raise SBException(code=1001, message='缺少上传文件', status_code=400)
     form = request.form
-    mime = form.get('mime') or upload.mimetype or 'application/octet-stream'
+    mime = form.get('mime') or (upload.mimetype if upload else '') or 'application/octet-stream'
+    try:
+        with get_db() as db:
+            outcome = research_ingest.ingest_research_material(
+                db,
+                _current_user_id(),
+                upload.stream if upload and upload.filename else None,
+                filename=upload.filename if upload else '',
+                mime=mime,
+                declared_source_type=form.get('source_type', 'text'),
+                subject_key=form.get('subject_key', ''),
+                title=form.get('title', ''),
+                visibility=form.get('visibility', 'private'),
+                storage_backend=form.get('storage_backend', 'default'),
+                url=form.get('url') or None,
+                site=form.get('site') or None,
+                content=form.get('content', ''),
+                note=form.get('note', ''),
+            )
+            data = research_materials.material_response(db, outcome.row)
+            data['parse_path'] = outcome.parse_path
+    except research_ingest.IngestFailure as exc:
+        message = f'{exc.reason}（原链接：{exc.url}）' if exc.url else exc.reason
+        raise SBException(
+            code=ErrorCode.INVALID_PARAMS.value[0],
+            message=message,
+            status_code=400,
+            detail={'reason': exc.reason, 'url': exc.url, 'manual_paste_allowed': True},
+        ) from exc
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@research_bp.post('/materials/<int:material_id>/summarize/')
+def summarize_material(material_id: int):
+    """结构化 AI 摘要（#4069 验收 3）：只写 ai_summary，不创建判断快照。"""
+    upload = request.files.get('file')
+    image_bytes = upload.read() if upload else None
+    if image_bytes is None:
+        raw_b64 = (request.get_json(silent=True) or {}).get('image_base64')
+        if raw_b64:
+            try:
+                image_bytes = base64.b64decode(raw_b64)
+            except (ValueError, TypeError) as exc:
+                raise SBException(
+                    code=ErrorCode.INVALID_PARAMS.value[0], message='图片内容不合法', status_code=400
+                ) from exc
     with get_db() as db:
-        row = research_materials.ingest_material(
-            db,
-            _current_user_id(),
-            upload.stream,
-            subject_key=form.get('subject_key', ''),
-            title=form.get('title', ''),
-            visibility=form.get('visibility', 'private'),
-            storage_backend=form.get('storage_backend', 'default'),
-            mime=mime,
-            source_type=form.get('source_type', 'text'),
-            url=form.get('url') or None,
-            site=form.get('site') or None,
-            content=form.get('content', ''),
-            note=form.get('note', ''),
-        )
-        data = research_materials.material_response(db, row)
+        data = ai_summary.summarize_material(db, _current_user_id(), material_id, image_bytes=image_bytes)
     return jsonify({'data': data, 'message': 'ok'})
 
 
