@@ -48,6 +48,7 @@ MIN_PEER_SAMPLE = 5
 # 存的是**负数**（-30 比 -10 更深、更差），所以「-8 优于 -25」= 数值越大越好，
 # **不取负**。而 `annual_volatility` 是正数、越小越好 ⇒ 取负。
 _LOWER_IS_BETTER: Dict[str, bool] = {
+    'annual_return': False,
     'sharpe': False,
     'sortino': False,
     'calmar': False,
