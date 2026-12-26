@@ -58,7 +58,7 @@ def _get_usage(db, user_id: int, feature: str, period: date) -> UserUsage:
         .first()
     )
     if row is None:
-        row = UserUsage(user_id=user_id, feature=feature, period_date=period, count=0, quota=10 if feature == 'research_summary' else OCR_DAILY_QUOTA)
+        row = UserUsage(user_id=user_id, feature=feature, period_date=period, count=0, quota=OCR_DAILY_QUOTA)
         db.add(row)
         db.commit()
         db.refresh(row)
