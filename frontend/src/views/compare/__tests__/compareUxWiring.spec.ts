@@ -24,6 +24,10 @@ const productsBarrel = read("../../../api/products.ts");
 const comparePageScss = read("../compare-page.scss");
 const blockCard = read("../components/CompareBlockCard.vue");
 const compareCell = read("../components/CompareCell.vue");
+const useWatchlistTable = read(
+  "../../asset/watchlist/composables/useWatchlistTable.ts"
+);
+const columnRenderers = read("../../asset/watchlist/columnRenderers.tsx");
 
 describe("对比页接线（#1969 §10）", () => {
   it("添加标的走页内搜索弹层，不再跳自选页", () => {
@@ -50,6 +54,29 @@ describe("对比页接线（#1969 §10）", () => {
     expect(dock).toContain("nameOf");
     expect(dock).toContain("compare-dock__pill");
     expect(dock).toContain("收起");
+  });
+
+  it("Dock 默认收起成胶囊、无自动收起定时器、带入场/收起动效", () => {
+    // 默认收起：仅显式展开过（"0"）才展开，其余收起
+    expect(dock).toContain('getItem(COLLAPSED_KEY) !== "0"');
+    expect(dock).toContain("return true");
+    // 无 setTimeout / setInterval：不替用户决定收起或销毁
+    expect(dock).not.toContain("setTimeout");
+    expect(dock).not.toContain("setInterval");
+    // 入场 300ms ease-out + 展开/收起 250ms ease-in-out + 尊重减弱动效
+    expect(dock).toContain("compare-dock-appear 300ms ease-out");
+    expect(dock).toContain("compare-dock-fold-enter-active");
+    expect(dock).toContain("250ms ease-in-out");
+    expect(dock).toContain("prefers-reduced-motion");
+  });
+
+  it("自选行加入对比写产品名，移除自选按有无自选 id 而非持仓状态", () => {
+    // 产品名写入篮子 names（Dock / 槽位优先显示名称）
+    expect(useWatchlistTable).toContain("rememberName");
+    expect(useWatchlistTable).toContain("row.display_name");
+    // 解耦后移除判据 = 有无自选记录 id
+    expect(columnRenderers).toContain("hasWatchlistRow = row.id != null");
+    expect(columnRenderers).not.toContain("holdingBlocked");
   });
 
   it("内联「经理横向对比」区块已下线，导航与 barrel 同步清理", () => {
