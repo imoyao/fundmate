@@ -318,6 +318,8 @@ export interface FundDiagnosisFeeLedger extends DiagnosisBlockMeta {
     end_day?: number | null;
   };
   ac_balance: DiagnosisBlockMeta & {
+    /** 公式是否成立：A 类无销售服务费 / C 类无申购费 ⇒ false（「不适用」≠「缺数据」） */
+    applicable?: boolean;
     purchase_fee_rate: number | null;
     service_fee_annual_rate: number | null;
     balance_days: number | null;

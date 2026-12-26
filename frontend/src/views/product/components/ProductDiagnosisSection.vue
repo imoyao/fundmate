@@ -23,6 +23,7 @@ import { computed, ref, watch } from "vue";
 import { fetchProDiagnosis, type FundDiagnosisResult } from "@/api/products";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
 import ProductProEntitlementNotice from "./ProductProEntitlementNotice.vue";
 import {
   classifyProPanelFailure,
@@ -44,6 +45,9 @@ const loading = ref(false);
 /** 失败态三选一（`none` / `entitlement` / `error`），判据见 `proEntitlement.ts` */
 const failure = ref<ProPanelFailure>("none");
 const data = ref<FundDiagnosisResult | null>(null);
+
+/** 骨架屏 200ms 阈值（design.md：快请求不渲染骨架，避免闪屏） */
+const { showSkeleton, startSkeleton, settleSkeleton } = useSkeletonThreshold();
 
 /** 当前段；默认红旗（设计意见：默认落在红旗，其余按标签切换） */
 const activeTab = ref<DiagnosisTab>("flags");
@@ -81,6 +85,7 @@ const headerInfo = computed(() => {
 async function load() {
   if (!props.symbol) return;
   loading.value = true;
+  startSkeleton();
   failure.value = "none";
   data.value = null;
   try {
@@ -90,6 +95,7 @@ async function load() {
     // 权益未开通（403 + error_code=1007）≠ 故障：前者讲边界、后者讲「稍后再试」
     failure.value = classifyProPanelFailure(error);
   } finally {
+    settleSkeleton();
     loading.value = false;
   }
 }
@@ -109,9 +115,27 @@ watch(() => props.symbol, load, { immediate: true });
       </template>
     </SectionHeader>
 
-    <p v-if="loading" class="diagnosis-section__state" role="status">
+    <p
+      v-if="loading && !showSkeleton"
+      class="diagnosis-section__state"
+      role="status"
+    >
       正在读取体检证据卡…
     </p>
+
+    <!-- 骨架屏（200ms 阈值）：形状与最终版式同构（摘要行 + 分段条 + 三行证据），
+         换入时不会有高度跳变；快请求全程不渲染，避免「骨架一闪就没」 -->
+    <div
+      v-if="loading && showSkeleton"
+      class="diagnosis-section__skeleton"
+      aria-hidden="true"
+    >
+      <span class="sk-line sk-line--summary" />
+      <span class="sk-line sk-line--seg" />
+      <span class="sk-line sk-line--row" />
+      <span class="sk-line sk-line--row" />
+      <span class="sk-line sk-line--row" />
+    </div>
 
     <ProductProEntitlementNotice
       v-else-if="failure === 'entitlement'"
@@ -164,6 +188,7 @@ watch(() => props.symbol, load, { immediate: true });
 
 <style scoped lang="scss">
 @use "@/style/breakpoints" as bp;
+@use "@/style/skeleton" as sk;
 
 .diagnosis-section {
   display: flex;
@@ -189,6 +214,37 @@ watch(() => props.symbol, load, { immediate: true });
 .diagnosis-section__state {
   margin: 0;
   color: var(--text-tertiary-ink);
+}
+
+/* 骨架屏：形状与最终版式同构（摘要 / 分段条 / 三行证据），换入不跳高 */
+.diagnosis-section__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sk-line {
+  display: block;
+  height: 12px;
+
+  @include sk.wave-bar;
+}
+
+.sk-line--summary {
+  width: 56%;
+}
+
+.sk-line--seg {
+  width: 100%;
+  height: 34px;
+  border-radius: var(--radius-sm);
+}
+
+.sk-line--row {
+  width: 100%;
+  height: 44px;
+  margin-top: var(--space-1);
+  border-radius: var(--radius-sm);
 }
 
 .diagnosis-section__summary {

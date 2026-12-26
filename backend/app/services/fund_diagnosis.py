@@ -39,6 +39,7 @@ from app.services.fund_benchmark import (
 )
 from app.services.fund_checkup import DRAWDOWN_WARN, SCALE_WARN, TENURE_WARN_DAYS
 from app.services.fund_fee_ledger import build_fee_ledger
+from app.services.fund_fee_on_demand import maybe_trigger_fee_backfill
 from app.services.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund_metrics import load_nav_points
 from app.services.fund_performance import build_fund_performance
@@ -718,6 +719,11 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
     # 回补落库后下一次打开才算得出 RF2。与 fund_nav_on_demand 同一条 L3 按需取纪律。
     maybe_trigger_scale_backfill(code, len(scale_points))
     scale_surge = build_scale_surge(scale_points)
+    fee_ledger = build_fee_ledger(db, code, FundService.get_fund_fee_rates(db, code))
+    # 费率按需回补（2026-12-25）：搜索框进来的基金本地常没有费率，体检「持有成本」整段
+    # 只剩「—」。判据是「档位缺不缺」而不是「上次同步早不早」（见 fund_fee_on_demand）。
+    # 本请求不等待：这次照旧按现有数据出结论，回补落库后下一次打开才算得出。
+    maybe_trigger_fee_backfill(code, fee_ledger)
     return {
         'fund_code': code,
         'fund_name': fund.name,
@@ -743,7 +749,7 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
             bench_code=bench_code,
             interval_excess=interval_excess,
         ),
-        'fee_ledger': build_fee_ledger(db, code, FundService.get_fund_fee_rates(db, code)),
+        'fee_ledger': fee_ledger,
         'scenario': build_scenario_block(nav_points[-250:]),
         'caveats': [
             '数据来自本地快照，基金持仓为最近报告期披露，存在披露时滞',

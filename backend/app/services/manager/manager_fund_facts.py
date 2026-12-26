@@ -57,7 +57,7 @@ def _latest_quarter_assets(db: Session, codes: List[str]) -> Dict[str, tuple]:
 
     rows = (
         db.query(FundScaleHistory.fund_code, FundScaleHistory.net_assets, FundScaleHistory.report_date)
-        .filter(FundScaleHistory.fund_code.in_(codes))
+        .filter(FundScaleHistory.fund_code.in_(codes), FundScaleHistory.net_assets.isnot(None))
         .order_by(FundScaleHistory.fund_code, FundScaleHistory.report_date.desc())
         .all()
     )

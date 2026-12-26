@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund_company_backfill import ensure_fund_company
 from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.fund_scale_fallback import resolve_scale
 from app.services.manager.manager_representative import mark_representatives
 
 
@@ -47,7 +48,6 @@ def _change_pct(latest: Optional[float], prev: Optional[float]) -> Optional[floa
 
 def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
     """基金经理列表（含所属公司、本页基金是否其代表作），按经理姓名排序。
-
     显式 join ``fund_managers`` 关联表（``is_classic`` 只在那里），不走 relationship。
     """
     from app.domains.funds.models import FundManager, Manager
@@ -127,6 +127,8 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
     fund_type = getattr(fund, 'fund_type', None)
     variety = getattr(fund, 'variety', None)
 
+    scale_value, scale_as_of = resolve_scale(db, code, fund.scale)
+
     profile = {
         'fund_code': fund.fund_code,
         'name': fund.name,
@@ -142,18 +144,17 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'prev_nav_date': prev_date.isoformat() if prev_date else None,
         'change_pct': _change_pct(latest_nav, prev_nav),
         # 资料项
-        'scale': float(fund.scale) if fund.scale is not None else None,
+        'scale': scale_value,
+        # 退档到季报期末净资产时给出报告期（ISO 日期）；`funds.scale` 当期值时为 None
+        'scale_as_of': scale_as_of,
         # 股票仓位 = 行业配置合计、直持股票（ETF 联接仅 ≈2%，data-model §5.16）；无源保持 None
         'equity_position': float(fund.equity_position) if fund.equity_position is not None else None,
         'equity_position_period': fund.equity_position_period,
         'create_time': fund.create_time.isoformat() if fund.create_time else None,
         'risk_level': fund.risk_level,
         'benchmark': fund.benchmark,
-        # 晨星 3 年期星级（#1440）：源为东财评级总汇页（晨星授权内容），
-        # 与净值/费率那条「天天基金」链路**不是同一口径**，故不并入 source 标签——
-        # 前端在资料区自己标注机构与期限（「3 星（3年期）」）。
-        # 缺失 = 该基金无晨星评级（货基/新基金常态），不是「采集失败」，
-        # 故一律给 None 由前端显示「—」，不猜 0、不编默认值。
+        # 晨星 3 年期星级（#1440）：东财评级总汇页（晨星授权），与净值/费率链路非同口径故不并入 source，前端自标机构与期限；
+        # 缺失 = 无评级（货基/新基金常态），不是采集失败，给 None 显示「—」，不猜 0。
         'morningstar_rating': fund.morningstar_rating,
         'morningstar_rating_delta': fund.morningstar_rating_delta,
         'morningstar_rating_asof': (fund.morningstar_rating_asof.isoformat() if fund.morningstar_rating_asof else None),
@@ -164,10 +165,8 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'source': FUND_NAV_SOURCE_LABEL,
     }
 
-    # 「基金公司」按需回填（#2037 方案 A）：`company_id` 为空时按 symbol 单只回填并落库；
-    # 查不到/抓取失败一律降级 None（前端显示「—」），绝不因此让整个资料 500；触达不到的
-    # 基金永远不请求、永远不存——全库覆盖率不是本方案的目标。
-    # 放在拼装之后：回填会 commit，会话内 ORM 实例随之过期，再读 fund.xxx 要逐字段 refresh。
+    # 「基金公司」按需回填（#2037 方案 A）：`company_id` 为空时按 symbol 单只回填并落库，失败降级 None；
+    # 触达不到的基金永远不请求、不存——全库覆盖率不是目标。放在拼装之后：回填会 commit 使 ORM 实例过期。
     if profile['company'] is None:
         profile['company'] = _company_or_none(db, code, allow_backfill)
     return profile

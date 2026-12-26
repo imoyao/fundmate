@@ -720,7 +720,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_index_valuation.py": {'lines': 227, 'max_func': 97, 'max_cc': 22},
     # 2026-12-08 278→279：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
-    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 399, 'max_func': 50, 'max_cc': 14},
+    # 2026-12-26 费率组装下沉 `adapters/fund_fee_fetch.py`（60/36/16），按 --report 收紧 399→378。
+    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 378, 'max_func': 50, 'max_cc': 14},
     "backend/app/services/adj_close_lookup.py": {'lines': 116, 'max_func': 70, 'max_cc': 12},
     "backend/app/services/advisor_nav.py": {'lines': 322, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
@@ -849,7 +850,8 @@ BASELINE: dict[str, dict[str, int]] = {
     #   「覆盖面扩大」）——按需回补季频规模史走既有回填闸门（写锁 / locked 重试 / in-flight
     #   去重）。max_func / max_cc 未变（新函数 35 行 / cc 8）。与 `_backfill_fund_nav`
     #   同一纪律，不做别的事；再长就该把它拆成 `services/fund_scale_backfill.py`。
-    "backend/app/services/async_backfill.py": {'lines': 362, 'max_func': 65, 'max_cc': 13},
+    # 2026-12-26 费率回补下沉 `fund_fee_backfill.py`（49/30/5），压注释后 max_func 65→63（lines 362 不变）。
+    "backend/app/services/async_backfill.py": {'lines': 362, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
     "backend/app/services/bias/constants.py": {'lines': 81, 'max_func': 0, 'max_cc': 0},
@@ -987,7 +989,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 基金详情页补「本页基金是不是经理代表作」（#1864）：`_managers_of`
     # 的 dict 拼装改列表推导、docstring 压两行，174→173（max_func / max_cc 未变）；
     # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
-    "backend/app/services/fund_profile.py": {'lines': 173, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-26 规模季报兜底：逻辑下沉 `fund_scale_fallback.resolve_scale`（37/12/4），
+    # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
+    "backend/app/services/fund_profile.py": {'lines': 172, 'max_func': 72, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
