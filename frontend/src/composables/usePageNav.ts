@@ -78,6 +78,28 @@ export interface PageNavItem {
   label: string;
 }
 
+/**
+ * 两次扫描得到的锚点清单是否内容等价。
+ *
+ * 判据必须是**值**而不是数组引用：容器里任何 DOM 插入都会触发 MutationObserver
+ * 重扫（包括页头里 PageTocMenu 自己展开时渲染出的面板）。每次 `items.value = next`
+ * 都换一个新数组引用，消费方的 `watch(items)` 会误以为锚点集合变了——
+ * 对比页实测表现为「点目录按钮，面板刚渲染就被自己触发的重扫关掉」。
+ */
+export function sameNavItems(a: PageNavItem[], b: PageNavItem[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((item, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        item.id === other.id &&
+        item.label === other.label
+      );
+    })
+  );
+}
+
 export interface UsePageNavOptions {
   /** 锚点 id → 导航标签。与各区块的 SectionHeader 标题保持一致（读屏与视觉同一套词汇）。 */
   labels?: Record<string, string>;
@@ -183,6 +205,9 @@ export function usePageNav(
         }
         next.push({ id: el.id, label });
       });
+    // 内容没变就不换引用：避免消费方把「自己渲染引起的重扫」误判成锚点集合变化，
+    // 也避免每帧 / 每次 DOM 变动都把导航列表当新数据（原因见 sameNavItems 注释）
+    if (sameNavItems(items.value, next)) return;
     items.value = next;
   }
 
