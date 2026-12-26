@@ -339,3 +339,30 @@ describe("buildBuyPayload 场外申购口径（转托管设计 §4）", () => {
     expect(body.price_basis).toBe("nav");
   });
 });
+
+describe("buildBuyPayload 定投关联（#2138）", () => {
+  it("选了计划：带 plan_id", () => {
+    const body = buildBuyPayload({
+      ...base,
+      form: mkForm({ plan_id: 42 })
+    });
+    expect(body.plan_id).toBe(42);
+  });
+
+  it("未选计划：不带 plan_id（NULL = 非定投）", () => {
+    const body = buildBuyPayload({ ...base, form: mkForm() });
+    expect(body.plan_id).toBeUndefined();
+  });
+
+  it("定投通道语义标记透传 extra", () => {
+    const body = buildBuyPayload({
+      ...base,
+      extra: { reason: "drip" },
+      form: mkForm({
+        plan_id: 42,
+        symbol: "110011"
+      })
+    });
+    expect(body.extra).toEqual({ reason: "drip" });
+  });
+});

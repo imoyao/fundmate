@@ -62,6 +62,7 @@ class PositionCreate(BaseModel):
     trade_date: Optional[date] = Field(None, description='交易日期')
     allocation: Optional[str] = Field(None, description='配置目标')
     notes: Optional[str] = Field(None, description='备注')
+    plan_id: Optional[int] = Field(None, description='来源定投计划 ID（#2138，仅买入）')
     fee: Optional[float] = Field(0.0, description='手续费')
     # #2137 费用拆分（元）：四类齐全才落拆分列，缺类显式传 0；全不传 = 未拆分
     # （存量语义，聚合 fee 为权威）。与 Transaction 的拆分不变量同口径。

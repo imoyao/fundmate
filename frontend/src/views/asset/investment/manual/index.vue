@@ -54,7 +54,6 @@
 
         <!-- ===== 模块三：动态表单 ===== -->
         <ManualEntryEmpty v-if="!selectedLedgerId" />
-
         <div v-else class="flex flex-col gap-5">
           <ManualSectionTitle :index="3" title="填写" />
           <!-- 证券买入 -->
@@ -69,6 +68,7 @@
             :hide-account-select="true"
             :default-ledger-id="selectedLedgerId"
             show-venue-toggle
+            :plan-picker="fundOpType === 'drip'"
             :extra="fundOpType === 'drip' ? { reason: 'drip' } : undefined"
             @submit-success="onSubmitSuccess"
             @accounts-changed="loadLedgers"

@@ -14,28 +14,15 @@
         >
           定投计划
         </h2>
-        <p class="mt-1 text-sm" :style="{ color: 'var(--text-tertiary-ink)' }">
-          记录每期投多少、什么时候投。执行情况按流水现算（只认关联到该计划的买入）
-        </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 md:shrink-0">
-        <!-- 宽度只能内联给：.el-select 自带 width:100%（无层样式压过 @layer 里的 w-28），
-             写 class 会被静默忽略 → 下拉撑满整组、把按钮挤到第二行。同
-             docs/design/account-dialog-form.md §4.1 的无层/有层口径。 -->
-        <el-select
+        <SegmentedControl
           v-model="statusFilter"
-          style="width: 7rem"
-          placeholder="全部状态"
+          :options="STATUS_FILTER_OPTIONS"
+          size="small"
+          aria-label="按状态筛选定投计划"
           @change="fetchPlans"
-        >
-          <el-option label="全部状态" value="" />
-          <el-option
-            v-for="(meta, key) in STATUS_META"
-            :key="key"
-            :label="meta.label"
-            :value="key"
-          />
-        </el-select>
+        />
         <el-button type="primary" @click="openCreate">
           <IconifyIconOffline icon="ep:plus" class="mr-1" /> 新建计划
         </el-button>
@@ -43,40 +30,28 @@
     </div>
 
     <!-- 汇总卡（唯一强调色只给「每月计划投入」） -->
-    <div class="mb-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-      <div
-        v-for="card in summaryCards"
-        :key="card.label"
-        class="rounded-lg border p-4"
-        :style="{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-light)'
-        }"
-      >
-        <div class="text-xs" :style="{ color: 'var(--text-tertiary-ink)' }">
-          {{ card.label }}
-        </div>
-        <div
-          class="mt-1 font-semibold tabular-nums"
-          :style="{
-            color:
-              card.tone === 'key' ? 'var(--brand-ink)' : 'var(--text-primary)',
-            fontSize:
-              card.tone === 'key'
-                ? 'var(--text-num-hero)'
-                : 'var(--text-num-strong)'
-          }"
-        >
-          {{ card.value }}
-        </div>
-        <div
-          class="mt-1 text-xs"
-          :style="{ color: 'var(--text-tertiary-ink)' }"
-        >
-          {{ card.hint }}
-        </div>
-      </div>
-    </div>
+    <MetricGrid class="mb-5">
+      <MetricCard
+        title="在投计划"
+        :value="summaryCards.activeCount"
+        unit="个"
+        :caption="`共 ${plans.length} 个计划`"
+      />
+      <MetricCard
+        title="每月计划投入"
+        :value="summaryCards.monthlyAmount"
+        featured
+        value-color="var(--brand-ink)"
+        tip="周投 ×4、双周投 ×2 折算，仅用于横向比较"
+      />
+      <MetricCard
+        title="断投"
+        :value="summaryCards.overdueCount"
+        unit="个"
+        tip="最近一期应扣款已过 7 天且没有对应买入"
+        :caption="summaryCards.overdueCount ? '查看最近一期是否漏记' : ''"
+      />
+    </MetricGrid>
 
     <!-- 加载态 -->
     <div
@@ -93,10 +68,7 @@
       class="py-20 text-center"
       :style="{ color: 'var(--text-tertiary-ink)' }"
     >
-      <p class="mb-2">还没有定投计划</p>
-      <p class="mb-4 text-sm">
-        计划只做「提醒与记录」：本页不会自动下单，也不会自动生成流水
-      </p>
+      <p class="mb-4">还没有定投计划，点击「新建计划」开始记录</p>
       <el-button type="primary" @click="openCreate">新建计划</el-button>
     </div>
 
@@ -249,6 +221,9 @@ import {
 } from "@/api/recurring";
 import type { RecurringPlan, RecurringStatus } from "@/api/recurring";
 import { formatAmount } from "@/utils/currency";
+import MetricGrid from "@/components/MetricGrid/index.vue";
+import MetricCard from "@/components/MetricCard/index.vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import PlanFormDialog from "./components/PlanFormDialog.vue";
 import {
   STATUS_META,
@@ -295,31 +270,21 @@ const fetchLedgers = async () => {
   }
 };
 
+const STATUS_FILTER_OPTIONS = [
+  { label: "全部", value: "" as const },
+  { label: "在投", value: "active" as const },
+  { label: "暂停", value: "paused" as const },
+  { label: "结束", value: "ended" as const }
+];
+
 const summaryCards = computed(() => {
   const active = plans.value.filter(p => p.status === "active");
   const overdue = plans.value.filter(p => p.is_overdue);
-  return [
-    {
-      label: "在投计划",
-      value: `${active.length} 个`,
-      hint: `全部 ${plans.value.length} 个（含暂停/结束）`,
-      tone: "normal"
-    },
-    {
-      label: "每月计划投入",
-      value: formatYuan(monthlyCommittedCents(plans.value)),
-      hint: "周投 ×4、双周投 ×2 折算，仅用于横向比较",
-      tone: "key"
-    },
-    {
-      label: "待处理",
-      value: overdue.length ? `${overdue.length} 个断投` : "无",
-      hint: overdue.length
-        ? "最近一期应扣款已过 7 天且没有对应买入"
-        : "最近一期都已执行或有宽限期",
-      tone: "normal"
-    }
-  ];
+  return {
+    activeCount: active.length,
+    monthlyAmount: formatYuan(monthlyCommittedCents(plans.value)),
+    overdueCount: overdue.length
+  };
 });
 
 const openCreate = () => {
