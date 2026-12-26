@@ -1,32 +1,15 @@
 <script setup lang="ts">
-import type { ResultProps as Props } from "../types";
-import { useResizeObserver } from "@pureadmin/utils";
-import { useEpThemeStoreHook } from "@/store/modules/epTheme";
+import { computed } from "vue";
+import type { ResultProps as Props, SearchResultOption } from "../types";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
-import { ref, computed, getCurrentInstance, onMounted } from "vue";
 import EnterOutlined from "@/assets/svg/enter_outlined.svg?component";
 
-interface Emits {
-  (e: "update:value", val: string): void;
-  (e: "enter"): void;
-}
-
-const resultRef = ref();
-const innerHeight = ref();
-const emit = defineEmits<Emits>();
-const instance = getCurrentInstance()!;
 const props = withDefaults(defineProps<Props>(), {});
 
-const itemStyle = computed(() => {
-  return item => {
-    return {
-      background:
-        item?.path === active.value ? useEpThemeStoreHook().epThemeColor : "",
-      color: item.path === active.value ? "var(--text-inverse)" : "",
-      fontSize: item.path === active.value ? "16px" : "14px"
-    };
-  };
-});
+const emit = defineEmits<{
+  (e: "update:value", val: string): void;
+  (e: "select", item: SearchResultOption): void;
+}>();
 
 const active = computed({
   get() {
@@ -37,88 +20,98 @@ const active = computed({
   }
 });
 
-/** 鼠标移入 */
-async function handleMouse(item) {
+function handleMouse(item: SearchResultOption) {
   active.value = item.path;
 }
 
-function handleTo() {
-  emit("enter");
+function handleTo(item: SearchResultOption) {
+  emit("update:value", item.path);
+  emit("select", item);
 }
-
-function resizeResult() {
-  // el-scrollbar max-height="calc(90vh - 140px)"
-  innerHeight.value = window.innerHeight - window.innerHeight / 10 - 140;
-}
-
-useResizeObserver(resultRef, resizeResult);
-
-function handleScroll(index: number) {
-  const curInstance = instance?.proxy?.$refs[`resultItemRef${index}`];
-  if (!curInstance) return 0;
-  const curRef = curInstance[0] as ElRef;
-  const scrollTop = curRef.offsetTop + 128; // 128 两个result-item（56px+56px=112px）高度加上下margin（8px+8px=16px）
-  return scrollTop > innerHeight.value ? scrollTop - innerHeight.value : 0;
-}
-
-onMounted(() => {
-  resizeResult();
-});
-
-defineExpose({ handleScroll });
 </script>
 
 <template>
-  <div ref="resultRef" class="result">
+  <div class="result" aria-label="菜单搜索结果">
     <!--
-      @focus 与 @mouseenter 走同一个函数，不是冗余：搜索面板是**一个复合控件**，
-      「当前选中项」由 active 决定，而 active 只在鼠标移入 / 上下方向键移动时更新。
-      若只有 mouseenter，键盘用户 Tab 到第 N 条再按 Enter，打开的仍是 active 那条
-      （默认第一条，或鼠标最后悬停的那条）——焦点与选中项失步。
-      加上 @focus 后，Tab 与方向键走同一条激活路径，两者行为一致。
+      @focus 与 @mouseenter 走同一个函数：搜索面板是复合控件，
+      Tab 聚焦到第 N 条时 active 同步到第 N 条，按 Enter 打开的即该条（#1842）。
     -->
     <div
-      v-for="(item, index) in options"
+      v-for="item in options"
       :key="item.path"
-      :ref="'resultItemRef' + index"
-      class="result-item dark:bg-[#1d1d1d]"
-      :style="itemStyle(item)"
+      class="result-item"
+      :class="{ 'is-active': item.path === active }"
       role="button"
       tabindex="0"
-      @keydown.enter="handleTo"
-      @click="handleTo"
+      @keydown.enter.stop.prevent="handleTo(item)"
+      @click="handleTo(item)"
       @mouseenter="handleMouse(item)"
       @focus="handleMouse(item)"
     >
-      <component :is="useRenderIcon(item.meta?.icon)" />
-      <span class="result-item-title">
-        {{ item.meta?.title }}
-      </span>
-      <EnterOutlined />
+      <component :is="useRenderIcon(item.meta?.icon)" class="result-icon" />
+      <span class="result-item-title">{{ item.meta?.title }}</span>
+      <EnterOutlined v-if="item.path === active" class="result-enter-icon" />
     </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .result {
-  padding-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) 0 var(--space-2);
+}
 
-  &-item {
-    display: flex;
-    align-items: center;
-    height: 56px;
-    padding: 14px;
-    margin-top: 8px;
-    cursor: pointer;
-    border: 0.1px solid #ccc;
-    border-radius: 4px;
-    transition: font-size 0.16s;
+.result-item {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background-color 150ms ease;
 
-    &-title {
-      display: flex;
-      flex: 1;
-      margin-left: 5px;
+  &:hover {
+    background-color: var(--bg-hover);
+  }
+
+  &.is-active {
+    font-size: var(--text-small);
+    color: var(--text-primary);
+    background-color: var(--brand-100);
+
+    .result-item-title {
+      font-weight: 600;
+      color: var(--brand-700);
     }
   }
+
+  &:focus-visible {
+    outline: 1px solid var(--brand-400);
+    outline-offset: -1px;
+  }
+}
+
+.result-icon {
+  flex-shrink: 0;
+  color: var(--text-tertiary-ink);
+}
+
+.result-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-enter-icon {
+  flex-shrink: 0;
+  color: var(--brand-700);
 }
 </style>

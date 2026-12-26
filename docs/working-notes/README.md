@@ -1,6 +1,6 @@
 # 工作备忘索引（working-notes）
 
-> 共 **158 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
+> 共 **159 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
 > 归位与归档的判断依据见 [docs-audit-2026-10-19.md](./docs-audit-2026-10-19.md)。
 > 「摘要」列是卡片开头若干字符的**机械截取**，不是结论——结论以卡片本体为准。
 
@@ -101,7 +101,7 @@
 | [concept-explainer-five-buckets-and-goals-2026-08-13](./concept-explainer-five-buckets-and-goals-2026-08-13.md) | 64 | · | 你打开多多贝，会看到两个主页面：投资概览 和 资产总览。它们说的不是同一件事，用一个比喻就通了： |
 | [ledger-detail-info-redesign-plan-2026-08-27](./ledger-detail-info-redesign-plan-2026-08-27.md) | 41 | · | 用户在使用账户详情页时发现三处体验问题，经讨论确定方向： |
 
-## 自选与探市（15 张）
+## 自选与探市（16 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -120,6 +120,7 @@
 | [mvp-launch-blockers-2026-08-18](./mvp-launch-blockers-2026-08-18.md) | 94 | ◐ | 用户定义的 MVP 红线：探市页可用、温度计页可用、注册功能可用，并且要能从「本机 localhost」走到「部署上 |
 | [qieman-strategy-catalog-2026-09-13](./qieman-strategy-catalog-2026-09-13.md) | 179 | ◐ | 此前系统只建档 2 只且慢组合（scripts/seed_advisors.py 里手写的 SEED 列表）， |
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
+| [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（9432 组）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车 |
 
 ## 产品详情页（2 张）
 

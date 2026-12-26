@@ -59,9 +59,9 @@ def _seed_links(*links):
     故：清一次、插一批，由调用方把本用例要建的关系一次性传进来。
     """
     codes = set()
-    for link_type, from_symbol, to_symbol, from_name, to_name in links:
-        codes.add(from_symbol)
-        codes.add(to_symbol)
+    for link in links:
+        codes.add(link[1])
+        codes.add(link[2])
 
     with closing(market_session_factory()()) as db:
         db.query(ChannelLink).filter(
@@ -71,7 +71,9 @@ def _seed_links(*links):
             )
         ).delete(synchronize_session=False)
         db.flush()
-        for link_type, from_symbol, to_symbol, from_name, to_name in links:
+        for link in links:
+            link_type, from_symbol, to_symbol, from_name, to_name = link[:5]
+            match_type = link[5] if len(link) > 5 else None
             db.add(
                 ChannelLink(
                     link_type=link_type,
@@ -79,6 +81,7 @@ def _seed_links(*links):
                     to_symbol=to_symbol,
                     from_name=from_name,
                     to_name=to_name,
+                    match_type=match_type,
                 )
             )
         db.commit()
@@ -197,3 +200,85 @@ def test_invalid_symbol_returns_empty():
     with closing(market_session_factory()()) as db:
         assert build_related_symbols(db, '') == {'links': [], 'groups': []}
         assert build_related_symbols(db, '---') == {'links': [], 'groups': []}
+
+
+# ── #2504：层 3 / A/C 份额 / 层 4（持股基金）+ asset_type 品类隔离 ──
+
+STOCK = 'SH990010'
+
+
+def test_index_otc_passive_and_enhanced_labels_and_fund_side():
+    _seed_links(
+        ('index_otc', IDX, FEEDER, '测试指数', '测试场外指数', 'otc_passive_core'),
+        ('index_otc', IDX, ETF_B, '测试指数', '测试指数增强', 'otc_enhanced_core'),
+    )
+    with closing(market_session_factory()()) as db:
+        index_view = build_related_symbols(db, f'SH{IDX}', asset_type='index')
+        fund_view = build_related_symbols(db, FEEDER, asset_type='fund')
+
+    assert {x['label'] for x in index_view['links']} == {'场外指数基金', '指数增强基金'}
+    assert {x['peer_role'] for x in index_view['links']} == {'fund'}
+    # 站在场外基金侧：反向叫「跟踪指数」，对端是指数
+    assert fund_view['links'][0]['label'] == '跟踪指数'
+    assert fund_view['links'][0]['peer_role'] == 'index'
+
+
+def test_share_class_links_both_directions():
+    _seed_links(('share_class', FEEDER, ETF_A, '测试成长混合A', '测试成长混合C'))
+
+    with closing(market_session_factory()()) as db:
+        a_view = build_related_symbols(db, FEEDER, asset_type='fund')
+        c_view = build_related_symbols(db, ETF_A, asset_type='fund')
+
+    for view, expected_code in ((a_view, ETF_A), (c_view, FEEDER)):
+        assert len(view['links']) == 1
+        assert view['links'][0]['code'] == expected_code
+        assert view['links'][0]['label'] == '同基金其他份额'
+        assert view['links'][0]['peer_role'] == 'fund'
+
+
+def test_stock_fund_only_on_stock_side_and_peer_role_etf_or_fund():
+    """层 4：股票侧返回持股基金（ETF 对端角色=etf，普通基金=fund）；基金侧不返回。"""
+    _seed_links(
+        ('stock_fund', STOCK, FEEDER, '测试股票', '甲基金'),
+        ('stock_fund', STOCK, ETF_B, '测试股票', '乙ETF'),
+        ('index_etf', IDX, ETF_B, '测试指数', '乙ETF'),
+    )
+
+    with closing(market_session_factory()()) as db:
+        stock_view = build_related_symbols(db, STOCK, asset_type='stock')
+        fund_view = build_related_symbols(db, FEEDER, asset_type='fund')
+
+    roles = {x['code']: x['peer_role'] for x in stock_view['links']}
+    assert roles == {FEEDER: 'fund', ETF_B: 'etf'}
+    assert {x['label'] for x in stock_view['links']} == {'持股基金（前 20）'}
+    assert fund_view['links'] == []  # 反向（基金重仓股票）不展示
+
+
+def test_asset_type_isolates_same_bare_code_across_categories():
+    """裸代码跨品类重叠：同一代码的股票关联不得挂到基金页，反之亦然。"""
+    _seed_links(
+        ('share_class', FEEDER, ETF_A, '测试成长混合A', '测试成长混合C'),
+        ('index_otc', IDX, FEEDER, '测试指数', '测试成长混合A'),
+    )
+
+    with closing(market_session_factory()()) as db:
+        fund_view = build_related_symbols(db, FEEDER, asset_type='fund')
+        stock_view = build_related_symbols(db, FEEDER, asset_type='stock')
+
+    # 基金侧：份额 + 它跟踪的指数（index_otc 的 to 端）；绝不出现 stock_fund
+    assert {x['link_type'] for x in fund_view['links']} == {'share_class', 'index_otc'}
+    # FEEDER 作为 stock 没有任何 stock_fund 行（且缓存未命中 → 由 resolve 返回 None，不联网）
+    assert stock_view['links'] == []
+
+
+def test_legacy_without_asset_type_only_returns_old_two_types():
+    _seed_links(
+        ('index_etf', IDX, ETF_A, '测试指数', '测试ETF'),
+        ('share_class', ETF_A, FEEDER, '测试成长混合A', '测试成长混合C'),
+        ('stock_fund', STOCK, ETF_A, '测试股票', '测试成长混合A'),
+    )
+    with closing(market_session_factory()()) as db:
+        legacy = build_related_symbols(db, ETF_A)
+
+    assert {x['link_type'] for x in legacy['links']} == {'index_etf'}

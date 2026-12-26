@@ -1,17 +1,10 @@
 @use "@/style/breakpoints" as bp;
 
 .compare-page {
-  /* 右侧为悬浮页内目录留槽（164px > PageTocMenu 148px 胶囊宽），
-     避免目录压住吸顶最后一列；吸顶条与表格同处本容器内，收窄后仍逐列对齐。 */
-  --compare-toc-gutter: 164px;
-
-  padding: 0 calc(var(--space-standard) + var(--compare-toc-gutter))
-    var(--space-loose) var(--space-standard);
+  padding: 0 var(--space-standard) var(--space-loose);
   font-variant-numeric: tabular-nums;
 
   @include bp.below("md") {
-    --compare-toc-gutter: 0px;
-
     padding: 0 var(--space-compact) var(--space-loose);
   }
 }

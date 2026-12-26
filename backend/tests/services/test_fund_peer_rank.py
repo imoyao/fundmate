@@ -107,6 +107,18 @@ class TestDirection:
         out = peer_percentiles(rows, ['sharpe'])
         assert out['e']['sharpe'] > out['a']['sharpe']
 
+    def test_annual_return_higher_is_better(self):
+        """收益能力维度用年化收益分位：收益越高分位越高。"""
+        rows = [
+            ('a', 1, {'annual_return': -5.0}),
+            ('b', 1, {'annual_return': 2.0}),
+            ('c', 1, {'annual_return': 8.0}),
+            ('d', 1, {'annual_return': 15.0}),
+            ('e', 1, {'annual_return': 25.0}),
+        ]
+        out = peer_percentiles(rows, ['annual_return'])
+        assert out['e']['annual_return'] > out['a']['annual_return']
+
 
 class TestSampleGate:
     def test_below_min_sample_no_percentile_at_all(self):

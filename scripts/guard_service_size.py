@@ -981,7 +981,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_holdings_detail.py": {'lines': 244, 'max_func': 83, 'max_cc': 20},
     "backend/app/services/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
-    "backend/app/services/fund_peer_rank.py": {'lines': 119, 'max_func': 42, 'max_cc': 14},
+    # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：同类分位指标新增
+    # `annual_return`（`_LOWER_IS_BETTER` 字典 1 个键），119→120；max_func / max_cc
+    # 未变。指标字典必须登记完整才出分位，非放宽阈值。
+    "backend/app/services/fund_peer_rank.py": {'lines': 120, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
@@ -993,7 +996,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
     "backend/app/services/fund_profile.py": {'lines': 172, 'max_func': 72, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
-    "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
+    # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：`peer_percentiles_for`
+    # 的 metrics 元组新增 `annual_return`（1 行），359→360；max_func / max_cc 未变。
+    # 与 `fund_peer_rank._LOWER_IS_BETTER` 同批登记，非放宽阈值。
+    "backend/app/services/fund_risk_ranking.py": {'lines': 360, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
     # 调仓明细）连同 ADVISOR_SOURCE_KIND 常量整体搬到 fund_advisor_payload.
     # FundAdvisorPayloadMixin，FundService 改为继承；按 --report 实测 1060→788
@@ -1379,7 +1385,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
-    "backend/app/services/pro_allocation.py": {'lines': 232, 'max_func': 94, 'max_cc': 13},
+    "backend/app/services/pro_allocation.py": {'lines': 183, 'max_func': 94, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
@@ -1399,7 +1405,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
-    "backend/app/services/related_symbols.py": {'lines': 132, 'max_func': 57, 'max_cc': 7},
+    # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
+    # `services/channel_link_types.py`（走 NEW_FILE_LIMITS），本文件只做编排；
+    # 按 --report 实测收紧 132/57/7 → 78/23/6（基线向下收紧，非放宽）。
+    "backend/app/services/related_symbols.py": {'lines': 78, 'max_func': 23, 'max_cc': 6},
     # 2026-11-09 全周期复盘 +44 行（INCEPTION 哨兵 + first_investment_date 及口径注释），
     # 增长理由见 cash_flow_service.py 上方的本轮回写说明。
     # 2026-11-27 再 +11 行：`family_ledger_ids`（家庭级作用域的成员集合出口），

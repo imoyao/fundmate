@@ -129,45 +129,28 @@
   }
 }
 
-/* 自定义菜单搜索样式 */
+/* 顶部全局搜索浮层（lay-search/SearchModal.vue，#4059 二轮收口）：
+   宽度走 --dialog-width-wide 令牌，圆角 / 阴影 / 分割线全部走全站设计令牌，
+   不再隐藏弹窗头（保留右上角 × 关闭入口），也不再叠蓝色阴影 footer。 */
 .pure-search-dialog {
+  overflow: hidden;
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+
   .el-dialog__header {
-    display: none;
+    padding-bottom: var(--space-3);
+    margin-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
-  .el-input__inner {
-    font-size: 1.2em;
+  .el-dialog__body {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-2);
   }
-
-  /* stylelint-disable order/order --
-     本块**必须**排在下面的基础声明之后：媒体查询不改变特异性，写在前面会被 1.2em 压掉（这正是它
-     此前从未生效的原因，见 #1576 台账）。而本仓 order/order 要求 @media 排在嵌套规则之前，
-     两条规则在本处冲突，故按「级联正确优先」显式豁免，并用 enable 立即复位。 */
-
-  /* 搜索框在中等屏 / 窄屏收字号。
-     ⚠️ 这两块原先排在基础声明 `.el-input__inner { font-size: 1.2em }` **之前**——
-     媒体查询不改变特异性，12px 被 1.2em 压掉、**从未生效**（2026-09-18 修复，见 #1576 台账）。
-     阈值刻意保留（760/940/470 是本组件内的视口区间，非页面级断点）。 */
-  @media screen and (width > 760px) and (width <= 940px) /* breakpoint-allow: 双向区间，bp mixin 无法表达 */ {
-    .el-input__inner {
-      font-size: var(--text-label);
-    }
-  }
-
-  @media screen and (width <= 470px) /* breakpoint-allow: 470px 不在断点表，且与上方块共同覆盖窄屏+中屏两档 */ {
-    .el-input__inner {
-      font-size: var(--text-label);
-    }
-  }
-  /* stylelint-enable order/order */
 
   .el-dialog__footer {
-    width: calc(100% + 32px);
-    padding: 10px 20px;
-    margin: auto -16px -16px;
-    box-shadow:
-      0 -1px 0 0 #e0e3e8,
-      0 -3px 6px 0 rgb(69 98 155 / 12%);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border-subtle);
   }
 }
 

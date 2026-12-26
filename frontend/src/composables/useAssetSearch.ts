@@ -24,6 +24,8 @@ export interface AssetSearchItem {
 export function useAssetSearch() {
   const loading = ref(false);
   const loadingMore = ref(false);
+  /** 最近一次搜索是否接口失败（#4059 顶搜弹窗据此区分「服务异常」与「无匹配」文案） */
+  const error = ref(false);
   const results = ref<AssetSearchItem[]>([]);
   // 分页状态（#3817）：只有指数源分页（每页 INDEX_PAGE_SIZE 条）。
   // 判「还有没有下一页」不用服务端标记（信封已定型、不动契约）：
@@ -73,6 +75,7 @@ export function useAssetSearch() {
       results.value = [];
       page.value = 1;
       hasMore.value = false;
+      error.value = false;
       lastQuery = "";
       callback?.([]);
       return Promise.resolve([]);
@@ -87,6 +90,7 @@ export function useAssetSearch() {
           const res = await searchAssets(query);
           // 已有更新的请求发出，本次结果过期 → 直接丢弃，不回写结果
           if (mySeq !== seq) return;
+          error.value = false;
           const data = res?.data ?? [];
           const items: AssetSearchItem[] = data.map(d => ({
             code: d.code,
@@ -106,6 +110,7 @@ export function useAssetSearch() {
           resolve(items);
         } catch {
           if (mySeq !== seq) return; // 过期请求：不提示、不覆盖结果
+          error.value = true;
           // 失败时不再静默清空语义由空数组 + 节流提示承担，
           // 避免用户误以为「系统里没有这只标的」（见 #821 P0-1 复盘）。
           results.value = [];
@@ -168,12 +173,24 @@ export function useAssetSearch() {
 
   const clear = () => {
     if (timer) clearTimeout(timer);
+    seq += 1;
     settlePending([]);
     results.value = [];
     page.value = 1;
     hasMore.value = false;
+    error.value = false;
+    loading.value = false;
     lastQuery = "";
   };
 
-  return { loading, loadingMore, hasMore, results, search, loadMore, clear };
+  return {
+    loading,
+    loadingMore,
+    error,
+    hasMore,
+    results,
+    search,
+    loadMore,
+    clear
+  };
 }

@@ -7,9 +7,8 @@ ETF 的「跟踪标的」在免 cookie 数据源里**不存在**（2026-09-11 �
 （含「换文本源比调算法收益大一个量级」的量化结论）见 `services/sync/name_match.py`。
 
 ── 第一版（PR #1399）的降级 ──
-用东财**场内简称**做子串匹配，总覆盖 41.1%（<90% 门槛）→ 降级为 13 个宽基白名单，
-实跑仅落库 274 条，且白名单关键词过宽：
-「沪深300价值ETF申万菱信」「A500红利低波ETF华宝」被记到**母指数**名下（错配）。
+用东财**场内简称**做子串匹配总覆盖 41.1% → 降级为 13 个宽基白名单（实落 274 条，
+且「沪深300价值ETF申万菱信」被记到**母指数**名下）；本版已退役。
 
 ── 本版做了什么 ──
 1. **换文本源**：优先取同花顺**基金全称**（「国泰中证全指通信设备ETF」），
@@ -20,10 +19,9 @@ ETF 的「跟踪标的」在免 cookie 数据源里**不存在**（2026-09-11 �
    实测可落库 1486/2177 = 68.3%（此前该层**完全没做**）。
 4. 白名单**退役**：母指数不再靠关键词特判，改由匹配器统一产出（覆盖面反而更大）。
 
-── 残留缺口（记在 #1419，不在此处硬凑）──
-跨境/商品 ETF（纳斯达克100、标普500、黄金、豆粕…）的跟踪标的**不在 `index_catalog`
-范围内**（名录只收录境内 CSI/CNI/SH/SZ 指数），名称再准也匹配不上；故这部分保持 `—`。
-「ETF↔联接」另有约 26% 因命名不含指数名（「南方小康ETF联接」）或跨市场而无法自动配对。
+── 残留缺口（记在 #1419）──
+跨境/商品 ETF 的跟踪标的不在 `index_catalog` 内（名录只收境内指数），匹配不上保持 `—`；
+「ETF↔联接」另有约 26% 因命名不含指数名或跨市场无法自动配对。
 
 写入策略：**覆盖式重建**（只删 `source='auto'` 的行，保护人工维护的关联）。
 """
@@ -35,6 +33,7 @@ from loguru import logger
 from app.domains.funds.models import ChannelLink, Fund, FundCompany
 from app.domains.indices.models import IndexCatalog
 from app.services.job_base import SyncJob
+from app.services.sync.channel_link_layers import build_extra_links
 from app.services.sync.name_match import ChannelNameMatcher, pick_manager
 
 # 联接基金识别：场外联接的产品名固定含「联接」（如「华夏沪深300ETF联接A」）。
@@ -109,6 +108,7 @@ class ChannelLinkSyncJob(SyncJob):
         out: List[dict] = []
         out.extend(self._build_index_etf_links(matcher, etf_names))
         out.extend(self._build_etf_feeder_links(matcher, etf_names))
+        out.extend(build_extra_links(self.db, matcher, self.logger))  # #2504：层 3 + 份额关联
         self.logger.info(
             f'跨渠道关联候选 {len(out)} 条（ETF {len(etf_names)} 只 / 可匹配指数 {matcher.index_count} 个）'
         )

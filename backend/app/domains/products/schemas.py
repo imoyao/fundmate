@@ -283,6 +283,11 @@ class RelatedSymbolsRequest(BaseModel):
         max_length=50,
         description='产品代码（带前缀形态如 SH510300 或裸代码 510300 均可）',
     )
+    asset_type: Optional[str] = Field(
+        None,
+        max_length=20,
+        description='本标的品类（fund / etf / index / stock）；缺省退回旧口径（仅 index_etf / etf_feeder）',
+    )
 
 
 class IndexEtfCompareRequest(BaseModel):

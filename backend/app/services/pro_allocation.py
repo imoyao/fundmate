@@ -44,13 +44,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.core.symbol_utils import symbol_identity
-from app.domains.positions.models import Position
-from app.domains.watchlist.models import WatchlistItem
 from app.services.analytics.correlation import (
     MIN_OVERLAP,
     correlation_caveats,
     pearson_correlation,
+)
+from app.services.pro_allocation_peers import (
+    identity,
+    load_peer_candidates,
+    mark_qdii_peers,
 )
 from app.services.product_trend import fetch_product_trend
 
@@ -69,11 +71,6 @@ _MAX_SCAN = 40
 _HIGH_CORRELATION = 0.8
 
 
-def _identity(symbol: str, asset_type: Optional[str]) -> str:
-    """标的身份键——与 Position.symbol_norm 同一算法（见 models._fill_position_symbol_norm）。"""
-    return (symbol_identity(symbol, asset_type) or '').strip()
-
-
 def trend_points(
     db: Session, symbol: str, asset_type: Optional[str]
 ) -> Tuple[List[Tuple[dt.date, float]], Optional[str]]:
@@ -88,52 +85,6 @@ def trend_points(
         return [], None
     points = [(dt.date.fromisoformat(d), v) for d, v in zip(trend['dates'], trend['values']) if v is not None]
     return points, trend.get('basis')
-
-
-def _load_peer_candidates(db: Session, family_id: int, base_identity: str) -> List[Dict[str, Any]]:
-    """家庭其余持仓 ∪ 自选（按 symbol_norm 去重，排除 base 自身）。
-
-    - 持仓：``ownership_status='active'``（与 dividend_service._load_holdings 同口径，
-      已清仓/挂起的行不进相关性）；
-    - 自选：``watchlist`` 全量（HOLDING / WATCHING 都算——观察中的标的同样要回答
-      「它跟我已有的东西会不会一起涨跌」）；
-    - 同一身份既持仓又自选 ⇒ 合并成一条，两个来源标记都为真；
-    - 基金经理无历史收益序列数据源，自选里的 manager 行直接排除（不制造必然跳过的噪声）。
-    """
-    seen: Dict[str, Dict[str, Any]] = {}
-    rows = db.query(Position).filter(Position.family_id == family_id, Position.ownership_status == 'active').all()
-    for p in rows:
-        ident = (p.symbol_norm or '').strip() or _identity(p.symbol, p.asset_type)
-        if not ident or ident == base_identity:
-            continue  # 空身份（脏行）与自己都不参与
-        if ident in seen:
-            continue  # 同一只基金的多账户行只保留一条
-        seen[ident] = {
-            'symbol': p.symbol,
-            'name': p.name,
-            'asset_type': p.asset_type,
-            'is_holding': True,
-            'is_watchlisted': False,
-        }
-
-    items = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id).order_by(WatchlistItem.id.asc()).all()
-    for item in items:
-        ident = _identity(item.symbol, item.asset_type)
-        if not ident or ident == base_identity:
-            continue
-        if ident in seen:
-            seen[ident]['is_watchlisted'] = True
-            continue
-        if (item.asset_type or '').strip().lower() == 'manager':
-            continue
-        seen[ident] = {
-            'symbol': item.symbol,
-            'name': item.name,
-            'asset_type': item.asset_type,
-            'is_holding': False,
-            'is_watchlisted': True,
-        }
-    return list(seen.values())
 
 
 def build_symbol_pro_allocation(
@@ -181,7 +132,7 @@ def build_symbol_pro_allocation(
         return result
     result['sample_days'] = len(base_points)
 
-    peers = _load_peer_candidates(db, family_id, _identity(symbol, asset_type))
+    peers = load_peer_candidates(db, family_id, identity(symbol, asset_type))
     if not peers:
         result['reason'] = '家庭暂无其他持仓或自选——持仓或自选 ≥2 只才谈得上「是否真的分散」'
         return result
@@ -211,6 +162,8 @@ def build_symbol_pro_allocation(
         )
 
     result['skipped_count'] = skipped
+    mark_qdii_peers(ranked, db)
+
     if not ranked:
         # 有持仓/自选、也有基准序列，但没有一只算得出相关性（新基金刚建仓、全是货基等）
         result['reason'] = (
@@ -223,10 +176,8 @@ def build_symbol_pro_allocation(
     result['peers'] = ranked[:top_n]
     result['high_correlation_count'] = sum(1 for r in ranked if (r['correlation'] or 0) >= _HIGH_CORRELATION)
     result['available'] = True
-
     logger.debug(
-        f'Pro 模块三聚合(symbol={symbol}, family={family_id}): '
-        f'peers={len(ranked)}/{len(peers)}, skipped={skipped}, '
+        f'Pro 聚合({symbol}, {family_id}): peers={len(ranked)}/{len(peers)}, skipped={skipped}, '
         f'high={result["high_correlation_count"]}'
     )
     return result

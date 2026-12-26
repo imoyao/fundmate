@@ -31,8 +31,24 @@
   （与 `ProductWatchToggle` 的「未知态不渲染」同一取舍）。
 -->
 <template>
+  <template v-if="variant === 'chips'">
+    <div v-if="row && row.has_quote" class="product-alert-presets">
+      <span class="product-alert-presets__label">设提醒</span>
+      <button
+        v-for="preset in ALERT_QUICK_PRESETS"
+        :key="preset.key"
+        type="button"
+        class="product-alert-presets__chip"
+        :title="preset.hint"
+        :aria-label="`设提醒：${preset.hint}`"
+        @click="openWithPreset(preset)"
+      >
+        {{ preset.label }}
+      </button>
+    </div>
+  </template>
   <el-button
-    v-if="row && row.has_quote"
+    v-else-if="row && row.has_quote"
     size="small"
     text
     class="product-alert-btn"
@@ -50,6 +66,7 @@
     :model-value="visible"
     :row="row"
     :saving="saving"
+    :prefill="prefill"
     manageable
     @update:model-value="onVisibleChange"
     @save="onSave"
@@ -61,6 +78,11 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import AlertRuleDrawer from "@/views/asset/alert-center/components/AlertRuleDrawer.vue";
+import type { AlertRulePrefill } from "@/views/asset/alert-center/composables/useAlertRuleEditor";
+import {
+  ALERT_QUICK_PRESETS,
+  type AlertQuickPreset
+} from "./alertQuickPresets";
 import {
   ALERT_TYPE_LABELS,
   isFamilyAlertType,
@@ -77,19 +99,25 @@ import {
 
 defineOptions({ name: "ProductAlertButton" });
 
-const props = defineProps<{
-  symbol: string;
-  market?: string | null;
-  venue?: string | null;
-  assetType?: string | null;
-  displayName?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    symbol: string;
+    market?: string | null;
+    venue?: string | null;
+    assetType?: string | null;
+    displayName?: string | null;
+    /** `button` = 页头入口；`chips` = 常用阈值快捷标签（详情页基金资料卡内） */
+    variant?: "button" | "chips";
+  }>(),
+  { variant: "button" }
+);
 
 /** 单标的详情：`null` = 还没取到 / 取不到 ⇒ 不渲染入口 */
 const row = ref<WatchlistAlertOverviewRow | null>(null);
 const loading = ref(false);
 const saving = ref(false);
 const visible = ref(false);
+const prefill = ref<AlertRulePrefill | null>(null);
 
 const activeCount = computed(
   () => row.value?.rules.filter(rule => rule.is_active !== false).length ?? 0
@@ -120,6 +148,15 @@ async function refresh(): Promise<void> {
 }
 
 function open(): void {
+  prefill.value = null;
+  visible.value = true;
+}
+
+function openWithPreset(preset: AlertQuickPreset): void {
+  prefill.value = {
+    alertType: preset.alertType,
+    threshold: preset.threshold
+  };
   visible.value = true;
 }
 
@@ -216,8 +253,47 @@ watch(
   () => [props.symbol, props.market, props.venue, props.assetType],
   () => {
     visible.value = false;
+    prefill.value = null;
     void refresh();
   },
   { immediate: true }
 );
 </script>
+
+<style scoped>
+.product-alert-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.product-alert-presets__label {
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.product-alert-presets__chip {
+  padding: 2px var(--space-3);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  color: var(--brand-ink);
+  cursor: pointer;
+  background: var(--brand-100);
+  border: 1px solid var(--brand-400);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.product-alert-presets__chip:hover {
+  background: var(--brand-200);
+}
+
+.product-alert-presets__chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+</style>

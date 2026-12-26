@@ -28,6 +28,8 @@ const useWatchlistTable = read(
   "../../asset/watchlist/composables/useWatchlistTable.ts"
 );
 const columnRenderers = read("../../asset/watchlist/columnRenderers.tsx");
+const tocMenu = read("../../../components/PageTocMenu/index.vue");
+const pageNav = read("../../../composables/usePageNav.ts");
 
 describe("对比页接线（#1969 §10）", () => {
   it("添加标的走页内搜索弹层，不再跳自选页", () => {
@@ -91,6 +93,20 @@ describe("对比页接线（#1969 §10）", () => {
     expect(comparePage).toContain("usePageNav");
     expect(comparePage).not.toContain("CompareToc");
     expect(comparePage).toContain('id="nav-trend"');
+  });
+
+  it("对比页正文铺满：不再为悬浮目录留 164px 右槽", () => {
+    expect(comparePageScss).not.toContain("--compare-toc-gutter");
+    expect(comparePageScss).toContain(
+      "padding: 0 var(--space-standard) var(--space-loose)"
+    );
+  });
+
+  it("目录面板不被自身渲染引起的重扫关掉，重扫内容不变不换 items 引用", () => {
+    expect(tocMenu).toContain("useTocMenuOpen");
+    expect(tocMenu).toContain("watch(itemsKey");
+    expect(tocMenu).not.toContain("() => props.items");
+    expect(pageNav).toContain("sameNavItems(items.value, next)");
   });
 
   it("切区间只请求走势增量，不触发整页骨架与双请求", () => {

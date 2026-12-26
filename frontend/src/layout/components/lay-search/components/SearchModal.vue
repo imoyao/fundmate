@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { useNav } from "@/layout/hooks/useNav";
+import { computed, nextTick, ref, watch } from "vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import AddToWatchlistModal from "@/components/QuickEntry/AddToWatchlistModal.vue";
 import SearchResult from "./SearchResult.vue";
 import SearchFooter from "./SearchFooter.vue";
 import SearchHistory from "./SearchHistory.vue";
 import ProductSearchResult from "./ProductSearchResult.vue";
 import { useHeaderSearch } from "../composables/useHeaderSearch";
-import type { optionsItem, dragItem } from "../types";
+import type { SearchTab } from "../types";
 import SearchIcon from "~icons/ri/search-line";
 
 interface Props {
@@ -14,97 +15,77 @@ interface Props {
   value: boolean;
 }
 
-interface Emits {
-  (e: "update:value", val: boolean): void;
-}
-
-const emit = defineEmits<Emits>();
 const props = withDefaults(defineProps<Props>(), {});
-const { device } = useNav();
+
+const emit = defineEmits<{
+  (e: "update:value", val: boolean): void;
+}>();
 
 const show = computed({
   get: () => props.value,
-  set: (val: boolean) => emit("update:value", val)
+  set: val => emit("update:value", val)
 });
-const productResultRef = ref();
-const resultRef = ref();
-const historyRef = ref();
-const scrollbarRef = ref();
-const inputRef = ref<HTMLInputElement | null>(null);
+
+const TAB_OPTIONS = [
+  { label: "产品资源", value: "asset" },
+  { label: "菜单", value: "menu" }
+] as const;
 
 const search = useHeaderSearch(show);
 
-function scrollTo(index: number) {
-  const target = search.showProductResult.value
-    ? productResultRef.value
-    : search.showMenuResult.value
-      ? resultRef.value
-      : historyRef.value;
-  const scrollTop = target?.handleScroll(index) ?? 0;
-  scrollbarRef.value?.setScrollTop(scrollTop);
-}
+const bodyRef = ref<HTMLElement | null>(null);
+const inputRef = ref<{ focus: () => void } | null>(null);
 
-function handleProductClick(row: (typeof search.productRows.value)[number]) {
-  const index = search.productRows.value.findIndex(
-    item => item.key === row.key
-  );
-  search.handleProductClick(row);
-  if (index >= 0) scrollTo(index);
-}
-
-function handleProductEnter() {
-  const row = search.productRows.value.find(
-    item => item.key === search.productActiveKey.value
-  );
-  if (row) handleProductClick(row);
-}
-
-function handleEnter() {
-  search.handleEnter();
-}
-
-function handleDelete(item: optionsItem) {
-  search.handleDelete(item);
-}
-
-function handleCollect(item: optionsItem) {
-  search.handleCollect(item);
-}
-
-function handleDrag(item: dragItem) {
-  search.handleDrag(item);
-}
-
-function handleClose() {
-  search.handleClose();
+function focusInput() {
+  nextTick(() => inputRef.value?.focus());
 }
 
 function handleTabChange(tab: string | number) {
-  search.switchTab(tab);
-  inputRef.value?.focus();
+  search.switchTab(tab as SearchTab);
+  focusInput();
 }
+
+function scrollActiveIntoView() {
+  nextTick(() => {
+    bodyRef.value
+      ?.querySelector(".is-active")
+      ?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+watch(
+  [
+    search.productActiveKey,
+    search.menuActivePath,
+    search.historyActiveKey,
+    search.keyword
+  ],
+  scrollActiveIntoView
+);
 </script>
 
 <template>
   <el-dialog
     v-model="show"
-    top="5vh"
+    top="8vh"
     class="pure-search-dialog"
-    :show-close="false"
-    :width="device === 'mobile' ? '80vw' : '40vw'"
-    :before-close="handleClose"
-    :style="{ borderRadius: '6px' }"
+    :show-close="true"
+    :width="'var(--dialog-width-wide)'"
     append-to-body
-    @opened="inputRef.focus()"
-    @closed="inputRef.blur()"
+    destroy-on-close
+    @opened="focusInput"
   >
-    <el-tabs
-      :model-value="search.activeTab.value"
-      @tab-change="handleTabChange"
-    >
-      <el-tab-pane label="产品资源" name="asset" />
-      <el-tab-pane label="菜单" name="menu" />
-    </el-tabs>
+    <template #header>
+      <div class="pure-search-header">
+        <SegmentedControl
+          :model-value="search.activeTab.value"
+          :options="TAB_OPTIONS"
+          aria-label="搜索范围"
+          @change="handleTabChange"
+        />
+      </div>
+    </template>
+
     <el-input
       ref="inputRef"
       v-model="search.keyword.value"
@@ -112,64 +93,177 @@ function handleTabChange(tab: string | number) {
       clearable
       :placeholder="
         search.activeTab.value === 'asset'
-          ? '搜索基金、股票、可转债、基金经理（名称或代码）'
-          : '搜索菜单（支持拼音搜索）'
+          ? '搜索股票、基金、ETF、可转债、指数、投顾组合、基金经理'
+          : '搜索菜单（支持中文与拼音首字母）'
       "
       :aria-label="
         search.activeTab.value === 'asset' ? '搜索产品资源' : '搜索菜单'
       "
+      class="pure-search-input"
       @input="search.handleSearch"
+      @clear="search.handleSearch"
     >
       <template #prefix>
         <IconifyIconOffline
           :icon="SearchIcon"
-          class="text-primary w-[24px] h-[24px]"
+          class="pure-search-prefix-icon"
+        />
+      </template>
+      <template #suffix>
+        <IconifyIconOffline
+          v-if="
+            search.productLoading.value && search.activeTab.value === 'asset'
+          "
+          icon="ep:loading"
+          class="pure-search-loading-icon"
         />
       </template>
     </el-input>
-    <div class="search-content">
-      <el-scrollbar ref="scrollbarRef" max-height="calc(90vh - 180px)">
-        <el-empty
-          v-if="search.showEmpty.value"
-          :description="search.emptyText.value"
-        />
-        <SearchHistory
-          v-if="search.showSearchHistory.value"
-          ref="historyRef"
-          v-model:value="search.historyPath.value"
-          :options="search.historyOptions.value"
-          @click="handleEnter"
-          @delete="handleDelete"
-          @collect="handleCollect"
-          @drag="handleDrag"
-        />
+
+    <div ref="bodyRef" class="pure-search-body">
+      <SearchHistory
+        v-if="search.showSearchHistory.value"
+        v-model:value="search.historyActiveKey.value"
+        :mode="search.activeTab.value"
+        :asset-options="search.assetHistoryRows.value"
+        :menu-options="search.menuHistory.value"
+        :watched-map="search.assetHistoryWatchedMap.value"
+        @select-asset="search.openAssetHistoryRow"
+        @select-menu="search.openMenu"
+        @delete-asset="search.deleteAssetHistory"
+        @delete-menu="search.deleteMenuHistory"
+        @clear="search.clearHistory"
+        @add-watch="search.openAddWatch"
+        @open-watchlist="search.openWatchlistPage"
+      />
+      <template v-else-if="search.showProductResult.value">
         <ProductSearchResult
-          v-if="search.showProductResult.value"
-          ref="productResultRef"
           v-model:value="search.productActiveKey.value"
           :options="search.productRows.value"
-          :navigable="
-            Boolean(search.productPaths.value[search.productActiveKey.value])
+          :watched-map="search.productWatchedMap.value"
+          @select="search.openProductRow"
+          @add-watch="search.openAddWatch"
+          @open-watchlist="search.openWatchlistPage"
+        />
+        <div v-if="search.productHasMore.value" class="search-load-more">
+          <button
+            type="button"
+            class="search-load-more-btn"
+            :disabled="search.productLoadingMore.value"
+            @click="search.loadMoreProducts"
+          >
+            {{ search.productLoadingMore.value ? "加载中…" : "加载更多结果" }}
+          </button>
+        </div>
+      </template>
+      <SearchResult
+        v-else-if="search.showMenuResult.value"
+        v-model:value="search.menuActivePath.value"
+        :options="search.menuResultOptions.value"
+        @select="search.openMenu"
+      />
+      <div v-else class="search-empty">
+        <IconifyIconOffline
+          v-if="
+            !(search.productLoading.value && search.activeTab.value === 'asset')
           "
-          @enter="handleProductEnter"
+          :icon="SearchIcon"
+          class="search-empty-icon"
         />
-        <SearchResult
-          v-if="search.showMenuResult.value"
-          ref="resultRef"
-          v-model:value="search.menuActivePath.value"
-          :options="search.menuResultOptions.value"
-          @click="handleEnter"
-        />
-      </el-scrollbar>
+        <p class="search-empty-title">{{ search.emptyTitle.value }}</p>
+        <p class="search-empty-hint">{{ search.emptyHint.value }}</p>
+      </div>
     </div>
+
     <template #footer>
       <SearchFooter :total="search.total.value" />
     </template>
   </el-dialog>
+
+  <AddToWatchlistModal
+    v-model="search.addModalOpen.value"
+    :initial-asset="search.pendingWatchAsset.value"
+    @submitted="search.handleWatchSubmitted"
+  />
 </template>
 
 <style lang="scss" scoped>
-.search-content {
-  margin-top: 12px;
+.pure-search-header {
+  display: flex;
+  align-items: center;
+  padding-right: 32px;
+}
+
+.pure-search-prefix-icon {
+  font-size: var(--text-body);
+  color: var(--text-tertiary-ink);
+}
+
+.pure-search-loading-icon {
+  font-size: var(--text-body);
+  color: var(--brand-700);
+  animation: pure-search-spin 1s linear infinite;
+}
+
+.pure-search-body {
+  max-height: min(54vh, 480px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.search-load-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.search-load-more-btn {
+  padding: 4px 12px;
+  font-size: var(--text-label);
+  color: var(--brand-700);
+  cursor: pointer;
+  background: var(--brand-100);
+  border: 0;
+  border-radius: var(--radius-button);
+}
+
+.search-load-more-btn:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: var(--space-standard) var(--space-compact);
+  text-align: center;
+}
+
+.search-empty-icon {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-display);
+  color: var(--text-tertiary);
+}
+
+.search-empty-title {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.search-empty-hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+@keyframes pure-search-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>
