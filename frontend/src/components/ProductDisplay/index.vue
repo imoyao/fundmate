@@ -30,10 +30,15 @@
          附加信息（如自选的标签 chips / 添加标签按钮）经 #meta 插槽注入第二行，
          避免在其它页面复制一套产品列结构。 -->
     <template v-if="compact">
-      <!-- 名称与 title 口径一致：均为 name || symbol || "--"，避免空值时悬停无提示 -->
-      <span class="product-name" :title="name || symbol || '--'">
-        {{ name || symbol || "--" }}
-      </span>
+      <!-- 名称行：与 #lead 插槽同排（名称前缀标签，如相关性表的 QDII）；
+           不传 #lead 时与原来完全一致（只有一个名字节点） -->
+      <div class="product-name-row">
+        <slot name="lead" />
+        <!-- 名称与 title 口径一致：均为 name || symbol || "--"，避免空值时悬停无提示 -->
+        <span class="product-name" :title="name || symbol || '--'">
+          {{ name || symbol || "--" }}
+        </span>
+      </div>
       <!-- 投顾组合等复合产品的分层信息行（平台 · 主理人 · 策略）：
            复合产品的元信息与普通标的的「代码/类型/标签」不是一个维度，混排会挤成一行；
            单独成行后普通标的仍保持两行结构，仅复合产品多一行（用户 2026-09-09 拍板的上/下分层） -->
@@ -161,6 +166,19 @@ defineProps({
   gap: 2px;
   min-width: 0;
   cursor: default;
+}
+
+/* 名称行：承载 #lead 前缀标签与名称本体；不传标签时退化成单个名字 */
+.product-cell--compact .product-name-row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.product-cell--compact .product-name-row .product-name {
+  flex: 1;
+  min-width: 0;
 }
 
 .product-cell--compact .product-name {
