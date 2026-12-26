@@ -11,7 +11,7 @@ from collections import namedtuple
 from datetime import date, timedelta
 from typing import Optional
 
-from sqlalchemy import func, or_, text
+from sqlalchemy import func, text
 
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
@@ -23,6 +23,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
+from app.services.channel_link_types import fetch_rows_for_symbols, select_rows
 from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
 from app.services.common.position_scope import active_holdings
 from app.services.display_names import (
@@ -145,7 +146,7 @@ class BatchContext:
         self._bond_adjust: dict[str, dict] = {}
         self._index_valuations: dict[str, IndexValuation] = {}
         self._fund_drawdowns: dict[str, dict] = {}
-        self._channel_links: dict[str, list[ChannelLink]] = {}
+        self._channel_links: list[ChannelLink] = []
         # 品类视图统一表（#4022）：经理/基金核心指标 + 基金区间收益（裸码键）
         self._category_fields: dict = {}
         self._fund_returns: dict[str, dict] = {}
@@ -523,17 +524,8 @@ class BatchContext:
                 self._fund_returns[code] = returns
 
     def _prefetch_channel_links(self, bare_codes: list):
-        # 8d. 跨渠道关联
-        if not bare_codes:
-            return
-        link_rows = (
-            self.db.query(ChannelLink)
-            .filter(or_(ChannelLink.from_symbol.in_(bare_codes), ChannelLink.to_symbol.in_(bare_codes)))
-            .all()
-        )
-        for r in link_rows:
-            for code in (r.from_symbol, r.to_symbol):
-                self._channel_links.setdefault(code, []).append(r)
+        # 8d. 跨渠道关联（#2504：取数在 channel_link_types；按品类筛侧别在 collect_links）
+        self._channel_links = fetch_rows_for_symbols(self.db, self.symbols, bare_codes)
 
     # —— 取数接口（enrich 函数调用）——
     def get_position_stats(self, symbol: str) -> Optional[dict]:
@@ -675,9 +667,9 @@ class BatchContext:
         code = bare_code(symbol)
         return self._fund_drawdowns.get(code) if code else None
 
-    def get_channel_links(self, symbol: str) -> list[ChannelLink]:
-        code = bare_code(symbol)
-        return self._channel_links.get(code, []) if code else []
+    def get_channel_links(self, symbol: str, asset_type: str = '') -> list[ChannelLink]:
+        """预取行里属于本标的（按 `asset_type` 定侧别）的关联行。"""
+        return [row for row, _side, _role in select_rows(self._channel_links, symbol, asset_type)]
 
     def get_category_fields(self) -> dict:
         """品类视图统一表的批量预取结果（#4022）：{'manager': {...}, 'fund': {...}}。"""
