@@ -370,7 +370,9 @@ frontend/.env.staging
 # （实测 `.backup-20261208-lof/` 里躺着 279MB 的 invest.db + -shm/-wal，会让
 # `scripts/guard_db_backup_ignored.py` 的工作区判据报红——规则按名字兜，比记具体名字可靠）
 .backup-*/
-.workbuddy/
+# 项目级 hooks 配置随仓库共享；.workbuddy/ 其余本地数据仍忽略
+.workbuddy/*
+!.workbuddy/settings.json
 .workbuddy-ai/
 .codebuddy/
 .idea/

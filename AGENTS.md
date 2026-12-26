@@ -678,6 +678,14 @@ if code == 1:
   `Could not resolve "./dep-drift-guard"` → `server restart failed`。dev server 与磁盘状态随即错位，
   而报错指向一个「明明存在」的文件，极易被误判成代码缺陷。**这是工作流问题，不是代码缺陷。**
 - 同理：跑着 dev server 的工作区不要被 `git worktree remove`、外部脚本或编辑器插件批量改写文件。
+- **机械拦截层（2026-12-26）**：上述约束此前只写在文档里，Agent 不读或不遵守时拦不住。现由项目级
+  `.workbuddy/settings.json` 的 `PreToolUse` hook 调 `scripts/guard_main_worktree.mjs`，在工具执行前
+  阻断任何改写主仓工作区的 `Edit`/`Write`/Shell/`git` 写命令，并**直接给出原因、AGENTS.md 出处、
+  三步正确做法与解锁条件**（不让被拦者自行排查）。**放行**：`git fetch` / `git pull` /
+  `git ls-remote` 等远端同步与只读查询、`git worktree add`、`gh`、所有 worktree 内改动、
+  主仓 `.workbuddy/` 与忽略产物目录。用户明确授权在主仓破例清理时，须先物理备份，再设
+  `FUNDMATE_MAIN_WRITE_UNLOCK=1` 与 `FUNDMATE_MAIN_WRITE_BACKUP=<备份目录>` 后重试。
+  回归网 `scripts/tests/guard_main_worktree.test.js`（含变异探针）挂在 CI `scripts_test`。
 
 ### 抢救主仓库里的未提交改动（强制，2026-10-05）
 
