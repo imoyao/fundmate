@@ -88,6 +88,11 @@ export interface UsePageNavOptions {
    *  与容器 ref 的 watch 互补：容器 watch 管「DOM 重建」，这里管「数据换页」。 */
   rescanOn?: WatchSource | WatchSource[];
   /**
+   * 单锚点定位线增量（px）：页面有局部吸顶条时，把该区块的定位线往下让出吸顶条高度，
+   * 使 scroll-spy 与 goTo 落点都不被吸顶条遮住。默认 0（与既有页面行为一致）。
+   */
+  resolveLineOffset?: (id: string) => number;
+  /**
    * query 深链键名（传 `"section"` 才启用，默认关闭）。
    *
    * 值必须是容器里真实存在的锚点 id，如 `?section=signal`。目标出现时调
@@ -141,7 +146,8 @@ export function usePageNav(
   container: Ref<HTMLElement | undefined>,
   options: UsePageNavOptions = {}
 ) {
-  const { labels, resolveLabel, rescanOn, sectionQuery } = options;
+  const { labels, resolveLabel, rescanOn, sectionQuery, resolveLineOffset } =
+    options;
   /** 深链查询参数（默认关闭）；关闭时不注入路由，保持无 router 的调用方可用 */
   const route = sectionQuery ? useRoute() : null;
   /** 已消费的深链值：同一值不重复滚动，避免刷新 / keep-alive 恢复时把用户拽回区块 */
@@ -233,7 +239,9 @@ export function usePageNav(
     for (const item of items.value) {
       const el = document.getElementById(item.id);
       if (!el) continue;
-      if (el.getBoundingClientRect().top <= line + EPSILON) current = item.id;
+      const offset = resolveLineOffset?.(item.id) ?? 0;
+      if (el.getBoundingClientRect().top <= line + offset + EPSILON)
+        current = item.id;
     }
     // 触底兜底（仅无 pin 时执行到这里）：最后一项下方没有更多内容把它推过
     // 定位线（maxScroll 截断，实测差 400-600px），按「越过线」判据它永远
@@ -271,8 +279,9 @@ export function usePageNav(
     const host = scrollHostFor(el);
     if (!host) return; // 内容不滚（比视口矮）：置了 active 即可
 
+    const line = spyLine() + (resolveLineOffset?.(id) ?? 0);
     const jumpTo = () => {
-      const delta = el.getBoundingClientRect().top - spyLine();
+      const delta = el.getBoundingClientRect().top - line;
       host.write(clamp(host.read() + delta, 0, host.limit()));
     };
     if (prefersReducedMotion()) {
@@ -298,7 +307,10 @@ export function usePageNav(
     const host = anim.host;
     const cur = host.read();
     // 每帧重读：布局突变时目标会整体移动，按旧布局算一次终点必然过期
-    const delta = el.getBoundingClientRect().top - spyLine();
+    const delta =
+      el.getBoundingClientRect().top -
+      spyLine() -
+      (resolveLineOffset?.(anim.id) ?? 0);
     const target = clamp(cur + delta, 0, host.limit());
     if (Math.abs(target - cur) < SNAP_PX) {
       // 末段吸附：写目标值本身（maxScroll 截断场景一步到底，避开取整停机带）

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
@@ -56,6 +57,15 @@ const redeemFee = computed(() =>
 /** 赎回费阶梯明细：折叠区里解释「格子里为什么只有一个数」 */
 const redeemTiers = computed(() =>
   redeemFeeLadder(profile.value?.fee_rates?.redeem)
+);
+
+/** A/C 平衡天数：复用 fund_fee_ledger 口径（不重复计算），缺数时问号给原因 */
+const acBalanceDays = computed(() => {
+  const days = profile.value?.fee_rates?.ac_balance_days;
+  return days == null ? null : `${days} 天`;
+});
+const acBalanceReason = computed(
+  () => profile.value?.fee_rates?.ac_balance_reason ?? null
 );
 
 /** 基金经理列表：接口缺字段时为 null（FundProfileResult 契约：缺失一律降级），
@@ -212,6 +222,19 @@ watch(() => props.symbol, load, { immediate: true });
               >
             </template>
             <template v-else>{{ DASH }}</template>
+          </dd>
+        </div>
+        <div class="facts-grid__cell">
+          <dt class="facts-grid__label">
+            A/C 平衡天数
+            <BasisTip
+              v-if="acBalanceDays === null && acBalanceReason"
+              :text="acBalanceReason"
+              aria-label="A/C 平衡天数缺数原因"
+            />
+          </dt>
+          <dd class="facts-grid__value">
+            {{ acBalanceDays || DASH }}
           </dd>
         </div>
         <div class="fund-section__fact facts-grid__cell--wide">

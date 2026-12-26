@@ -5,6 +5,7 @@ import {
   COMPARE_RANGES,
   formatCompareValue,
   heatStyle,
+  mergeTrendCaveat,
   valueText,
   valueUnit,
   verdictOf
@@ -120,5 +121,14 @@ describe("compareModel（#1969）", () => {
         DOT_TOKENS
       )
     ).toBeNull();
+  });
+
+  it("切区间只替换「全部」历史说明，不重复追加旧 caveat", () => {
+    const base = ["「—」表示缺数", "「全部」按可用历史展示；本地不足"];
+    expect(mergeTrendCaveat(base, null)).toEqual(["「—」表示缺数"]);
+    expect(mergeTrendCaveat(base, "「全部」以代表作可用历史展示")).toEqual([
+      "「—」表示缺数",
+      "「全部」以代表作可用历史展示"
+    ]);
   });
 });

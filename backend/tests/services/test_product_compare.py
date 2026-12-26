@@ -6,7 +6,7 @@
 1. 人数闸门：基金/指数 2–5、经理 2–4，越界抛 ``ValueError``（不静默截断）；
 2. 品类闸门：非法 ``type`` / 非法 ``range`` 抛 ``ValueError``；符号查无此码抛 ``LookupError``；
 3. ``verdict`` 只按指标方向逐项判（波动率越小越好），**不出现**总分 / 胜出项数 / 排序；
-4. 跨基金类型 → ``basis='percentile'``，此时**不下发**优/接近判定（拿绝对值跨类比是假结论）；
+4. 跨基金类型 → ``basis='percentile'``，此时按同类分位判优、绝对值仅作参考（拿绝对值跨类比是假结论）；
 5. 块级降级：某块组装炸了只让该块空，整页照常返回；
 6. 「我的持有」块只在有家庭作用域且算得出 XIRR 时出现。
 """
@@ -510,3 +510,142 @@ def test_all_range_degrades_to_local_when_online_fails(market, monkeypatch):
     data = pc.build_compare(market, 'fund', '110042,110043', range_key='ALL')
     assert data['trend']['available'] is False
     assert data['trend']['reason']
+
+
+# ── 2026-12-25 体验复盘：分位表头、单元格内链、走势增量 ─────────────────────
+
+
+def test_percentile_risk_marks_compare_on_and_keeps_absolute_reference(market, monkeypatch):
+    """分位态：被比较/判优的是同类分位，绝对值仅做「实际 …」参考行。"""
+    type_a = _seed_type('契约测试股票型C')
+    type_b = _seed_type('契约测试混合型C')
+    _seed_fund('110050', '股票基金C', type_a)
+    _seed_fund('110051', '混合基金C', type_b)
+
+    from app.services import fund_risk_ranking as frr
+
+    monkeypatch.setattr(
+        frr,
+        'peer_percentiles_for',
+        lambda db_, codes: {
+            '110050': {'current_drawdown': 61.3, 'sharpe': 71.0},
+            '110051': {'current_drawdown': 31.5, 'sharpe': 56.2},
+        },
+    )
+    monkeypatch.setattr(
+        pc,
+        '_fund_snapshots',
+        lambda db_, codes: [
+            {'metrics': {'current_drawdown': -18.4, 'sharpe': 1.23}},
+            {'metrics': {'current_drawdown': -12.0, 'sharpe': 0.98}},
+        ],
+    )
+    data = pc.build_compare(market, 'fund', '110050,110051')
+    risk = next(b for b in data['blocks'] if b['key'] == 'risk')
+    assert risk['compare_on'] == 'percentile'
+    drawdown = next(r for r in risk['rows'] if r['key'] == 'current_drawdown')
+    assert drawdown['values'] == [61.3, 31.5]
+    assert drawdown['verdict'] == ['best', None]
+    assert drawdown['reference_values'] == ['-18.40%', '-12.00%']
+    assert any('同类分位' in c and '实际' in c for c in risk['caveats'])
+
+
+def test_holdings_cell_parts_carry_stock_link_and_ratio(db, monkeypatch):
+    """持仓单元格：股票名在上、占比在下，裸码链接交前端 stockDetailRoute。"""
+    monkeypatch.setattr(
+        pc,
+        '_fund_safe',
+        lambda fn, *a, **k: (
+            {
+                'holdings': {
+                    'rows': [
+                        {'stock_name': '茅台', 'stock_code': '600519', 'ratio': 9.5},
+                        {'stock_name': '腾讯', 'stock_code': '00700', 'ratio': 5.1},
+                    ]
+                }
+            }
+            if getattr(fn, '__name__', '') == 'build_fund_holdings_detail'
+            else None
+        ),
+    )
+    monkeypatch.setattr(pc, '_fund_equity_position', lambda db_, code: None)
+    block = pc._fund_holdings_block(db, ['110020', '110021'])
+    row = next(r for r in block['rows'] if r['key'] == 'holding_1')
+    assert row['cell_parts'] == [
+        {'label': '茅台', 'sub': '9.50%', 'link': {'asset_type': 'stock', 'symbol': '600519'}},
+        {'label': '茅台', 'sub': '9.50%', 'link': {'asset_type': 'stock', 'symbol': '600519'}},
+    ]
+    assert next(r for r in block['rows'] if r['key'] == 'holding_10')['cell_parts'] == [None, None]
+
+
+def test_profile_managers_cell_parts_carry_mgr_symbol(db, monkeypatch):
+    """现任经理：每位经理一个 MGR_ 命名空间内链，跳转经理详情页。"""
+    monkeypatch.setattr(
+        pc,
+        '_fund_safe',
+        lambda fn, *a, **k: (
+            {
+                'managers': [
+                    {'name': '张三', 'mgr_code': '98ce0328fff1'},
+                    {'name': '李四', 'mgr_code': 'ab12cd34ef56'},
+                ]
+            }
+            if getattr(fn, '__name__', '') == 'build_fund_profile'
+            else None
+        ),
+    )
+    block = pc._fund_profile_block(db, ['110020', '110021'])
+    row = next(r for r in block['rows'] if r['key'] == 'managers')
+    assert row['values'] == ['张三 / 李四', '张三 / 李四']
+    assert row['cell_parts'][0]['items'] == [
+        {'label': '张三', 'link': {'asset_type': 'manager', 'symbol': 'MGR_98ce0328fff1'}},
+        {'label': '李四', 'link': {'asset_type': 'manager', 'symbol': 'MGR_ab12cd34ef56'}},
+    ]
+
+
+def test_build_compare_trend_matches_full_trend_and_validates_args(market, monkeypatch):
+    """走势增量端点：同源同区间与整页曲线逐点一致；非法参数照旧 400/404。"""
+    from app.services import product_compare_trend
+
+    _seed_fund('110060', '增量甲')
+    _seed_fund('110061', '增量乙')
+    monkeypatch.setattr(
+        product_compare_trend,
+        'points_for',
+        lambda db_, code, kind, range_key: [['2026-01-02', 1.0], ['2026-12-24', 1.5]],
+    )
+    full = pc.build_compare(market, 'fund', '110060,110061', range_key='3Y')
+    delta = pc.build_compare_trend(market, 'fund', '110060,110061', range_key='3Y')
+    assert delta['range'] == '3Y'
+    assert delta['trend'] == full['trend']
+    assert 'blocks' not in delta
+    assert delta['caveat'] is None
+    all_range = pc.build_compare_trend(market, 'fund', '110060,110061', range_key='ALL')
+    assert all_range['caveat']
+    with pytest.raises(ValueError):
+        pc.build_compare_trend(market, 'fund', '110060,110061', range_key='BAD')
+    with pytest.raises(LookupError):
+        pc.build_compare_trend(market, 'fund', '110060,999999', range_key='1Y')
+
+
+def test_fee_block_attaches_ac_balance_reason(db, monkeypatch):
+    """A/C 平衡天数缺数时行标签挂问号原因，不铺正文、不编造 0 天。"""
+    monkeypatch.setattr(
+        pc,
+        '_fund_safe',
+        lambda fn, *a, **k: (
+            {
+                'annual_cost': {'total_annual_rate_pct': 0.6},
+                'ac_balance': {
+                    'balance_days': None,
+                    'reason': '销售服务费率未入库，无法计算 A/C 份额持有成本平衡天数',
+                },
+            }
+            if getattr(fn, '__name__', '') == 'build_fee_ledger'
+            else None
+        ),
+    )
+    block = pc._fund_fee_block(db, ['110020', '110021'])
+    row = next(r for r in block['rows'] if r['key'] == 'ac_balance')
+    assert row['values'] == [None, None]
+    assert '销售服务费率未入库' in row['tip']

@@ -195,13 +195,22 @@ def _fund_risk_block(
     symbols: Sequence[str] = (),
     percentiles: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Dict[str, Any]:
-    """风险块：同类直比绝对值；跨类改看同类分位（越大越好，样本不足给「—」）。"""
+    """风险块：同类直比绝对值；跨类改看同类分位（越大越好，样本不足给「—」）。
+
+    分位态的 `values` 恒为「同类分位」，优/接近也只判分位；`reference_values`
+    附指标绝对值（「实际 …」）供参考，**不参与判优**——避免「回撤 61.3% 优」
+    被读成回撤幅度本身。行名由 `compare_on='percentile'` 带出「同类分位」标签。
+    """
     rows = []
     pcts = percentiles or {}
     for key, label, unit in RISK_ROWS:
         if basis == 'percentile':
             values = [_fund_pct(pcts, code, key) for code in symbols]
-            rows.append(_table_row(key, label, '%', values, 'higher'))
+            row = _table_row(key, label, '%', values, 'higher')
+            row['reference_values'] = [
+                _reference_text(_num(((s or {}).get('metrics') or {}).get(key)), unit) for s in snapshots
+            ]
+            rows.append(row)
         else:
             values = [_num(((s or {}).get('metrics') or {}).get(key)) for s in snapshots]
             rows.append(_table_row(key, label, unit, values, _direction_flag(key)))
@@ -211,9 +220,18 @@ def _fund_risk_block(
             '风险与同类分位',
             'table',
             rows=rows,
-            caveats=['跨基金类型时风险指标改用同类分位（越大越好，同类样本不足的指标给「—」）'],
+            compare_on='percentile',
+            caveats=[
+                '跨基金类型时不直比绝对值：被比较与判「优」的是同类分位（行名旁标「同类分位」，次行「实际 …」为绝对值仅作参考，越大越好）',
+                '「优」指本次对比中分位最高，不代表同类表现优秀；同类样本不足的指标分位给「—」，不是 0',
+            ],
         )
     return _block('risk', '风险与风险调整', 'table', rows=rows)
+
+
+def _reference_text(value: Optional[float], unit: Optional[str]) -> Optional[str]:
+    """绝对值的参考行文案（与分位主行区分，不参与判优，统一两位小数）。"""
+    return None if value is None else f'{float(value):.2f}{unit or ""}'
 
 
 def _fund_pct(percentiles: Dict[str, Dict[str, float]], code: str, metric: str) -> Optional[float]:
@@ -251,17 +269,30 @@ def _fund_holdings_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
     # 前十大重仓并排：一行 = 一个名次、一列 = 一只基金（与其它表同一把尺子）。
     # 名次不足 10 的列给「—」，不补空行占位——「没披露这么多」是事实而不是 0。
     for rank in range(1, 11):
-        texts = []
-        for rows in top_rows:
-            row = rows[rank - 1] if len(rows) >= rank else None
-            if not row:
-                texts.append(None)
-                continue
-            name = row.get('stock_name') or row.get('stock_code') or '—'
-            ratio = _num(row.get('ratio'))
-            texts.append(f'{name} {ratio:.2f}%' if ratio is not None else str(name))
-        table.append(_facts_row(f'holding_{rank}', f'第{rank}大重仓', texts))
+        cells = [_holding_cell(rows[rank - 1] if len(rows) >= rank else None) for rows in top_rows]
+        facts = _facts_row(f'holding_{rank}', f'第{rank}大重仓', [c[0] for c in cells])
+        facts['cell_parts'] = [c[1] for c in cells]
+        table.append(facts)
     return _block('holdings', '持仓与集中', 'table', rows=table)
+
+
+def _holding_cell(row: Optional[Dict[str, Any]]) -> tuple:
+    """单只重仓股 → (兼容纯文本, 富文本单元格含裸码链接)。"""
+    if not row:
+        return None, None
+    name = row.get('stock_name') or row.get('stock_code') or '—'
+    code = str(row.get('stock_code') or '').strip()
+    ratio = _num(row.get('ratio'))
+    sub = f'{ratio:.2f}%' if ratio is not None else None
+    return (
+        f'{name} {sub}' if sub else str(name),
+        {
+            'label': str(name),
+            'sub': sub,
+            # 裸码下发，站内个股路由规则收口在前端 stockDetailRoute
+            'link': {'asset_type': 'stock', 'symbol': code} if code else None,
+        },
+    )
 
 
 def _fund_equity_position(db: Session, code: str) -> Optional[float]:
@@ -277,14 +308,24 @@ def _fund_fee_block(db: Session, symbols: Sequence[str], *, judge: bool = True) 
 
     costs: List[Optional[float]] = []
     balances: List[Optional[float]] = []
+    reasons: List[str] = []
     for code in symbols:
         rates = _fund_safe(FundService.get_fund_fee_rates, db, code)
         ledger = _fund_safe(build_fee_ledger, db, code, rates) or {}
         costs.append(_num((ledger.get('annual_cost') or {}).get('total_annual_rate_pct')))
-        balances.append(_num((ledger.get('ac_balance') or {}).get('balance_days')))
+        ac = ledger.get('ac_balance') or {}
+        balances.append(_num(ac.get('balance_days')))
+        if ac.get('reason'):
+            reasons.append(ac['reason'])
+    balance_row = _table_row('ac_balance', 'A/C 平衡天数', '天', balances, None)
+    if reasons:
+        # 缺数原因挂行标签问号：与详情页 DiagnosisFeePanel 同源，不铺页面正文
+        balance_row['tip'] = (
+            reasons[0] if len(set(reasons)) == 1 else '按标准申购费率与销售服务费年率计算；缺任一费率时无法测算'
+        )
     rows = [
         _table_row('annual_cost', '年度持有成本', '%', costs, 'lower', judge=judge),
-        _table_row('ac_balance', 'A/C 平衡天数', '天', balances, None),
+        balance_row,
     ]
     return _block('fee', '费率', 'table', rows=rows)
 
@@ -293,19 +334,35 @@ def _fund_profile_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
     from app.services.fund_profile import build_fund_profile
 
     profiles = [_fund_safe(build_fund_profile, db, code, allow_backfill=False) for code in symbols]
+    cells = [_manager_cell(p) for p in profiles]
+    managers_row = _facts_row('managers', '现任经理', [c[0] for c in cells])
+    managers_row['cell_parts'] = [c[1] for c in cells]
     rows = [
         _facts_row('type', '类型', [(p or {}).get('fund_type') for p in profiles]),
         _facts_row('company', '基金公司', [(p or {}).get('company') for p in profiles]),
         _facts_row('create_time', '成立日', [(p or {}).get('create_time') for p in profiles]),
         _facts_row('scale', '规模（亿元）', [_num((p or {}).get('scale')) for p in profiles]),
         _facts_row('rating', '晨星评级', [(p or {}).get('morningstar_rating') for p in profiles]),
-        _facts_row(
-            'managers',
-            '现任经理',
-            [' / '.join(m.get('name') or '' for m in ((p or {}).get('managers') or [])) or None for p in profiles],
-        ),
+        managers_row,
     ]
     return _block('profile', '基础资料', 'table', rows=rows)
+
+
+def _manager_cell(profile: Optional[Dict[str, Any]]) -> tuple:
+    """单只基金的现任经理 → (兼容纯文本, 每位经理可点的新标签页内链片段)。"""
+    from app.services.common.manager_symbol import manager_symbol
+
+    items = []
+    for m in (profile or {}).get('managers') or []:
+        symbol = manager_symbol(m.get('mgr_code'))
+        items.append(
+            {
+                'label': m.get('name') or '',
+                'link': {'asset_type': 'manager', 'symbol': symbol} if symbol else None,
+            }
+        )
+    text = ' / '.join(i['label'] for i in items if i['label']) or None
+    return text, ({'items': items} if items else None)
 
 
 def _fund_holdings_xirr(
@@ -477,16 +534,29 @@ def _index_weights_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
     # 前十大权重并排：一行 = 一个名次、一列 = 一个指数（与其它表同一把尺子）。
     weights = [(r or {}).get('top10') or [] for r in results]
     for rank in range(1, 11):
-        texts = []
+        texts: List[Any] = []
+        parts: List[Optional[Dict[str, Any]]] = []
         for items in weights:
             item = items[rank - 1] if len(items) >= rank else None
             if not item:
                 texts.append(None)
+                parts.append(None)
                 continue
             weight = _num(item.get('weight'))
             name = item.get('name') or item.get('code') or '—'
-            texts.append(f'{name} {weight:.2f}%' if weight is not None else str(name))
-        rows.append(_facts_row(f'weight_{rank}', f'第{rank}大权重', texts))
+            code = str(item.get('code') or '').strip()
+            sub = f'{weight:.2f}%' if weight is not None else None
+            texts.append(f'{name} {sub}' if sub else str(name))
+            parts.append(
+                {
+                    'label': str(name),
+                    'sub': sub,
+                    'link': {'asset_type': 'stock', 'symbol': code} if code else None,
+                }
+            )
+        facts = _facts_row(f'weight_{rank}', f'第{rank}大权重', texts)
+        facts['cell_parts'] = parts
+        rows.append(facts)
     return _block('weights', '成分与集中', 'table', rows=rows)
 
 
@@ -537,6 +607,23 @@ _ASSEMBLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
 }
 
 
+def _validate_args(kind: str, raw_symbols: Any, range_key: str) -> tuple:
+    """品类 / 区间 / 人数闸门（整页与增量走势共用，避免两套口径漂移）。"""
+    from app.services.product_trend import RANGE_DAYS
+
+    normalized_kind = (kind or '').strip().lower()
+    if normalized_kind not in KINDS:
+        raise ValueError(f'type 仅支持 {" / ".join(KINDS)}，收到 {kind!r}')
+    range_upper = (range_key or '1Y').strip().upper()
+    # ``ALL`` = 全历史档（§10.2）：原样下发，走势走 ``product_compare_trend`` 的
+    # 全历史分支（基金可在线补全、不落库）；不再映射成 5Y——那会让「全部」名不副实。
+    if range_upper != 'ALL' and range_upper not in RANGE_DAYS:
+        raise ValueError(f'range 仅支持 {"/".join(RANGE_DAYS)} / ALL，收到 {range_key!r}')
+    symbols = _parse_symbols(raw_symbols)
+    _check_limits(normalized_kind, symbols)
+    return normalized_kind, range_upper, symbols
+
+
 def build_compare(
     db: Session,
     kind: str,
@@ -561,20 +648,7 @@ def build_compare(
         ValueError: 品类非法 / 人数越界 / 区间档非法 → 视图转 400。
         LookupError: 某个标的查无此码 → 视图转 404。
     """
-    from app.services.product_trend import RANGE_DAYS
-
-    normalized_kind = (kind or '').strip().lower()
-    if normalized_kind not in KINDS:
-        raise ValueError(f'type 仅支持 {" / ".join(KINDS)}，收到 {kind!r}')
-    range_upper = (range_key or '1Y').strip().upper()
-    # ``ALL`` = 全历史档（§10.2）：原样下发，走势走 ``product_compare_trend`` 的
-    # 全历史分支（基金可在线补全、不落库）；不再映射成 5Y——那会让「全部」名不副实。
-    if range_upper != 'ALL' and range_upper not in RANGE_DAYS:
-        raise ValueError(f'range 仅支持 {"/".join(RANGE_DAYS)} / ALL，收到 {range_key!r}')
-
-    symbols = _parse_symbols(raw_symbols)
-    _check_limits(normalized_kind, symbols)
-
+    normalized_kind, range_upper, symbols = _validate_args(kind, raw_symbols, range_key)
     assembler = _ASSEMBLERS[normalized_kind]
     payload = assembler(
         db,
@@ -596,4 +670,37 @@ def build_compare(
     }
 
 
-__all__ = ['build_compare', 'KINDS', 'LIMITS', 'CLOSE_RATIO', 'DISCLAIMER']
+def build_compare_trend(
+    db: Session,
+    kind: str,
+    raw_symbols: Any,
+    *,
+    range_key: str = '1Y',
+) -> Dict[str, Any]:
+    """只重算走势（切换区间时局部更新，不重建表格、不整页换骨架）。
+
+    与 :func:`build_compare` 共用 ``_validate_args`` 与各品类 ``_*_trend``，
+    保证同一区间的曲线与整页请求逐点一致；``caveat`` 为该区间需追加的口径提示。
+    """
+    from app.services.product_compare_manager import build_manager_trend
+
+    normalized_kind, range_upper, symbols = _validate_args(kind, raw_symbols, range_key)
+    caveat: Optional[str] = None
+    if normalized_kind == 'fund':
+        _fund_columns(db, symbols)  # 非法标的照旧 404
+        trend = _fund_trend(db, symbols, range_upper)
+        if range_upper == 'ALL':
+            caveat = '「全部」按可用历史展示；本地历史不足且在线取数失败时，曲线起点可能晚于成立日'
+    elif normalized_kind == 'index':
+        columns = _index_columns(db, symbols)
+        trend = _index_trend(db, [c['key'] for c in columns], range_upper)
+        if range_upper == 'ALL':
+            caveat = '「全部」按库内可用日线展示；无日线或历史不足时，曲线起点可能晚于指数发布日'
+    else:
+        trend = build_manager_trend(db, symbols, range_upper)
+        if range_upper == 'ALL':
+            caveat = '「全部」以代表作可用历史展示；缺失段不代表经理任职业绩的起点'
+    return {'kind': normalized_kind, 'range': range_upper, 'trend': trend, 'caveat': caveat}
+
+
+__all__ = ['build_compare', 'build_compare_trend', 'KINDS', 'LIMITS', 'CLOSE_RATIO', 'DISCLAIMER']

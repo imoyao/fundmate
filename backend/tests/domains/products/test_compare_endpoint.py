@@ -88,3 +88,25 @@ def test_symbols_as_axios_array_style_is_accepted(client):
 def test_symbols_repeated_param_style_is_accepted(client):
     resp = client.get(URL, query_string=[('type', 'fund'), ('symbols', '910001'), ('symbols', '910002')])
     assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
+
+
+def test_trend_endpoint_returns_only_trend(client):
+    """切区间增量端点：只返回 trend，不重建 blocks；参数闸门与整页一致。"""
+    resp = client.get(
+        '/api/products/compare/trend/', query_string={'type': 'fund', 'symbols': '910001,910002', 'range': '3Y'}
+    )
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
+    data = resp.get_json()['data']
+    assert data['kind'] == 'fund'
+    assert data['range'] == '3Y'
+    assert 'trend' in data and 'blocks' not in data
+    assert (
+        client.get('/api/products/compare/trend/', query_string={'type': 'fund', 'symbols': '910001'}).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            '/api/products/compare/trend/', query_string={'type': 'fund', 'symbols': '910001,999999'}
+        ).status_code
+        == 404
+    )

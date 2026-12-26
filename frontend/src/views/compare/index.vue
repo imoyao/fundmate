@@ -10,12 +10,18 @@
   加载骨架与真实页同构；槽位行 / TOC 拆成子组件，页面本身保持在规模基线以内。
 -->
 <template>
-  <div class="compare-page">
+  <div ref="navContainer" class="compare-page">
     <PageHeaderBar
       :title="`${COMPARE_KIND_LABELS[kind]}对比`"
       :subtitle="result?.as_of ? `截至 ${result.as_of}` : ''"
     >
       <template #action>
+        <PageTocMenu
+          v-if="navItems.length > 1"
+          :items="navItems"
+          :active-id="activeNavId"
+          @navigate="goToNav"
+        />
         <BasisTip :text="BASIS_TIP" />
         <el-button size="small" text @click="onShare">分享链接</el-button>
       </template>
@@ -84,36 +90,49 @@
           }}
           <BasisTip :text="BASIS_TIP" />
         </span>
+        <span v-if="trendLoading" class="compare-basisbar__loading">
+          走势更新中…
+        </span>
         <span v-if="result.as_of" class="compare-basisbar__asof">
           数据截至 {{ result.as_of }}
         </span>
       </div>
 
       <!-- 归一化走势：服务端已归一到 100，一图只回答一个问题 -->
-      <CompareTrendCard v-if="showTrend" id="compare-trend" :result="result" />
+      <CompareTrendCard v-if="showTrend" id="nav-trend" :result="result" />
 
-      <!-- 指标区：页级吸顶条统一展示当前块标题 + 各列色点名称（§10.3 方案 A），
-           因此各表不再重复列名行；`compare-metrics` 作为 sticky 的滚动容器边界。 -->
+      <!-- 指标区：页级吸顶条与表格共享 --compare-label-col + 等分数据列，
+           每列色点名称与下方数据严格对齐；`compare-metrics` 是 sticky 的滚动边界。 -->
       <div class="compare-metrics">
-        <div class="compare-metrics__sticky">
+        <div
+          class="compare-metrics__sticky"
+          :style="{ '--compare-cols': result.columns.length }"
+        >
           <span class="compare-metrics__title">
             {{ stickyTitle }}
+            <span v-if="isPercentileActive" class="compare-metrics__basis">
+              按同类分位比较
+            </span>
           </span>
-          <span class="compare-metrics__cols">
+          <span
+            v-for="(col, i) in result.columns"
+            :key="col.key"
+            class="compare-metrics__col"
+          >
+            <i
+              class="compare-metrics__dot"
+              :style="{ backgroundColor: `var(${dotToken(i)})` }"
+              aria-hidden="true"
+            />
+            <span class="compare-metrics__name" :title="col.name">
+              {{ col.name }}
+            </span>
             <span
-              v-for="(col, i) in result.columns"
-              :key="col.key"
-              class="compare-metrics__col"
+              v-if="col.representative_name"
+              class="compare-metrics__rep"
+              :title="col.representative_name"
             >
-              <i
-                class="compare-metrics__dot"
-                :style="{ backgroundColor: `var(${dotToken(i)})` }"
-                aria-hidden="true"
-              />
-              <span class="compare-metrics__name">{{ col.name }}</span>
-              <span v-if="col.representative_name" class="compare-metrics__rep">
-                {{ col.representative_name }}
-              </span>
+              {{ col.representative_name }}
             </span>
           </span>
         </div>
@@ -134,7 +153,6 @@
       </div>
     </template>
 
-    <CompareToc :items="tocItems" @update:active="activeTocId = $event" />
     <CompareAddDialog v-model="addOpen" :kind="kind" />
   </div>
 </template>
@@ -149,8 +167,13 @@ import CompareAddDialog from "@/components/CompareAddDialog/index.vue";
 import ErrorState from "@/components/ErrorState/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
+import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import { getProductCompare, type CompareResult } from "@/api/products/compare";
+import {
+  getProductCompare,
+  getProductCompareTrend,
+  type CompareResult
+} from "@/api/products/compare";
 import {
   useCompareBasket,
   COMPARE_DOT_TOKENS,
@@ -161,15 +184,15 @@ import {
   kindFromPath,
   type CompareKind
 } from "@/composables/compareBasket";
+import { usePageNav } from "@/composables/usePageNav";
 import {
   COMPARE_RANGES,
-  type CompareRange,
-  type CompareTocItem
+  mergeTrendCaveat,
+  type CompareRange
 } from "./compareModel";
 import CompareSlots from "./components/CompareSlots.vue";
 import CompareTrendCard from "./components/CompareTrendCard.vue";
 import CompareBlockCard from "./components/CompareBlockCard.vue";
-import CompareToc from "./components/CompareToc.vue";
 
 defineOptions({ name: "ProductCompare" });
 
@@ -199,7 +222,10 @@ const range = ref<CompareRange>("1Y");
 const result = ref<CompareResult | null>(null);
 const loading = ref(false);
 const loadError = ref(false);
+const trendLoading = ref(false);
 const addOpen = ref(false);
+let trendSeq = 0;
+const navContainer = ref<HTMLElement>();
 
 /** URL 优先并回写篮子（链接可分享）；URL 无 symbols 时取当前品类篮子 */
 const symbols = computed<string[]>(() => {
@@ -210,32 +236,48 @@ const symbols = computed<string[]>(() => {
   return basket.symbolsOf(kind.value);
 });
 
-/** 走势卡与 TOC 用同一判据：有图或有降级原因才占位 */
+/** 走势卡与导航用同一判据：有图或有降级原因才占位 */
 const showTrend = computed(
   () => !!(result.value?.trend?.available || result.value?.trend?.reason)
 );
 
 function blockId(key: string) {
-  return `compare-block-${key}`;
+  return `nav-block-${key}`;
 }
 
-const tocItems = computed<CompareTocItem[]>(() => {
-  if (!result.value) return [];
-  const items: CompareTocItem[] = [];
-  if (showTrend.value) items.push({ id: "compare-trend", label: "走势对比" });
-  for (const block of result.value.blocks) {
-    items.push({ id: blockId(block.key), label: block.title });
-  }
-  return items;
+/** 页内导航复用 usePageNav + PageTocMenu（锚点按 DOM 实序扫描，不另写 scroll-spy） */
+function navLabelOf(id: string): string | undefined {
+  if (id === "nav-trend") return "走势对比";
+  if (!id.startsWith("nav-block-")) return undefined;
+  const key = id.slice("nav-block-".length);
+  return result.value?.blocks.find(b => b.key === key)?.title;
+}
+
+const {
+  items: navItems,
+  activeId: activeNavId,
+  goTo: goToNav
+} = usePageNav(navContainer, {
+  resolveLabel: navLabelOf,
+  rescanOn: [kind, () => result.value?.blocks],
+  // 指标区吸顶条约 44px：把导航定位线与跳转落点让出吸顶条高度
+  resolveLineOffset: id => (id.startsWith("nav-block-") ? 48 : 0)
 });
 
-const activeTocId = ref("");
-/** 吸顶条标题跟随当前区块（TOC 已在算当前块，复用同一个 active id） */
+/** 吸顶条标题与口径徽标跟随当前导航项 */
 const stickyTitle = computed(
   () =>
-    tocItems.value.find(item => item.id === activeTocId.value)?.label ??
+    navItems.value.find(item => item.id === activeNavId.value)?.label ??
     "指标对比"
 );
+const isPercentileActive = computed(() => {
+  if (!activeNavId.value.startsWith("nav-block-") || !result.value)
+    return false;
+  const key = activeNavId.value.slice("nav-block-".length);
+  return (
+    result.value.blocks.find(b => b.key === key)?.compare_on === "percentile"
+  );
+});
 
 function dotToken(index: number) {
   return COMPARE_DOT_TOKENS[index % COMPARE_DOT_TOKENS.length];
@@ -268,9 +310,28 @@ function onKindChange(next: CompareKind) {
   void router.push({ name: "ProductCompare", params: { assetType: next } });
 }
 
-function onRangeChange(next: CompareRange) {
+async function onRangeChange(next: CompareRange) {
+  if (next === range.value) return;
   range.value = next;
-  void load();
+  const seq = ++trendSeq;
+  trendLoading.value = true;
+  try {
+    const res = await getProductCompareTrend({
+      type: kind.value,
+      symbols: symbols.value,
+      range: next
+    });
+    if (seq !== trendSeq || !result.value) return;
+    result.value = {
+      ...result.value,
+      trend: res.data.trend,
+      caveats: mergeTrendCaveat(result.value.caveats, res.data.caveat)
+    };
+  } catch {
+    ElMessage.warning("走势更新失败，请重试");
+  } finally {
+    if (seq === trendSeq) trendLoading.value = false;
+  }
 }
 
 function onRemove(symbol: string) {
@@ -295,7 +356,7 @@ async function onShare() {
 
 onMounted(() => void basket.load());
 watch(
-  () => [kind.value, symbols.value.join(","), range.value],
+  () => [kind.value, symbols.value.join(",")],
   () => void load(),
   { immediate: true }
 );

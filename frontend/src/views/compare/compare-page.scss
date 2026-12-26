@@ -1,10 +1,17 @@
 @use "@/style/breakpoints" as bp;
 
 .compare-page {
-  padding: 0 var(--space-standard) var(--space-loose);
+  /* 右侧为悬浮页内目录留槽（164px > PageTocMenu 148px 胶囊宽），
+     避免目录压住吸顶最后一列；吸顶条与表格同处本容器内，收窄后仍逐列对齐。 */
+  --compare-toc-gutter: 164px;
+
+  padding: 0 calc(var(--space-standard) + var(--compare-toc-gutter))
+    var(--space-loose) var(--space-standard);
   font-variant-numeric: tabular-nums;
 
   @include bp.below("md") {
+    --compare-toc-gutter: 0px;
+
     padding: 0 var(--space-compact) var(--space-loose);
   }
 }
@@ -19,9 +26,11 @@
   margin-bottom: var(--space-compact);
 }
 
-/* 页级吸顶条（§10.3 方案 A）：滚到指标区后吸顶，展示当前块标题 + 各列色点名称；
-   各表不再重复列名行。sticky 的边界是 .compare-metrics（离开指标区即解除）。 */
+/* 页级吸顶条（§10.3 方案 A + 2026-12-25 列对齐）：与表格共享 --compare-label-col，
+   首列标题 + 其余等分数据列，一格对一列；sticky 边界是 .compare-metrics。 */
 .compare-metrics {
+  --compare-label-col: clamp(120px, 14vw, 176px);
+
   position: relative;
 }
 
@@ -29,37 +38,50 @@
   position: sticky;
   top: 0;
   z-index: 8;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: baseline;
-  padding: var(--space-2) var(--space-3);
+  display: grid;
+  grid-template-columns: var(--compare-label-col) repeat(
+      var(--compare-cols, 5),
+      minmax(0, 1fr)
+    );
+  align-items: center;
+  padding: var(--space-2) var(--space-standard);
   margin-bottom: var(--space-compact);
   background-color: var(--glass-bg);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
   backdrop-filter: blur(12px) saturate(160%);
+
+  /* D2：窄屏隐藏吸顶名称行，交由表格首列 sticky 承担对齐，避免两套横滚不同步 */
+  @include bp.below("md") {
+    display: none;
+  }
 }
 
 .compare-metrics__title {
-  flex: none;
+  padding: 0 var(--space-2);
   font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.compare-metrics__cols {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  min-width: 0;
+.compare-metrics__basis {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--brand-ink);
+  background-color: var(--brand-100);
+  border-radius: var(--radius-pill);
 }
 
 .compare-metrics__col {
   display: inline-flex;
   gap: var(--space-1);
   align-items: baseline;
+  min-width: 0;
+  padding: 0 var(--space-2);
   font-size: var(--text-label);
   color: var(--text-secondary);
 }
@@ -69,6 +91,13 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+.compare-metrics__name,
+.compare-metrics__rep {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .compare-metrics__name {
@@ -119,7 +148,8 @@
 }
 
 .compare-basisbar__basis,
-.compare-basisbar__asof {
+.compare-basisbar__asof,
+.compare-basisbar__loading {
   display: inline-flex;
   gap: var(--space-1);
   align-items: center;
@@ -129,6 +159,10 @@
 
 .compare-basisbar__asof {
   margin-left: auto;
+}
+
+.compare-basisbar__loading {
+  color: var(--brand-ink);
 }
 
 .compare-page__foot {

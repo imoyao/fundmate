@@ -7,17 +7,10 @@
 
 为什么需要这个聚合函数（issue 的硬规则「拼不出首屏就在本卡内补端点」）：
 
-- **日涨跌**：funds 域没有任何端点直接给。它必须由「最近两日单位净值」算出，
-  照搬前端拼装就是两次串行请求（``?date=`` 当日 + 前一日），详情页首屏直接被拉长；
-- **基金经理**：funds 域没有「某只基金的经理」端点（``managers/search`` 是按姓名模糊搜），
-  但关系本身在数据层是完整的（``fund_managers`` 关联表含任期起止与代表作标记），
-  缺的只是「读出来」的出口——故此处经关联表 join 取经理；
+- **日涨跌**：funds 域无端点直接给，须由「最近两日单位净值」算出；照搬前端拼装就是两次串行请求（``?date=`` 当日 + 前一日），首屏被拉长；
+- **基金经理**：funds 域无「某只基金的经理」端点（``managers/search`` 按姓名模糊搜），但 ``fund_managers`` 关联表含任期起止与代表作标记，故经 join 取经理；
 - 费率虽有 ``/api/funds/<code>/fee-rates/``，但与净值/经理分属不同步的请求。
-
-故此处**一次查完**并返回，前端一次请求拿到首屏所需全部字段。字段缺失一律返回
-``None`` 由前端降级为「—」，不编造占位值。
-
-**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
+故此处**一次查完**并返回；字段缺失一律返回 ``None`` 由前端降级为「—」，不编造占位值。**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
 """
 
 from __future__ import annotations
@@ -83,14 +76,21 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
 
 
 def _fee_rates_of(db: Session, fund_code: str) -> Optional[Dict[str, Any]]:
-    """费率（申购/赎回阶梯）。取不到时返回 None，由前端降级为「—」。"""
+    """费率（申购/赎回阶梯 + A/C 平衡天数）；取不到时返回 None，由前端降级为「—」。"""
+    from app.services.fund_fee_ledger import build_fee_ledger
     from app.services.fund_service import FundService
 
+    rates = None
     try:
-        return FundService.get_fund_fee_rates(db, fund_code)
-    except Exception:
-        # 费率是补充信息，缺它不该让整个资料不可用
-        return None
+        rates = FundService.get_fund_fee_rates(db, fund_code)
+        if rates is not None:
+            ledger = build_fee_ledger(db, fund_code, rates)
+            ac = ledger.get('ac_balance') or {}
+            rates['ac_balance_days'] = ac.get('balance_days')
+            rates['ac_balance_reason'] = ac.get('reason')
+    except Exception:  # noqa: BLE001 — 费率是补充信息，缺它不该让整个资料不可用
+        pass
+    return rates
 
 
 def _company_or_none(db: Session, code: str, allow_backfill: bool) -> Optional[str]:

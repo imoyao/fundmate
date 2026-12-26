@@ -21,6 +21,9 @@ const productSections = read(
 );
 const productNav = read("../../product/composables/useProductPageNav.ts");
 const productsBarrel = read("../../../api/products.ts");
+const comparePageScss = read("../compare-page.scss");
+const blockCard = read("../components/CompareBlockCard.vue");
+const compareCell = read("../components/CompareCell.vue");
 
 describe("对比页接线（#1969 §10）", () => {
   it("添加标的走页内搜索弹层，不再跳自选页", () => {
@@ -54,5 +57,45 @@ describe("对比页接线（#1969 §10）", () => {
     expect(productSections).not.toContain("managerCompare/");
     expect(productNav).not.toContain("nav-manager-compare");
     expect(productsBarrel).not.toContain("products/managerCompare");
+  });
+
+  it("页内导航复用 usePageNav + PageTocMenu，不再自造 fixed TOC", () => {
+    expect(comparePage).toContain("PageTocMenu");
+    expect(comparePage).toContain("usePageNav");
+    expect(comparePage).not.toContain("CompareToc");
+    expect(comparePage).toContain('id="nav-trend"');
+  });
+
+  it("切区间只请求走势增量，不触发整页骨架与双请求", () => {
+    expect(comparePage).toContain("getProductCompareTrend");
+    expect(comparePage).toContain("trendLoading");
+    expect(comparePage).toMatch(
+      /watch\(\s*\(\) => \[kind\.value, symbols\.value\.join\(","\)\]/
+    );
+    expect(comparePage).toMatch(
+      /async function onRangeChange[\s\S]*?getProductCompareTrend/
+    );
+  });
+
+  it("吸顶名称行与表格共享列宽变量，不再 26% + flex 错位", () => {
+    expect(comparePageScss).toContain("--compare-label-col");
+    expect(comparePageScss).toMatch(
+      /repeat\(\s*var\(--compare-cols, 5\),\s*minmax\(0, 1fr\)\s*\)/
+    );
+    expect(blockCard).toContain("width: var(--compare-label-col");
+    expect(blockCard).not.toContain("width: 26%");
+  });
+
+  it("分位表头明示「同类分位」，绝对值退为「实际 …」参考行", () => {
+    expect(blockCard).toContain("同类分位");
+    expect(comparePage).toContain("按同类分位比较");
+    expect(compareCell).toContain("实际 {{ reference }}");
+  });
+
+  it("持仓股票与现任经理走新标签页内链（个股路由收口 stockDetailRoute）", () => {
+    expect(compareCell).toContain('target="_blank"');
+    expect(compareCell).toContain("stockDetailRoute");
+    expect(compareCell).toContain("part.sub");
+    expect(compareCell).toContain("part.items");
   });
 });

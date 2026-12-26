@@ -16,6 +16,15 @@ export interface CompareLink {
   symbol: string;
 }
 
+/** 富文本单元格：名称在上、占比/参考值在下，可带新标签页内链 */
+export interface CompareCellPart {
+  label?: string | null;
+  sub?: string | null;
+  link?: CompareLink | null;
+  /** 同一格多个可点片段（如多经理） */
+  items?: { label: string; link?: CompareLink | null }[];
+}
+
 export interface CompareLimits {
   min: number;
   max: number;
@@ -68,12 +77,18 @@ export interface CompareTableRow {
   verdict?: CompareVerdict[];
   /** 事实行内链（与 values 同序，可为 null）：如经理代表作跳基金详情 */
   links?: (CompareLink | null)[];
+  /** 富文本单元格（与 values 同序）：持仓股票 / 现任经理等 */
+  cell_parts?: (CompareCellPart | null)[];
+  /** 分位态参考绝对值（如 '-18.40%'），与 values 同序，仅展示不判优 */
+  reference_values?: (string | null)[];
 }
 
 export interface CompareBlock {
   key: string;
   title: string;
   layout: CompareLayout;
+  /** 分位态标 'percentile'：行名附「同类分位」标签，values 为分位、reference_values 为绝对值 */
+  compare_on?: "percentile" | null;
   /** table 布局专用 */
   rows?: CompareTableRow[];
   /** matrix 布局专用 */
@@ -100,6 +115,13 @@ export interface CompareResult {
   scope?: string;
 }
 
+export interface CompareTrendDelta {
+  kind: CompareKind;
+  range: CompareRange;
+  trend: CompareTrend;
+  caveat: string | null;
+}
+
 export function getProductCompare(params: {
   type: CompareKind;
   symbols: string[];
@@ -110,6 +132,19 @@ export function getProductCompare(params: {
   return http.request<ApiResponse<CompareResult>>(
     "get",
     "/api/products/compare/",
+    { params }
+  );
+}
+
+/** 切区间只拉走势：不重建指标表、不整页换骨架 */
+export function getProductCompareTrend(params: {
+  type: CompareKind;
+  symbols: string[];
+  range: CompareRange;
+}) {
+  return http.request<ApiResponse<CompareTrendDelta>>(
+    "get",
+    "/api/products/compare/trend/",
     { params }
   );
 }

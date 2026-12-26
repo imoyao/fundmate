@@ -200,6 +200,43 @@ def test_fee_rates_degrade_to_none():
     assert 'fee_rates' in profile
 
 
+def test_fee_rates_carry_ac_balance_days_and_reason(monkeypatch):
+    """详情页「基金资料」费率格复用 fund_fee_ledger：天数 + 缺数原因同源下发。
+
+    不另算口径：销售服务费 0.4%/年、标准申购费 1.5% → 1.5 / 0.4 × 365 = 1368.8 天；
+    无销售服务费时给 reason 而不是编造 0 天。
+    """
+    from app.domains.funds.models import FeeRatio
+    from app.services.fund_service import FundService
+
+    _seed_fund()
+    _seed_navs(values=(2.0, 2.1))
+    monkeypatch.setattr(
+        FundService,
+        'get_fund_fee_rates',
+        lambda db, code: {'purchase': [{'start_quota': 0, 'rate': 0.015}], 'redeem': []},
+    )
+
+    def _set_sales_service(rate):
+        with closing(_market_db()) as db:
+            db.query(FeeRatio).filter(FeeRatio.fund_code == '004369', FeeRatio.fee_type == 'sales_service').delete()
+            if rate is not None:
+                db.add(FeeRatio(fund_code='004369', fee_type='sales_service', rate=rate))
+            db.commit()
+
+    _set_sales_service(0.004)
+    with closing(_market_db()) as db:
+        rates = build_fund_profile(db, '004369')['fee_rates']
+    assert rates['ac_balance_days'] == 1368.8
+    assert rates['ac_balance_reason'] is None
+
+    _set_sales_service(None)
+    with closing(_market_db()) as db:
+        rates = build_fund_profile(db, '004369')['fee_rates']
+    assert rates['ac_balance_days'] is None
+    assert '销售服务费率未入库' in rates['ac_balance_reason']
+
+
 # ── 晨星评级（#1440）────────────────────────────────────────────────────
 def _seed_rating(fund_code='004369', rating=None, delta=None, asof=None):
     """写入晨星评级三列（#1440）。
