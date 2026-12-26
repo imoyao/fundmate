@@ -34,17 +34,26 @@ export function tone(rho: number): AllocTone {
   return "low";
 }
 
-/** 发散条半宽：|ρ| × 50%（半轨），ρ = 1 时贴满一侧、抵达轨道边缘 */
-export function barWidth(rho: number): string {
-  return `${Math.round(Math.abs(rho) * 50)}%`;
-}
+/** 档位短词：颜色之外的第二维编码。
+ *  用户 2026-12-26 拍板：8px 色点在红/橙之间看不出差别，改用「文字胶囊 + 跨色相」认档；
+ *  颜色只做强化，不再是唯一编码（design.md）。 */
+export const TIER_LABEL: Record<AllocTone, string> = {
+  danger: "集中",
+  warn: "联动",
+  hedge: "对冲",
+  low: "弱"
+};
 
-/** 图例：原每行重复的定性文案收敛到此（#2400） */
+/** 图例：档位词 + 数值区间 */
 export const LEGEND = [
-  { tier: "danger", text: `风险集中 ρ ≥ ${HIGH_THRESHOLD}` },
-  { tier: "warn", text: "明显联动" },
-  { tier: "hedge", text: "反向对冲" },
-  { tier: "low", text: "关联很弱" }
+  { tier: "danger", label: TIER_LABEL.danger, text: `ρ ≥ ${HIGH_THRESHOLD}` },
+  {
+    tier: "warn",
+    label: TIER_LABEL.warn,
+    text: `${MID_THRESHOLD} – ${HIGH_THRESHOLD}`
+  },
+  { tier: "hedge", label: TIER_LABEL.hedge, text: `ρ ≤ −${MID_THRESHOLD}` },
+  { tier: "low", label: TIER_LABEL.low, text: `|ρ| < ${MID_THRESHOLD}` }
 ] as const;
 
 /**

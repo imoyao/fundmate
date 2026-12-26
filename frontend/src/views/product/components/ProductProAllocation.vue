@@ -136,16 +136,12 @@ watch(() => props.symbol, load, { immediate: true });
           <colgroup>
             <col />
             <col class="pro-alloc__col-corr" />
-            <col class="pro-alloc__col-days" />
           </colgroup>
           <thead>
             <tr>
               <th scope="col" class="pro-alloc__th">标的</th>
               <th scope="col" class="pro-alloc__th pro-alloc__th--corr">
                 相关性 ρ
-              </th>
-              <th scope="col" class="pro-alloc__th pro-alloc__th--days">
-                同期交易日
               </th>
             </tr>
           </thead>
@@ -194,15 +190,14 @@ watch(() => props.symbol, load, { immediate: true });
 
 /* 宽度折叠/单元格 padding 由共享 .detail-table 提供；此处只保留本表特有的列宽约束。 */
 .pro-alloc__table {
-  min-width: 420px;
+  min-width: 320px;
   table-layout: fixed;
 }
 
+/* 相关性列：档位短标签(≈34px) + gap + 数字(44px) ≈ 84px，取 92px 留余量。
+   2026-12-26 删掉「同期交易日」列（同市场标的重叠天数逐行相同、零区分度），
+   列宽从 190px 收回 92px，还给标的列。 */
 .pro-alloc__col-corr {
-  width: 190px;
-}
-
-.pro-alloc__col-days {
   width: 92px;
 }
 
@@ -215,15 +210,8 @@ watch(() => props.symbol, load, { immediate: true });
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* 表头必须与单元格同一条对齐边：
-   - 相关性列的值是 `AllocRow` 里 `.pro-alloc__rho`（width:44px + text-align:right），
-     右边缘才是数字所在处；表头若跟着默认的 left 走，会停在发散轨道那半边空白上
-     （2026-12-25 实拍：表头与 +0.72 差了大半列，像两张表）。 */
+/* 表头与单元格同一条对齐边：ρ 列的值是 flex 末尾的 `.pro-alloc__rho`（右对齐）。 */
 .pro-alloc__th--corr {
-  text-align: right;
-}
-
-.pro-alloc__th--days {
   text-align: right;
 }
 

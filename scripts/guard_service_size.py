@@ -1379,7 +1379,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
-    "backend/app/services/pro_allocation.py": {'lines': 232, 'max_func': 94, 'max_cc': 13},
+    "backend/app/services/pro_allocation.py": {'lines': 183, 'max_func': 94, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
