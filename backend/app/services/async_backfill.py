@@ -172,10 +172,8 @@ def _backfill_fund_nav(fund_code: str):
                     }
                 )
 
-        # #2120 P0-1：七日年化是**滑动窗口**指标（每行的窗口是它自己往前 7 个自然日），
-        # 所以不能逐行独立算。本路径一次拿到全历史（pingzhongdata），
-        # 直接在内存里按窗口算好随行落库，无需再回查 DB。
-        # 口径与 `fund_nav_job` 共用 `money_fund_yield`，避免两处各算一套。
+        # #2120 P0-1：七日年化是滑动窗口（每行往前 7 个自然日），不能逐行独立算；本路径一次拿全历史（pingzhongdata）
+        # 在内存里按窗口算好随行落库，口径与 `fund_nav_job` 共用 `money_fund_yield`。
         if money_records:
             for row, (_day, _nav, value) in zip(money_records, compute_series_from_records(money_records)):
                 row['annual_return_7d'] = value
@@ -256,10 +254,8 @@ def _backfill_stock_price(symbol: str):
         stock_symbol = symbol
 
         adapter = AkshareAdapter()
-        # #2860：回补起点按**该标的自己的首笔流水日**，而不是适配器默认的近 365 天。
-        # 这条路径是「新标的进场」时的第一笔历史，它决定了库内起点；写成默认值的话，
-        # 一只 2023 年买入的标的会永久缺 2023~2025 的行情，而增量同步只往后走、不回头
-        # （本金库实测 19 个标的踩此形态，最长缺 2.7 年）。
+        # #2860：回补起点按该标的自己的首笔流水日，而非适配器默认近 365 天——增量同步只往后走不回头，
+        # 写默认值会让 2023 年买入的标的永久缺 2023~2025 行情（本金库实测 19 个标的，最长缺 2.7 年）。
         today = today_shanghai()
         first_txn = first_transaction_dates(db, [stock_symbol]).get(stock_symbol)
         records = adapter.fetch_stock_price(symbol, start_date=desired_start(first_txn, today), end_date=today)
@@ -351,9 +347,13 @@ def trigger_backfill(asset_type: str, code: str):
     if asset_type == 'fund':
         target_func = _backfill_fund_nav
     elif asset_type == 'scale':
-        # 季频规模史（`fund_scale_history`，源 CNB #1941「覆盖面扩大」）：与净值回填
-        # 共用同一套闸门（in-flight 去重 / 写锁 / locked 重试），只是抓的是另一个源。
+        # 季频规模史（源 CNB #1941）：与净值回填共用同一套闸门（in-flight 去重 / 写锁 / locked 重试）。
         target_func = _backfill_scale_history
+    elif asset_type == 'fee':
+        # 费率（2026-12-25）：搜索框进来的基金本地常无费率，体检「持有成本」只剩「—」；同一闸门，单只 2 个 HTTP。
+        from app.services.fund_fee_backfill import backfill_fund_fee
+
+        target_func = backfill_fund_fee
     elif asset_type in ('stock', 'etf', 'bond'):
         target_func = _backfill_stock_price
     else:

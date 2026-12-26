@@ -176,22 +176,33 @@ def _ac_balance_block(purchase: Sequence[Mapping[str, Any]], rates: Mapping[str,
     available = days is not None
     if available:
         reason = None
+        # `applicable` 区分「算不出来」与「本来就不成立」两件事：
+        # A 类份额没有销售服务费、C 类份额没有申购费 ⇒ 公式无意义，界面上应写
+        # 「不适用」而不是「—」。把两者都渲染成「—」会让人以为数据没同步
+        # （2026-12-25 005827 实拍：A 类基金，销售服务费 0.00%，页面显示「—」）。
+        applicable = True
     elif service is None:
         reason = '销售服务费率未入库，无法计算 A/C 份额持有成本平衡天数'
+        applicable = True  # 缺数据：补上就能算
     elif service <= 0:
         reason = '该份额无销售服务费（通常为 A 类份额），A/C 平衡不适用'
+        applicable = False
     elif purchase_rate is None:
         reason = '缺少申购费率档，无法计算 A/C 份额持有成本平衡天数'
+        applicable = True
     elif purchase_rate <= 0:
         reason = '该份额无申购费（通常为 C 类份额），A/C 平衡不适用'
+        applicable = False
     else:
         reason = '销售服务费率或申购费率不可用，无法计算 A/C 份额持有成本平衡天数'
+        applicable = True
     return _block(
         available=available,
         reason=reason,
         source=SOURCE_FEE,
         as_of=None,
         age_note='按标准申购费率（未含渠道折扣）与销售服务费年率计算',
+        applicable=applicable,
         purchase_fee_rate=purchase_rate,
         service_fee_annual_rate=service,
         balance_days=days,

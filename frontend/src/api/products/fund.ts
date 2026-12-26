@@ -45,6 +45,8 @@ export interface FundProfileResult {
   change_pct: number | null;
   /** 规模（亿元） */
   scale: number | null;
+  /** 规模退档到季报期末净资产时的报告期（ISO 日期）；`funds.scale` 当期值时为 null */
+  scale_as_of?: string | null;
   /** 股票仓位（占净值 %）：口径 = 行业配置合计（不是前十大之和），
    *  直持股票口径（ETF 联接仅 ≈2%，见 data-model §5.16）。
    *  null = 无行业配置数据（部分 QDII / 货基），**不是 0%** */

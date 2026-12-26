@@ -21,6 +21,7 @@ import {
   moduleAvailable
 } from "./proSection/proModel";
 import { resolvePaywallEnabled } from "./proEntitlement";
+import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
 
 /**
  * 详情页「高级洞察 Pro」占位区块（#2272 · #994 Phase 1）。
@@ -105,6 +106,10 @@ const paywallEnabled = computed(() =>
 /** 已开通家庭：介绍卡整组隐藏，换「模块进度」一行（判据见 proModel.isEntitled） */
 const entitled = computed(() => isEntitled(status.value));
 
+/** 状态位请求在途：骨架屏用它门控，避免「介绍卡 → 进度行」的版式跳变 */
+const statusLoading = ref(true);
+const { showSkeleton, startSkeleton, settleSkeleton } = useSkeletonThreshold();
+
 /** 模块一内容是否可渲染（后端状态位翻真后挂载 ProductProPerformance，#994 Phase 2） */
 const performanceAvailable = computed(() =>
   moduleAvailable(status.value, "performance")
@@ -124,7 +129,11 @@ const diagnosisAvailable = computed(() =>
 );
 
 onMounted(async () => {
-  if (!enabled.value) return;
+  if (!enabled.value) {
+    statusLoading.value = false;
+    return;
+  }
+  startSkeleton();
   try {
     const { data } = await fetchProStatus(
       props.product.symbol,
@@ -134,6 +143,9 @@ onMounted(async () => {
   } catch {
     // 状态位取不到不阻断区块：占位卡照常渲染，仅少了徽标（宁缺勿假）
     status.value = null;
+  } finally {
+    settleSkeleton();
+    statusLoading.value = false;
   }
 });
 </script>
@@ -152,55 +164,71 @@ onMounted(async () => {
       </template>
     </SectionHeader>
     <div class="pro-section__body">
-      <!-- 模块一内容区（#994 Phase 2）：状态位翻真才挂载取数；无账户数据时
-           组件内部渲染引导文案——「可用」≠「有数据」由组件自行分化 -->
-      <ProductProPerformance
-        v-if="performanceAvailable"
-        class="pro-section__performance"
-        :symbol="product.symbol"
-        :asset-type="product.asset_type"
-      />
+      <!-- 骨架屏（200ms 阈值）：进度 / 状态位到达前先把版式占住，
+           否则会先渲染「未开通介绍卡」再翻成「模块进度」，一次可避免的跳变 -->
+      <div
+        v-if="statusLoading && showSkeleton"
+        class="pro-section__skeleton"
+        aria-hidden="true"
+      >
+        <span class="sk-line sk-line--row" />
+        <span class="sk-line sk-line--row" />
+        <span class="sk-line sk-line--row" />
+      </div>
 
-      <!-- 基金体检与证据卡（2026-12-23 迁入付费框）：红旗 → 基准偏离三层 → 持有成本账 →
+      <template v-else>
+        <!-- 模块一内容区（#994 Phase 2）：状态位翻真才挂载取数；无账户数据时
+           组件内部渲染引导文案——「可用」≠「有数据」由组件自行分化 -->
+        <ProductProPerformance
+          v-if="performanceAvailable"
+          class="pro-section__performance"
+          :symbol="product.symbol"
+          :asset-type="product.asset_type"
+        />
+
+        <!-- 基金体检与证据卡（2026-12-23 迁入付费框）：红旗 → 基准偏离三层 → 持有成本账 →
            情景分布。原先挂详情页公共区块（nav-diagnosis），迁入后只在已开通家庭可见；
            端点 /api/products/pro-diagnosis/ 由后端 @require_pro_feature 拦截。 -->
-      <ProductDiagnosisSection
-        v-if="diagnosisAvailable"
-        class="pro-section__diagnosis"
-        :symbol="product.symbol"
-      />
+        <ProductDiagnosisSection
+          v-if="diagnosisAvailable"
+          class="pro-section__diagnosis"
+          :symbol="product.symbol"
+        />
 
-      <!-- 模块三内容区（#994 Phase 2）：当前标的 vs 家庭其余持仓的相关性。
+        <!-- 模块三内容区（#994 Phase 2）：当前标的 vs 家庭其余持仓的相关性。
            没有足够持仓时会自行渲染引导文案（「可用」≠「有数据」由组件分化） -->
-      <ProductProAllocation
-        v-if="allocationAvailable"
-        class="pro-section__alloc"
-        :symbol="product.symbol"
-        :asset-type="product.asset_type"
-      />
+        <ProductProAllocation
+          v-if="allocationAvailable"
+          class="pro-section__alloc"
+          :symbol="product.symbol"
+          :asset-type="product.asset_type"
+        />
 
-      <!-- 模块二内容区（#994 Phase 2）：BIAS + 波动率 + VaR；块级自治，
+        <!-- 模块二内容区（#994 Phase 2）：BIAS + 波动率 + VaR；块级自治，
            基金级指标不依赖账户数据，无持仓时账户级块自行降级 -->
-      <ProductProRisk
-        v-if="riskAvailable"
-        class="pro-section__risk"
-        :symbol="product.symbol"
-        :asset-type="product.asset_type"
-      />
+        <ProductProRisk
+          v-if="riskAvailable"
+          class="pro-section__risk"
+          :symbol="product.symbol"
+          :asset-type="product.asset_type"
+        />
 
-      <!-- 介绍卡组（#2523 两态）：**仅未开通家庭可见**（引导开通）。已开通整组隐藏——
+        <!-- 介绍卡组（#2523 两态）：**仅未开通家庭可见**（引导开通）。已开通整组隐藏——
            模块内容就在上方，介绍卡是获客件不是路线图。判据与理由见 proModel.isEntitled。 -->
-      <ProModuleGrid v-if="!entitled" :status="status" />
-      <ProProgressRow v-else :status="status" />
+        <ProModuleGrid v-if="!entitled" :status="status" />
+        <ProProgressRow v-else :status="status" />
 
-      <!-- 付费墙遮罩（三态：env 显式覆盖 / 后端 paywall_required）：只遮内容区不遮标题，
+        <!-- 付费墙遮罩（三态：env 显式覆盖 / 后端 paywall_required）：只遮内容区不遮标题，
            且不阻断详情页其他区块——「克制不打扰」（#994 付费墙交互）。 -->
-      <ProPaywall v-if="paywallEnabled" />
+        <ProPaywall v-if="paywallEnabled" />
+      </template>
     </div>
   </CardBlock>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@use "@/style/skeleton" as sk;
+
 /* 顶部品牌渐变光带（#2303）：Pro 区块的唯一表现力信号。
    渐变取单一来源令牌 --pro-accent-gradient（colors.css 亮 / dark.scss 暗），
    禁止手写同款渐变。光带 3px 贴卡片顶缘，overflow:hidden 负责把两端裁进圆角。 */
@@ -237,6 +265,26 @@ onMounted(async () => {
 /* 内容区：付费墙遮罩的定位上下文（.pro-paywall 是 absolute inset:0） */
 .pro-section__body {
   position: relative;
+}
+
+/* 骨架屏：三行占位，高度接近「模块进度 + 一张内容卡」的首屏高度 */
+.pro-section__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sk-line {
+  display: block;
+  height: 12px;
+
+  @include sk.wave-bar;
+}
+
+.sk-line--row {
+  width: 100%;
+  height: 48px;
+  border-radius: var(--radius-sm);
 }
 
 .pro-section__performance {

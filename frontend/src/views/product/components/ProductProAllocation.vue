@@ -141,7 +141,9 @@ watch(() => props.symbol, load, { immediate: true });
           <thead>
             <tr>
               <th scope="col" class="pro-alloc__th">标的</th>
-              <th scope="col" class="pro-alloc__th">相关性 ρ</th>
+              <th scope="col" class="pro-alloc__th pro-alloc__th--corr">
+                相关性 ρ
+              </th>
               <th scope="col" class="pro-alloc__th pro-alloc__th--days">
                 同期交易日
               </th>
@@ -211,6 +213,14 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
   text-align: left;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+/* 表头必须与单元格同一条对齐边：
+   - 相关性列的值是 `AllocRow` 里 `.pro-alloc__rho`（width:44px + text-align:right），
+     右边缘才是数字所在处；表头若跟着默认的 left 走，会停在发散轨道那半边空白上
+     （2026-12-25 实拍：表头与 +0.72 差了大半列，像两张表）。 */
+.pro-alloc__th--corr {
+  text-align: right;
 }
 
 .pro-alloc__th--days {
