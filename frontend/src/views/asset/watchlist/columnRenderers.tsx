@@ -138,13 +138,6 @@ export interface RenderCtx {
   /** 是否批量管理模式（true 时 actions 列显示 "-" 占位） */
   batchMode: boolean;
   /**
-   * 当前是否处于**自定义分组**视图（activeGroup 以 custom_ 开头）。
-   * 用途：操作列「移除」按钮的语义分流——自定义分组内的「移除」= 仅从当前分组移除，
-   * 持仓（HOLDING）资产同样允许；系统分组/全部视图下的「移除」= 彻底删除自选，
-   * 持仓资产在此禁用（持仓即自选，删除无意义，见 useWatchlistData.executeRemove）。
-   */
-  currentIsCustom: boolean;
-  /**
    * 是否处于「品类视图」（类型筛选命中单一品类，见 #1285）。
    * 用途：让产品列的分层信息行与**品类专属列**去重——例如基金经理的「所属公司」
    * 在经理品类视图已有独立列（`manager_company`），产品列就不该再重复显示一遍；
@@ -739,13 +732,14 @@ const renderActions: FunctionalComponent<{
   // 只有「既无 id 又无业务键」的草稿行才不可编辑。
   const editable = row.id != null || row.metadata_identity != null;
   /**
-   * 移除按钮是否被「持仓不可删」挡住——按**当前分组语义**分流，不再无条件按 HOLDING 禁用：
-   * - 自定义分组视图：移除 = 仅从当前分组摘除（分组是用户自管的元数据，与持仓不冲突）
-   *   → 持仓资产不禁用、正常可点；弹窗默认范围也落在「仅从当前分组移除」。
-   * - 系统分组 / 全部视图：移除 = 彻底删除自选记录，而持仓即自选（#1458），删了仍会回来
-   *   → 持仓资产禁用 + 保留原提示，引导用户先处理持仓。
+   * 是否存在可移除的**自选记录**（#3855 解耦后的移除判据）。
+   * 「移除自选」删的是 watchlist 表记录，与 positions 表的持仓物理隔离——
+   * 故有自选 id 的行（含派生 status=HOLDING 的持仓标的）均可移除自选，
+   * 持仓不受影响；无 id 的纯持仓虚拟行本就不是自选，没有「移除自选」可做，
+   * 直接隐藏该菜单项（而非禁用报错）。弹窗默认范围由 useWatchlistRowActions
+   * 按当前是否自定义分组分流。
    */
-  const holdingBlocked = row.status === "HOLDING" && !ctx.currentIsCustom;
+  const hasWatchlistRow = row.id != null;
   const tooltipBtn = (
     tip: string,
     icon: string,
@@ -872,16 +866,15 @@ const renderActions: FunctionalComponent<{
                 ? [menuItem("toggleCompare", "ep:data-analysis", compareLabel)]
                 : []),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
-              menuItem(
-                "remove",
-                "ep:delete",
-                holdingBlocked ? "持仓资产无法直接移除" : "移除自选",
-                {
-                  danger: true,
-                  divided: true,
-                  disabled: holdingBlocked
-                }
-              )
+              // 无自选 id 的纯持仓虚拟行本就不是自选，隐藏「移除自选」（而非禁用报错）
+              ...(hasWatchlistRow
+                ? [
+                    menuItem("remove", "ep:delete", "移除自选", {
+                      danger: true,
+                      divided: true
+                    })
+                  ]
+                : [])
             ])
         }
       )
