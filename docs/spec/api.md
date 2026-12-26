@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **396** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **397** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -378,6 +378,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/research/materials/` | `list_materials` |
 | POST | `/api/research/materials/` | `create_material` |
 | GET | `/api/research/materials/<int:material_id>/` | `get_material` |
+| POST | `/api/research/materials/<int:material_id>/summarize/` | `summarize_material` |
 | POST | `/api/research/snapshots/` | `create_snapshot` |
 | GET | `/api/search/assets/` | `search_assets` |
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
