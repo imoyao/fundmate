@@ -224,7 +224,7 @@ watch(
   cursor: pointer;
   background: var(--brand-100);
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
 }
 
 .search-load-more-btn:disabled {
