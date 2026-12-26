@@ -1,206 +1,219 @@
-<script setup lang="ts">
-import Sortable from "sortablejs";
-import SearchHistoryItem from "./SearchHistoryItem.vue";
-import type { optionsItem, dragItem, HistoryProps as Props } from "../types";
-import { useEpThemeStoreHook } from "@/store/modules/epTheme";
-import { useResizeObserver, isArray, delay } from "@pureadmin/utils";
-import { ref, watch, nextTick, computed, getCurrentInstance } from "vue";
-
-interface Emits {
-  (e: "update:value", val: string): void;
-  (e: "enter"): void;
-  (e: "collect", val: optionsItem): void;
-  (e: "delete", val: optionsItem): void;
-  (e: "drag", val: dragItem): void;
-}
-
-const historyRef = ref();
-const innerHeight = ref();
-/** 判断是否停止鼠标移入事件处理 */
-const stopMouseEvent = ref(false);
-
-const emit = defineEmits<Emits>();
-const instance = getCurrentInstance()!;
-const props = withDefaults(defineProps<Props>(), {});
-
-const itemStyle = computed(() => {
-  return item => {
-    return {
-      background:
-        item?.path === active.value ? useEpThemeStoreHook().epThemeColor : "",
-      color: item.path === active.value ? "var(--text-inverse)" : "",
-      fontSize: item.path === active.value ? "16px" : "14px"
-    };
-  };
-});
-
-const titleStyle = computed(() => {
-  return {
-    color: useEpThemeStoreHook().epThemeColor,
-    fontWeight: 500
-  };
-});
-
-const active = computed({
-  get() {
-    return props.value;
-  },
-  set(val: string) {
-    emit("update:value", val);
-  }
-});
-
-watch(
-  () => props.value,
-  newValue => {
-    if (newValue) {
-      if (stopMouseEvent.value) {
-        delay(100).then(() => (stopMouseEvent.value = false));
-      }
-    }
-  }
-);
-
-const historyList = computed(() => {
-  return props.options.filter(item => item.type === "history");
-});
-
-const collectList = computed(() => {
-  return props.options.filter(item => item.type === "collect");
-});
-
-function handleCollect(item) {
-  emit("collect", item);
-}
-
-function handleDelete(item) {
-  stopMouseEvent.value = true;
-  emit("delete", item);
-}
-
-/** 鼠标移入 */
-async function handleMouse(item) {
-  if (!stopMouseEvent.value) active.value = item.path;
-}
-
-function handleTo() {
-  emit("enter");
-}
-
-function resizeResult() {
-  // el-scrollbar max-height="calc(90vh - 140px)"
-  innerHeight.value = window.innerHeight - window.innerHeight / 10 - 140;
-}
-
-useResizeObserver(historyRef, resizeResult);
-
-function handleScroll(index: number) {
-  const curInstance = instance?.proxy?.$refs[`historyItemRef${index}`];
-  if (!curInstance) return 0;
-  const curRef = isArray(curInstance)
-    ? (curInstance[0] as ElRef)
-    : (curInstance as ElRef);
-  const scrollTop = curRef.offsetTop + 128; // 128 两个history-item（56px+56px=112px）高度加上下margin（8px+8px=16px）
-  return scrollTop > innerHeight.value ? scrollTop - innerHeight.value : 0;
-}
-
-const handleChangeIndex = (evt): void => {
-  emit("drag", { oldIndex: evt.oldIndex, newIndex: evt.newIndex });
-};
-
-let sortableInstance = null;
-
-watch(
-  collectList,
-  val => {
-    if (val.length > 1) {
-      nextTick(() => {
-        const wrapper: HTMLElement =
-          document.querySelector(".collect-container");
-        if (!wrapper || sortableInstance) return;
-        sortableInstance = Sortable.create(wrapper, {
-          animation: 160,
-          onStart: event => {
-            event.item.style.cursor = "move";
-          },
-          onEnd: event => {
-            event.item.style.cursor = "pointer";
-          },
-          onUpdate: handleChangeIndex
-        });
-        resizeResult();
-      });
-    }
-  },
-  { deep: true, immediate: true }
-);
-
-defineExpose({ handleScroll });
-</script>
-
 <template>
-  <div ref="historyRef" class="history">
-    <template v-if="historyList.length">
-      <div :style="titleStyle">搜索历史</div>
+  <div class="history">
+    <div class="history-header">
+      <span class="history-title">搜索历史</span>
+      <button type="button" class="history-clear" @click="emit('clear')">
+        清空
+      </button>
+    </div>
+
+    <template v-if="mode === 'asset'">
       <div
-        v-for="(item, index) in historyList"
-        :key="item.path"
-        :ref="'historyItemRef' + index"
-        class="history-item dark:bg-[#1d1d1d]"
-        :style="itemStyle(item)"
+        v-for="item in assetOptions"
+        :key="item.key"
+        class="history-item"
+        :class="{ 'is-active': item.key === active }"
         role="button"
         tabindex="0"
-        @keydown.enter="handleTo"
-        @click="handleTo"
-        @mouseenter="handleMouse(item)"
-        @focus="handleMouse(item)"
+        @keydown.enter.stop.prevent="emit('selectAsset', item)"
+        @click="handleSelectAsset(item)"
+        @mouseenter="active = item.key"
+        @focus="active = item.key"
       >
-        <SearchHistoryItem
-          :item="item"
-          @delete-item="handleDelete"
-          @collect-item="handleCollect"
+        <AssetRowMain
+          :row="item"
+          :watched="Boolean(props.watchedMap[item.key])"
+          @add-watch="emit('addWatch', item)"
+          @open-watchlist="emit('openWatchlist')"
         />
+        <button
+          type="button"
+          class="history-delete"
+          title="删除该条历史"
+          aria-label="删除该条搜索历史"
+          @click.stop="emit('deleteAsset', item.key)"
+          @keydown.enter.stop
+        >
+          <IconifyIconOffline icon="ep:close" />
+        </button>
       </div>
     </template>
-    <template v-if="collectList.length">
-      <div :style="titleStyle">
-        {{ `收藏${collectList.length > 1 ? "（可拖拽排序）" : ""}` }}
-      </div>
-      <div class="collect-container">
-        <div
-          v-for="(item, index) in collectList"
-          :key="item.path"
-          :ref="'historyItemRef' + (index + historyList.length)"
-          class="history-item dark:bg-[#1d1d1d]"
-          :style="itemStyle(item)"
-          role="button"
-          tabindex="0"
-          @keydown.enter="handleTo"
-          @click="handleTo"
-          @mouseenter="handleMouse(item)"
-          @focus="handleMouse(item)"
+
+    <template v-else>
+      <div
+        v-for="item in menuOptions"
+        :key="item.path"
+        class="history-item"
+        :class="{ 'is-active': item.path === active }"
+        role="button"
+        tabindex="0"
+        @keydown.enter.stop.prevent="emit('selectMenu', item)"
+        @click="handleSelectMenu(item)"
+        @mouseenter="active = item.path"
+        @focus="active = item.path"
+      >
+        <component :is="useRenderIcon(item.meta?.icon)" class="history-icon" />
+        <span class="history-item-title">{{ item.meta?.title }}</span>
+        <button
+          type="button"
+          class="history-delete"
+          title="删除该条历史"
+          aria-label="删除该条搜索历史"
+          @click.stop="emit('deleteMenu', item.path)"
+          @keydown.enter.stop
         >
-          <SearchHistoryItem :item="item" @delete-item="handleDelete" />
-        </div>
+          <IconifyIconOffline icon="ep:close" />
+        </button>
       </div>
     </template>
   </div>
 </template>
 
+<script setup lang="ts">
+import { computed } from "vue";
+import { useRenderIcon } from "@/components/ReIcon/src/hooks";
+import AssetRowMain from "./AssetRowMain.vue";
+import type { ProductSearchRow } from "../productSearchModel";
+import type { optionsItem, SearchResultOption, SearchTab } from "../types";
+
+const props = withDefaults(
+  defineProps<{
+    mode: SearchTab;
+    value: string;
+    /** 资产历史展示行（row.key 即详情页路径 path） */
+    assetOptions?: ProductSearchRow[];
+    /** 菜单历史条目 */
+    menuOptions?: optionsItem[];
+    watchedMap?: Record<string, boolean>;
+  }>(),
+  {
+    assetOptions: () => [],
+    menuOptions: () => [],
+    watchedMap: () => ({})
+  }
+);
+
+const emit = defineEmits<{
+  (e: "update:value", val: string): void;
+  (e: "selectAsset", row: ProductSearchRow): void;
+  (e: "selectMenu", item: SearchResultOption): void;
+  (e: "deleteAsset", path: string): void;
+  (e: "deleteMenu", path: string): void;
+  (e: "clear"): void;
+  (e: "addWatch", row: ProductSearchRow): void;
+  (e: "openWatchlist"): void;
+}>();
+
+const active = computed({
+  get: () => props.value,
+  set: val => emit("update:value", val)
+});
+
+function handleSelectAsset(item: ProductSearchRow) {
+  active.value = item.key;
+  emit("selectAsset", item);
+}
+
+function handleSelectMenu(item: optionsItem) {
+  active.value = item.path;
+  emit("selectMenu", item);
+}
+</script>
+
 <style lang="scss" scoped>
 .history {
-  padding-bottom: 12px;
+  padding: var(--space-1) 0 var(--space-2);
+}
 
-  &-item {
-    display: flex;
-    align-items: center;
-    height: 56px;
-    padding: 14px;
-    margin: 8px auto 10px;
-    cursor: pointer;
-    border: 0.1px solid #ccc;
-    border-radius: 4px;
-    transition: font-size 0.16s;
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+}
+
+.history-title {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.history-clear {
+  padding: 0 4px;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+
+  &:hover {
+    color: var(--brand-700);
+  }
+}
+
+.history-item {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background-color 150ms ease;
+
+  &:hover {
+    background-color: var(--bg-hover);
+  }
+
+  &.is-active {
+    background-color: var(--brand-100);
+
+    .history-item-title {
+      font-weight: 600;
+      color: var(--brand-700);
+    }
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--brand-400);
+    outline-offset: -1px;
+  }
+}
+
+.history-icon {
+  flex-shrink: 0;
+  color: var(--text-tertiary-ink);
+}
+
+.history-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-delete {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+
+  &:hover {
+    color: var(--color-danger-ink);
+    background-color: var(--bg-card);
   }
 }
 </style>

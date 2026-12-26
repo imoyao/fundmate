@@ -1,30 +1,38 @@
 // frontend/src/layout/components/lay-search/composables/useHeaderSearch.ts
 /**
- * 顶部全局搜索状态与交互（#4059）。
+ * 顶部全局搜索状态与交互（#4059 二轮体验收口）。
  *
- * 默认 tab 是「产品资源」，输入走既有聚合检索 `/api/search/assets/`，
- * 展示列复用 `assetOptionColumns.rowColumns`（组合类不露内部码）；
- * 「菜单」降级为次级 tab，保留原有 pinyin-pro 拼音搜索与快捷键交互。
- *
- * 历史/收藏按 tab 隔离：产品走 `asset-search-history` / `asset-search-collect`，
- * 菜单仍走 `menu-search-history` / `menu-search-collect`，两者互不污染。
+ * - 「产品资源」走全局唯一资产检索 composable `useAssetSearch`（/api/search/assets/，含序号守卫与指数分页），
+ *   只展示能直达独立详情页的品类，点击 / 回车必跳详情页；
+ * - 「菜单」保留 pinyin-pro 拼音搜索，走 SegmentedControl 次级切换；
+ * - 自选状态：打开弹窗 / 添加自选成功后用 `fields=lite` 拉取用户自选集合，行内展示「已自选 / 加自选」，
+ *   加自选统一唤起预填好的 `AddToWatchlistModal`（支持选分组/标签，不做自动静默加入）；
+ * - 搜索历史替代本地「收藏夹」（原 asset-search-collect / menu-search-collect 废弃并清理），
+ *   资产历史保存类型、编码/公司、路径与自选匹配所需字段，与菜单历史隔离存储。
  */
 import { match } from "pinyin-pro";
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
-import { useDebounceFn, onKeyStroke } from "@vueuse/core";
+import { onKeyStroke } from "@vueuse/core";
 import { cloneDeep, isAllEmpty, storageLocal } from "@pureadmin/utils";
 import { getConfig } from "@/config";
-import { searchAssets } from "@/api/search";
+import { getWatchlistItems } from "@/api/watchlist";
+import { useAssetSearch } from "@/composables/useAssetSearch";
 import { usePermissionStoreHook } from "@/store/modules/permission";
 import {
+  assetHistoryToRow,
+  buildAssetHistoryEntry,
   buildProductSearchModel,
-  productHistoryItem,
-  type ProductSearchRow
+  isAssetHistoryEntry,
+  targetToWatchAsset,
+  upsertAssetHistory,
+  upsertMenuHistory,
+  watchSymbolKey,
+  type AssetHistoryEntry,
+  type ProductSearchRow,
+  type ProductSearchTarget
 } from "../productSearchModel";
-import type { optionsItem, dragItem } from "../types";
-
-export type SearchTab = "asset" | "menu";
+import type { optionsItem, SearchResultOption, SearchTab } from "../types";
 
 interface MenuNode {
   path: string;
@@ -32,123 +40,233 @@ interface MenuNode {
   children?: MenuNode[];
 }
 
-const HISTORY_TYPE = "history";
-const COLLECT_TYPE = "collect";
 const MENU_HISTORY_KEY = "menu-search-history";
-const MENU_COLLECT_KEY = "menu-search-collect";
 const ASSET_HISTORY_KEY = "asset-search-history";
-const ASSET_COLLECT_KEY = "asset-search-collect";
+const LEGACY_COLLECT_KEYS = ["asset-search-collect", "menu-search-collect"];
+
+/** 自选全量拉取上限（per_page 后端限幅 200，最多 4 页 = 800 行，同 useWatchlistData） */
+const WATCHLIST_PAGE_SIZE = 200;
+const WATCHLIST_MAX_PAGES = 4;
+
+function moveIndex(current: number, delta: number, length: number): number {
+  if (!length) return -1;
+  const base = current < 0 ? 0 : current;
+  return (base + delta + length) % length;
+}
 
 export function useHeaderSearch(visible: Ref<boolean>) {
   const router = useRouter();
   const activeTab = ref<SearchTab>("asset");
   const keyword = ref("");
-  const productRows = shallowRef<ProductSearchRow[]>([]);
-  const productPaths = ref<Record<string, string>>({});
   const productActiveKey = ref("");
-  const productLoading = ref(false);
-  const productError = ref(false);
-  const menuResultOptions = shallowRef<MenuNode[]>([]);
+  const menuResultOptions = shallowRef<SearchResultOption[]>([]);
   const menuActivePath = ref("");
-  const historyOptions = shallowRef<optionsItem[]>([]);
-  const historyPath = ref("");
-  const historyNum = getConfig().MenuSearchHistory;
+  const historyActiveKey = ref("");
+
+  const assetHistory = shallowRef<AssetHistoryEntry[]>([]);
+  const menuHistory = shallowRef<optionsItem[]>([]);
+
+  const addModalOpen = ref(false);
+  const pendingWatchAsset = ref<ReturnType<typeof targetToWatchAsset> | null>(
+    null
+  );
+
+  const watchedSymbols = shallowRef<Set<string>>(new Set());
+  let watchSeq = 0;
+
+  const {
+    loading: productLoading,
+    loadingMore: productLoadingMore,
+    error: productError,
+    hasMore: productHasMore,
+    results: assetResults,
+    search: runAssetSearch,
+    loadMore: runAssetLoadMore,
+    clear: clearAssetSearch
+  } = useAssetSearch();
+
+  const historyNum = computed(() => {
+    const n = Number(getConfig().MenuSearchHistory);
+    return Number.isFinite(n) && n > 0 ? n : 10;
+  });
+
+  const productModel = computed(() =>
+    buildProductSearchModel(
+      assetResults.value.map(r => ({
+        code: r.code,
+        name: r.name,
+        asset_type: r.type,
+        market: r.market,
+        venue: r.venue,
+        extra: r.extra
+      }))
+    )
+  );
+  const productRows = computed<ProductSearchRow[]>(
+    () => productModel.value.rows
+  );
+  const productTargets = computed(() => productModel.value.targets);
+
+  watch(productRows, rows => {
+    const keep = rows.some(row => row.key === productActiveKey.value);
+    productActiveKey.value = keep
+      ? productActiveKey.value
+      : (rows[0]?.key ?? "");
+  });
 
   const menusData = computed<MenuNode[]>(
     () =>
       cloneDeep(usePermissionStoreHook().wholeMenus) as unknown as MenuNode[]
   );
 
-  const storageKeys = computed(() =>
-    activeTab.value === "asset"
-      ? { history: ASSET_HISTORY_KEY, collect: ASSET_COLLECT_KEY }
-      : { history: MENU_HISTORY_KEY, collect: MENU_COLLECT_KEY }
+  const trimmedKeyword = computed(() => keyword.value.trim());
+  const isAssetTab = computed(() => activeTab.value === "asset");
+
+  const assetHistoryRows = computed<ProductSearchRow[]>(() =>
+    assetHistory.value.map(assetHistoryToRow)
+  );
+  const assetHistoryMap = computed(
+    () => new Map(assetHistory.value.map(item => [item.path, item]))
   );
 
   const showProductResult = computed(
     () =>
-      activeTab.value === "asset" &&
-      Boolean(keyword.value.trim()) &&
+      isAssetTab.value &&
+      Boolean(trimmedKeyword.value) &&
       productRows.value.length > 0
   );
   const showMenuResult = computed(
     () =>
-      activeTab.value === "menu" &&
-      Boolean(keyword.value) &&
+      !isAssetTab.value &&
+      Boolean(trimmedKeyword.value) &&
       menuResultOptions.value.length > 0
   );
   const showSearchHistory = computed(
-    () => !keyword.value.trim() && historyOptions.value.length > 0
+    () =>
+      !trimmedKeyword.value &&
+      (isAssetTab.value
+        ? assetHistory.value.length > 0
+        : menuHistory.value.length > 0)
   );
-  const showEmpty = computed(() => {
-    if (
-      showProductResult.value ||
-      showMenuResult.value ||
-      showSearchHistory.value
-    )
-      return false;
-    if (
-      activeTab.value === "asset" &&
-      (productLoading.value || productError.value)
-    )
-      return false;
-    return true;
-  });
-  const emptyText = computed(() => {
-    if (activeTab.value === "asset") {
-      if (productLoading.value) return "搜索中…";
-      if (productError.value) return "搜索服务暂不可用，请稍后重试";
-      if (!keyword.value.trim())
-        return "输入名称或代码，搜索基金、股票、可转债、基金经理";
-      return "没有找到相关标的，试试名称或 6 位代码";
+
+  const emptyTitle = computed(() => {
+    if (isAssetTab.value) {
+      if (productLoading.value) return `正在搜索「${trimmedKeyword.value}」…`;
+      if (productError.value) return "搜索服务暂不可用";
+      if (trimmedKeyword.value) return "没有找到相关标的";
+      return "输入名称或代码开始搜索";
     }
-    return "暂无搜索结果";
+    return trimmedKeyword.value ? "没有找到相关菜单" : "输入菜单名称开始搜索";
   });
-  const total = computed(() =>
-    activeTab.value === "asset"
-      ? productRows.value.length
-      : menuResultOptions.value.length
-  );
 
-  function getStorageItem(key: string): optionsItem[] {
-    return storageLocal().getItem<optionsItem[]>(key) || [];
+  const emptyHint = computed(() => {
+    if (isAssetTab.value) {
+      if (productLoading.value)
+        return "正在检索股票、基金、ETF、可转债、指数、投顾组合与基金经理";
+      if (productError.value)
+        return "请检查网络连接后稍后重试，或换个关键词再试";
+      if (trimmedKeyword.value)
+        return "试试完整名称或代码；查找系统功能页请切到「菜单」";
+      return "支持股票、基金、ETF、可转债、指数、投顾组合和基金经理";
+    }
+    return trimmedKeyword.value
+      ? "换个菜单名称或拼音首字母试试，或切到「产品资源」搜索标的"
+      : "支持中文名称与拼音首字母，如「自选」或「zx」";
+  });
+
+  const total = computed(() => {
+    if (isAssetTab.value)
+      return trimmedKeyword.value
+        ? productRows.value.length
+        : assetHistory.value.length;
+    return trimmedKeyword.value
+      ? menuResultOptions.value.length
+      : menuHistory.value.length;
+  });
+
+  const productWatchedMap = computed<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const row of productRows.value) {
+      const target = productTargets.value[row.key];
+      if (target)
+        map[row.key] = watchedSymbols.value.has(
+          watchSymbolKey(target.symbol, target.assetType)
+        );
+    }
+    return map;
+  });
+
+  const assetHistoryWatchedMap = computed<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const entry of assetHistory.value) {
+      map[entry.path] = watchedSymbols.value.has(
+        watchSymbolKey(entry.symbol, entry.assetType)
+      );
+    }
+    return map;
+  });
+
+  function readMenuHistory(): optionsItem[] {
+    const raw = storageLocal().getItem<optionsItem[]>(MENU_HISTORY_KEY) || [];
+    return Array.isArray(raw)
+      ? raw
+          .filter(i => i && typeof i.path === "string")
+          .map(i => ({ ...i, type: "history" as const }))
+      : [];
   }
 
-  function getHistory() {
-    const { history, collect } = storageKeys.value;
-    historyOptions.value = [
-      ...getStorageItem(history),
-      ...getStorageItem(collect)
-    ];
-    historyPath.value = historyOptions.value[0]?.path ?? "";
+  function readAssetHistory(): AssetHistoryEntry[] {
+    const raw = storageLocal().getItem<unknown[]>(ASSET_HISTORY_KEY) || [];
+    return Array.isArray(raw) ? raw.filter(isAssetHistoryEntry) : [];
   }
 
-  async function searchProducts() {
-    const q = keyword.value.trim();
+  function loadHistory() {
+    assetHistory.value = readAssetHistory();
+    menuHistory.value = readMenuHistory();
+    historyActiveKey.value = isAssetTab.value
+      ? (assetHistory.value[0]?.path ?? "")
+      : (menuHistory.value[0]?.path ?? "");
+  }
+
+  async function refreshWatchlist() {
+    const mySeq = ++watchSeq;
+    try {
+      const symbols = new Set<string>();
+      for (let page = 1; page <= WATCHLIST_MAX_PAGES; page += 1) {
+        const res = await getWatchlistItems({
+          page,
+          per_page: WATCHLIST_PAGE_SIZE,
+          fields: "lite"
+        });
+        if (mySeq !== watchSeq) return; // 已有更新的拉取，丢弃过期结果
+        const batch = res.data ?? [];
+        for (const item of batch) {
+          if (item.id != null) {
+            symbols.add(watchSymbolKey(item.symbol, item.asset_type));
+          }
+        }
+        const totalCount = res.total ?? symbols.size;
+        if (
+          batch.length < WATCHLIST_PAGE_SIZE ||
+          page * WATCHLIST_PAGE_SIZE >= totalCount
+        )
+          break;
+      }
+      if (mySeq === watchSeq) watchedSymbols.value = symbols;
+    } catch {
+      // 自选状态拉取失败不打断搜索：保留空集合，加自选弹窗自身有查重兜底
+    }
+  }
+
+  function searchProducts() {
+    const q = trimmedKeyword.value;
     if (!q) {
-      productRows.value = [];
-      productPaths.value = {};
+      clearAssetSearch();
       productActiveKey.value = "";
-      productError.value = false;
-      productLoading.value = false;
       return;
     }
-    productLoading.value = true;
-    productError.value = false;
-    try {
-      const { data } = await searchAssets(q);
-      const model = buildProductSearchModel(data || []);
-      productRows.value = model.rows;
-      productPaths.value = model.paths;
-      productActiveKey.value = model.rows[0]?.key ?? "";
-    } catch {
-      productRows.value = [];
-      productPaths.value = {};
-      productActiveKey.value = "";
-      productError.value = true;
-    } finally {
-      productLoading.value = false;
-    }
+    // useAssetSearch 内置 300ms 防抖与请求序号守卫，这里直接调用即可
+    void runAssetSearch(q);
   }
 
   function flatTree(arr: MenuNode[]): MenuNode[] {
@@ -156,7 +274,7 @@ export function useHeaderSearch(visible: Ref<boolean>) {
     function deep(items: MenuNode[]) {
       items.forEach(item => {
         res.push(item);
-        item.children && deep(item.children);
+        if (item.children) deep(item.children);
       });
     }
     deep(arr);
@@ -164,232 +282,308 @@ export function useHeaderSearch(visible: Ref<boolean>) {
   }
 
   function searchMenus() {
-    const q = keyword.value.trim().toLocaleLowerCase();
-    menuResultOptions.value = flatTree(menusData.value).filter(menu =>
-      q
-        ? menu.meta?.title?.toLocaleLowerCase().includes(q) ||
-          !isAllEmpty(match(menu.meta?.title.toLocaleLowerCase(), q))
-        : false
-    );
+    const q = trimmedKeyword.value.toLocaleLowerCase();
+    menuResultOptions.value = q
+      ? flatTree(menusData.value).filter(menu => {
+          const title = menu.meta?.title?.toLocaleLowerCase() || "";
+          if (!title) return false;
+          return (
+            title.includes(q) ||
+            !isAllEmpty(match(title.toLocaleLowerCase(), q))
+          );
+        })
+      : [];
     menuActivePath.value = menuResultOptions.value[0]?.path ?? "";
   }
 
-  const handleSearch = useDebounceFn(() => {
-    if (activeTab.value === "asset") void searchProducts();
+  function handleSearch() {
+    if (isAssetTab.value) searchProducts();
     else searchMenus();
-  }, 300);
+  }
 
-  /** 切换 tab：清空输入与临时结果，加载该 tab 自己的历史/收藏 */
   function switchTab(tab: SearchTab | string | number) {
-    activeTab.value = tab === "menu" ? "menu" : "asset";
+    const next: SearchTab = tab === "menu" ? "menu" : "asset";
+    activeTab.value = next;
     keyword.value = "";
-    productRows.value = [];
-    productPaths.value = {};
-    productActiveKey.value = "";
-    productError.value = false;
-    productLoading.value = false;
+    clearAssetSearch();
     menuResultOptions.value = [];
     menuActivePath.value = "";
-    getHistory();
+    productActiveKey.value = "";
+    loadHistory();
   }
 
-  function handleClose() {
+  function resetTransient() {
+    keyword.value = "";
+    clearAssetSearch();
+    productActiveKey.value = "";
+    menuResultOptions.value = [];
+    menuActivePath.value = "";
+    historyActiveKey.value = "";
+    addModalOpen.value = false;
+    pendingWatchAsset.value = null;
+  }
+
+  /** 打开弹窗跳转到详情页 / 菜单 / 自选页的统一出口 */
+  function navigateTo(path: string) {
+    if (!path) return;
     visible.value = false;
-    setTimeout(() => {
-      productRows.value = [];
-      productPaths.value = {};
-      productActiveKey.value = "";
-      productError.value = false;
-      productLoading.value = false;
-      menuResultOptions.value = [];
-      menuActivePath.value = "";
-      historyPath.value = "";
-      keyword.value = "";
-    }, 200);
+    void router.push(path).catch(() => {});
   }
 
-  function handleUp() {
-    if (!visible.value) return;
-    if (activeTab.value === "asset") {
-      const rows = productRows.value;
-      if (!rows.length) return;
-      const index = rows.findIndex(item => item.key === productActiveKey.value);
-      productActiveKey.value =
-        rows[(index - 1 + rows.length) % rows.length].key;
-      return;
-    }
-    const options = menuResultOptions.value.length
-      ? menuResultOptions.value
-      : historyOptions.value;
-    if (!options.length) return;
-    const currentPath = menuResultOptions.value.length
-      ? menuActivePath.value
-      : historyPath.value;
-    const index = options.findIndex(item => item.path === currentPath);
-    const prev = options[(index - 1 + options.length) % options.length].path;
-    if (menuResultOptions.value.length) menuActivePath.value = prev;
-    else historyPath.value = prev;
-  }
-
-  function handleDown() {
-    if (!visible.value) return;
-    if (activeTab.value === "asset") {
-      const rows = productRows.value;
-      if (!rows.length) return;
-      const index = rows.findIndex(item => item.key === productActiveKey.value);
-      productActiveKey.value = rows[(index + 1) % rows.length].key;
-      return;
-    }
-    const options = menuResultOptions.value.length
-      ? menuResultOptions.value
-      : historyOptions.value;
-    if (!options.length) return;
-    const currentPath = menuResultOptions.value.length
-      ? menuActivePath.value
-      : historyPath.value;
-    const index = options.findIndex(item => item.path === currentPath);
-    const next = options[(index + 1) % options.length].path;
-    if (menuResultOptions.value.length) menuActivePath.value = next;
-    else historyPath.value = next;
-  }
-
-  function saveHistory(item: optionsItem) {
-    const { history, collect } = storageKeys.value;
-    const searchHistoryList = getStorageItem(history);
-    const searchCollectList = getStorageItem(collect);
-    if (searchCollectList.some(i => i.path === item.path)) return;
-    const existingIndex = searchHistoryList.findIndex(
-      i => i.path === item.path
+  function openProductRow(row: ProductSearchRow) {
+    const target = productTargets.value[row.key];
+    if (!target?.path) return;
+    const entry = buildAssetHistoryEntry(row, target);
+    const next = upsertAssetHistory(
+      assetHistory.value,
+      entry,
+      historyNum.value
     );
-    if (existingIndex !== -1) searchHistoryList.splice(existingIndex, 1);
-    if (searchHistoryList.length >= historyNum) searchHistoryList.pop();
-    searchHistoryList.unshift({ ...item, type: HISTORY_TYPE });
-    storageLocal().setItem(history, searchHistoryList);
+    storageLocal().setItem(ASSET_HISTORY_KEY, next);
+    assetHistory.value = next;
+    navigateTo(target.path);
   }
 
-  function updateHistory() {
-    const { history } = storageKeys.value;
-    const list = getStorageItem(history);
-    const index = list.findIndex(item => item.path === historyPath.value);
-    if (index !== -1) {
-      const [item] = list.splice(index, 1);
-      list.unshift(item);
-      storageLocal().setItem(history, list);
-    }
+  function openAssetHistoryRow(row: ProductSearchRow) {
+    const entry = assetHistoryMap.value.get(row.key);
+    if (!entry) return;
+    const next = upsertAssetHistory(
+      assetHistory.value,
+      entry,
+      historyNum.value
+    );
+    storageLocal().setItem(ASSET_HISTORY_KEY, next);
+    assetHistory.value = next;
+    navigateTo(entry.path);
   }
 
-  function handleEnter() {
-    if (!visible.value) return;
-    if (activeTab.value === "asset") {
-      const row = productRows.value.find(
-        item => item.key === productActiveKey.value
-      );
-      const path = row ? productPaths.value[row.key] : "";
-      if (!path) return;
-      saveHistory(productHistoryItem(row, path, HISTORY_TYPE));
-      router.push(path);
-      handleClose();
-      return;
-    }
-    const isResultOptions = menuResultOptions.value.length > 0;
-    const options = isResultOptions
-      ? menuResultOptions.value
-      : historyOptions.value;
-    const currentPath = isResultOptions
-      ? menuActivePath.value
-      : historyPath.value;
-    if (!options.length || !currentPath) return;
-    const index = options.findIndex(item => item.path === currentPath);
-    if (index === -1) return;
-    if (isResultOptions) {
-      const menu = options[index];
-      saveHistory({
-        path: menu.path,
-        meta: { title: menu.meta?.title, icon: menu.meta?.icon },
-        type: HISTORY_TYPE
-      });
+  function openMenu(item: {
+    path: string;
+    meta?: { title?: string; icon?: string };
+  }) {
+    if (!item.path) return;
+    const next = upsertMenuHistory(
+      menuHistory.value,
+      item.path,
+      { title: item.meta?.title, icon: item.meta?.icon },
+      historyNum.value
+    );
+    storageLocal().setItem(MENU_HISTORY_KEY, next);
+    menuHistory.value = next;
+    navigateTo(item.path);
+  }
+
+  function deleteAssetHistory(path: string) {
+    const next = assetHistory.value.filter(item => item.path !== path);
+    storageLocal().setItem(ASSET_HISTORY_KEY, next);
+    assetHistory.value = next;
+    historyActiveKey.value = next[0]?.path ?? "";
+  }
+
+  function deleteMenuHistory(path: string) {
+    const next = menuHistory.value.filter(item => item.path !== path);
+    storageLocal().setItem(MENU_HISTORY_KEY, next);
+    menuHistory.value = next;
+    historyActiveKey.value = next[0]?.path ?? "";
+  }
+
+  function clearHistory() {
+    if (isAssetTab.value) {
+      storageLocal().setItem(ASSET_HISTORY_KEY, []);
+      assetHistory.value = [];
     } else {
-      updateHistory();
+      storageLocal().setItem(MENU_HISTORY_KEY, []);
+      menuHistory.value = [];
     }
-    router.push(options[index].path);
-    handleClose();
+    historyActiveKey.value = "";
   }
 
-  function handleDelete(item: optionsItem) {
-    const { history, collect } = storageKeys.value;
-    const key = item.type === HISTORY_TYPE ? history : collect;
-    storageLocal().setItem(
-      key,
-      getStorageItem(key).filter(i => i.path !== item.path)
-    );
-    getHistory();
+  /** 从历史行或搜索结果行解析加自选目标（历史行的 key 是 path） */
+  function resolveTarget(
+    row: ProductSearchRow
+  ): ProductSearchTarget | undefined {
+    if (productTargets.value[row.key]) return productTargets.value[row.key];
+    const entry = assetHistoryMap.value.get(row.key);
+    if (!entry) return undefined;
+    return {
+      symbol: entry.symbol,
+      name: entry.name,
+      assetType: entry.assetType,
+      market: entry.market,
+      venue: entry.venue,
+      path: entry.path
+    };
   }
 
-  function handleCollect(item: optionsItem) {
-    const { history, collect } = storageKeys.value;
-    const searchHistoryList = getStorageItem(history).filter(
-      i => i.path !== item.path
-    );
-    const searchCollectList = getStorageItem(collect);
-    storageLocal().setItem(history, searchHistoryList);
-    if (!searchCollectList.some(i => i.path === item.path)) {
-      searchCollectList.unshift({ ...item, type: COLLECT_TYPE });
-      storageLocal().setItem(collect, searchCollectList);
+  function openAddWatch(row: ProductSearchRow) {
+    const target = resolveTarget(row);
+    if (!target) return;
+    pendingWatchAsset.value = targetToWatchAsset(target);
+    addModalOpen.value = true;
+  }
+
+  function handleWatchSubmitted() {
+    addModalOpen.value = false;
+    void refreshWatchlist();
+  }
+
+  function openWatchlistPage() {
+    addModalOpen.value = false;
+    navigateTo("/watchlist");
+  }
+
+  function loadMoreProducts() {
+    if (!productHasMore.value || productLoadingMore.value) return;
+    void runAssetLoadMore();
+  }
+
+  /** 当前列表（结果或历史）的统一键列表，供 ↑↓ 循环移动 */
+  function activeListKeys(): { keys: string[]; current: string } {
+    if (isAssetTab.value) {
+      if (trimmedKeyword.value)
+        return {
+          keys: productRows.value.map(r => r.key),
+          current: productActiveKey.value
+        };
+      return {
+        keys: assetHistoryRows.value.map(r => r.key),
+        current: historyActiveKey.value
+      };
     }
-    getHistory();
+    if (trimmedKeyword.value)
+      return {
+        keys: menuResultOptions.value.map(r => r.path),
+        current: menuActivePath.value
+      };
+    return {
+      keys: menuHistory.value.map(r => r.path),
+      current: historyActiveKey.value
+    };
   }
 
-  function handleDrag(item: dragItem) {
-    const { history, collect } = storageKeys.value;
-    const searchCollectList = getStorageItem(collect);
-    const [reorderedItem] = searchCollectList.splice(item.oldIndex, 1);
-    searchCollectList.splice(item.newIndex, 0, reorderedItem);
-    storageLocal().setItem(collect, searchCollectList);
-    historyOptions.value = [
-      ...getStorageItem(history),
-      ...getStorageItem(collect)
-    ];
-    historyPath.value = reorderedItem.path;
+  function applyActiveKey(key: string) {
+    if (isAssetTab.value) {
+      if (trimmedKeyword.value) productActiveKey.value = key;
+      else historyActiveKey.value = key;
+      return;
+    }
+    if (trimmedKeyword.value) menuActivePath.value = key;
+    else historyActiveKey.value = key;
   }
 
-  function handleProductClick(row: ProductSearchRow) {
-    productActiveKey.value = row.key;
-    handleEnter();
+  function isBlockedKeyEvent(e?: KeyboardEvent): boolean {
+    if (!visible.value || addModalOpen.value || e?.defaultPrevented)
+      return true;
+    return false;
   }
 
-  watch(visible, newValue => {
-    if (newValue) getHistory();
+  function handleUp(e?: KeyboardEvent) {
+    if (isBlockedKeyEvent(e)) return;
+    const { keys, current } = activeListKeys();
+    if (!keys.length) return;
+    e?.preventDefault();
+    const idx = keys.indexOf(current);
+    applyActiveKey(keys[moveIndex(idx, -1, keys.length)]);
+  }
+
+  function handleDown(e?: KeyboardEvent) {
+    if (isBlockedKeyEvent(e)) return;
+    const { keys, current } = activeListKeys();
+    if (!keys.length) return;
+    e?.preventDefault();
+    const idx = keys.indexOf(current);
+    applyActiveKey(keys[moveIndex(idx, 1, keys.length)]);
+  }
+
+  function handleEnter(e?: KeyboardEvent) {
+    if (isBlockedKeyEvent(e)) return;
+    // 焦点落在按钮（加自选星标 / 删除历史 / 分段切换等）上时，交给按钮自身的 click，防双重触发
+    const target = e?.target as HTMLElement | null | undefined;
+    if (target?.closest?.("button, [role='button'], a")) return;
+
+    if (showSearchHistory.value) {
+      if (isAssetTab.value) {
+        const row = assetHistoryRows.value.find(
+          r => r.key === historyActiveKey.value
+        );
+        if (row) openAssetHistoryRow(row);
+        return;
+      }
+      const item = menuHistory.value.find(
+        m => m.path === historyActiveKey.value
+      );
+      if (item) openMenu(item);
+      return;
+    }
+
+    if (showProductResult.value) {
+      const row =
+        productRows.value.find(r => r.key === productActiveKey.value) ||
+        productRows.value[0];
+      if (row) openProductRow(row);
+      return;
+    }
+
+    if (showMenuResult.value) {
+      const item =
+        menuResultOptions.value.find(m => m.path === menuActivePath.value) ||
+        menuResultOptions.value[0];
+      if (item) openMenu(item);
+    }
+  }
+
+  watch(visible, val => {
+    if (val) {
+      // 旧版「本地收藏夹」键废弃清理（只执行清理，不读取其内容）
+      for (const key of LEGACY_COLLECT_KEYS) storageLocal().removeItem(key);
+      loadHistory();
+      void refreshWatchlist();
+    } else {
+      resetTransient();
+    }
   });
 
-  onKeyStroke("Enter", handleEnter);
-  onKeyStroke("ArrowUp", handleUp);
-  onKeyStroke("ArrowDown", handleDown);
+  onKeyStroke("Enter", e => handleEnter(e));
+  onKeyStroke("ArrowUp", e => handleUp(e));
+  onKeyStroke("ArrowDown", e => handleDown(e));
 
   return {
     activeTab,
     keyword,
     productRows,
-    productPaths,
     productActiveKey,
     productLoading,
-    productError,
+    productHasMore,
+    productLoadingMore,
     menuResultOptions,
     menuActivePath,
-    historyOptions,
-    historyPath,
+    assetHistoryRows,
+    menuHistory,
+    historyActiveKey,
+    watchedSymbols,
+    productWatchedMap,
+    assetHistoryWatchedMap,
     showProductResult,
     showMenuResult,
     showSearchHistory,
-    showEmpty,
-    emptyText,
+    emptyTitle,
+    emptyHint,
     total,
+    addModalOpen,
+    pendingWatchAsset,
     handleSearch,
     switchTab,
-    handleClose,
+    loadHistory,
     handleEnter,
-    handleProductClick,
-    handleDelete,
-    handleCollect,
-    handleDrag
+    openProductRow,
+    openAssetHistoryRow,
+    openMenu,
+    deleteAssetHistory,
+    deleteMenuHistory,
+    clearHistory,
+    openAddWatch,
+    handleWatchSubmitted,
+    openWatchlistPage,
+    loadMoreProducts
   };
 }
