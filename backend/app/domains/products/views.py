@@ -582,7 +582,7 @@ def related_symbols():
     query: RelatedSymbolsRequest = parse_query(RelatedSymbolsRequest)
 
     with closing(db_f.market_session_factory()()) as db:
-        data = build_related_symbols(db, query.symbol)
+        data = build_related_symbols(db, query.symbol, asset_type=query.asset_type)
 
     return jsonify({'data': data, 'message': 'ok'})
 

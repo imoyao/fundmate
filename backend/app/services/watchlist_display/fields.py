@@ -14,14 +14,13 @@
 from datetime import date, timedelta
 from typing import Optional
 
-from sqlalchemy import or_
-
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import ALLOCATION_LABELS
 from app.core.symbol_utils import bare_code
-from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth
+from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, DailyWorth
 from app.domains.indices.models import IndexValuation
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
+from app.services.channel_link_types import candidate_rows, collect_links
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund_type_names import lookup_fund_type_names
 from app.services.manager_display_enrich import (
@@ -169,25 +168,15 @@ def _apply_fund_drawdown_fields(out: dict, symbol: str, asset_type: str, db) -> 
     out['fund_max_drawdown_as_of'] = result.as_of
 
 
-def _apply_channel_link_fields(out: dict, symbol: str, db) -> None:
-    """跨渠道关联 enrich（#1285 设计 §3.8）：数量角标 + 浮层明细。
+def _apply_channel_link_fields(out: dict, symbol: str, asset_type: str, db) -> None:
+    """跨渠道关联 enrich（#1285 设计 §3.8 / #2504 扩层）：数量角标 + 浮层明细。
 
-    `channel_links` 存**有向**关系（index→etf），但本函数按裸代码**双向查**并对任一端
-    都返回「另一侧」清单：指数行看到 ETF、ETF 行看到指数，前端无需判断方向。
-    无关联时不写字段（前端渲染 `—`）。
+    按「本标的品类」筛侧别与关系类型（`channel_link_types`）——裸代码跨品类重叠
+    （股票 000001 vs 基金 000001），不知道品类就会挂错。无关联时不写字段（前端渲染 `—`）。
     """
-    code = bare_code(symbol)
-    if not code:
+    links = collect_links(candidate_rows(db, symbol, asset_type), symbol, asset_type)
+    if not links:
         return
-    rows = db.query(ChannelLink).filter(or_(ChannelLink.from_symbol == code, ChannelLink.to_symbol == code)).all()
-    if not rows:
-        return
-    links = []
-    for r in rows:
-        if r.from_symbol == code:
-            links.append({'code': r.to_symbol, 'name': r.to_name, 'link_type': r.link_type})
-        else:
-            links.append({'code': r.from_symbol, 'name': r.from_name, 'link_type': r.link_type})
     out['link_count'] = len(links)
     out['links'] = links
 
@@ -284,17 +273,10 @@ def _apply_manager_display_fields_cached(out: dict, symbol: str, asset_type: str
     out.update(build_manager_display(mgr, reps))
 
 
-def _apply_channel_link_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None:
-    rows = ctx.get_channel_links(symbol)
-    if not rows:
+def _apply_channel_link_fields_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    links = collect_links(ctx.get_channel_links(symbol, asset_type), symbol, asset_type)
+    if not links:
         return
-    code = bare_code(symbol)
-    links = []
-    for r in rows:
-        if r.from_symbol == code:
-            links.append({'code': r.to_symbol, 'name': r.to_name, 'link_type': r.link_type})
-        else:
-            links.append({'code': r.from_symbol, 'name': r.from_name, 'link_type': r.link_type})
     out['link_count'] = len(links)
     out['links'] = links
 
@@ -421,7 +403,7 @@ def apply_deferred_display_fields(
         _apply_bond_fields_cached(out, symbol, ctx)
         _apply_index_valuation_fields_cached(out, symbol, ctx)
         _apply_fund_drawdown_fields_cached(out, symbol, asset_type, ctx)
-        _apply_channel_link_fields_cached(out, symbol, ctx)
+        _apply_channel_link_fields_cached(out, symbol, asset_type, ctx)
         _apply_fund_type_field_cached(out, symbol, asset_type, ctx)
         _apply_manager_display_fields_cached(out, symbol, asset_type, ctx)
         apply_category_fields_cached(out, symbol, asset_type, ctx)
@@ -430,7 +412,7 @@ def apply_deferred_display_fields(
         _apply_bond_fields(out, symbol, db)
         _apply_index_valuation_fields(out, symbol, db)
         _apply_fund_drawdown_fields(out, symbol, asset_type, db)
-        _apply_channel_link_fields(out, symbol, db)
+        _apply_channel_link_fields(out, symbol, asset_type, db)
         _apply_fund_type_field(out, symbol, asset_type, db)
         _apply_manager_display_fields(out, symbol, asset_type, db)
         apply_category_fields_uncached(out, symbol, asset_type, db)

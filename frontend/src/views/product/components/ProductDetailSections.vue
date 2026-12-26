@@ -259,7 +259,11 @@
   <!-- 关联标的（#1976）：指数 ↔ 场内 ETF ↔ 场外联接，对所有品类都可能有关系，
        故不按asset_type 过滤（持仓里的债券/基金同样可能有联接基金）。
        无关联降级「—」并附覆盖率说明；关系覆盖率约 66.4%（缺口见 #1419）。 -->
-  <ProductRelatedSection id="nav-related" :symbol="product.symbol" />
+  <ProductRelatedSection
+    id="nav-related"
+    :symbol="product.symbol"
+    :asset-type="product.asset_type"
+  />
   <!-- 后续区块槽位：走势 / 基金资料 等由 #1967-#1971 各自注入。
        刻意不渲染 mock 占位（设计 §10「不用 mock / 演示数据占位」）。 -->
   <slot name="sections" />

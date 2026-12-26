@@ -121,3 +121,50 @@ describe("角标措辞", () => {
     expect(linkBadgeText(groups, "index")).toBe("场内 1");
   });
 });
+
+describe("层 3/4 与 A/C 份额分组（#2504）", () => {
+  it("指数行：场外指数基金单独成组", () => {
+    const groups = groupLinks(
+      [item("110020", "场外指数基金", "index_otc")],
+      "index"
+    );
+    expect(groups[0].title).toBe("场外指数基金");
+    expect(linkBadgeText(groups, "index")).toBe("场外指数 1");
+  });
+
+  it("基金行：跟踪指数与份额类别按组并列，不再笼统说「对应场内」", () => {
+    const groups = groupLinks(
+      [
+        item("000300", "沪深300", "index_otc"),
+        item("880002", "测试成长混合C", "share_class")
+      ],
+      "fund"
+    );
+    expect(groups.map(g => g.title)).toEqual(["跟踪指数", "份额类别"]);
+    expect(linkBadgeText(groups, "fund")).toBe("指数 1 · 份额 1");
+  });
+
+  it("基金行仅有场内 ETF 一组时保留「对应场内 N」措辞", () => {
+    const groups = groupLinks(
+      [item("510300", "沪深300ETF", "etf_feeder")],
+      "fund"
+    );
+    expect(groups[0].title).toBe("场内 ETF");
+    expect(linkBadgeText(groups, "fund")).toBe("对应场内 1");
+  });
+
+  it("股票行：持股基金成组", () => {
+    const groups = groupLinks(
+      [item("110020", "甲基金", "stock_fund")],
+      "stock"
+    );
+    expect(groups[0].title).toBe("持股基金");
+    expect(linkBadgeText(groups, "stock")).toBe("持股 1");
+  });
+
+  it("旧调用不传 assetType 时退回中性标题（向后兼容）", () => {
+    expect(groupLinks([item("510300", "", "index_etf")])[0].title).toBe(
+      "场内 ETF"
+    );
+  });
+});

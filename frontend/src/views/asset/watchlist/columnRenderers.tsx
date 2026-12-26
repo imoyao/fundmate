@@ -1196,7 +1196,7 @@ const renderLinks: FunctionalComponent<{
 }> = props => {
   const links =
     (field(props.row, "links") as WatchlistLinkItem[] | undefined) ?? [];
-  const groups = groupLinks(links);
+  const groups = groupLinks(links, assetTypeOf(props.row));
   // 无关联（或分组后为空）一律降级 `—`：宁可少显示，也不给一个空浮层
   if (!groups.length) return h("span", { class: "link-empty" }, "—");
 
