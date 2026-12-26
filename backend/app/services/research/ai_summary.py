@@ -16,7 +16,10 @@ import json
 import re
 from typing import Callable, Optional
 
+from app.core import database
 from app.core.exceptions import ErrorCode, SBException
+from app.core.time_utils import today_shanghai
+from app.domains.usage.models import UserUsage
 from app.models.research_material import ResearchMaterial
 from app.services.ai_recognizer import guards, llm, llm_user_scope
 from app.services.research.parsers import MAX_EXTRACT_CHARS
@@ -101,6 +104,24 @@ def ocr_image_text(
     return (raw or '').strip()
 
 
+def _ensure_quota_row(user_id: int) -> None:
+    """预置摘要独立配额行（10 次/日），使 guards.consume_usage 按该行计次，不挤占 OCR 5 次/日。"""
+    period = today_shanghai()
+    with database.get_session() as usage_db:
+        row = usage_db.query(UserUsage).filter_by(user_id=user_id, feature=SUMMARY_FEATURE, period_date=period).first()
+        if row is None:
+            usage_db.add(
+                UserUsage(
+                    user_id=user_id,
+                    feature=SUMMARY_FEATURE,
+                    period_date=period,
+                    count=0,
+                    quota=SUMMARY_DAILY_QUOTA,
+                )
+            )
+            usage_db.commit()
+
+
 def summarize_material(
     db,
     user_id: int,
@@ -124,6 +145,7 @@ def summarize_material(
         raise _bad(NO_CONTENT_HINT)
 
     invoke = call_llm_fn or llm.call_llm
+    _ensure_quota_row(user_id)
     guards.consume_usage(user_id, feature=SUMMARY_FEATURE)
     prompt_content = [{'type': 'text', 'text': f'素材标题：{row.title or "无"}\n正文：\n{content[:MAX_EXTRACT_CHARS]}'}]
     try:
