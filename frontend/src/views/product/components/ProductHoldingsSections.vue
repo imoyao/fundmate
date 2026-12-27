@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import ProductHoldingSection from "./ProductHoldingSection.vue";
+import ProductHoldingTodaySection from "./ProductHoldingTodaySection.vue";
 import ProductIndustrySection from "./ProductIndustrySection.vue";
 import {
   getFundHoldingsDetail,
@@ -75,6 +76,10 @@ watch(() => props.symbol, load, { immediate: true });
         :detail="detail"
         :source="detail.source"
       />
+
+      <!-- 重仓股当日表现事实卡（#1356 口径 A）：共用同一份 detail，不二次取数；
+           只并列权重与当日涨跌，不伪造当日贡献占比 -->
+      <ProductHoldingTodaySection v-if="detail.has_holding" :detail="detail" />
     </template>
 
     <!-- 取数失败才提示；「无披露数据」是常态（多数基金未到披露期），不打扰用户 -->

@@ -424,3 +424,23 @@ class ManagerCapTierOverrideRequest(BaseModel):
         max_length=200,
         description='用户填的依据（如「看过 2026 中报全量持仓」），可空',
     )
+
+
+class ProductNarrativeRequest(BaseModel):
+    """`POST /api/products/narrative/` 的请求体（#1356 页内解读）。
+
+    只接受本页已有的标的身份，不接受自由提问（自由追问走「问这个」跳 Agent）。
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    symbol: str = Field(..., min_length=1, max_length=40, description='标的符号')
+    asset_type: str = Field(..., description='品类：fund / stock / index / etf')
+
+    @field_validator('asset_type')
+    @classmethod
+    def _check_asset_type(cls, v: str) -> str:
+        at = (v or '').strip().lower()
+        if at not in ('fund', 'stock', 'index', 'etf'):
+            raise ValueError('页内解读仅支持基金 / 股票 / 指数 / ETF')
+        return at

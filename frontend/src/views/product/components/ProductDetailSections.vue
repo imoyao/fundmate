@@ -290,6 +290,22 @@
     :bond-code="product.symbol"
   />
 
+  <!-- 页内解读（#1356）：按需生成，只依据本页已有客观数据做跨区块关联解读，
+       固定带「AI 生成 · 待核对」徽标，与上面的客观区块分层；自由追问走「继续追问」
+       跳账本精灵、共用大模型额度。覆盖基金 / 股票 / 指数 / ETF 四品类。 -->
+  <ProductNarrativeSection
+    v-if="
+      product.asset_type === 'fund' ||
+      product.asset_type === 'stock' ||
+      product.asset_type === 'index' ||
+      product.asset_type === 'etf'
+    "
+    id="nav-narrative"
+    :symbol="product.symbol"
+    :asset-type="product.asset_type"
+    :name="product.display_name || product.symbol"
+  />
+
   <!-- 更多数据（#1969）：我们不做行情终端——资金流 / 盘口 / 财务这类深度数据
        交给专业站，「深度研究」外包出去比半吊子自建更诚实。品类无对应站点时
        该卡自己不渲染（见 ProductExternalLinksSection）。 -->
@@ -318,6 +334,7 @@ import ProductIndexSection from "./ProductIndexSection.vue";
 import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
+import ProductNarrativeSection from "./ProductNarrativeSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
 import ProductFundDiagnosisSection from "./ProductFundDiagnosisSection.vue";
 import ProductComparePredictSection from "./ProductComparePredictSection.vue";
