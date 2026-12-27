@@ -33,7 +33,7 @@
 
       <!-- 未连接：内联连接，不跳走 -->
       <template v-else-if="!status?.connected">
-        <p class="ima-picker__notice">{{ SCOPE_NOTICE }}</p>
+        <p class="ima-picker__notice">{{ IMA_SCOPE_NOTICE }}</p>
         <div class="ima-picker__form">
           <input
             v-model.trim="clientId"
@@ -56,7 +56,10 @@
             >
               {{ connecting ? "连接中…" : "连接我的 IMA" }}
             </button>
-            <router-link class="ima-picker__link" to="/mcp-connections">
+            <router-link
+              class="ima-picker__link"
+              :to="{ name: 'McpConnections' }"
+            >
               去数据连接页
             </router-link>
           </div>
@@ -183,18 +186,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
 import {
-  connectIma,
-  fetchImaKnowledge,
-  fetchImaKnowledgeBases,
-  importImaMaterial,
-  saveImaTargetKb,
-  type ImaConnectionStatus,
-  type ImaKnowledgeBase,
-  type ImaKnowledgeItem
-} from "@/api/research";
-import { fetchImaConnectionStatus } from "@/api/mcp";
+  IMA_SCOPE_NOTICE,
+  useRoadImaPicker
+} from "../composables/useRoadImaPicker";
 
 defineOptions({ name: "RoadImaPicker" });
 
@@ -210,423 +205,38 @@ const emit = defineEmits<{
   imported: [title: string];
 }>();
 
-const SCOPE_NOTICE =
-  "本应用将访问你 IMA 账号下的知识库，仅在你自己选定的目标库内读写，可随时更换；授权为账号级，不承诺技术上读不到其他资料。";
-
-const expanded = ref(false);
-const status = ref<ImaConnectionStatus | null>(null);
-const loadingStatus = ref(false);
-const clientId = ref("");
-const apiKey = ref("");
-const connecting = ref(false);
-const error = ref("");
-
-const bases = ref<ImaKnowledgeBase[]>([]);
-const basePickerOpen = ref(false);
-const loadingBases = ref(false);
-const basesError = ref("");
-const selectedBaseId = ref("");
-const savingBase = ref(false);
-
-const items = ref<ImaKnowledgeItem[]>([]);
-const loadingItems = ref(false);
-const itemsError = ref("");
-const keyword = ref("");
-const importingId = ref("");
-
-const filteredItems = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
-  if (!q) return items.value;
-  return items.value.filter(i => (i.title || "").toLowerCase().includes(q));
+const {
+  expanded,
+  status,
+  loadingStatus,
+  clientId,
+  apiKey,
+  connecting,
+  error,
+  bases,
+  basePickerOpen,
+  loadingBases,
+  basesError,
+  selectedBaseId,
+  savingBase,
+  loadingItems,
+  itemsError,
+  keyword,
+  importingId,
+  filteredItems,
+  mediaTypeLabel,
+  connect,
+  openBasePicker,
+  saveBase,
+  importItem,
+  toggle
+} = useRoadImaPicker({
+  isOpen: () => props.open,
+  subjectKey: () => props.subjectKey,
+  visibility: () => props.visibility,
+  storageBackend: () => props.storageBackend,
+  onImported: title => emit("imported", title)
 });
-
-function mediaTypeLabel(type: number | null): string {
-  const map: Record<number, string> = {
-    1: "PDF",
-    3: "Word",
-    4: "PPT",
-    5: "Excel",
-    7: "图片",
-    9: "Markdown",
-    11: "笔记",
-    20: "纯文本"
-  };
-  return (type != null && map[type]) || "资料";
-}
-
-async function loadStatus() {
-  loadingStatus.value = true;
-  error.value = "";
-  try {
-    // 连接态是纯本地状态接口，不打 IMA 上游
-    const st = await fetchImaConnectionStatus();
-    status.value = st.data;
-    if (status.value?.connected && status.value.target_knowledge_base_id) {
-      void loadItems();
-    }
-  } catch {
-    error.value = "读取 IMA 连接状态失败，请稍后重试。";
-  } finally {
-    loadingStatus.value = false;
-  }
-}
-
-async function connect() {
-  error.value = "";
-  if (!clientId.value || !apiKey.value) {
-    error.value = "请填写 IMA Client ID 与 API Key。";
-    return;
-  }
-  connecting.value = true;
-  try {
-    const res = await connectIma(clientId.value, apiKey.value);
-    status.value = res.data;
-    clientId.value = "";
-    apiKey.value = "";
-    if (status.value?.connected && !status.value.target_knowledge_base_id) {
-      void openBasePicker();
-    }
-  } catch {
-    error.value = "没能连上 IMA，请检查 Client ID 与 API Key。";
-  } finally {
-    connecting.value = false;
-  }
-}
-
-async function openBasePicker() {
-  basePickerOpen.value = true;
-  loadingBases.value = true;
-  basesError.value = "";
-  try {
-    const res = await fetchImaKnowledgeBases();
-    bases.value = res.data || [];
-    selectedBaseId.value = status.value?.target_knowledge_base_id || "";
-  } catch {
-    basesError.value = "读取 IMA 知识库列表失败，请稍后重试。";
-  } finally {
-    loadingBases.value = false;
-  }
-}
-
-async function saveBase() {
-  if (!selectedBaseId.value) return;
-  savingBase.value = true;
-  basesError.value = "";
-  try {
-    const res = await saveImaTargetKb(selectedBaseId.value);
-    status.value = res.data;
-    basePickerOpen.value = false;
-    void loadItems();
-  } catch {
-    basesError.value = "保存目标知识库失败，请稍后重试。";
-  } finally {
-    savingBase.value = false;
-  }
-}
-
-async function loadItems() {
-  loadingItems.value = true;
-  itemsError.value = "";
-  try {
-    const res = await fetchImaKnowledge(status.value?.target_knowledge_base_id);
-    items.value = res.data || [];
-  } catch {
-    itemsError.value = "读取目标库资料失败，请稍后重试。";
-  } finally {
-    loadingItems.value = false;
-  }
-}
-
-async function importItem(item: ImaKnowledgeItem) {
-  importingId.value = item.media_id;
-  itemsError.value = "";
-  try {
-    await importImaMaterial({
-      mediaId: item.media_id,
-      knowledgeBaseId: item.knowledge_base_id,
-      subjectKey: props.subjectKey,
-      title: item.title,
-      visibility: props.visibility,
-      storageBackend: props.storageBackend
-    });
-    emit("imported", item.title || "IMA 资料");
-  } catch {
-    itemsError.value = "这条资料导入失败，请稍后重试。";
-  } finally {
-    importingId.value = "";
-  }
-}
-
-function toggle() {
-  expanded.value = !expanded.value;
-  if (expanded.value && !status.value) void loadStatus();
-}
-
-watch(
-  () => props.open,
-  open => {
-    expanded.value = false;
-    basePickerOpen.value = false;
-    keyword.value = "";
-    items.value = [];
-    if (open) void loadStatus();
-  }
-);
 </script>
 
-<style scoped>
-.ima-picker {
-  padding: var(--space-3);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__head {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.ima-picker__title-row {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.ima-picker__icon {
-  flex: none;
-  padding: 2px 7px;
-  font-size: var(--text-label);
-  font-weight: 700;
-  color: var(--brand-ink);
-  letter-spacing: 0.02em;
-  background: var(--brand-100);
-  border: 1px solid var(--brand-400);
-  border-radius: var(--radius-pill);
-}
-
-.ima-picker__title-row h4 {
-  margin: 0;
-  font-size: var(--text-small);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.ima-picker__title-row p {
-  margin: 2px 0 0;
-  font-size: var(--text-label);
-  line-height: 1.5;
-  color: var(--text-tertiary-ink);
-}
-
-.ima-picker__toggle {
-  flex: none;
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  white-space: nowrap;
-  background: var(--card, var(--bg-card));
-  border: 1px solid var(--brand-400);
-  border-radius: var(--radius-pill);
-}
-
-.ima-picker__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  margin-top: var(--space-3);
-  border-top: 1px solid var(--border-light);
-}
-
-.ima-picker__notice,
-.ima-picker__state,
-.ima-picker__footnote {
-  margin: 0;
-  font-size: var(--text-label);
-  line-height: 1.6;
-  color: var(--text-tertiary-ink);
-}
-
-.ima-picker__footnote {
-  padding-top: var(--space-1);
-}
-
-.ima-picker__form,
-.ima-picker__search {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.ima-picker__form input,
-.ima-picker__search input {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: var(--text-small);
-  color: var(--text-primary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.ima-picker__btn {
-  min-height: 30px;
-  padding: 0 12px;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  background: var(--bg-card);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
-}
-
-.ima-picker__btn:hover {
-  border-color: var(--brand-400);
-}
-
-.ima-picker__btn--primary {
-  color: var(--brand-ink);
-  background: var(--brand-100);
-  border-color: var(--brand-400);
-}
-
-.ima-picker__link {
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-}
-
-.ima-picker__error {
-  margin: 0;
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-}
-
-.ima-picker__target {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__target-info {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px var(--space-2);
-  align-items: baseline;
-  min-width: 0;
-}
-
-.ima-picker__target-label {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.ima-picker__target-info strong {
-  font-size: var(--text-small);
-  color: var(--text-primary);
-}
-
-.ima-picker__target-empty {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.ima-picker__bases {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__base {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 0 10px;
-  font-size: var(--text-small);
-  color: var(--text-primary);
-  text-align: left;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__base.is-active {
-  color: var(--brand-ink);
-  background: var(--brand-100);
-  border-color: var(--brand-400);
-}
-
-.ima-picker__base-tag {
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-}
-
-.ima-picker__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-height: 240px;
-  padding: 0;
-  margin: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.ima-picker__item {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
-.ima-picker__item-main {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px var(--space-2);
-  align-items: center;
-  min-width: 0;
-}
-
-.ima-picker__item-title {
-  font-size: var(--text-small);
-  color: var(--text-primary);
-  word-break: break-word;
-}
-
-.ima-picker__item-kind {
-  flex: none;
-  padding: 1px 6px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-  background: var(--bg-soft);
-  border-radius: var(--radius-pill);
-}
-</style>
+<style scoped src="./roadImaPicker.css"></style>

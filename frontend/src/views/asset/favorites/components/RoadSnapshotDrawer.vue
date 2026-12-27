@@ -138,20 +138,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
 import RoadSubjectSelect, { type SubjectOption } from "./RoadSubjectSelect.vue";
-import {
-  createResearchSnapshot,
-  type ResearchMaterialItem
-} from "@/api/research";
-import {
-  BODY_MAX,
-  DIRECTION_OPTIONS,
-  TITLE_MAX,
-  validateSnapshot,
-  type DirectionKey
-} from "../researchForms";
+import { type ResearchMaterialItem } from "@/api/research";
+import { BODY_MAX, DIRECTION_OPTIONS, TITLE_MAX } from "../researchForms";
+import { useRoadSnapshotForm } from "../composables/useRoadSnapshotForm";
 
 defineOptions({ name: "RoadSnapshotDrawer" });
 
@@ -168,66 +159,23 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
-const today = () => new Date().toLocaleDateString("sv-SE");
-const occurredAt = ref(today());
-const direction = ref<DirectionKey>("watch");
-const title = ref("");
-const body = ref("");
-const refIds = ref<number[]>([]);
-const isCurrent = ref(true);
-const error = ref("");
-const saving = ref(false);
-
-watch(
-  () => props.modelValue,
-  open => {
-    if (!open) return;
-    occurredAt.value = today();
-    direction.value = "watch";
-    title.value = "";
-    body.value = "";
-    refIds.value = [];
-    isCurrent.value = true;
-    error.value = "";
-  }
-);
-
-function toggleRef(id: number) {
-  refIds.value = refIds.value.includes(id)
-    ? refIds.value.filter(x => x !== id)
-    : [...refIds.value, id];
-}
-
-async function submit() {
-  error.value = "";
-  const msg = validateSnapshot({
-    subjectKey: props.subjectKey,
-    title: title.value,
-    body: body.value
-  });
-  if (msg) {
-    error.value = msg;
-    return;
-  }
-  saving.value = true;
-  try {
-    await createResearchSnapshot({
-      subjectKey: props.subjectKey,
-      title: title.value.trim(),
-      body: body.value.trim(),
-      occurredAt: occurredAt.value,
-      direction: direction.value,
-      linkedMaterialIds: refIds.value,
-      isCurrent: isCurrent.value
-    });
-    emit("saved");
-    emit("update:modelValue", false);
-  } catch {
-    error.value = "这次复盘没能保存，请稍后再试。";
-  } finally {
-    saving.value = false;
-  }
-}
+const {
+  occurredAt,
+  direction,
+  title,
+  body,
+  refIds,
+  isCurrent,
+  error,
+  saving,
+  toggleRef,
+  submit
+} = useRoadSnapshotForm({
+  isOpen: () => props.modelValue,
+  subjectKey: () => props.subjectKey,
+  onSaved: () => emit("saved"),
+  onClose: () => emit("update:modelValue", false)
+});
 </script>
 
 <style scoped>
@@ -328,15 +276,15 @@ async function submit() {
 }
 
 .snap-pill--watch.is-active {
-  color: var(--amber-ink, #8a5a12);
-  background: var(--amber-bg, #fdf4e3);
-  border-color: var(--amber-bd, #f2d9a8);
+  color: var(--color-warning-ink);
+  background: var(--color-warning-10);
+  border-color: var(--color-warning-30);
 }
 
 .snap-pill--avoid.is-active {
-  color: var(--color-fall-ink, #1f6b43);
-  background: var(--fall-bg, #e9f5ee);
-  border-color: var(--fall-ink, #7bc49a);
+  color: var(--color-fall-ink);
+  background: var(--color-success-20);
+  border-color: var(--color-fall);
 }
 
 .snap-pill--open.is-active {
@@ -400,7 +348,7 @@ async function submit() {
   white-space: nowrap;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
 }
 
 .snap-btn:hover {

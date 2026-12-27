@@ -195,7 +195,6 @@ function onEntityFilterChange(value: RoadEntityType | "all") {
     min-height: var(--road-tool-height);
     padding: 0 16px;
     white-space: nowrap;
-    border-radius: var(--radius-pill);
   }
 }
 
