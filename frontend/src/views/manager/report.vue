@@ -49,6 +49,7 @@
           }}</b></span
         >
       </div>
+      <ManagerReportExportBar v-if="report" :mgr-code="report.mgr_code" />
     </header>
 
     <nav class="rpt__toc" aria-label="章节目录">
@@ -288,6 +289,7 @@ import {
   type ProPanelFailure
 } from "@/views/product/components/proEntitlement";
 import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
+import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportChart from "./components/ReportChart.vue";
 import ReportTail from "./components/ReportTail.vue";
 import {

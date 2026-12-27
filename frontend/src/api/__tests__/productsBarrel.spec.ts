@@ -54,7 +54,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（40 个，字典序；+ #4148 经理判断层生成 1、#4150 异步任务端点 2；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（41 个，字典序；+ #4148 经理判断层生成 1、#4150 异步任务端点 2、#4154 单文件 HTML 导出 1；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
   "createManagerReportTask",
   "fetchEtfTracking",
@@ -64,6 +64,7 @@ const ALL_FUNCTIONS = [
   "fetchIndexReturns",
   "fetchIndexSignals",
   "fetchIndexWeights",
+  "fetchManagerReportHtml",
   "fetchProAllocation",
   "fetchProDiagnosis",
   "fetchProInsight",
@@ -136,6 +137,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     managerReport,
     [
       "createManagerReportTask",
+      "fetchManagerReportHtml",
       "generateManagerNarrative",
       "getManagerReportTask",
       "getManagerSeries"
@@ -215,6 +217,15 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getManagerReportTask",
     args: [{ task_id: 7 }],
     expected: call("/api/products/manager-report-tasks/", { task_id: 7 })
+  },
+  {
+    name: "fetchManagerReportHtml",
+    args: [{ mgr_code: "M001", audience: "public", inline: true }],
+    expected: call(
+      "/api/products/manager-report-html/",
+      { mgr_code: "M001", audience: "public", inline: true },
+      { responseType: "blob" }
+    )
   },
   {
     name: "resolveProduct",
@@ -430,13 +441,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 40 个函数", () => {
+  it("运行时导出恰好是契约里的 41 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十六个子域各自只认领本域函数，合计仍是 40 个", () => {
+  it("十六个子域各自只认领本域函数，合计仍是 41 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
