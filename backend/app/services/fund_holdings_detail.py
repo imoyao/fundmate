@@ -40,6 +40,7 @@ from app.core.coerce import iso_or_none as _iso
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.data_sources import data_source_label
 from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.holding_industry import attach_sw1_industry
 from app.services.manager.manager_holdings import _BASIS_LABELS, _load_latest_holdings
 from app.services.penetration import DEFAULT_SCHEME, SCHEME_LABELS
 
@@ -147,6 +148,7 @@ def _holding_rows(db: Session, fund_code: str, top_n: Optional[int]) -> Dict[str
 
     ``top_n`` 为 ``None`` 时**不截断**（全量口径下可能有几十上百只，
     详情页表格本来就要滚动，不需要人为砍断）；给定时按 ``rank`` 取前 N。
+    每行经 ``attach_sw1_industry`` 补申万一级行业（无映射为 None，不猜）。
     """
     record = _load_latest_holdings(db, fund_code)
     if record is None:
@@ -159,17 +161,20 @@ def _holding_rows(db: Session, fund_code: str, top_n: Optional[int]) -> Dict[str
 
     first = holdings[0] if holdings else None
     return {
-        'rows': [
-            {
-                'rank': h.rank,
-                'stock_code': h.stock_code,
-                'stock_name': h.stock_name or None,
-                'ratio': _to_float(h.ratio),
-                'shares': _to_float(h.shares),
-                'market_value': _to_float(h.market_value),
-            }
-            for h in holdings
-        ],
+        'rows': attach_sw1_industry(
+            db,
+            [
+                {
+                    'rank': h.rank,
+                    'stock_code': h.stock_code,
+                    'stock_name': h.stock_name or None,
+                    'ratio': _to_float(h.ratio),
+                    'shares': _to_float(h.shares),
+                    'market_value': _to_float(h.market_value),
+                }
+                for h in holdings
+            ],
+        ),
         'basis': basis,
         # basis_label 必须下发：用户看到明细表时需要知道这是季报前十大还是半年报全量，
         # 否则会把「只披露了 10 只」误读成「只买了 10 只」（penetration 硬口径 7）。

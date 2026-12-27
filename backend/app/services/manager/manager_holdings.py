@@ -96,7 +96,7 @@ def build_manager_holdings(
         ``{fund_code, fund_name, report_period, report_date, basis, basis_label,
         total_ratio, rows[], style_labels[]}``；**经理不存在时返回 None**（由调用方转 404）。
 
-    ``rows[]`` 每项：``{rank, stock_code, stock_name, ratio, market_value}``。
+    ``rows[]`` 每项：``{rank, stock_code, stock_name, ratio, market_value, ratio_delta, delta_key, industry_code, industry_name}``。
 
     ``style_labels[]`` 每项：``{dim, key, label, basis}``（#2044 风格标签，无颜色字段；
     数据不足的维度**缺席**而非回 null，前端按维度缺席显示 —）。

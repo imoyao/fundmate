@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { ManagerHoldingsResult } from "@/api/products";
 import { stockDetailRoute } from "@/utils/stockRoute";
+import { IconifyIconOffline } from "@/components/ReIcon";
+import { useIndustryCrowding } from "@/composables/useIndustryCrowding";
+import IndustryCrowdingTag from "../IndustryCrowdingTag.vue";
+import type { CrowdingCell } from "../marketContextModel";
 
 /**
  * 代表作前十大重仓（#980 拆分，#1970 扩展；2026-12-17 重设计；2026-12-23 补跳转）。
@@ -20,6 +24,12 @@ const props = defineProps<{
 }>();
 
 const DASH = "—";
+
+const { index: crowdingIndex, date: crowdingDate } = useIndustryCrowding();
+
+function crowdingOf(code: string | null): CrowdingCell | undefined {
+  return code ? crowdingIndex.value.get(code) : undefined;
+}
 
 /** 环比文字：增持/减持带符号百分点，新进给「新进」，不可判给「—」 */
 function deltaText(v: number | null | undefined): string {
@@ -48,14 +58,31 @@ const DELTA_KEYS: Record<string, string> = {
         <template #default="{ row }">
           <RouterLink
             v-if="stockDetailRoute(row.stock_code)"
-            class="mgr-section__stock mgr-section__fund-link"
+            class="mgr-section__stock mgr-section__fund-link mgr-section__stock-link"
             :to="stockDetailRoute(row.stock_code)"
           >
             {{ row.stock_name || row.stock_code }}
+            <IconifyIconOffline
+              icon="ep:arrow-right"
+              class="mgr-section__stock-arrow"
+              aria-hidden="true"
+            />
           </RouterLink>
           <span v-else class="mgr-section__stock">{{
             row.stock_name || row.stock_code
           }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="行业" width="88">
+        <template #default="{ row }">
+          <span class="mgr-section__industry">{{
+            row.industry_name || DASH
+          }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="拥挤度" align="right" width="92">
+        <template #default="{ row }">
+          <IndustryCrowdingTag :cell="crowdingOf(row.industry_code)" />
         </template>
       </el-table-column>
       <el-table-column label="占净值比" align="right" width="110">
@@ -93,6 +120,7 @@ const DELTA_KEYS: Record<string, string> = {
         ，前 {{ holdings.rows.length }} 大合计占净值
         {{ holdings.total_ratio.toFixed(2) }}%
       </template>
+      · 行业拥挤度更新：{{ crowdingDate || "暂无" }}
     </p>
   </div>
   <p v-else-if="failed" class="mgr-section__hint">重仓明细读取失败</p>
@@ -121,5 +149,30 @@ const DELTA_KEYS: Record<string, string> = {
 .mgr-section__unit {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.mgr-section__industry {
+  color: var(--text-secondary);
+}
+
+.mgr-section__stock-link {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.mgr-section__stock-arrow {
+  flex: none;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  transition:
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.mgr-section__stock-link:hover .mgr-section__stock-arrow {
+  color: var(--brand-ink);
+  transform: translateX(1px);
 }
 </style>

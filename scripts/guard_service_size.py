@@ -987,7 +987,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 1 行 import + 1 行 safe_ensure 调用（业务规则在 service，不回 view）；按 --report
     # 实测 lines 242→244 / 551→553，fund_profile 的 max_func 69→70（函数体内那一行调用）。
     # 仅为真实接线增量，max_cc 均不变（20/21/14），非放宽阈值。
-    "backend/app/services/fund_holdings_detail.py": {'lines': 244, 'max_func': 83, 'max_cc': 20},
+    # 2026-12-27 持仓明细逐股补申万一级行业：加 1 行 import + 1 行 docstring 说明，
+    # attach_sw1_industry 调用经 ruff format 展开为多行（244→249）；装配逻辑下沉到
+    # 新文件 holding_industry.py（走 NEW_FILE_LIMITS），max_func / max_cc 未变（83/20），
+    # 非放宽阈值。
+    "backend/app/services/fund_holdings_detail.py": {'lines': 249, 'max_func': 83, 'max_cc': 20},
     "backend/app/services/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
     # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：同类分位指标新增

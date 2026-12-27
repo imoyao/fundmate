@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IndustryProfile } from "@/api/products";
 import {
+  buildCrowdingIndex,
   buildMarketContextRows,
   pickCrowding,
   type CrowdingItemLike
@@ -70,6 +71,32 @@ describe("pickCrowding：分位口径的诚实降级", () => {
       value: null,
       basis: "拥挤度"
     });
+  });
+});
+
+describe("buildCrowdingIndex：持仓表按申万代码查拥挤度", () => {
+  it("按 item_code 建索引，口径与配色一起带出", () => {
+    const idx = buildCrowdingIndex([
+      item("801780", { crowding_pct: 72.5, amount_pct_rank: 40 }),
+      item("801120", { crowding_pct: null, amount_pct_rank: 63.2 })
+    ]);
+    expect(idx.get("801780")).toEqual({
+      pct: 72.5,
+      basis: "综合拥挤度",
+      colorClass: "val-high",
+      stale: false
+    });
+    expect(idx.get("801120")?.pct).toBe(63.2);
+    expect(idx.get("801120")?.basis).toBe("成交额占比分位");
+  });
+
+  it("缺 code 的条目不进索引；无分位时 pct 为 null", () => {
+    const idx = buildCrowdingIndex([
+      { item_code: "", data: { crowding_pct: 10 } },
+      item("801780", { crowding_pct: null, amount_pct_rank: null })
+    ]);
+    expect(idx.size).toBe(1);
+    expect(idx.get("801780")?.pct).toBeNull();
   });
 });
 
