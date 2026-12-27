@@ -157,6 +157,7 @@ REPORT_SCRIPT = r"""
     var endLabel = {
       show: true, position: 'end', distance: 6, color: '#b8361f',
       fontFamily: 'monospace', fontSize: 11, fontWeight: 600,
+      backgroundColor: 'rgba(255,253,249,0.92)', padding: [1, 3],
       formatter: function (p) { return p.value != null ? Number(p.value).toFixed(2) : ''; }
     };
     initChart('chart-nav', {
@@ -172,7 +173,7 @@ REPORT_SCRIPT = r"""
           endLabel: endLabel },
         { name: '比较基准', type: 'line', showSymbol: false, data: datePairs(bench),
           lineStyle: { color: palette[1], width: 1.6 }, itemStyle: { color: palette[1] },
-          endLabel: Object.assign({}, endLabel, { color: '#2a78d6' }) }
+          endLabel: { show: false } }
       ]
     });
   }
