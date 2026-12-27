@@ -43,7 +43,7 @@ from __future__ import annotations
 from typing import Dict, List, Sequence
 
 from loguru import logger
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.domains.funds.models import Fund, FundManager, Manager
@@ -97,10 +97,40 @@ def manager_fund_codes(db: Session, *, limit: int = MAX_MANAGER_FUNDS) -> Dict[s
     }
 
 
-def extend_codes_with_manager_funds(db: Session, codes: Sequence[str]) -> List[str]:
-    """把「自选经理名下的基金」并入既有目标代码（保持原有顺序，新代码附在末尾）。
+def share_class_sibling_codes(db: Session, codes: Sequence[str], *, chunk: int = 500) -> List[str]:
+    """同基金其他份额代码（``channel_links.share_class``，双向；去重、升序）。
 
-    幂等：已在 `codes` 里的不重复添加。返回**新列表**，不改调用方传入的对象。
+    A/C 份额各有独立 ``fund_id``，任期按 ``fund_id`` 入库：**只跟了 C 份额时，
+    A 份额的任期永远是 0 行**。真实库 2026-12-27：519771(C) 有任期，519770(A) 空
+    ⇒ 经理页把已卸任的周珊珊在 519770 上读成「在任」。故目标池须带上份额兄弟。
+    """
+    from app.domains.funds.models import ChannelLink
+
+    base = [c for c in codes if c]
+    if not base:
+        return []
+    found: set = set()
+    for i in range(0, len(base), chunk):
+        part = base[i : i + chunk]
+        rows = (
+            db.query(ChannelLink.from_symbol, ChannelLink.to_symbol)
+            .filter(
+                ChannelLink.link_type == 'share_class',
+                or_(ChannelLink.from_symbol.in_(part), ChannelLink.to_symbol.in_(part)),
+            )
+            .all()
+        )
+        for from_s, to_s in rows:
+            found.add(from_s)
+            found.add(to_s)
+    known = set(base)
+    return sorted(c for c in found if c and c not in known)
+
+
+def extend_codes_with_manager_funds(db: Session, codes: Sequence[str]) -> List[str]:
+    """把「自选经理名下的基金」与「同基金其他份额」并入既有目标代码（原顺序在前，新增附后）。
+
+    幂等：已在 ``codes`` 里的不重复添加。返回**新列表**，不改调用方传入的对象。
     """
     merged: List[str] = [code for code in codes if code]
     seen = set(merged)
@@ -117,4 +147,10 @@ def extend_codes_with_manager_funds(db: Session, codes: Sequence[str]) -> List[s
             f'manager_tenure 目标池补充：自选经理 {scope["managers"]} 位 ⇒ 新增 {added} 只基金 '
             f'（原有 {len(codes)} 只{"，已截断" if scope["truncated"] else ""}）'
         )
+    siblings = share_class_sibling_codes(db, merged)
+    for code in siblings:
+        seen.add(code)
+        merged.append(code)
+    if siblings:
+        logger.info(f'manager_tenure 目标池补充：A/C 等同基金份额 {len(siblings)} 只')
     return merged

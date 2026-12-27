@@ -14,7 +14,7 @@ from datetime import date
 import pytest
 
 from app.domains.families.models import Family
-from app.domains.funds.models import Fund, FundManager, Manager, ManagerTenure
+from app.domains.funds.models import ChannelLink, Fund, FundManager, Manager, ManagerTenure
 from app.domains.watchlist.models import WatchlistItem
 from app.services.adapters.manager_tenure import ManagerTenureAdapter
 from app.services.manager import manager_fund_scope as scope
@@ -68,6 +68,7 @@ def _clean(db):
     db.query(FundManager).delete()
     db.query(Manager).delete()
     db.query(Fund).delete()
+    db.query(ChannelLink).filter(ChannelLink.link_type == 'share_class').delete()
     db.commit()
 
 
@@ -125,6 +126,32 @@ def test_truncation_is_visible_not_silent(db):
     assert payload['truncated'] is True
     assert payload['total'] == 3
     assert len(payload['codes']) == 2
+
+
+def test_share_class_siblings_are_added(db):
+    """只跟/只持 C 份额时，A 份额也要进目标池（各有独立 fund_id，任期不会共享）。
+
+    真实库 2026-12-27：519771(C) 有任期，519770(A) 0 行 ⇒ 519770 上的已卸任经理
+    被读成「在任」。份额兄弟须由 ``channel_links.share_class`` 补齐。
+    """
+    _seed_fund(db, '519770', '交银优择回报灵活配置混合A')
+    _seed_fund(db, '519771', '交银优择回报灵活配置混合C')
+    db.add(
+        ChannelLink(
+            link_type='share_class',
+            from_symbol='519770',
+            to_symbol='519771',
+            from_name='交银优择回报灵活配置混合A',
+            to_name='交银优择回报灵活配置混合C',
+            match_type='share_class_suffix',
+            source='auto',
+        )
+    )
+    db.flush()
+
+    merged = scope.extend_codes_with_manager_funds(db, ['519771'])
+    assert merged == ['519771', '519770'], '只持 C 也要抓 A 的任期'
+    assert scope.extend_codes_with_manager_funds(db, merged) == merged, '幂等'
 
 
 def test_job_fetches_manager_funds_even_with_empty_targets(db, monkeypatch):

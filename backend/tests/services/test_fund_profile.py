@@ -152,6 +152,49 @@ def test_profile_lists_managers():
     assert '张三' in [m['name'] for m in profile['managers']]
 
 
+def test_profile_lists_only_current_managers_when_tenures_exist():
+    """有任期行时「基金经理」只列在任者：已卸任者不再混进基金详情。"""
+    from app.domains.funds.models import ManagerTenure
+
+    fund_id = _seed_fund('004368', '任期过滤基金')
+    _seed_manager(fund_id, mgr_code='MGR_CUR', name='在任甲')
+    _seed_manager(fund_id, mgr_code='MGR_GONE', name='已卸任乙')
+    with closing(_market_db()) as db:
+        db.query(ManagerTenure).filter(ManagerTenure.fund_id == fund_id).delete()
+        m_cur = db.query(Manager).filter(Manager.mgr_code == 'MGR_CUR').first()
+        m_gone = db.query(Manager).filter(Manager.mgr_code == 'MGR_GONE').first()
+        db.add(
+            ManagerTenure(
+                fund_id=fund_id,
+                mgr_id=m_cur.id,
+                start_date=date(2026, 9, 19),
+                end_date=None,
+                current=True,
+                source='test',
+            )
+        )
+        db.add(
+            ManagerTenure(
+                fund_id=fund_id,
+                mgr_id=m_gone.id,
+                start_date=date(2025, 12, 27),
+                end_date=date(2026, 9, 18),
+                current=False,
+                source='test',
+            )
+        )
+        db.commit()
+    try:
+        with closing(_market_db()) as db:
+            profile = build_fund_profile(db, '004368')
+        assert profile is not None
+        assert [m['name'] for m in profile['managers']] == ['在任甲']
+    finally:
+        with closing(_market_db()) as db:
+            db.query(ManagerTenure).filter(ManagerTenure.fund_id == fund_id).delete()
+            db.commit()
+
+
 def test_manager_is_classic_read_from_link_table():
     """代表作品标记只存在于 fund_managers 关联表，须经关联表 join 才能取到。
 

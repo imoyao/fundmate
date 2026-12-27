@@ -432,7 +432,25 @@ def test_fund_without_tenure_rows_still_listed():
     item = next(i for i in data['funds'] if i['fund_code'] == '9T0003')
     assert item['start_date'] is None
     assert item['end_date'] is None
+    # 没有任期行 = **未知**，不得读成在任（否则已卸任者会被显示为在任 / 计入在任数）
+    assert item['is_active'] is None
+    assert data['active_fund_count'] == 0
     assert data['fund_count'] == 1, '没有任期行不等于没有任职基金'
+
+
+def test_ended_tenure_is_not_active():
+    """有任期段且写了卸任日 → is_active=False，且不计入 active_fund_count。"""
+    _seed_manager('t9a0004', '已卸任经理')
+    _seed_fund('9T0004', '已卸任基金')
+    _link('t9a0004', '9T0004')
+    _seed_tenure('t9a0004', '9T0004', date(2025, 12, 27), date(2026, 9, 18), current=False)
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_profile(db, 't9a0004')
+
+    item = next(i for i in data['funds'] if i['fund_code'] == '9T0004')
+    assert item['is_active'] is False
+    assert data['active_fund_count'] == 0
 
 
 # ---------------------------------------------------------------------------

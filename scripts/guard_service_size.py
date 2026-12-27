@@ -996,7 +996,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
     # 2026-12-26 规模季报兜底：逻辑下沉 `fund_scale_fallback.resolve_scale`（37/12/4），
     # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
-    "backend/app/services/fund_profile.py": {'lines': 172, 'max_func': 72, 'max_cc': 14},
+    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 72, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：`peer_percentiles_for`
     # 的 metrics 元组新增 `annual_return`（1 行），359→360；max_func / max_cc 未变。
@@ -1210,7 +1210,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-23 任职基金区间收益（feat/manager-funds-table）：查询下沉到
     # services/manager/manager_fund_returns.py，build_manager_profile 只留取数与拼装，
     # 按 `--report` 实测 375→373、max_func 104→101、max_cc 16→14（三项同时收紧）。
-    "backend/app/services/manager/manager_profile.py": {'lines': 373, 'max_func': 101, 'max_cc': 14},
+    "backend/app/services/manager/manager_profile.py": {'lines': 373, 'max_func': 100, 'max_cc': 14},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},

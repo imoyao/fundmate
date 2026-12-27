@@ -79,7 +79,7 @@ def managed_funds_payload(db: Session, total: int, items: List[Dict[str, Any]]) 
     attach_fund_facts(db, items)
     return {
         'total': total,
-        'active_in_list': sum(1 for i in items if i['is_active']),
+        'active_in_list': sum(1 for i in items if i['is_active'] is True),
         'items': items,
     }
 
