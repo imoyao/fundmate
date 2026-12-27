@@ -133,7 +133,7 @@ import RoadMaterialDrawer from "./components/RoadMaterialDrawer.vue";
 import RoadSnapshotDrawer from "./components/RoadSnapshotDrawer.vue";
 import { getResearchArchive, type ResearchMaterialItem } from "@/api/research";
 import { useRoadNotTaken } from "./composables/useRoadNotTaken";
-import { PAGE_SIZE } from "./constants";
+import { ENTITY_LABEL, PAGE_SIZE } from "./constants";
 import type { RoadItem } from "@/types/favorites";
 
 // 路由名必须与 defineOptions.name 一致，否则 keep-alive 失效（AGENTS.md 前端约束）
@@ -199,11 +199,22 @@ const draftSubjectName = computed(
   () => knownNames.value[draftSubjectKey.value] || draftSubjectKey.value
 );
 const subjectOptions = computed(() => {
-  const names = { ...knownNames.value };
+  const names: Record<string, string> = { ...knownNames.value };
+  const types: Record<string, string> = Object.fromEntries(
+    allItems.value.map(i => [
+      i.symbol,
+      i.entity === "manager" ? "基金经理" : ENTITY_LABEL[i.entity] || "资产"
+    ])
+  );
   for (const m of archiveMaterials.value) {
     if (!names[m.subject_key]) names[m.subject_key] = m.title || m.subject_key;
+    if (!types[m.subject_key]) types[m.subject_key] = "历史标的";
   }
-  return Object.entries(names).map(([key, label]) => ({ key, label }));
+  return Object.entries(names).map(([key, label]) => ({
+    key,
+    label,
+    type: types[key] || "资产"
+  }));
 });
 const draftMaterials = computed(() =>
   archiveMaterials.value.filter(m => m.subject_key === draftSubjectKey.value)

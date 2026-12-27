@@ -1,8 +1,11 @@
 <!--
   RoadMaterialDrawer · 增加线索（#4069 / #4083）
 
-  一次入口，自动识别来源；「谁可以看」与「原件放在哪」都是人话选项，
-  上线不展示任何评审说明或技术字段。AI 摘要只整理这条材料，不替用户写复盘。
+  对齐原型 `docs/design/road-not-taken-research-archive-prototype.html` 与 design.md：
+  - 记到标签钉死不换行，搜索选择器列出标的与类型；
+  - 一次入口，文件 / 网页链接 / 粘贴正文三种输入都直接可见；
+  - 自动识别来源 + 手动指定胶囊；可选从 IMA 目标库导入资料；
+  - 「谁可以看」「原件放在哪」人话两态；AI 摘要只整理材料，不替用户写复盘。
 -->
 <template>
   <AppDrawer
@@ -14,65 +17,55 @@
       <div class="mat-head">
         <h3>增加线索</h3>
         <p>把文章、文件或网页放进来，系统自动认出来源并整理摘要。</p>
-        <div v-if="subjectOptions.length" class="mat-subject">
-          <span>记到</span>
-          <el-select
-            :model-value="subjectKey"
-            size="small"
-            @update:model-value="emit('update:subjectKey', String($event))"
-          >
-            <el-option
-              v-for="o in subjectOptions"
-              :key="o.key"
-              :label="o.label"
-              :value="o.key"
-            />
-          </el-select>
-        </div>
+        <RoadSubjectSelect
+          v-if="subjectOptions.length"
+          :model-value="subjectKey"
+          :options="subjectOptions"
+          @update:model-value="emit('update:subjectKey', $event)"
+        />
       </div>
     </template>
 
-    <div class="mat-body">
+    <div class="mat-body" @paste="onPaste">
+      <!-- 一次入口：文件 / 链接 / 正文三个通路都直接可见 -->
       <div
         class="mat-drop"
         :class="{ 'is-over': dragging }"
+        tabindex="0"
+        role="button"
+        aria-label="拖入文件，或点此选择文件，也可以直接粘贴链接、文字或截图"
         @dragover.prevent="dragging = true"
         @dragleave.prevent="dragging = false"
         @drop.prevent="onDrop"
+        @click="triggerFile"
+        @keydown.enter.prevent="triggerFile"
       >
         <b>拖入文件 / 选择文件，或直接粘贴链接与文字</b>
         <span>支持 PDF · Word · Markdown · 纯文本 · 网页链接 · 截图</span>
+        <button type="button" class="mat-drop__btn" @click.stop="triggerFile">
+          选择文件
+        </button>
         <input
           ref="fileInputRef"
+          class="mat-drop__input"
           type="file"
           accept=".pdf,.doc,.docx,.md,.markdown,.txt,.html,.htm,image/*"
           @change="onFileChange"
         />
-        <span v-if="pickedFile" class="mat-picked"
-          >已选：{{ pickedFile.name }}</span
-        >
+        <span v-if="pickedFile" class="mat-drop__picked">
+          已选：{{ pickedFile.name }}
+          <button
+            type="button"
+            class="mat-drop__clear"
+            aria-label="移除已选文件"
+            @click.stop="clearFile"
+          >
+            ×
+          </button>
+        </span>
       </div>
 
-      <p class="mat-detect">
-        {{ DETECT_HINT[sourceType] || DETECT_HINT.auto }}
-      </p>
-      <details class="mat-manual">
-        <summary>识别不对？手动指定来源</summary>
-        <div class="mat-pills">
-          <button
-            v-for="t in SOURCE_TYPES"
-            :key="t"
-            type="button"
-            class="mat-pill"
-            :class="{ 'is-active': manualType === t }"
-            @click="manualType = manualType === t ? null : t"
-          >
-            {{ t }}
-          </button>
-        </div>
-      </details>
-
-      <div v-if="sourceType === 'URL 链接'" class="mat-field">
+      <div class="mat-field">
         <label for="mat-url">原文链接</label>
         <input
           id="mat-url"
@@ -85,7 +78,7 @@
         </p>
       </div>
 
-      <div v-if="needsText" class="mat-field">
+      <div class="mat-field">
         <label for="mat-text">粘贴正文</label>
         <textarea
           id="mat-text"
@@ -94,6 +87,34 @@
           placeholder="可以直接粘贴 Markdown、纯文本或网页正文"
         />
       </div>
+
+      <p class="mat-detect">
+        {{ DETECT_HINT[sourceType] || DETECT_HINT.auto }}
+      </p>
+      <details class="mat-manual">
+        <summary>识别不对？手动指定来源</summary>
+        <div class="mat-pills" role="group" aria-label="手动指定来源">
+          <button
+            v-for="t in SOURCE_TYPES"
+            :key="t"
+            type="button"
+            class="mat-pill"
+            :class="{ 'is-active': manualType === t }"
+            :aria-pressed="manualType === t"
+            @click="manualType = manualType === t ? null : t"
+          >
+            {{ t }}
+          </button>
+        </div>
+      </details>
+
+      <RoadImaPicker
+        :open="modelValue"
+        :subject-key="subjectKey"
+        :visibility="visibility"
+        :storage-backend="storageBackend"
+        @imported="onImaImported"
+      />
 
       <RoadMaterialScope
         v-model:visibility="visibility"
@@ -135,10 +156,21 @@
 
     <template #footer>
       <div class="mat-foot">
-        <el-button @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">
-          保存线索
-        </el-button>
+        <button
+          type="button"
+          class="mat-btn"
+          @click="emit('update:modelValue', false)"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="mat-btn mat-btn--primary"
+          :disabled="saving"
+          @click="submit"
+        >
+          {{ saving ? "保存中…" : "保存线索" }}
+        </button>
       </div>
     </template>
   </AppDrawer>
@@ -147,6 +179,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
+import RoadSubjectSelect, { type SubjectOption } from "./RoadSubjectSelect.vue";
+import RoadImaPicker from "./RoadImaPicker.vue";
 import RoadMaterialScope from "./RoadMaterialScope.vue";
 import {
   createResearchMaterial,
@@ -166,7 +200,7 @@ const props = defineProps<{
   modelValue: boolean;
   subjectKey: string;
   subjectName: string;
-  subjectOptions: { key: string; label: string }[];
+  subjectOptions: SubjectOption[];
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
@@ -191,11 +225,11 @@ const saving = ref(false);
 const sourceType = computed(() =>
   detectSourceType(pickedFile.value, url.value, manualType.value)
 );
-const needsText = computed(
-  () =>
-    sourceType.value === "Markdown" ||
-    sourceType.value === "纯文本" ||
-    sourceType.value === "URL 链接"
+/** 无文件、无链接、只粘了正文时，识别为纯文本（或手动指定的类型） */
+const effectiveSourceType = computed(() =>
+  sourceType.value === "auto" && text.value.trim()
+    ? manualType.value || "纯文本"
+    : sourceType.value
 );
 
 watch(
@@ -222,21 +256,71 @@ watch(
   }
 );
 
-function onFileChange(e: Event) {
-  pickedFile.value = (e.target as HTMLInputElement).files?.[0] || null;
-  if (pickedFile.value && !title.value) {
-    title.value = pickedFile.value.name.replace(/\.[^.]+$/, "");
-  }
+function triggerFile() {
+  fileInputRef.value?.click();
 }
+
+function clearFile() {
+  pickedFile.value = null;
+  if (fileInputRef.value) fileInputRef.value.value = "";
+}
+
+function acceptFile(file: File | null) {
+  if (!file) return;
+  pickedFile.value = file;
+  if (!title.value) title.value = file.name.replace(/\.[^.]+$/, "");
+}
+
+function onFileChange(e: Event) {
+  acceptFile((e.target as HTMLInputElement).files?.[0] || null);
+}
+
 function onDrop(e: DragEvent) {
   dragging.value = false;
-  pickedFile.value = e.dataTransfer?.files?.[0] || null;
-  if (pickedFile.value && !title.value) {
-    title.value = pickedFile.value.name.replace(/\.[^.]+$/, "");
+  acceptFile(e.dataTransfer?.files?.[0] || null);
+}
+
+/** 粘贴：图片→截图文件；文本→自动分辨链接与正文；输入框内交给各自 v-model */
+function onPaste(e: ClipboardEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+    return;
+  }
+  const items = e.clipboardData?.items;
+  if (items) {
+    for (const item of Array.from(items)) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          acceptFile(
+            new File([file], `截图-${Date.now()}.png`, { type: file.type })
+          );
+          return;
+        }
+      }
+    }
+  }
+  const plain = e.clipboardData?.getData("text/plain")?.trim();
+  if (!plain) return;
+  e.preventDefault();
+  if (/^https?:\/\/\S+$/i.test(plain)) {
+    url.value = plain;
+    if (!title.value) title.value = "";
+  } else {
+    text.value = text.value ? `${text.value}\n${plain}` : plain;
   }
 }
+
+function onImaImported(name: string) {
+  emit("saved");
+  emit("update:modelValue", false);
+  void name;
+}
+
 async function submit() {
   error.value = "";
+  const type = effectiveSourceType.value;
   const msg = validateMaterial({
     subjectKey: props.subjectKey,
     file: pickedFile.value,
@@ -246,14 +330,15 @@ async function submit() {
     visibility: visibility.value,
     storageBackend: storageBackend.value,
     byoConnected: Boolean(byoStatus.value?.configured),
-    sourceType: sourceType.value
+    sourceType: type
   });
   if (msg) {
     error.value = msg;
     return;
   }
   const finalTitle =
-    title.value || (sourceType.value === "URL 链接" ? url.value : "未命名线索");
+    title.value ||
+    (type === "URL 链接" && url.value ? url.value : "未命名线索");
   saving.value = true;
   try {
     await createResearchMaterial({
@@ -261,9 +346,9 @@ async function submit() {
       title: finalTitle,
       visibility: visibility.value,
       storageBackend: storageBackend.value,
-      sourceType: sourceType.value,
-      url: sourceType.value === "URL 链接" ? url.value : null,
-      site: sourceType.value === "URL 链接" ? new URL(url.value).host : null,
+      sourceType: type,
+      url: type === "URL 链接" ? url.value : null,
+      site: type === "URL 链接" && url.value ? new URL(url.value).host : null,
       content: text.value,
       note: note.value,
       file: pickedFile.value
@@ -285,15 +370,6 @@ async function submit() {
   font-weight: 600;
 }
 
-.mat-subject {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
 .mat-head p,
 .mat-hint,
 .mat-detect,
@@ -302,6 +378,10 @@ async function submit() {
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
+}
+
+.mat-head .subject-select {
+  margin-top: var(--space-2);
 }
 
 .mat-body {
@@ -314,14 +394,22 @@ async function submit() {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-3);
+  align-items: center;
+  padding: var(--space-4, 16px) var(--space-3);
   text-align: center;
+  cursor: pointer;
   background: var(--brand-100);
   border: 1.5px dashed var(--brand-400);
   border-radius: var(--radius-sm);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
-.mat-drop.is-over {
+.mat-drop:hover,
+.mat-drop.is-over,
+.mat-drop:focus-visible {
+  background: var(--brand-100);
   border-color: var(--brand-700);
 }
 
@@ -330,20 +418,117 @@ async function submit() {
   color: var(--brand-ink);
 }
 
-.mat-drop input {
-  max-width: 100%;
-  margin: var(--space-1) auto 0;
+.mat-drop span {
   font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
-.mat-picked {
-  color: var(--text-secondary);
+.mat-drop__btn {
+  min-height: 32px;
+  padding: 0 14px;
+  margin-top: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--brand-ink);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--brand-400);
+  border-radius: var(--radius-pill);
+}
+
+.mat-drop__btn:hover {
+  background: var(--brand-100);
+}
+
+.mat-drop__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+}
+
+.mat-drop__picked {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary) !important;
+  white-space: nowrap;
+  background: var(--bg-card);
+  border-radius: var(--radius-pill);
+}
+
+.mat-drop__clear {
+  padding: 0 2px;
+  font-size: var(--text-body);
+  line-height: 1;
+  color: var(--text-tertiary-ink);
+  background: transparent;
+  border: 0;
+}
+
+.mat-detect {
+  padding: var(--space-2) var(--space-3);
+  color: var(--brand-ink);
+  background: var(--brand-100);
+  border-radius: var(--radius-sm);
+}
+
+.mat-manual {
+  padding: 6px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
 }
 
 .mat-manual summary {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
   font-size: var(--text-label);
-  color: var(--brand-ink);
+  color: var(--text-secondary);
   cursor: pointer;
+}
+
+.mat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.mat-pill {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.mat-pill:hover {
+  border-color: var(--brand-400);
+}
+
+.mat-pill.is-active {
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: var(--brand-100);
+  border-color: var(--brand-400);
 }
 
 .mat-field {
@@ -360,29 +545,39 @@ async function submit() {
 .mat-field input,
 .mat-field textarea {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 8px 11px;
   font-size: var(--text-small);
+  line-height: 1.7;
   color: var(--text-primary);
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
 }
 
+.mat-field textarea {
+  resize: vertical;
+}
+
 .mat-flag {
+  padding: 1px 8px;
   margin-left: var(--space-2);
   font-size: var(--text-label);
   font-weight: 400;
   color: var(--text-tertiary-ink);
+  background: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
 .mat-explain {
-  padding: var(--space-2);
-  background: var(--bg-soft);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
 }
 
 .mat-error {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin: 0;
   font-size: var(--text-label);
   color: var(--brand-ink);
@@ -395,5 +590,37 @@ async function submit() {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+.mat-btn {
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+}
+
+.mat-btn:hover {
+  border-color: var(--brand-400);
+}
+
+.mat-btn--primary {
+  color: var(--text-inverse, #fff);
+  background: var(--brand-solid, var(--brand-800));
+  border-color: var(--brand-solid, var(--brand-800));
+}
+
+.mat-btn--primary:hover {
+  background: var(--brand-900, var(--brand-800));
+  border-color: var(--brand-900, var(--brand-800));
+}
+
+.mat-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 </style>
