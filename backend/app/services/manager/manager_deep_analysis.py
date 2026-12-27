@@ -50,15 +50,16 @@ from app.services.manager.manager_attribution import (
     quadrant_matrix,
     shrink_alpha,
 )
-from app.services.manager.manager_cap_tier import (
-    CALIBER_VERSION as CAP_TIER_VERSION,
-)
-from app.services.manager.manager_cap_tier import (
-    build_fund_cap_tier,
-)
+from app.services.manager.manager_cap_tier import CALIBER_VERSION as CAP_TIER_VERSION
+from app.services.manager.manager_cap_tier import build_fund_cap_tier
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
 from app.services.manager.manager_correlation import build_correlation_block
+from app.services.manager.manager_fact_dimensions import (
+    FACT_CALIBER_VERSION,
+    build_fact_dimensions,
+    collect_fact_marks,
+)
 from app.services.manager.manager_funds_fact import build_manager_funds_fact
 from app.services.manager.manager_holdings_penetration import build_holdings_penetration
 from app.services.manager.manager_representative import select_representative_candidate
@@ -78,10 +79,9 @@ from app.services.manager.manager_scale import (
 from app.services.manager.manager_scale_trend import build_scale_trend
 
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值。
-#: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、
-#: 可选腿（#4042，口径见 `manager_legs.CALIBER_VERSION`）。
-#: v3（2026-12-25）：在管基金相关性排除同基金 A/C 份额，并下发基金中文名。
-ALGO_VERSION = 'v3'
+#: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、可选腿（#4042）。
+#: v3（2026-12-25）：相关性排除同基金 A/C 份额；v4（2026-12-27，#4165）：事实层六维度。
+ALGO_VERSION = 'v4'
 
 #: 回归与象限窗口（自然年）
 WINDOW_YEARS = 3
@@ -127,15 +127,12 @@ def _sha(payload: Any) -> str:
 
 
 def build_fingerprint(inputs: AnalysisInputs) -> str:
-    """输入指纹。**四要素缺一不可**（见模块 docstring）。
-
-    刻意把 `marks` 逐源写进指纹而不是只取最小值：只取最小值时，某条源前进但没成为
-    新的最小值的那些天不会触发重算，而它恰恰会让回归系数变一点。
-    """
+    """输入指纹。**四要素缺一不可**；`marks` 逐源写入（只取最小值会漏掉未成为最小值的源前进）。"""
     return _sha(
         {
             'algo': ALGO_VERSION,
             'cap_tier_algo': CAP_TIER_VERSION,
+            'fact_caliber': FACT_CALIBER_VERSION,
             'mgr': inputs.mgr_code,
             'subject': inputs.subject_fund_code,
             'window': [inputs.window_start.isoformat(), inputs.window_end.isoformat()],
@@ -258,6 +255,8 @@ def _collect_inputs(
     for code in manager_legs.index_codes(preset):
         marks[code] = _latest_mark(db, 'index_daily', code, None)
     marks[subject or ''] = _latest_mark(db, 'daily_worth', subject, None) if subject else None
+    # 新维度数据源（#4165）：持仓/行业/规模/同类风险/季报快照/费率的最新状态进指纹
+    marks.update(collect_fact_marks(db, manager.mgr_code, subject))
     override_pair = (tier_override['tier'], tier_override.get('updated_at')) if tier_override else None
     return AnalysisInputs(
         mgr_code=manager.mgr_code,
@@ -637,8 +636,9 @@ def _assemble(
     payload['scale'] = _scale_block(db, inputs.subject_fund_code, payload['cap_tier'].get('effective'))
     # 规模稀释 × 资金流：滚动 α 复用上面的 fund_returns / legs，不另算第二份口径
     payload['scale_trend'] = build_scale_trend(db, inputs.subject_fund_code, fund_returns, legs)
-    # 结论层**最后**装配：它消费上面各块的结果，而不是把指标再算一遍。
-    # 「再算一遍」是这类代码最常见的分叉源——两处口径迟早对不上。
+    # 事实层维度扩展（#4165）：持仓明细/规模容量/持有人/财务/同类分位/证据锚点
+    payload.update(build_fact_dimensions(db, manager.mgr_code, inputs.subject_fund_code, payload))
+    # 结论层**最后**装配：消费上面各块结果，不重算指标（两处口径迟早对不上）
     payload['conclusion'] = _conclusion_block(payload)
     # 改判条件面板消费结论层（同一份规则表），再给「什么条件下改看」的可核验清单
     payload['review_conditions'] = build_review_conditions(payload)
