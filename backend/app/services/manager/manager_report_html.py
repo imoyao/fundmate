@@ -364,7 +364,7 @@ def _render_sections(
             'return',
             '02 · 收益',
             '任职窗口内累计净值相对比较基准的表现',
-            '<div id="chart-nav" class="chart tall"></div>'
+            '<div class="panel"><div id="chart-nav" class="chart tall"></div></div>'
             + '<p class="cap">累计净值指数（起点 = 1）。'
             + _e(series.get('basis'))
             + '</p>'
@@ -374,7 +374,7 @@ def _render_sections(
             'drawdown',
             '03 · 回撤',
             '回撤的深度与修复时间',
-            '<div class="panel" id="chart-drawdown" class="chart short"></div>'
+            '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>'
             + '<p class="cap">最大回撤 '
             + _pct((fact_bundle.get('drawdown') or {}).get('max_drawdown'))
             + ' · '

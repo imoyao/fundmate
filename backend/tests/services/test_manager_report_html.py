@@ -47,6 +47,12 @@ def test_single_file_zero_external_links_and_print_styles():
     assert 'counter(page)' in html_text
     for section_id, _ in manager_report_html.TOC:
         assert f'id="{section_id}"' in html_text
+    # 图表容器必须带 chart 高度类且不得出现重复 class 属性（曾导致回撤图高度塌陷）
+    for chart_id in ('chart-nav', 'chart-drawdown', 'chart-rolling', 'chart-annual'):
+        match = re.search(rf'<div [^>]*id="{chart_id}"[^>]*>', html_text)
+        assert match is not None
+        assert 'class="chart' in match.group(0)
+        assert match.group(0).count('class=') == 1
 
 
 def test_numbers_come_from_fact_bundle_and_series():
