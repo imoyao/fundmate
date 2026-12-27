@@ -431,11 +431,16 @@ export function useMcpConnections() {
   /** 静态 API Key：前端只负责递交给后端，不留存、不回显 */
   async function connectStatic(
     provider: string,
-    apiKey: string
+    apiKey: string,
+    clientId?: string
   ): Promise<void> {
     track(provider, true);
     try {
-      await connectMcpStaticToken({ provider, api_key: apiKey });
+      await connectMcpStaticToken({
+        provider,
+        api_key: apiKey,
+        ...(clientId ? { client_id: clientId } : {})
+      });
       setAuthExpired(provider, false);
       notice.value = { type: "success", text: "API Key 已保存" };
       await load();
@@ -483,7 +488,10 @@ export function useMcpConnections() {
       setAuthExpired(provider, false);
       setVerifyState(provider, {
         status: "ok",
-        text: `连接可用，上游提供 ${data.tool_count} 个工具：${names}${more}`
+        text:
+          data.kind === "ima_knowledge"
+            ? `连接可用，白名单知识库内可见 ${data.tool_count} 条资料`
+            : `连接可用，上游提供 ${data.tool_count} 个工具：${names}${more}`
       });
       // verify 顺手刷新目录（后端此刻刚对齐过库）：
       // 工具目录与动作定义表的 sampled 标记都要跟着更新

@@ -264,6 +264,40 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
             },
         ],
     },
+    {
+        # IMA（#4133 / #4139，设计稿 §9.12）：账号级 Client ID + API Key 静态凭证，
+        # 目录只负责上架与能力展示；真实读取边界由后端 IMA_ALLOWED_KNOWLEDGE_BASE_IDS 白名单
+        # 与 ima_client.assert_allowed_kb 执行（前端隐藏不是安全边界）。
+        'provider': 'ima',
+        'name': 'IMA 知识库',
+        'description': (
+            '连接你自己的 IMA 账号，仅在后端白名单知识库内读取研究原文与显式镜像原始链接。'
+            'IMA 授权为账号级，无法按库收窄；我们保留权威副本，断开不删研究记录与判断快照。'
+        ),
+        'icon_key': 'ima',
+        'auth_types': ['static_token'],
+        'preferred_auth_type': 'static_token',
+        'supports_sync': False,
+        'sort_order': 60,
+        'actions': [
+            {
+                'action_key': 'ima_kb_read',
+                'name': '白名单库原文读取',
+                'summary': '只从后端白名单知识库取原文，经研究档案解析落库为素材',
+                'capability_group': '研究资料',
+                'capability_tag': '',
+                'tool_name': '',
+            },
+            {
+                'action_key': 'ima_mirror',
+                'name': '显式镜像到我的 IMA',
+                'summary': '仅在勾选同步后把素材原始 URL 单向镜像到白名单平铺库，不上传摘要与判断快照',
+                'capability_group': '研究资料',
+                'capability_tag': '',
+                'tool_name': '',
+            },
+        ],
+    },
 ]
 
 

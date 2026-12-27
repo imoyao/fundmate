@@ -30,7 +30,7 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
 
     catalog = list_provider_catalog()
     # wind（#1679）：用户自带 Token 的服务卡，在连接器（ttfund）之后。
-    # 四家 ETF 数据卡（2026-12-18）追加在末尾，各自用用户自己的 API Key。
+    # 四家 ETF 数据卡（2026-12-18）与 IMA（#4139）追加在末尾，各自用用户自己的凭据。
     assert [item['provider'] for item in catalog] == [
         'tzzb',
         'qieman',
@@ -40,9 +40,15 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
         'efund',
         'etfirst',
         'fsfund',
+        'ima',
     ]
     tzzb, qieman, ttfund, wind = catalog[:4]
-    etf_cards = {item['provider']: item for item in catalog[4:]}
+    etf_cards = {item['provider']: item for item in catalog[4:-1]}
+    ima = catalog[-1]
+    assert ima['auth_types'] == ['static_token']
+    assert ima['preferred_auth_type'] == 'static_token'
+    assert ima['supports_sync'] is False
+    assert {group['group'] for group in ima['capabilities']} == {'研究资料'}
 
     assert tzzb['auth_types'] == ['oauth2']
     assert len(tzzb['actions']) == 15

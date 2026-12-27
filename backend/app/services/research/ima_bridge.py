@@ -35,15 +35,29 @@ def connection_status(user_id: int) -> Dict[str, Any]:
     }
 
 
-def save_connection(user_id: int, client_id: str, api_key: str) -> Dict[str, Any]:
-    """保存用户自己的 IMA 账号级静态凭证（Fernet 加密，按 user_id 隔离）。"""
+def static_token_payload(client_id: str, api_key: str) -> str:
+    """通用静态连接入口与研究档案连接入口共用的凭据序列化（绝不入日志）。"""
     cid = (client_id or '').strip()
     key = (api_key or '').strip()
     if not cid or not key:
         raise ima_client.ImaError('请填写 Client ID 与 API Key')
-    payload = json.dumps({'client_id': cid, 'api_key': key}, ensure_ascii=False)
+    return json.dumps({'client_id': cid, 'api_key': key}, ensure_ascii=False)
+
+
+def save_connection(user_id: int, client_id: str, api_key: str) -> Dict[str, Any]:
+    """保存用户自己的 IMA 账号级静态凭证（Fernet 加密，按 user_id 隔离）。"""
+    payload = static_token_payload(client_id, api_key)
     user_credentials.save_static_token(user_id, ima_client.IMA_PROVIDER, payload)
     return connection_status(user_id)
+
+
+def verify_connection(user_id: int) -> Dict[str, Any]:
+    """连接页校验：走白名单库受控列举，不触发 MCP tools/list 握手。"""
+    items = list_knowledge(user_id)
+    tools = [
+        {'name': item['knowledge_base_id'], 'description': item['title'] or '白名单知识库资料'} for item in items[:50]
+    ]
+    return {'kind': 'ima_knowledge', 'tools': tools, 'tool_count': len(items)}
 
 
 def disconnect(user_id: int) -> Dict[str, Any]:

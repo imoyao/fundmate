@@ -76,6 +76,18 @@ export const MCP_SERVICES: readonly McpService[] = [
     authLabel: "Token",
     connectHint:
       "在下方粘贴你的 Wind Token（只保存在本站，按用户隔离加密存储）。"
+  },
+  {
+    // IMA（#4139，设计稿 §9.12）：账号级 Client ID + API Key，无按库收窄的 scope；
+    // 后端白名单是唯一读取边界，连接页只负责递交凭据与明示真实范围。
+    provider: "ima",
+    name: "IMA 知识库",
+    description:
+      "连接你自己的 IMA 账号，仅在后端白名单知识库内读取研究原文与显式镜像原始链接。IMA 授权为账号级，无法按库收窄；我们保留权威副本，断开不删研究记录与判断快照。",
+    authType: "static_token",
+    authLabel: "Client ID + API Key",
+    connectHint:
+      "填写你自己的 IMA Client ID 与 API Key（按用户隔离加密存储）。IMA 为账号级授权，无法按知识库收窄；实际读写只在后端白名单知识库内执行。"
   }
 ];
 
