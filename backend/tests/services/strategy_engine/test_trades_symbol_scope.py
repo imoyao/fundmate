@@ -123,9 +123,37 @@ def test_normalization_failure_keeps_literal_only(monkeypatch):
     def _boom(*_args, **_kwargs):
         raise RuntimeError('归一模拟失败')
 
-    monkeypatch.setattr('app.services.common.transaction_symbol_scope.symbol_identity', _boom)
+    monkeypatch.setattr('app.services.common.transaction_symbol_scope._core_identity_candidates', _boom)
 
     assert symbol_identity_candidates('000001') == set()
     compiled = str(build_transaction_scope(['000001']).compile(compile_kwargs={'literal_binds': True}))
     assert 'transactions.symbol IN' in compiled
     assert 'symbol_norm' not in compiled
+
+
+def test_candidate_queries_for_manager_do_not_warn():
+    """打开经理详情页（`/api/products/resolve/`）不得刷「EXCHANGE 归一失败」告警。
+
+    回归场景：经理符号 `MGR_*` 在 `symbol_scope` / `transaction_symbol_scope`
+    的候选枚举里被硬套 `venue='EXCHANGE'`，归一必然失败并告警；一次详情页查询
+    （大小写两种写法 × 持仓/流水两处）= 4 条噪声日志。候选枚举是读侧投机匹配，
+    无场所实体归一不成是常态，不得告警；写侧 `symbol_identity` 默认行为不变。
+    """
+    from loguru import logger
+
+    from app.services.common.symbol_scope import (
+        build_position_symbol_conditions,
+        build_transaction_symbol_conditions,
+    )
+
+    captured: list[str] = []
+    sink_id = logger.add(lambda m: captured.append(m.record['message']), level='WARNING')
+    try:
+        for symbol in ('MGR_0A57B07A5710', 'MGR_0a57b07a5710', 'ZH012926', 'CSI931151'):
+            build_position_symbol_conditions(symbol)
+            build_transaction_symbol_conditions(symbol)
+            symbol_identity_candidates(symbol)
+    finally:
+        logger.remove(sink_id)
+
+    assert not [m for m in captured if 'EXCHANGE 归一失败' in m], f'候选枚举不应告警: {captured}'

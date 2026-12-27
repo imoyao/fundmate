@@ -37,7 +37,7 @@ venue 的底线），与持仓的 `OTC:` / `EXCHANGE:` 身份不等——不救�
 
 from sqlalchemy.orm import Session
 
-from app.core.symbol_utils import symbol_identity
+from app.core.symbol_candidates import symbol_identity_candidates
 from app.domains.positions.identity import position_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
@@ -54,19 +54,17 @@ def _plain_symbol(symbol: str) -> str:
 
 
 def _row_identities(symbol: str, symbol_norm: str, asset_type: str | None) -> list[str]:
-    """流水行的候选身份，**精确在前、变体兜底**（集合与
-    `transaction_symbol_scope.symbol_identity_candidates` 同源，顺序另有讲究，见模块 docstring）。"""
+    """流水行的候选身份，**精确在前、变体兜底**（与 `symbol_identity_candidates` 同源，顺序另有讲究，见模块 docstring）。"""
     symbol = _plain_symbol(symbol)
     candidates: list[str] = []
     if symbol_norm:
         candidates.append(symbol_norm)
-    for venue in (None, 'EXCHANGE', 'OTC'):
-        try:
-            ident = symbol_identity(symbol, asset_type) if venue is None else symbol_identity(symbol, asset_type, venue)
-        except Exception:  # noqa: BLE001 — 同上：归一失败不拦对账
-            continue
-        if ident and ident not in candidates:
-            candidates.append(ident)
+    try:
+        for ident in symbol_identity_candidates(symbol, asset_type):
+            if ident and ident not in candidates:
+                candidates.append(ident)
+    except Exception:  # noqa: BLE001 — 同上：归一失败不拦对账
+        pass
     return candidates
 
 
