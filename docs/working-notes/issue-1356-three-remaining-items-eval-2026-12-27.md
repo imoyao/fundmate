@@ -132,5 +132,5 @@
 - 后端：ruff check / format、pytest（10 passed）、`create_app()` 路由、`guard_layer_direction`、`guard_service_size`、`guard_error_envelope`、`guard_pro_endpoint_registry`、`check_api_conventions`（合并后 410 路由）全绿。
 - 前端：ESLint、stylelint、`tsc --noEmit` + `vue-tsc --noEmit`、vitest（产品域/样式相关 78 passed；合并后 `productsBarrel.spec.ts` 40 passed）、8 项前端守卫全绿。
 - 合并最新 `dev`（`b7bbfd481`，含 #4148 manager-narrative）后解决 2 处机械冲突：`backend/app/main.py` 同时保留 `manager_narrative_bp` 与 `product_narrative_bp` 注册；`frontend/src/api/__tests__/productsBarrel.spec.ts` 取并集 39 个函数 / 17 个子域（含 `generateManagerNarrative` 与 `generateProductNarrative` 两条 POST 契约）；`docs/spec/api.md` 重生成到 410 条。
-- 分支已推送并开 PR 到 `dev`（base=`dev`，功能分支 PR 唯一合法 base）。
+- 分支已推送并开 PR **#4153** 到 `dev`（base=`dev`，功能分支 PR 唯一合法 base）。
 - #1356 未关卡：③概念板块仍数据源阻塞，待后续确定合规概念数据源。
