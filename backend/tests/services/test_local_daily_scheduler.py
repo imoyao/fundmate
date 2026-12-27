@@ -115,6 +115,8 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -152,6 +154,7 @@ class TestLoadConfig:
         assert crons['dividend_split'] == ds.DEFAULT_DIVIDEND_SPLIT_CRON
         assert crons['orphan_backfill'] == ds.DEFAULT_ORPHAN_BACKFILL_CRON
         assert crons['strategy_signal'] == ds.DEFAULT_SIGNAL_ALERT_CRON
+        assert crons['manager_score_prefetch'] == ds.DEFAULT_MANAGER_SCORE_PREFETCH_CRON
         assert crons['asset_snapshot'] == ds.DEFAULT_ASSET_SNAPSHOT_CRON
         # 顺序即依赖（#1104）：现价回写读的是净值 job 刚落库的 daily_worth、
         # 以及场内日线 job 刚落库的 price_history.close，早于两者会写到旧口径。
@@ -286,6 +289,8 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
             'asset_snapshot',
         ]
 
@@ -360,6 +365,8 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -400,6 +407,8 @@ class TestLoadConfig:
             'capital_flow_daily',
             'convertible_bond',
             'fund_valuation_reconcile',
+            # 2026-12-27 经理评分预取：候选由 job 自扫 managers（到期/规模排序），不吃目标池
+            'manager_score_prefetch',
         ):
             spec = next(s for s in cfg.jobs if s.job_name == name)
             assert spec.target_kind is None, f'{name} 的 target_kind 应为 None'
@@ -614,6 +623,8 @@ class TestCatchUpTargets:
                 'index_catalog',
                 # 万得系指数档案同为月度 1 日，撞周末需照跑
                 'index_wind_profile',
+                # 2026-12-27 经理评分月度预取：与交易日无关；休市日跳过会少 1/3 机会
+                'manager_score_prefetch',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True

@@ -217,6 +217,12 @@ def invoke_etf(
     if cap is None:
         raise ValueError(f'未登记的 ETF 数据能力：{capability}')
     token = resolve_token(cap.provider, scope, user_id)
+    if user_id is None:
+        # 系统 Key 调用记账（华泰 500/日整把 Key 共享；批量预取按此账算剩余额度）
+        from app.services.etf_connectors.usage_ledger import metered, record_system_call
+
+        if metered(cap.provider):
+            record_system_call(cap.provider)
     return _connector(cap.provider).call(cap.upstream, params, token)
 
 

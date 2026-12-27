@@ -89,6 +89,7 @@ from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
 from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
+from app.services.sync.jobs.manager_score_prefetch_job import ManagerScorePrefetchJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
@@ -271,6 +272,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('index_earning_forecast', []),
         ('fund_risk_ext', []),
         ('capital_flow_daily', []),
+        # 2026-12-27 经理评分月度预取（系统 Key，候选自扫 managers，targets 传空）
+        ('manager_score_prefetch', []),
         # ── 第三梯队：基金元数据维护（目标池级；缺一天不影响记账准确性）──
         ('fund_detail_enrich', fund_targets),  # 补充基金详情（核心池）
         ('fund_type', fund_targets),  # 回填基金类型（核心池，#1155 根治项）
@@ -480,6 +483,8 @@ class DataSyncOrchestrator:
         # #4035：个股估值（Wind 股票域 PE/PB + 5 年分位，NullAdapter 占位）；目标池由
         # 调度 target_kind='stock' 注入，requires_targets=True 防空池退化全市场扫描。
         self.jobs['stock_valuation'] = StockValuationSyncJob(NullAdapter(), self.db)
+        # 2026-12-27 经理评分批量预取（系统 Key，月度滚动，每日 ≤300 次；额度进 usage_ledger）
+        self.jobs['manager_score_prefetch'] = ManagerScorePrefetchJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。

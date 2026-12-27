@@ -1116,6 +1116,52 @@ class ManagerScoreHistory(Base, PrimaryKeyMixin):
     __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
 
 
+class ManagerScoreFetchState(Base, PrimaryKeyMixin, TimestampMixin):
+    """经理评分批量预取的抓取状态 / 游标（每 ``(mgr_code, provider)`` 一行）。
+
+    与 :class:`ManagerScore`（只有成功快照）分开：失败/空结果没有快照行，但仍需记录
+    尝试时间、失败类型与冷却，否则每轮都会反复烧配额（实测已离任经理 `recordCount=0`）。
+    字段读者：``last_success_at`` → 30 天到期判定；``next_retry_at`` → 冷却过滤；
+    ``company_sig`` → 公司变更即解除冷却（经理换公司后能重新拉）；
+    ``last_personal_code`` → 空结果重试直接按 id 复取、少一次 resolve。
+    """
+
+    __tablename__ = 'manager_score_fetch_state'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    provider = Column(String(20), nullable=False, comment='数据源：当前仅 htbr')
+    last_attempt_at = Column(DateTime, nullable=True, comment='最近一次尝试时刻')
+    last_success_at = Column(DateTime, nullable=True, comment='最近一次成功落库时刻')
+    last_status = Column(String(16), nullable=False, default='pending', comment='ok/empty/ambiguous/error')
+    last_message = Column(String(120), nullable=True, comment='失败说明（截断，仅排查用）')
+    fail_count = Column(Integer, nullable=False, default=0, comment='连续失败次数（成功清零）')
+    next_retry_at = Column(DateTime, nullable=True, comment='冷却截止（到期前不重试）')
+    company_sig = Column(String(80), nullable=True, comment='上次尝试时的公司名（公司变则解除冷却）')
+    last_personal_code = Column(String(32), nullable=True, comment='已解析的华泰 personalCode')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'provider', name='uq_manager_score_fetch_state_mgr_provider'),
+        Index('ix_manager_score_fetch_state_provider_retry', 'provider', 'next_retry_at'),
+    )
+
+
+class ProviderDailyUsage(Base, PrimaryKeyMixin, TimestampMixin):
+    """外部数据源系统 Key 的每日调用计数（配额台账，market 域）。
+
+    读者：批量预取 job 计算「今日还可调用几次」。配额是**整把 Key 共享**的
+    （华泰 500/日，``etf_connectors/usage_ledger.py``），其它华泰 job 与批量预取
+    都经 ``invoke_etf(user_id=None)`` 记同一本账。``usage_date`` 为东八区自然日。
+    """
+
+    __tablename__ = 'provider_daily_usage'
+
+    provider = Column(String(20), nullable=False, comment='数据源标识（htbr 等）')
+    usage_date = Column(Date, nullable=False, comment='统计日（东八区自然日）')
+    count = Column(Integer, nullable=False, default=0, comment='当日系统 Key 已调用次数')
+
+    __table_args__ = (UniqueConstraint('provider', 'usage_date', name='uq_provider_daily_usage_provider_date'),)
+
+
 class FundScaleHistory(Base, PrimaryKeyMixin, TimestampMixin):
     """基金**季频规模与份额变动**（P1，2026-12-23）。
 

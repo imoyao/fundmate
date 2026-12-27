@@ -168,6 +168,8 @@ class TestExecutionPlanOrder:
                 'index_earning_forecast',
                 'fund_risk_ext',
                 'capital_flow_daily',
+                # 2026-12-27 经理评分月度预取（系统 Key，候选自扫 managers，targets 传空）
+                'manager_score_prefetch',
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',

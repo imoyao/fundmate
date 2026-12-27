@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
 """经理评分 / 画像的编排层：用户通道门控 → 缓存优先 → 按需拉取 → 持久化。
 
-## 门控（用户 2026-12-22 明确）
+## 门控（2026-12-27 修订：批量预取落库后，读快照不再要求用户连接）
 
-- 数据查看走**用户自己的通道**：华泰柏瑞 ETF（用户 API Key）、天天基金（用户扫码登录）；
-- 用户没连对应 provider（或未登录）→ 该源 ``status='not_connected'``，**不发上游请求**，
-  由前端隐藏 / 降级（给「去连接」入口），绝不回退平台额度、不串用他人凭据；
-- 已连接 → 先读本地 ``manager_score`` 快照（持久化、不过期）；没有快照或显式
-  ``refresh=1`` 才按需拉一次并落库（懒加载，不跑全量补数）。
+- 读快照：``manager_score`` 有该 ``(mgr_code, provider)`` 行就直接展示（批量预取用系统 Key
+  落的公开市场数据），**不要求用户连接自己的 provider**、零上游调用、不过期；
+- 无快照：才看用户通道——未连接/未登录 → ``status='not_connected'``（零上游调用）；
+  已连接 → 首访回 ``pending`` 并后台拉一次落库（懒加载）；
+- 显式 ``refresh=1``：已连接 → 用用户自己的凭据同步重拉；未连接但有快照 → 展示上次结果
+  并提示「连接后可刷新」。绝不回退平台额度、不串用他人凭据。
 
 ## 持久化语义
 
 - ``manager_score``：``(mgr_code, provider)`` 当前快照，**不设 TTL、不删旧行**；
-- ``manager_score_history``：成功拉取且归一化 payload **内容有变化**时追加一行，
+- ``manager_score_history``：成功拉取且 ``as_of`` 或归一化 payload **有变化**时记录一行
+  （同一 ``(mgr_code, provider, as_of)`` 只留一条：同 as_of 改值=更新该行，不新增时间点），
   未变只更新当前行 ``fetched_at``；
 - 拉取失败**不覆盖**旧快照：有旧行就返回旧行并附一句「展示上次结果」，没有就诚实空态。
 
@@ -142,9 +144,39 @@ def _error_view(base: Dict[str, Any], cached: Any, kind: str, message: str) -> D
     return {**base, 'status': status, 'message': message, 'payload': None, 'as_of': None, 'fetched_at': None}
 
 
+def _record_history(
+    db: Any, mgr_code: str, provider: str, payload: Dict[str, Any], as_of: Optional[str], stamp: datetime
+) -> bool:
+    """记录一次历史快照：同一 ``(mgr_code, provider, as_of)`` 只留一条（同 as_of 改值=更新该行）。"""
+    from app.domains.funds.models import ManagerScoreHistory
+
+    row = (
+        db.query(ManagerScoreHistory)
+        .filter(
+            ManagerScoreHistory.mgr_code == mgr_code,
+            ManagerScoreHistory.provider == provider,
+            ManagerScoreHistory.as_of == as_of,
+        )
+        .order_by(ManagerScoreHistory.fetched_at.desc())
+        .first()
+    )
+    if row is None:
+        db.add(
+            ManagerScoreHistory(
+                mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp
+            )
+        )
+        return True
+    if row.payload_json != payload:
+        row.payload_json = payload
+        row.fetched_at = stamp
+        return True
+    return False
+
+
 def _persist(db: Any, mgr_code: str, provider: str, payload: Dict[str, Any]) -> Tuple[datetime, Optional[str]]:
-    """写当前快照；内容有变化才追加历史行。写库失败回滚但不影响本次返回。"""
-    from app.domains.funds.models import ManagerScore, ManagerScoreHistory
+    """写当前快照；``as_of`` 或 payload 变化才记历史（同 as_of 只留一条）。写库失败回滚但不影响本次返回。"""
+    from app.domains.funds.models import ManagerScore
 
     stamp = now_shanghai()
     as_of = _text(payload.get('as_of'))
@@ -154,18 +186,10 @@ def _persist(db: Any, mgr_code: str, provider: str, payload: Dict[str, Any]) -> 
             db.add(
                 ManagerScore(mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp)
             )
-            db.add(
-                ManagerScoreHistory(
-                    mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp
-                )
-            )
+            _record_history(db, mgr_code, provider, payload, as_of, stamp)
         else:
-            if row.payload_json != payload:
-                db.add(
-                    ManagerScoreHistory(
-                        mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp
-                    )
-                )
+            if row.payload_json != payload or _text(row.as_of) != as_of:
+                _record_history(db, mgr_code, provider, payload, as_of, stamp)
                 row.payload_json = payload
                 row.as_of = as_of
             row.fetched_at = stamp
@@ -177,11 +201,16 @@ def _persist(db: Any, mgr_code: str, provider: str, payload: Dict[str, Any]) -> 
 
 
 def _resolve_htbr_code(db: Any, manager: Any, user_id: Any) -> str:
-    """姓名(+公司) → 华泰 personalCode（走 external_id 缓存，唯一命中才返回）。"""
+    """姓名(+公司) → 华泰 personalCode（走 external_id 缓存，唯一命中才返回）。
+
+    ``user_id=None``（批量预取 / 系统 Key）必须原样传 ``None``，否则 ``str(None)`` 会走
+    用户凭据路由。
+    """
     from app.services.etf_connectors import external_id
 
     company = _company_name(db, manager.company_id)
-    result = external_id.resolve_manager(db, manager.name, company, user_id=str(user_id))
+    uid = None if user_id is None else str(user_id)
+    result = external_id.resolve_manager(db, manager.name, company, user_id=uid)
     code = _text(result.get('personalCode'))
     if not code:
         raise sources.ManagerScoreSourceError('华泰未匹配到该经理（重名或未收录）', kind='empty')
@@ -340,7 +369,14 @@ def _source_view(
 ) -> Dict[str, Any]:
     base = {'provider': provider, 'label': label, 'connected': connected, 'connect_card': provider}
     cached = _load_row(db, manager.mgr_code, provider)
+    # 库里有快照（含批量预取系统 Key 落的公开数据）直接展示，不要求用户先连接自己的 Key
+    if cached is not None and not refresh:
+        return _ok_view(base, cached.payload_json, cached.as_of, cached.fetched_at)
     if not connected:
+        if cached is not None:
+            view = _ok_view(base, cached.payload_json, cached.as_of, cached.fetched_at)
+            view['message'] = '连接后可刷新（展示上次结果）'
+            return view
         return {
             **base,
             'status': 'not_connected',
@@ -349,8 +385,6 @@ def _source_view(
             'as_of': None,
             'fetched_at': None,
         }
-    if cached is not None and not refresh:
-        return _ok_view(base, cached.payload_json, cached.as_of, cached.fetched_at)
     if refresh:
         return _refresh_view(db, manager, provider, base, user_id=user_id, cached=cached)
     # 首访（无快照）：不在请求里干等 10 秒以上——后台去拉，本次先回 pending。

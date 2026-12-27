@@ -457,15 +457,17 @@ def test_failure_is_reused_until_ttl(monkeypatch, db):
     assert len(calls) == 1
 
 
-def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
+def test_history_one_row_per_as_of_and_appends_on_as_of_change(monkeypatch, db):
+    """历史口径（2026-12-27）：同 ``(mgr_code, provider, as_of)`` 只留一条；as_of 变了才追加。"""
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
     _inline_background(monkeypatch)
-    state = {'percent': 99.0}
+    state = {'percent': 99.0, 'as_of': '2026-12-18'}
 
     def fake_htbr(user_id, *, personal_code, invoke=None):
         payload = sources.normalize_htbr(_htbr_data())
         payload['dimensions'][0]['percent'] = state['percent']
+        payload['as_of'] = state['as_of']
         payload['personal_code'] = personal_code
         return payload
 
@@ -473,17 +475,58 @@ def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
 
     score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
     score.build_manager_score(db, HTBR_CODE, user_id=1)  # 读到后台写好的快照
-    # 强制刷新但内容未变 → 不追加历史
+    # 强制刷新但内容未变 → 不重复记历史
     score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
     assert db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').count() == 1
 
-    # 内容变化 → 追加历史并更新当前快照
+    # 同 as_of 改值：更新该 as_of 的唯一历史行（修正数据点，不新增同一时点）
     state['percent'] = 88.0
     got = score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
     assert got['sources'][0]['payload']['dimensions'][0]['percent'] == 88.0
-    assert db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').count() == 2
+    rows = db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').all()
+    assert len(rows) == 1
+    assert rows[0].payload_json['dimensions'][0]['percent'] == 88.0
     row = db.query(ManagerScore).filter_by(mgr_code=HTBR_CODE, provider='htbr').first()
     assert row.payload_json['dimensions'][0]['percent'] == 88.0
+
+    # as_of 变了（即使数值不变）→ 追加一行历史
+    state['as_of'] = '2026-12-25'
+    score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
+    rows = db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').all()
+    assert sorted(r.as_of for r in rows) == ['2026-12-18', '2026-12-25']
+
+
+def test_snapshot_visible_without_user_connection(monkeypatch, db):
+    """批量预取系统 Key 落库后：未连接用户也能直接读快照（零上游调用）。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, set())
+    score._persist(db, HTBR_CODE, 'htbr', sources.normalize_htbr(_htbr_data()))
+
+    def boom(*a, **k):
+        raise AssertionError('有快照时不得打上游')
+
+    _patch_fetches(monkeypatch, htbr=boom)
+    data = score.build_manager_score(db, HTBR_CODE, user_id=1)
+    htbr = data['sources'][0]
+    assert htbr['status'] == 'ok'
+    assert htbr['connected'] is False
+    assert htbr['payload']['dimensions'][0]['label'] == '综合评分'
+
+
+def test_refresh_without_connection_returns_cached_with_hint(monkeypatch, db):
+    """未连接但库里有快照时点刷新：展示上次结果并提示连接后可刷新，不发上游请求。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, set())
+    score._persist(db, HTBR_CODE, 'htbr', sources.normalize_htbr(_htbr_data()))
+
+    def boom(*a, **k):
+        raise AssertionError('未连接用户点刷新不得打上游')
+
+    _patch_fetches(monkeypatch, htbr=boom)
+    data = score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
+    htbr = data['sources'][0]
+    assert htbr['status'] == 'ok'
+    assert '连接后可刷新' in htbr['message']
 
 
 def test_fetch_failure_keeps_old_snapshot_and_never_overwrites(monkeypatch, db):
