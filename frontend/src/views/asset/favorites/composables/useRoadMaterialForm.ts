@@ -1,0 +1,181 @@
+/**
+ * 「增加线索」表单状态与提交逻辑（从 RoadMaterialDrawer 抽出，行为与视觉零变化）。
+ */
+import { computed, ref, watch } from "vue";
+import {
+  createResearchMaterial,
+  getByoStorage,
+  type ByoStorageStatus
+} from "@/api/research";
+import { detectSourceType, validateMaterial } from "../researchForms";
+
+export interface UseRoadMaterialFormOptions {
+  /** 抽屉是否打开（打开时重置表单） */
+  isOpen: () => boolean;
+  subjectKey: () => string;
+  onSaved: () => void;
+  onClose: () => void;
+}
+
+export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
+  const pickedFile = ref<File | null>(null);
+  const url = ref("");
+  const text = ref("");
+  const title = ref("");
+  const note = ref("");
+  const manualType = ref<string | null>(null);
+  const visibility = ref<"private" | "public">("private");
+  const storageBackend = ref<"default" | "byo">("default");
+  const byoStatus = ref<ByoStorageStatus | null>(null);
+  const error = ref("");
+  const saving = ref(false);
+
+  const sourceType = computed(() =>
+    detectSourceType(pickedFile.value, url.value, manualType.value)
+  );
+  /** 无文件、无链接、只粘了正文时，识别为纯文本（或手动指定的类型） */
+  const effectiveSourceType = computed(() =>
+    sourceType.value === "auto" && text.value.trim()
+      ? manualType.value || "纯文本"
+      : sourceType.value
+  );
+
+  watch(
+    () => opts.isOpen(),
+    open => {
+      if (!open) return;
+      pickedFile.value = null;
+      url.value = "";
+      text.value = "";
+      title.value = "";
+      note.value = "";
+      manualType.value = null;
+      visibility.value = "private";
+      storageBackend.value = "default";
+      error.value = "";
+      void getByoStorage()
+        .then(res => {
+          byoStatus.value = res.data;
+        })
+        .catch(() => {
+          byoStatus.value = null;
+        });
+    }
+  );
+
+  function clearFile() {
+    pickedFile.value = null;
+  }
+
+  function acceptFile(file: File | null) {
+    if (!file) return;
+    pickedFile.value = file;
+    if (!title.value) title.value = file.name.replace(/\.[^.]+$/, "");
+  }
+
+  /** 粘贴：图片→截图文件；文本→自动分辨链接与正文；输入框内交给各自 v-model */
+  function onPaste(e: ClipboardEvent) {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+    ) {
+      return;
+    }
+    const items = e.clipboardData?.items;
+    if (items) {
+      for (const item of Array.from(items)) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            acceptFile(
+              new File([file], `截图-${Date.now()}.png`, { type: file.type })
+            );
+            return;
+          }
+        }
+      }
+    }
+    const plain = e.clipboardData?.getData("text/plain")?.trim();
+    if (!plain) return;
+    e.preventDefault();
+    if (/^https?:\/\/\S+$/i.test(plain)) {
+      url.value = plain;
+      if (!title.value) title.value = "";
+    } else {
+      text.value = text.value ? `${text.value}\n${plain}` : plain;
+    }
+  }
+
+  function onImaImported(name: string) {
+    opts.onSaved();
+    opts.onClose();
+    void name;
+  }
+
+  async function submit() {
+    error.value = "";
+    const type = effectiveSourceType.value;
+    const msg = validateMaterial({
+      subjectKey: opts.subjectKey(),
+      file: pickedFile.value,
+      url: url.value,
+      text: text.value,
+      title: title.value,
+      visibility: visibility.value,
+      storageBackend: storageBackend.value,
+      byoConnected: Boolean(byoStatus.value?.configured),
+      sourceType: type
+    });
+    if (msg) {
+      error.value = msg;
+      return;
+    }
+    const finalTitle =
+      title.value ||
+      (type === "URL 链接" && url.value ? url.value : "未命名线索");
+    saving.value = true;
+    try {
+      await createResearchMaterial({
+        subjectKey: opts.subjectKey(),
+        title: finalTitle,
+        visibility: visibility.value,
+        storageBackend: storageBackend.value,
+        sourceType: type,
+        url: type === "URL 链接" ? url.value : null,
+        site: type === "URL 链接" && url.value ? new URL(url.value).host : null,
+        content: text.value,
+        note: note.value,
+        file: pickedFile.value
+      });
+      opts.onSaved();
+      opts.onClose();
+    } catch {
+      error.value = "线索没能保存，请稍后再试。";
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  return {
+    pickedFile,
+    url,
+    text,
+    title,
+    note,
+    manualType,
+    visibility,
+    storageBackend,
+    byoStatus,
+    error,
+    saving,
+    sourceType,
+    effectiveSourceType,
+    acceptFile,
+    clearFile,
+    onPaste,
+    onImaImported,
+    submit
+  };
+}

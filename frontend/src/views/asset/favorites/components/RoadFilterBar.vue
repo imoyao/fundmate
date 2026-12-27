@@ -61,16 +61,17 @@
           @click="$emit('toggle-manage')"
           >{{ manageMode ? "退出管理" : "管理" }}</el-button
         >
-        <el-switch
-          v-if="devMode"
-          :model-value="previewMode"
-          size="small"
-          inline-prompt
-          active-text="示例"
-          inactive-text="示例"
-          title="设计预览：追加示例卡（基金经理等后端未落地的能力）"
-          @update:model-value="$emit('update:previewMode', Boolean($event))"
-        />
+        <span v-if="devMode" class="road-filter__switch">
+          <el-switch
+            :model-value="previewMode"
+            size="small"
+            inline-prompt
+            active-text="示例"
+            inactive-text="示例"
+            title="设计预览：追加示例卡（基金经理等后端未落地的能力）"
+            @update:model-value="$emit('update:previewMode', Boolean($event))"
+          />
+        </span>
       </div>
     </div>
 
@@ -173,13 +174,38 @@ function onEntityFilterChange(value: RoadEntityType | "all") {
 }
 
 .road-filter__tools {
+  /* 工具条所有控件统一 36px 高：搜索框、排序下拉、四个按钮、示例开关同高，
+     修复搜索框与排序下拉 / 按钮高度不一致（用户反馈第 1、2 条）。 */
+  --road-tool-height: 36px;
+
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+
+  :deep(.el-input__wrapper) {
+    height: var(--road-tool-height);
+  }
+
+  :deep(.el-select__wrapper) {
+    min-height: var(--road-tool-height);
+  }
+
+  :deep(.el-button) {
+    min-height: var(--road-tool-height);
+    padding: 0 16px;
+    white-space: nowrap;
+  }
 }
 
 .road-filter__sort {
-  width: 104px;
+  width: 116px;
+}
+
+.road-filter__switch {
+  display: inline-flex;
+  align-items: center;
+  height: var(--road-tool-height);
 }
 
 /* 二级筛选胶囊（水平滑动栏，design.md「Filter & Selection」）：
