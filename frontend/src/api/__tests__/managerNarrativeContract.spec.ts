@@ -41,12 +41,29 @@ describe("经理判断层 API 契约", () => {
 });
 
 describe("报告页 QC 降级与渲染边界", () => {
-  it("只在 status === ok 时消费叙事，叙事失败独立降级", () => {
-    expect(reportSource).toMatch(
-      /nar\.status === "fulfilled" && nar\.value\.data\.status === "ok"/
-    );
+  it("异步任务只在 ready 且 status === ok 时消费叙事，失败独立降级", () => {
     expect(reportSource).toContain(
-      'generateManagerNarrative({ mgr_code: code, audience: "public" })'
+      "waitForManagerNarrative({ mgr_code: code }"
+    );
+    expect(reportSource).toMatch(
+      /narrative\.value = nar\.status === "fulfilled" \? nar\.value\.narrative : null/
+    );
+    const taskSource = readFileSync(
+      new URL(
+        "../../views/manager/composables/useManagerReportTask.ts",
+        import.meta.url
+      ),
+      "utf8"
+    );
+    expect(apiSource).toContain('"/api/products/manager-report-tasks/"');
+    expect(apiSource).toMatch(
+      /"post",\s*"\/api\/products\/manager-report-tasks\/",\s*\{\s*data\s*\}/
+    );
+    expect(apiSource).toMatch(
+      /"get",\s*"\/api\/products\/manager-report-tasks\/",\s*\{\s*params\s*\}/
+    );
+    expect(taskSource).toContain(
+      'result?.status === "ok" ? result.narrative : null'
     );
   });
 

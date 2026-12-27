@@ -98,6 +98,12 @@ def _report_path(_source_key: Optional[str]) -> Optional[str]:
     return '/analysis'
 
 
+def _manager_report_path(source_key: Optional[str]) -> Optional[str]:
+    """经理深度报告就绪 → `/manager/<mgrCode>/report`（路由真实存在，无键不许发）。"""
+    mgr_code = (source_key or '').strip()
+    return f'/manager/{_q(mgr_code)}/report' if mgr_code else None
+
+
 def _rebalance_path(source_key: Optional[str]) -> Optional[str]:
     """单组合直达组合详情；多组合无法二选一，退到自选页（与旧前端口径一致）。"""
     codes = [c.strip() for c in (source_key or '').split(',') if c.strip()]
@@ -215,6 +221,16 @@ MESSAGE_SPECS: dict[NotificationSourceType, MessageSpec] = {
         level='P2',
         action_label='看国家队信号',
         path=_nt_signal_path,
+        collapse=_same_source_key,
+        ttl_days=7,
+    ),
+    NotificationSourceType.MANAGER_REPORT_READY: MessageSpec(
+        source_type=NotificationSourceType.MANAGER_REPORT_READY,
+        category=NotificationCategory.REPORT,
+        kind=KIND_FYI,
+        level='P2',
+        action_label='看报告',
+        path=_manager_report_path,
         collapse=_same_source_key,
         ttl_days=7,
     ),

@@ -67,6 +67,9 @@
     <p v-else-if="failure === 'error'" class="rpt__state">
       报告暂时取不到，稍后再试。
     </p>
+    <p v-else-if="narrativePending" class="rpt__state">
+      {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
+    </p>
 
     <template v-else-if="report">
       <section id="verdict" class="rpt__sec">
@@ -272,11 +275,11 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import {
-  generateManagerNarrative,
   getManagerDeepAnalysis,
   getManagerSeries,
   type ManagerDeepAnalysisResult,
   type ManagerNarrativePayload,
+  type ManagerReportTaskStatus,
   type ManagerSeriesResult
 } from "@/api/products";
 import {
@@ -287,6 +290,10 @@ import {
 import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
 import ReportChart from "./components/ReportChart.vue";
 import ReportTail from "./components/ReportTail.vue";
+import {
+  MANAGER_REPORT_STAGE_LABEL,
+  waitForManagerNarrative
+} from "./composables/useManagerReportTask";
 import {
   excessColor,
   fmt,
@@ -302,6 +309,14 @@ const report = ref<ManagerDeepAnalysisResult | null>(null);
 const series = ref<ManagerSeriesResult | null>(null);
 const narrative = ref<ManagerNarrativePayload | null>(null);
 const narrativeLabel = ref("AI 解释 · 待核对");
+const narrativeStage = ref<ManagerReportTaskStatus | null>(null);
+const narrativePending = computed(
+  () =>
+    narrativeStage.value !== null &&
+    ["facts_ready", "enriching", "drafting", "qcing"].includes(
+      narrativeStage.value
+    )
+);
 const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
 const quotaExceeded = ref(false);
@@ -342,10 +357,13 @@ async function load() {
   quotaExceeded.value = false;
   const code = mgrCode.value;
 
+  narrativeStage.value = null;
   const [deep, seq, nar] = await Promise.allSettled([
     getManagerDeepAnalysis({ mgr_code: code }),
     getManagerSeries({ mgr_code: code }),
-    generateManagerNarrative({ mgr_code: code, audience: "public" })
+    waitForManagerNarrative({ mgr_code: code }, stage => {
+      narrativeStage.value = stage;
+    })
   ]);
 
   if (deep.status === "fulfilled") {
@@ -357,12 +375,9 @@ async function load() {
   }
   // 序列与叙事各自独立降级：结论拿到了就先读结论，叙事 QC 不过只渲染事实层
   series.value = seq.status === "fulfilled" ? seq.value.data : null;
-  narrative.value =
-    nar.status === "fulfilled" && nar.value.data.status === "ok"
-      ? nar.value.data.narrative
-      : null;
+  narrative.value = nar.status === "fulfilled" ? nar.value.narrative : null;
   narrativeLabel.value =
-    nar.status === "fulfilled" ? nar.value.data.label : "AI 解释 · 待核对";
+    nar.status === "fulfilled" ? nar.value.label : "AI 解释 · 待核对";
   loading.value = false;
 }
 
