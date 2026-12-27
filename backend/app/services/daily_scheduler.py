@@ -212,6 +212,9 @@ ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
 ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
 ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
 ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
+# 2026-12-27 经理评分批量预取（华泰系统 Key，月度滚动；每日 ≤300 次，整把 Key 500/日共享台账）
+ENV_MANAGER_SCORE_PREFETCH_ENABLED = 'SCHEDULER_MANAGER_SCORE_PREFETCH_ENABLED'
+ENV_MANAGER_SCORE_PREFETCH_CRON = 'SCHEDULER_MANAGER_SCORE_PREFETCH_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -371,6 +374,9 @@ DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
 # 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
 # 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
 DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
+# 2026-12-27 经理评分批量预取：每日 02:10（错峰、与交易日无关），每人刷新间隔 30 天
+# （月度滚动），单日最多 300 次调用、受 500/日整把 Key 配额台账约束（交互预留 100）。
+DEFAULT_MANAGER_SCORE_PREFETCH_CRON = '10 2 * * *'
 # #1941：季频规模史（`fund_scale_history`）季度回填。**东财 F10 `gmbd` 一次请求给全史**，
 # 但仍是逐只（持仓∪自选实测 ~240 只 ⇒ ≈2–4 分钟），故按目标池限量、不每日跑
 # （季报数据一年只变 4 次）。取季度窗口最末（`50 2 2 1,4,7,10 *` 之后 `55`）：
@@ -861,6 +867,16 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '黑马经理候选池季度预计算（fundfof 任期年化 + 规模门槛，探市只读缓存；#3718）',
     ),
     (
+        # 2026-12-27 经理评分批量预取：target_kind=None（候选由 job 自扫 managers 按
+        # 到期/规模排序，不吃持仓∪自选池）；华泰系统 Key、每日限额 300 次（月末滚动）。
+        'manager_score_prefetch',
+        ENV_MANAGER_SCORE_PREFETCH_ENABLED,
+        ENV_MANAGER_SCORE_PREFETCH_CRON,
+        DEFAULT_MANAGER_SCORE_PREFETCH_CRON,
+        None,
+        '经理评分月度预取（华泰，系统 Key，每日≤300 次渐进填库；2026-12-27）',
+    ),
+    (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
         # （家庭/账户两级当日账面值 + 当日货基收益），零外部请求。
         # 纳回本机每日调度的理由（实测，2026-10-21）：此前 D21 把它排除在外、
@@ -1156,6 +1172,8 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         'index_catalog',
         # 万得系指数档案同月度 1 日，触发日撞周末需照跑（否则要等 2 个月）。
         'index_wind_profile',
+        # 经理评分月度预取（2026-12-27）：与交易日无关；休市日跳过会少 1/3 机会。
+        'manager_score_prefetch',
     }
 )
 

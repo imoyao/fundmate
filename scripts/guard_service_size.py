@@ -931,9 +931,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 无新增分支逻辑）。
     # 2026-12-24 #4035 新增个股估值 job 调度条目（env 常量 + 默认 cron + _JOB_TEMPLATES 一项）：
     # lines 1587→1602，max_func/max_cc 未变，真实功能增长非放宽阈值。
-    # 2026-12-27 #4066 `fund_history_holdings` 月度补缺 job（env 开关 + cron + 模板一项 +
-    # REST_DAY_JOB_NAMES 一项，壳内无新函数）：lines 1602→1623，max_func/max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1623, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-27 rebase 合并两侧接线：#4066 `fund_history_holdings` 月度补缺 job
+    # （env 开关 + cron + 模板一项 + REST_DAY_JOB_NAMES 一项，壳内无新函数）与经理评分
+    # 批量预取（manager_score_prefetch，华泰系统 Key 月度滚动：+2 ENV 常量 + 2 行默认
+    # cron 常量 + _JOB_TEMPLATES 条目 + REST_DAY 名单条目与理由注释，全部是调度接线、
+    # 无新增分支）；业务逻辑全在新模块 manager_score_prefetch.py /
+    # sync/jobs/manager_score_prefetch_job.py。按 --report 实测回写：
+    # lines 1641，max_func/max_cc 未变（39/10）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1641, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1569,10 +1574,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-24 #4035 新增 StockValuationSyncJob 注册（import + _register_etf_jobs 一行注册）
     # 及 build_execution_plan 第二梯队一条（target_kind='stock' 吃 stock_targets）：
     # lines 947→953，max_func/max_cc 未变（注册下沉到 _register_etf_jobs 避免 _register_jobs 变长）。
-    # 2026-12-27 #4066 `FundHistoryHoldingsJob` 注册（import + 独立 `_register_history_holdings_job`
-    # 下沉保持 `_register_jobs` 120 行不涨 + SYMBOL_BACKFILL_JOBS + 执行计划一项）：
-    # lines 953→966，max_func/max_cc 未变。
-    "backend/app/services/sync/orchestrator.py": {'lines': 966, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-27 rebase 合并两侧注册：#4066 `FundHistoryHoldingsJob` 注册（import + 独立
+    # `_register_history_holdings_job` 下沉保持 `_register_jobs` 120 行不涨 +
+    # SYMBOL_BACKFILL_JOBS + 执行计划一项）与经理评分批量预取注册（import +
+    # _register_etf_jobs 一行注册 + build_execution_plan 一条 + 注释）。按 --report 实测回写：
+    # lines 971，max_func/max_cc 未变（120/8）。
+    "backend/app/services/sync/orchestrator.py": {'lines': 971, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1822,10 +1829,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-25 #4084：DATA_DOMAIN_REGISTRY 登记 research_snapshot 表
     # （append-only 认知快照、零存储状态列，属 user 域）1146→1147，纯注册类增长；
     # max_func / max_cc 未变。
-    # 2026-12-27 #4144：DATA_DOMAIN_REGISTRY 登记 user_ima_target_kb 表
-    # （用户自选 IMA 目标知识库，属 user 域）1147→1148，纯注册类增长；
-    # max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1148, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-27 rebase 合并两侧登记：#4144 登记 user_ima_target_kb 表（用户自选 IMA
+    # 目标知识库，属 user 域）与经理评分批量预取登记 manager_score_fetch_state /
+    # provider_daily_usage（均 market 域，公开市场数据无 user_id；读写逻辑全在新模块
+    # services/manager/manager_score_prefetch.py 与 services/etf_connectors/usage_ledger.py）。
+    # 纯注册类增长，按 --report 实测回写：lines 1152，max_func / max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1152, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

@@ -20,8 +20,10 @@
 
 ## 凭据红线
 
-所有调用都带 ``user_id``：走用户自己的 Key / 登录态，**绝不回退平台额度**；
-未连接由编排层（``manager_score``）拦截，本模块不发请求。
+- 交互查看带 ``user_id``：走用户自己的 Key / 登录态，**绝不回退平台额度**；
+  未连接由编排层（``manager_score``）拦截，本模块不发请求。
+- 批量预取带 ``user_id=None``：走系统 Key（公开市场数据；``etf_connectors/service.py``
+  的凭据路由），额度经 ``usage_ledger`` 记入 500/日台账。
 """
 
 from __future__ import annotations
@@ -144,10 +146,14 @@ def normalize_htbr(data: Any) -> Optional[Dict[str, Any]]:
 
 
 def _invoke_etf(capability: str, params: Dict[str, Any], *, user_id: Any) -> Any:
-    """华泰调用 seam（测试 monkeypatch 本函数，不打真实网络）。"""
+    """华泰调用 seam（测试 monkeypatch 本函数，不打真实网络）。
+
+    ``user_id=None`` 表示系统 Key（批量预取）；必须原样传 ``None``，不能 ``str(None)``
+    （那会变成非空字符串走用户凭据路由而失败）。
+    """
     from app.services.etf_connectors.service import invoke_etf
 
-    return invoke_etf(capability, params, user_id=str(user_id))
+    return invoke_etf(capability, params, user_id=None if user_id is None else str(user_id))
 
 
 def fetch_htbr(user_id: Any, *, personal_code: str, invoke: Any = None) -> Dict[str, Any]:
