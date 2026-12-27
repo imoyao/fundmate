@@ -132,6 +132,9 @@
     <BuyExtraFields
       v-model:allocation="form.allocation"
       v-model:notes="form.notes"
+      v-model:plan-id="form.plan_id"
+      :plan-picker="planPicker"
+      :symbol="form.symbol"
     />
   </el-form>
 </template>
@@ -176,12 +179,13 @@ const props = defineProps<{
   ledgersError?: boolean; // 账户列表加载失败（#3857）：透传账户字段，区分失败与空
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
-  /**
-   * 是否显示「交易场所」切换（场内 / 场外申购，转托管设计 §4）。默认**关闭**：
-   * 它服务场内 LOF 溢价套利（要盯溢价 + 跨日跟两步），属于完整记账的活。
-   * 详细理由见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。
-   */
+  /** 是否显示「交易场所」切换（转托管设计 §4，场内 LOF 溢价套利，默认关闭）；
+   *  详见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。 */
   showVenueToggle?: boolean;
+  /** 定投通道（manual 页 drip）：允许关联定投计划（#2138） */
+  planPicker?: boolean;
+  /** 透传流水 extra 的语义标记（如定投 reason='drip'） */
+  extra?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
@@ -249,11 +253,9 @@ const { priceRange: stockPriceRange, refresh: refreshStockRange } =
     computed(() => selectedSecurityOption.value?.type === "stock")
   );
 
-// 未保存离开保护（#1853）：脏状态住在本子组件里（父组件 TransactionDrawer 拿不到），
-// 故 expose 出去。快照声明必须在 resetForm 之前——它被 resetForm 调用。
+// 未保存离开保护（#1853）：脏状态住在本子组件，需 expose；快照须在 resetForm 之前声明
 const { markFormClean, isDirty } = useFormDirtySnapshot(() => form);
 
-// ── 账户切换 ──
 function onAccountSelected() {
   applyFeePreset();
 }
@@ -321,6 +323,7 @@ const { rules, handleSubmit, buildPreviewPayload } = useBuySubmit({
   confirmDate,
   actualNavDate,
   feeMode,
+  extra: props.extra,
   onSuccess: () => emit("submit-success")
 });
 

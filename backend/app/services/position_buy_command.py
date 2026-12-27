@@ -610,7 +610,9 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
 
     txn_type = intent.op_type if intent.op_type in ('buy', 'deposit') else 'buy'
     notes = data.get('notes') or _get_default_notes(intent.op_type, is_new)
+    from app.services.position_plan_link import normalize_extra, resolve_plan_id  # noqa: PLC0415
 
+    plan_id = resolve_plan_id(db, data.get('plan_id'), intent.family_id, txn_type)
     TransactionService.create(
         db=db,
         position_id=position.id,
@@ -633,9 +635,7 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
             else Money.multiply_price_quantity(intent.price_units, intent.qty_units)
         ),
         status='success',
-        # #2372：快照缺失时按 ID 兜底反查（position 行刚回填也可能失败，
-        # 如 market 名录缺该代码）——绝不留 NULL 让前端显示「未知资产/未知账户」。
-        # `or` 短路：快照已在时零额外查询。
+        # #2372：快照缺失时按 ID 兜底反查，绝不留 NULL 让前端显示「未知资产/未知账户」（`or` 短路零额外查询）
         position_name=position.name or _resolve_fund_name_by_code(db, intent.symbol),
         account_name=position.account_name or _resolve_ledger_name_by_id(db, intent.ledger_id),
         notes=notes,
@@ -644,8 +644,8 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
         family_id=intent.family_id,
         # #1232 决策 11：流水来源与持仓同源（记一笔默认 manual，交易导入/对账补录按 data.source）
         source=data.get('source') or PositionSource.MANUAL.value,
-        # 净值缺失先记账：pending 标记 + 元数据（nav_date/shares_manual）供 nav_backfill 消费；
-        # 非 pending 场景透传调用方 extra（如基金转换的 extra.conversion，§3.2）
+        plan_id=plan_id,  # #2138：仅 buy 流水会非空（见 position_plan_link）
+        # 净值缺失先记账：pending 标记 + 元数据（nav_date/shares_manual）供 nav_backfill 消费；非 pending 透传 extra
         entry_status='pending_nav' if intent.nav_pending else None,
         extra=(
             json.dumps(
@@ -657,7 +657,7 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
                 ensure_ascii=False,
             )
             if intent.nav_pending
-            else data.get('extra')
+            else normalize_extra(data.get('extra'))
         ),
     )
 

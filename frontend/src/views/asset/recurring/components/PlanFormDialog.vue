@@ -40,12 +40,6 @@
         <el-input v-model="form.amountYuan" placeholder="1000">
           <template #prefix>¥</template>
         </el-input>
-        <span
-          class="ml-2 text-xs"
-          :style="{ color: 'var(--text-tertiary-ink)' }"
-        >
-          按金额定投；份额以实际成交为准
-        </span>
       </el-form-item>
 
       <el-form-item label="扣款频率">
@@ -68,12 +62,6 @@
           value-format="YYYY-MM-DD"
           placeholder="首次扣款日"
         />
-        <span
-          class="ml-2 text-xs"
-          :style="{ color: 'var(--text-tertiary-ink)' }"
-        >
-          留空的扣款日按这一天推算
-        </span>
       </el-form-item>
 
       <el-form-item label="结束日期">
@@ -109,7 +97,7 @@
           :rows="2"
           maxlength="500"
           show-word-limit
-          placeholder="如：工资到账后自动买（本页只做计划，不自动扣款）"
+          placeholder="选填"
         />
       </el-form-item>
     </el-form>

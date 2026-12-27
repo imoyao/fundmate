@@ -9,6 +9,10 @@ export interface BuyPositionPayload extends PositionCreate {
   allocation?: string | null;
   /** 15:00 后下单标记，后端据此顺延净值日 */
   isAfter15?: boolean;
+  /** 来源定投计划（#2138，仅买入） */
+  plan_id?: number | null;
+  /** 透传进流水 extra 的语义标记（如定投 reason='drip'） */
+  extra?: Record<string, unknown>;
 }
 
 export interface BuyPayloadForm {
@@ -25,6 +29,7 @@ export interface BuyPayloadForm {
   notes: string;
   allocation: string;
   isAfter15: boolean;
+  plan_id?: number | undefined;
 }
 
 /**
@@ -48,6 +53,8 @@ export function buildBuyPayload(input: {
   /** 净值链路的实际净值日（useFundTradeDate.actualNavDate） */
   navDate: string;
   feeMode: FeeMode;
+  /** 透传进流水 extra 的语义标记（如定投 reason='drip'） */
+  extra?: Record<string, unknown>;
 }): BuyPositionPayload {
   const { form } = input;
   // 记金额、但不记份额/净值的品类：投顾组合（D70 / #2740）与银行理财（D121 / #931）。
@@ -107,6 +114,8 @@ export function buildBuyPayload(input: {
       ? { venue: "OTC" as const, price_basis: "nav" as const }
       : {}),
     ...(isBalanceOnly ? { valuation_mode: "balance" as const } : {}),
+    ...(form.plan_id ? { plan_id: form.plan_id } : {}),
+    ...(input.extra ? { extra: input.extra } : {}),
     ...(input.navPending
       ? {
           nav_pending: true,
