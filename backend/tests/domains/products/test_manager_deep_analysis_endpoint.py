@@ -121,3 +121,25 @@ def test_over_quota_returns_explicit_429(client, db, monkeypatch):
     assert resp.status_code == 429
     assert resp.get_json()['error_code'] == 3004
     assert _usage_count(db) == 1
+
+
+def test_default_unlimited_row_at_old_cap_still_200(client, db, monkeypatch):
+    """2026-12-27 起默认不设上限：旧 20/月 写满的行（count=20/quota=20）仍能继续首次分析。"""
+    from app.domains.usage.models import UserUsage
+    from app.services.manager.manager_deep_quota import QUOTA_FEATURE, month_period
+
+    monkeypatch.delenv('MANAGER_DEEP_ANALYSIS_MONTHLY_QUOTA', raising=False)
+    _seed(db)
+    db.add(
+        UserUsage(
+            user_id=1,
+            feature=QUOTA_FEATURE,
+            period_date=month_period(),
+            count=20,
+            quota=20,
+        )
+    )
+    db.commit()
+    resp = client.get(URL, query_string={'mgr_code': MGR_CODE})
+    assert resp.status_code == 200, resp.get_json()
+    assert _usage_count(db) == 21
