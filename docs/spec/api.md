@@ -133,6 +133,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/families/members/profiles/` | `create_member_profile` |
 | DELETE | `/api/families/members/profiles/<int:member_id>/` | `delete_member_profile` |
 | PATCH | `/api/families/members/profiles/<int:member_id>/` | `update_member_profile` |
+| POST | `/api/families/members/profiles/invite/` | `invite_member_profile` |
 | GET | `/api/feedlog-token/` | `feedlog_token` |
 | POST | `/api/feedlog-token/` | `feedlog_token` |
 | GET | `/api/financial-plan/` | `get_financial_plan` |
