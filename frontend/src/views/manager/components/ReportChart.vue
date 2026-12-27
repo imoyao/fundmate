@@ -11,13 +11,19 @@
 -->
 <template>
   <div class="rpt-chart" :style="{ height: `${height}px` }">
-    <VChart v-if="series.length" :option="option" autoresize />
+    <VChart
+      v-if="series.length"
+      ref="chartRef"
+      :option="option"
+      :init-options="initOptions"
+      autoresize
+    />
     <p v-else class="rpt-chart__empty">这条序列暂时取不到</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import VChart from "vue-echarts";
 import { getCssVar, useThemeTick } from "@/composables/echarts/theme";
 
@@ -44,11 +50,36 @@ const props = withDefaults(
 
 const DEFAULT_COLORS = ["--brand-600", "--text-tertiary", "--color-fall"];
 const themeTick = useThemeTick();
+/** SVG renderer：交互（tooltip / 图例）与矢量清晰打印同时成立（设计稿 §9.5） */
+const initOptions = { renderer: "svg" as const };
+type ChartExposed = { resize: () => void };
+const chartRef = ref<ChartExposed | null>(null);
 
 function token(name: string, fallback: string): string {
   void themeTick.value; // 主题切换时重算 option（#976）
   return getCssVar(name, fallback);
 }
+
+/**
+ * 打印态逐图重绘（#4066 验收 3）：
+ * 浏览器打印会切到纸宽布局，ResizeObserver 在 print media 下不保证触发；
+ * beforeprint / afterprint 显式 resize 一次，让 SVG 按纸宽重排而不缩放糊掉。
+ * 报告页没有隐藏分页（所有 section 始终在 DOM 里），故无需「展开分页」，
+ * 只需保证每张图在打印布局下重新计算尺寸。
+ */
+function redrawForPrint() {
+  if (typeof requestAnimationFrame === "undefined") return;
+  requestAnimationFrame(() => chartRef.value?.resize());
+}
+
+onMounted(() => {
+  window.addEventListener("beforeprint", redrawForPrint);
+  window.addEventListener("afterprint", redrawForPrint);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeprint", redrawForPrint);
+  window.removeEventListener("afterprint", redrawForPrint);
+});
 
 const option = computed(() => {
   const ink = token("--text-primary", "#2a2521");
