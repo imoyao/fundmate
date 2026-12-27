@@ -35,12 +35,23 @@ const ACTIVE_STAGES: ManagerReportTaskStatus[] = [
   "qcing"
 ];
 
+/** 从接口错误里取后端业务文案（配额耗尽 429 等）；拿不到返回 null 由调用方兜底文案。 */
+function extractNarrativeError(err: unknown): string | null {
+  const data = (
+    err as { response?: { data?: { message?: unknown } } } | null | undefined
+  )?.response?.data;
+  return typeof data?.message === "string" && data.message
+    ? data.message
+    : null;
+}
+
 export function useManagerReportLoader(mgrCode: Ref<string>) {
   const report = ref<ManagerDeepAnalysisResult | null>(null);
   const series = ref<ManagerSeriesResult | null>(null);
   const narrative = ref<ManagerNarrativePayload | null>(null);
   const narrativeLabel = ref("AI 解释 · 待核对");
   const narrativeStage = ref<ManagerReportTaskStatus | null>(null);
+  const narrativeError = ref<string | null>(null);
   const narrativePending = computed(
     () =>
       narrativeStage.value !== null &&
@@ -61,6 +72,7 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
     narrative.value = null;
     narrativeLabel.value = "AI 解释 · 待核对";
     narrativeStage.value = null;
+    narrativeError.value = null;
 
     // 只等事实层：叙事不参与这里，避免整轮 LLM 把报告主体拖在「正在计算…」。
     const [deep, seq] = await Promise.allSettled([
@@ -90,9 +102,12 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
         narrative.value = outcome.narrative;
         narrativeLabel.value = outcome.label;
         narrativeStage.value = outcome.stage;
+        narrativeError.value = outcome.error;
       })
-      .catch(() => {
-        if (isCurrent()) narrativeStage.value = "failed";
+      .catch((err: unknown) => {
+        if (!isCurrent()) return;
+        narrativeStage.value = "failed";
+        narrativeError.value = extractNarrativeError(err);
       });
   }
 
@@ -104,6 +119,7 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
     narrative,
     narrativeLabel,
     narrativeStage,
+    narrativeError,
     narrativePending,
     loading,
     failure,

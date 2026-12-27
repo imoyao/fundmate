@@ -51,6 +51,8 @@ export interface ManagerNarrativeOutcome {
   narrative: ManagerNarrativePayload | null;
   label: string;
   stage: ManagerReportTaskStatus;
+  /** 任务失败时后端落库的失败原因（配额耗尽等业务文案）；非失败态或轮询耗尽为 null。 */
+  error: string | null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -89,6 +91,7 @@ export async function waitForManagerNarrative(
     label: result?.label || "AI 解释 · 待核对",
     // 轮询额度耗尽仍在生成：按 failed 收尾（页面停止显示「正在生成…」），
     // 后端 worker 后续完成时刷新页面仍能命中 ready / 缓存。
-    stage: ACTIVE_STAGES.has(task.status) ? "failed" : task.status
+    stage: ACTIVE_STAGES.has(task.status) ? "failed" : task.status,
+    error: task.status === "failed" ? task.error : null
   };
 }

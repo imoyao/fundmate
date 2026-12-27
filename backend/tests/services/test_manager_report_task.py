@@ -159,6 +159,48 @@ def test_llm_error_refunds_quota_and_marks_failed(fake_facts, no_spawn):
         assert row is None or row.count == 0
 
 
+def _exhaust_quota(user_id: int) -> None:
+    manager_report_task._ensure_quota_row(user_id)
+    with db_f.user_session_factory()() as db:
+        row = (
+            db.query(manager_report_task.UserUsage)
+            .filter_by(
+                user_id=user_id,
+                feature=manager_narrative_generate.NARRATIVE_FEATURE,
+                period_date=manager_report_task.now_shanghai().date(),
+            )
+            .first()
+        )
+        row.count = row.quota
+        db.commit()
+
+
+def test_quota_exhausted_enqueue_rejected_429_without_task(fake_facts, no_spawn):
+    from app.core.exceptions import ErrorCode, SBException
+
+    _exhaust_quota(LEGACY_OWNER)
+    with pytest.raises(SBException) as exc:
+        manager_report_task.enqueue(user_id=LEGACY_OWNER, family_id=LEGACY_OWNER, mgr_code=MGR_CODE, legs='default')
+    assert exc.value.code == ErrorCode.USAGE_LIMIT_EXCEEDED.code
+    assert exc.value.status_code == ErrorCode.USAGE_LIMIT_EXCEEDED.http_status
+    assert '次数已用完' in exc.value.message
+    with db_f.user_session_factory()() as db:
+        assert db.query(ManagerReportTask).count() == 0
+
+
+def test_worker_quota_exhausted_keeps_reason_in_error(fake_facts, no_spawn):
+    created = manager_report_task.enqueue(
+        user_id=LEGACY_OWNER, family_id=LEGACY_OWNER, mgr_code=MGR_CODE, legs='default'
+    )
+    # 任务已建好之后配额才被占满（并发或他处消耗）：worker 必须保留业务原因，而非通用「内部错误」
+    _exhaust_quota(LEGACY_OWNER)
+    manager_report_task._run(created['task_id'], call_llm_fn=lambda *args, **kwargs: _valid_raw())
+    done = manager_report_task.get_task(created['task_id'], LEGACY_OWNER)
+    assert done['status'] == STATUS_FAILED
+    assert '次数已用完' in (done['error'] or '')
+    assert done['error'] != manager_report_task.RUN_ERROR_FALLBACK
+
+
 def test_private_audience_is_rejected(fake_facts, no_spawn):
     from app.core.exceptions import SBException
 

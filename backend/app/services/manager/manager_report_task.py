@@ -130,6 +130,24 @@ def _ensure_quota_row(user_id: int) -> None:
             db.commit()
 
 
+def _require_quota(user_id: int) -> None:
+    """请求路径配额预检：配额耗尽当场 429，不建任务、不让 worker 事后静默失败。
+
+    只在「缓存未命中且没有可复用的在跑任务」这条新建路径上调用——缓存命中不消耗配额，
+    复用在跑任务也不应因同批配额已在途而被拒。
+    """
+    _ensure_quota_row(user_id)
+    feature = manager_narrative_generate.NARRATIVE_FEATURE
+    info = guards.check_usage(user_id, feature=feature)
+    if info['remaining'] <= 0:
+        # 文案与 guards.consume_usage 的 429 口径一致（同一条用户可见提示）
+        raise SBException(
+            code=ErrorCode.USAGE_LIMIT_EXCEEDED.code,
+            message=f'今日 {feature} 识别次数已用完（{info["quota"]} 次/天），请明日再试',
+            status_code=ErrorCode.USAGE_LIMIT_EXCEEDED.http_status,
+        )
+
+
 def _active_for(
     user_id: int, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str
 ) -> Optional[Dict[str, Any]]:
@@ -209,11 +227,14 @@ def _start_or_reuse(
     fact_fingerprint: str,
     prompt_version: str,
     audience: str = manager_narrative.AUDIENCE_PUBLIC,
+    pre_create_check: Optional[Callable[[], None]] = None,
 ) -> Tuple[Dict[str, Any], bool]:
     _reap_stale(user_id)
     running = _active_for(user_id, mgr_code, legs, fact_fingerprint, prompt_version)
     if running is not None:
         return running, True
+    if pre_create_check is not None:
+        pre_create_check()
     try:
         task_id = _create(user_id, family_id, mgr_code, legs, fact_fingerprint, prompt_version, audience)
     except IntegrityError:
@@ -429,7 +450,16 @@ def enqueue(
                 user_id, family_id, mgr_code, legs, fingerprint, prompt_version, ready_result, audience
             )
             return {**_task_result(_load(task_id)), 'reused': False}
-        task, reused = _start_or_reuse(user_id, family_id, mgr_code, legs, fingerprint, prompt_version, audience)
+        task, reused = _start_or_reuse(
+            user_id,
+            family_id,
+            mgr_code,
+            legs,
+            fingerprint,
+            prompt_version,
+            audience,
+            pre_create_check=lambda: _require_quota(user_id),
+        )
     if not reused:
         (spawn_fn or _spawn)(task['id'])
     return {**_task_result(task), 'reused': reused}
@@ -476,6 +506,12 @@ def _run(task_id: int, call_llm_fn: Optional[Callable] = None) -> None:
     except manager_narrative.NarrativeQCError as exc:
         logger.warning(f'报告任务 QC 未过 task={task_id}: {exc.violations[:3]}')
         _finalize(task_id, status=STATUS_FAILED, error=QC_ERROR_MESSAGE)
+        return
+    except SBException as exc:
+        # 业务性失败（配额耗尽 / 权益校验等）保留原始文案：前端直接展示 error，不能吞成
+        # 通用「内部错误」——用户会误判成服务坏了，而实际是「今日次数已用完，请明日再试」。
+        logger.warning(f'报告任务业务失败 task={task_id}: {exc.message}')
+        _finalize(task_id, status=STATUS_FAILED, error=exc.message or RUN_ERROR_FALLBACK)
         return
     except Exception as exc:  # noqa: BLE001 - 线程不能静默死亡
         logger.exception(f'报告任务异常退出 task={task_id}: {exc}')
