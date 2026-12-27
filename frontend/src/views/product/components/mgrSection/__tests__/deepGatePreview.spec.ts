@@ -38,11 +38,12 @@ describe("DeepGatePreview 缩略引导（#4038）", () => {
     }
   });
 
-  it("给出计算口径说明与配额说明，不暴露内部占位符或行话", () => {
+  it("给出计算口径说明与计数说明，不暴露内部占位符或行话", () => {
     expect(preview).toMatch(/怎么算的/);
     expect(preview).toMatch(/回归/);
     expect(preview).toMatch(/风格象限/);
-    expect(preview).toMatch(/每月可分析的经理个数/);
+    // 2026-12-27 起 Pro 默认不设月上限，未开通引导不再承诺「每月可分析的经理个数」上限
+    expect(preview).toMatch(/同一经理再次查看不重复计数/);
     expect(preview).toMatch(/首次分析才计入/);
     expect(preview).not.toMatch(/每月\s*N/);
     expect(preview).not.toContain("命中缓存");

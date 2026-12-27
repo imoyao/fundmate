@@ -13,7 +13,7 @@ title: 经理报告页图表序列契约（manager-report-series）
 |---|---|---|
 | 内容 | 结论、判据、归因、象限、回撤统计、复核条件 | 净值 / 基准累计、回撤曲线、滚动一年超额、分年度 |
 | 缓存 | 按结论口径 fingerprint 缓存 | **不缓存**（纯派生，日频随净值变） |
-| 额度 | 首次分析计 `manager-deep-analysis` 额度 | **不扣额度**（反复打开报告页不消耗） |
+| 额度 | 首次分析计 `manager-deep-analysis` 用量（当前默认不设月上限：`DEFAULT_MONTHLY_QUOTA=0`；`MANAGER_DEEP_ANALYSIS_MONTHLY_QUOTA=N` 可恢复每家庭每月 N 位） | **不扣额度**（反复打开报告页不消耗） |
 | 门禁 | `@require_pro_feature('manager-deep-analysis')` | 同左 |
 
 把日频序列塞进结论缓存，会让一条结论膨胀成几百 KB，且「今天多了一个净值点」不该让整条结论失效重算。两个端点并发取、分别降级：序列挂了不影响结论，结论挂了也没有图可看。
