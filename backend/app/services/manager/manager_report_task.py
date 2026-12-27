@@ -49,7 +49,10 @@ from app.services.manager import (
 from app.services.manager.manager_cap_tier_override import get_override as get_cap_tier_override
 from app.services.notification_service import build_dedup_key, emit_many
 
-RUNNING_TTL_SECONDS = 300
+#: 未终态任务的超时自愈阈值。叙事冷启动走 LLM（单次 60s 超时 + 重试），实测
+#: 2026-12-27 一轮 305s；原值 300s 会在合法任务仍在生成时被轮询触发的 `_reap_stale`
+#: 误收成 failed。放宽到 900s，前端轮询上限与之对齐。
+RUNNING_TTL_SECONDS = 900
 TIMEOUT_MESSAGE = '报告生成超时未返回（服务可能重启过），请重新发起'
 RUN_ERROR_FALLBACK = '报告生成出现内部错误，请稍后重试'
 QC_ERROR_MESSAGE = 'AI 解释未通过质量核对，请稍后重试；确定性事实层可直接阅读'

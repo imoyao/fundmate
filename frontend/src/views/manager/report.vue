@@ -26,7 +26,7 @@
     回撤、胜率全部由后端算好，口径只有一份。
 -->
 <template>
-  <div class="rpt">
+  <div ref="pageMain" class="rpt">
     <header class="rpt__mast">
       <p class="rpt__eyebrow">基金经理研究报告</p>
       <h1 class="rpt__h1">{{ report?.name || series?.name || "—" }}</h1>
@@ -52,11 +52,11 @@
       <ManagerReportExportBar v-if="report" :mgr-code="report.mgr_code" />
     </header>
 
-    <nav class="rpt__toc" aria-label="章节目录">
-      <a v-for="item in toc" :key="item.id" :href="`#${item.id}`">{{
-        item.text
-      }}</a>
-    </nav>
+    <ReportToc
+      :items="navItems"
+      :active-id="navActiveId"
+      @navigate="goToSection"
+    />
 
     <p v-if="loading" class="rpt__state">正在计算…</p>
     <p v-else-if="failure === 'entitlement'" class="rpt__state">
@@ -68,12 +68,12 @@
     <p v-else-if="failure === 'error'" class="rpt__state">
       报告暂时取不到，稍后再试。
     </p>
-    <p v-else-if="narrativePending" class="rpt__state">
-      {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
-    </p>
 
     <template v-else-if="report">
-      <section id="verdict" class="rpt__sec">
+      <p v-if="narrativePending" class="rpt__narrative-state">
+        {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
+      </p>
+      <section id="nav-verdict" class="rpt__sec">
         <p class="rpt__tag">01 · 结论</p>
         <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
         <ManagerVerdictFacts
@@ -87,7 +87,7 @@
         <ManagerNarrativeBlock :narrative="narrative" :label="narrativeLabel" />
       </section>
 
-      <section id="return" class="rpt__sec">
+      <section id="nav-return" class="rpt__sec">
         <p class="rpt__tag">02 · 收益</p>
         <h2 class="rpt__h2">{{ returnHeading }}</h2>
         <CardBlock>
@@ -113,7 +113,7 @@
         />
       </section>
 
-      <section id="drawdown" class="rpt__sec">
+      <section id="nav-drawdown" class="rpt__sec">
         <p class="rpt__tag">03 · 回撤</p>
         <h2 class="rpt__h2">{{ drawdownHeading }}</h2>
         <CardBlock>
@@ -134,7 +134,7 @@
         />
       </section>
 
-      <section id="timing" class="rpt__sec">
+      <section id="nav-timing" class="rpt__sec">
         <p class="rpt__tag">04 · 超额什么时候出现</p>
         <h2 class="rpt__h2">{{ timingHeading }}</h2>
         <CardBlock>
@@ -185,7 +185,7 @@
         />
       </section>
 
-      <section id="source" class="rpt__sec">
+      <section id="nav-source" class="rpt__sec">
         <p class="rpt__tag">05 · 超额从哪里来</p>
         <h2 class="rpt__h2">{{ sourceHeading }}</h2>
         <CardBlock>
@@ -272,30 +272,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { useRoute } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
-import {
-  getManagerDeepAnalysis,
-  getManagerSeries,
-  type ManagerDeepAnalysisResult,
-  type ManagerNarrativePayload,
-  type ManagerReportTaskStatus,
-  type ManagerSeriesResult
-} from "@/api/products";
-import {
-  classifyProPanelFailure,
-  isUsageLimitExceeded,
-  type ProPanelFailure
-} from "@/views/product/components/proEntitlement";
 import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportChart from "./components/ReportChart.vue";
 import ReportTail from "./components/ReportTail.vue";
-import {
-  MANAGER_REPORT_STAGE_LABEL,
-  waitForManagerNarrative
-} from "./composables/useManagerReportTask";
+import ReportToc from "./components/ReportToc.vue";
+import { MANAGER_REPORT_STAGE_LABEL } from "./composables/useManagerReportTask";
+import { useManagerReportLoader } from "./composables/useManagerReportLoader";
+import { useManagerReportNav } from "./composables/useManagerReportNav";
 import {
   excessColor,
   fmt,
@@ -307,30 +294,24 @@ defineOptions({ name: "ManagerReport" });
 const route = useRoute();
 const mgrCode = computed(() => String(route.params.mgrCode || ""));
 
-const report = ref<ManagerDeepAnalysisResult | null>(null);
-const series = ref<ManagerSeriesResult | null>(null);
-const narrative = ref<ManagerNarrativePayload | null>(null);
-const narrativeLabel = ref("AI 解释 · 待核对");
-const narrativeStage = ref<ManagerReportTaskStatus | null>(null);
-const narrativePending = computed(
-  () =>
-    narrativeStage.value !== null &&
-    ["facts_ready", "enriching", "drafting", "qcing"].includes(
-      narrativeStage.value
-    )
-);
-const loading = ref(false);
-const failure = ref<ProPanelFailure>("none");
-const quotaExceeded = ref(false);
+const {
+  report,
+  series,
+  narrative,
+  narrativeLabel,
+  narrativeStage,
+  narrativePending,
+  loading,
+  failure,
+  quotaExceeded
+} = useManagerReportLoader(mgrCode);
 
-const toc = [
-  { id: "verdict", text: "结论" },
-  { id: "return", text: "收益" },
-  { id: "drawdown", text: "回撤" },
-  { id: "timing", text: "超额时机" },
-  { id: "source", text: "超额来源" },
-  { id: "review", text: "复核条件" }
-];
+const {
+  container: pageMain,
+  items: navItems,
+  activeId: navActiveId,
+  goTo: goToSection
+} = useManagerReportNav();
 
 const {
   navTotal,
@@ -351,39 +332,6 @@ const {
   sourceHeading,
   alphaCaption
 } = useManagerReportPresentation(report, series);
-
-async function load() {
-  if (!mgrCode.value) return;
-  loading.value = true;
-  failure.value = "none";
-  quotaExceeded.value = false;
-  const code = mgrCode.value;
-
-  narrativeStage.value = null;
-  const [deep, seq, nar] = await Promise.allSettled([
-    getManagerDeepAnalysis({ mgr_code: code }),
-    getManagerSeries({ mgr_code: code }),
-    waitForManagerNarrative({ mgr_code: code }, stage => {
-      narrativeStage.value = stage;
-    })
-  ]);
-
-  if (deep.status === "fulfilled") {
-    report.value = deep.value.data;
-  } else {
-    report.value = null;
-    failure.value = classifyProPanelFailure(deep.reason);
-    quotaExceeded.value = isUsageLimitExceeded(deep.reason);
-  }
-  // 序列与叙事各自独立降级：结论拿到了就先读结论，叙事 QC 不过只渲染事实层
-  series.value = seq.status === "fulfilled" ? seq.value.data : null;
-  narrative.value = nar.status === "fulfilled" ? nar.value.narrative : null;
-  narrativeLabel.value =
-    nar.status === "fulfilled" ? nar.value.label : "AI 解释 · 待核对";
-  loading.value = false;
-}
-
-watch(mgrCode, load, { immediate: true });
 </script>
 
 <style lang="scss" scoped src="./report.scss"></style>

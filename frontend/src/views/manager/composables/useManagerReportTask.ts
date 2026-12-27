@@ -33,7 +33,19 @@ export const MANAGER_REPORT_STAGE_LABEL: Record<
 };
 
 const POLL_INTERVAL_MS = 1200;
-const POLL_MAX_ATTEMPTS = 25;
+/** 前 25 次密集轮询（约 30s），之后放慢到 5s——叙事冷启动 LLM 实测可达数分钟，
+ *  30s 就放弃会让「事实层可见但 AI 解释永不出现」。上限对齐后端
+ *  `manager_report_task.RUNNING_TTL_SECONDS`（900s：超时任务会被后端收成 failed）。 */
+const POLL_FAST_ATTEMPTS = 25;
+const POLL_SLOW_INTERVAL_MS = 5000;
+/** 与后端 `manager_report_task.RUNNING_TTL_SECONDS` 同值（900s），改一处要同步另一处 */
+const REPORT_TASK_TTL_SECONDS = 900;
+const POLL_MAX_ATTEMPTS =
+  POLL_FAST_ATTEMPTS +
+  Math.ceil(
+    (REPORT_TASK_TTL_SECONDS - (POLL_FAST_ATTEMPTS * POLL_INTERVAL_MS) / 1000) /
+      (POLL_SLOW_INTERVAL_MS / 1000)
+  );
 
 export interface ManagerNarrativeOutcome {
   narrative: ManagerNarrativePayload | null;
@@ -62,7 +74,9 @@ export async function waitForManagerNarrative(
       i < POLL_MAX_ATTEMPTS && ACTIVE_STAGES.has(task.status);
       i += 1
     ) {
-      await sleep(POLL_INTERVAL_MS);
+      await sleep(
+        i < POLL_FAST_ATTEMPTS ? POLL_INTERVAL_MS : POLL_SLOW_INTERVAL_MS
+      );
       const polled = await getManagerReportTask({ task_id: task.task_id });
       task = polled.data;
       onStage?.(task.status);
@@ -73,6 +87,8 @@ export async function waitForManagerNarrative(
   return {
     narrative: result?.status === "ok" ? result.narrative : null,
     label: result?.label || "AI 解释 · 待核对",
-    stage: task.status
+    // 轮询额度耗尽仍在生成：按 failed 收尾（页面停止显示「正在生成…」），
+    // 后端 worker 后续完成时刷新页面仍能命中 ready / 缓存。
+    stage: ACTIVE_STAGES.has(task.status) ? "failed" : task.status
   };
 }

@@ -49,33 +49,6 @@
   color: var(--text-secondary);
 }
 
-.rpt__toc {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  gap: var(--space-5);
-  padding: var(--space-3) 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  background: var(--bg-page);
-  border-bottom: 1px solid var(--border-light);
-}
-
-.rpt__toc a {
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  text-decoration: none;
-  border-bottom: 2px solid transparent;
-}
-
-.rpt__toc a:hover,
-.rpt__toc a:focus-visible {
-  color: var(--brand-700);
-  outline: none;
-  border-color: var(--brand-700);
-}
-
 .rpt__sec {
   padding: var(--space-loose) 0 var(--space-4);
   border-bottom: 1px solid var(--border-light);
@@ -157,6 +130,14 @@
   text-align: center;
 }
 
+/* 事实层已渲染、叙事仍在后台生成时的非阻塞提示（不替换报告主体） */
+.rpt__narrative-state {
+  padding: var(--space-3) 0 0;
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
 @include bp.below("lg") {
   .rpt__quad {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -172,10 +153,6 @@
     padding: 0;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-  }
-
-  .rpt__toc {
-    display: none;
   }
 
   .rpt__mast,
