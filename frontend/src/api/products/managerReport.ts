@@ -146,3 +146,49 @@ export function generateManagerNarrative(data: {
     { data }
   );
 }
+
+/** 异步报告任务状态（#4150，设计稿 §5） */
+export type ManagerReportTaskStatus =
+  "facts_ready" | "enriching" | "drafting" | "qcing" | "ready" | "failed";
+
+export interface ManagerReportTaskResult {
+  task_id: number;
+  status: ManagerReportTaskStatus;
+  mgr_code: string;
+  legs: string;
+  fact_fingerprint: string;
+  prompt_version: string;
+  result: ManagerNarrativeResult | null;
+  error: string | null;
+  notified: boolean;
+  reused: boolean;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+/** 创建或复用异步报告任务；缓存命中时直接返回 ready + 叙事 */
+export function createManagerReportTask(data: {
+  mgr_code: string;
+  legs?: string;
+  audience?: "public" | "private";
+}) {
+  return http.request<ApiResponse<ManagerReportTaskResult>>(
+    "post",
+    "/api/products/manager-report-tasks/",
+    { data }
+  );
+}
+
+/** 跨请求轮询任务状态 */
+export function getManagerReportTask(params: {
+  task_id?: number;
+  mgr_code?: string;
+  legs?: string;
+}) {
+  return http.request<ApiResponse<ManagerReportTaskResult>>(
+    "get",
+    "/api/products/manager-report-tasks/",
+    { params }
+  );
+}

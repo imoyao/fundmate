@@ -89,6 +89,7 @@ from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
 from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
+from app.services.sync.jobs.manager_report_hotset_job import ManagerReportHotsetJob
 from app.services.sync.jobs.manager_score_prefetch_job import ManagerScorePrefetchJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
@@ -525,6 +526,8 @@ class DataSyncOrchestrator:
         # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
         # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
         self.jobs['hk_security'] = HKSecuritySyncJob(self.db)
+        # #4150：经理深度报告热集周重算 + 离线预生成（系统 Key 预算受限、不扣用户配额）
+        self.jobs['manager_report_hotset'] = ManagerReportHotsetJob(self.db)
 
     def _register_scale_history_job(self) -> None:
         """注册季频规模史 job（#1941）：逐只 F10 `gmbd`，按目标池限量。

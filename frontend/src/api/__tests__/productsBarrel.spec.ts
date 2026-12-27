@@ -54,8 +54,9 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（38 个，字典序；+ #4148 经理判断层生成 1；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（40 个，字典序；+ #4148 经理判断层生成 1、#4150 异步任务端点 2；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
+  "createManagerReportTask",
   "fetchEtfTracking",
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
@@ -82,6 +83,7 @@ const ALL_FUNCTIONS = [
   "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
+  "getManagerReportTask",
   "getManagerSayDo",
   "getManagerScore",
   "getManagerSeries",
@@ -132,7 +134,12 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   [
     "managerReport",
     managerReport,
-    ["generateManagerNarrative", "getManagerSeries"]
+    [
+      "createManagerReportTask",
+      "generateManagerNarrative",
+      "getManagerReportTask",
+      "getManagerSeries"
+    ]
   ],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
@@ -195,6 +202,19 @@ const ENDPOINTS: EndpointCase[] = [
       mgr_code: "M001",
       audience: "public"
     })
+  },
+  {
+    name: "createManagerReportTask",
+    args: [{ mgr_code: "M001", audience: "public" }],
+    expected: postCall("/api/products/manager-report-tasks/", {
+      mgr_code: "M001",
+      audience: "public"
+    })
+  },
+  {
+    name: "getManagerReportTask",
+    args: [{ task_id: 7 }],
+    expected: call("/api/products/manager-report-tasks/", { task_id: 7 })
   },
   {
     name: "resolveProduct",
@@ -410,13 +430,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 38 个函数", () => {
+  it("运行时导出恰好是契约里的 40 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十六个子域各自只认领本域函数，合计仍是 38 个", () => {
+  it("十六个子域各自只认领本域函数，合计仍是 40 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

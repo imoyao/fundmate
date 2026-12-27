@@ -522,6 +522,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理深度报告 LM 判断层叙事缓存（#4148）：按 (mgr_code, legs, fact_fingerprint,
     # prompt_version) 共享，无家庭字段，与事实缓存同域同读者、但缓存键独立。
     'manager_narrative_cache': DOMAIN_MARKET,
+    # 经理深度报告热集动态表（#4150）：每周重算的公开市场派生，无家庭字段 ⇒ market 域。
+    'manager_report_hotset': DOMAIN_MARKET,
     # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：上游公开季报对账明细的窄结构投影
     # （摘句 + 枚举标签 + 报告期，不含原文全文），无家庭字段，与 managers 同域同读者。
     # 不并进 manager_analysis_cache：那张表按「本地数据指纹」失效，本表按季报 TTL 失效。
@@ -569,6 +571,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
+    'manager_report_task': DOMAIN_USER,  # 异步报告生成任务（#4150；含 user_id/family_id）
     'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）

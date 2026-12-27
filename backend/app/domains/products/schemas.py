@@ -239,6 +239,22 @@ class ManagerNarrativeRequest(BaseModel):
     refresh: bool = Field(False, description='是否忽略叙事缓存重新生成（不重算事实层、不重复扣事实额度）')
 
 
+class ManagerReportTaskRequest(BaseModel):
+    """`POST /api/products/manager-report-tasks/` 的入参（#4150 异步任务）。"""
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+
+
+class ManagerReportTaskQuery(BaseModel):
+    """`GET /api/products/manager-report-tasks/` 的轮询参数（按 task_id 优先）。"""
+
+    task_id: Optional[int] = Field(None, gt=0, description='任务 id；给定时精确查该任务')
+    mgr_code: Optional[str] = Field(None, max_length=30, description='经理编码；查该经理最近一次任务')
+    legs: Optional[str] = Field(None, max_length=32, description='因子腿预设 key（可选过滤）')
+
+
 class ManagerSayDoRequest(BaseModel):
     """`GET /api/products/manager-say-do/` 的查询参数（P2 说与做一致性，#4037）。
 

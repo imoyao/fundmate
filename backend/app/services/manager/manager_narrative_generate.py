@@ -97,6 +97,18 @@ def _save_cache(market_db, mgr_code: str, legs: str, fact_fingerprint: str, prom
     return payload
 
 
+def get_cached_narrative(market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str):
+    """公开给异步 worker 与热集预生成读取叙事缓存。"""
+    return _cache_row(market_db, mgr_code, legs, fact_fingerprint, prompt_version)
+
+
+def save_narrative_cache(
+    market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str, payload: dict
+):
+    """公开给异步 worker 与热集预生成写入叙事缓存（仅写 QC 通过的 payload）。"""
+    return _save_cache(market_db, mgr_code, legs, fact_fingerprint, prompt_version, payload)
+
+
 def generate_narrative(
     *,
     user_id: int,
@@ -145,29 +157,16 @@ def generate_narrative(
     invoke = call_llm_fn or llm.call_llm
     _ensure_quota_row(user_id)
     guards.consume_usage(user_id, feature=NARRATIVE_FEATURE)
-    user_content = manager_narrative_prompt.build_user_content(
-        _qc_bundle(fact_bundle),
-        legs=legs,
-        fact_fingerprint=fact_fingerprint,
-    )
     try:
-        with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
-            raw = invoke(
-                [{'type': 'text', 'text': user_content}],
-                manager_narrative_prompt.SYSTEM_PROMPT,
-                thinking='disabled',
-            )
-    except Exception:
-        guards.refund_usage(user_id, feature=NARRATIVE_FEATURE)
-        raise
-
-    try:
-        payload = manager_narrative.parse_narrative(
-            raw,
-            _qc_bundle(fact_bundle),
-            expected_fingerprint=fact_fingerprint,
-            expected_prompt_version=prompt_version,
-        ).model_dump()
+        payload = invoke_and_parse(
+            fact_bundle,
+            fact_fingerprint=fact_fingerprint,
+            legs=legs,
+            prompt_version=prompt_version,
+            invoke=invoke,
+            user_id=user_id,
+            user_db=user_db,
+        )
     except manager_narrative.NarrativeQCError as exc:
         # QC 不过不缓存、不半渲染；报告页据此只展示确定性事实层
         return {
@@ -177,6 +176,9 @@ def generate_narrative(
             'narrative': None,
             'qc_violations': exc.violations[:10],
         }
+    except Exception:
+        guards.refund_usage(user_id, feature=NARRATIVE_FEATURE)
+        raise
 
     saved = _save_cache(market_db, mgr_code, legs, fact_fingerprint, prompt_version, payload)
     return {
@@ -185,3 +187,44 @@ def generate_narrative(
         'cached': False,
         'narrative': manager_narrative.strip_for_audience(saved, audience),
     }
+
+
+def invoke_and_parse(
+    fact_bundle: Dict[str, Any],
+    *,
+    fact_fingerprint: str,
+    legs: str,
+    prompt_version: str,
+    invoke: Callable,
+    user_id: Optional[int] = None,
+    user_db=None,
+) -> Dict[str, Any]:
+    """跑一次「提示词正文 → 模型调用 → 机器质检」，供同步端点、异步 worker 与热集共用。
+
+    ``user_id`` 非空时走 `user_llm_scope`（BYOK 优先、失败 fail-loud）；热集离线预生成
+    不传 `user_id`，直接用系统 Key 且不扣任何用户配额。
+    """
+    user_content = manager_narrative_prompt.build_user_content(
+        _qc_bundle(fact_bundle),
+        legs=legs,
+        fact_fingerprint=fact_fingerprint,
+    )
+    if user_id is not None:
+        with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
+            raw = invoke(
+                [{'type': 'text', 'text': user_content}],
+                manager_narrative_prompt.SYSTEM_PROMPT,
+                thinking='disabled',
+            )
+    else:
+        raw = invoke(
+            [{'type': 'text', 'text': user_content}],
+            manager_narrative_prompt.SYSTEM_PROMPT,
+            thinking='disabled',
+        )
+    return manager_narrative.parse_narrative(
+        raw,
+        _qc_bundle(fact_bundle),
+        expected_fingerprint=fact_fingerprint,
+        expected_prompt_version=prompt_version,
+    ).model_dump()
