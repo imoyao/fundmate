@@ -180,15 +180,20 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
     sans-serif
   );
 
-  /* 控件圆角刻度（#3622 收口，2026-12-25 升级为全站胶囊按钮）：
-     EP 的圆角由 --el-border-radius-base 自己推，故 small 按钮曾算成 3px、默认 4px，
-     与输入框 --input-radius=6px 三档同屏。这里把基座接到 --radius-button（= --radius-pill），
-     让「按钮 / 按钮形态元素」只有一条刻度；输入框 / 文本域 / 下拉在各自读取者身上
-     另行覆盖为 --input-radius(--radius-sm, 6px)，不随按钮改形。
+  /* 控件圆角变量（#3622 收口；2026-12-27 拆成两个独立作用域）：
+     EP 的 --el-border-radius-base **不止按钮在读**——el-dialog 的 --el-dialog-border-radius、
+     alert、autocomplete / cascader / date-picker 面板、dropdown、checkbox 等全部继承 :root。
+     2026-12-25 把 :root 基座接到 --radius-button（--radius-pill）时，对比页「添加对比基金」
+     弹窗被拉成 9999px 的椭圆（实拍），alert / 下拉面板也一起变胶囊。
+     故拆成两个作用域，互不连带：
+       1) :root 基座 = --radius-sm(6px)：弹窗 / 面板 / 其它控件，维持原刻度；
+       2) 按钮胶囊在 .el-button 上**就地重定义同名变量**（见下），元素自身声明优先于继承，
+          不依赖样式加载顺序，也不与 EP 的 border-radius 抢特异性。
+     输入框 / 文本域 / 下拉在各自读取者身上另行覆盖为 --input-radius(--radius-sm, 6px)。
      --el-border-radius-small 是 EP 另一条隐线（默认 2px），接到 --radius-xs(4px)。
      对账中心此前用 reconButtons.scss 局部覆写 .el-button 为胶囊，现全站已是同一基线，
      例外文件已删；任何页面不得再自写按钮圆角。 */
-  --el-border-radius-base: var(--radius-button);
+  --el-border-radius-base: var(--radius-sm);
   --el-border-radius-small: var(--radius-xs);
 
   /* tag 的半径是 EP 的独立变量，:root 这条是给其它读取者用的基座；
@@ -196,9 +201,16 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
   --el-tag-border-radius: var(--radius-pill);
 }
 
-/* 抹掉 EP 的 size 圆角档差（#3622）：只有 small 走 `calc(base - 1px)`（large 与默认
-   同值），于是 6px 基座下仍会得到 5px。按钮圆角表达的是「层级」，与尺寸无关。
-   特异性 (0,1,0) 与 EP 同权重，靠后加载取胜——不提高权重，避免以后有人再叠 !important。 */
+/* 全站按钮胶囊（--radius-button = --radius-pill）：在按钮**自身**覆盖 EP 基座变量，
+   `.el-button { border-radius: var(--el-border-radius-base) }` 取到的就是胶囊值；
+   :root 不动，所以 el-dialog 等非按钮组件仍是 6px（两个作用域相互独立）。
+   这是自定义属性在元素上的声明，优先级高于从 :root 继承，不受样式加载顺序影响。 */
+.el-button {
+  --el-border-radius-base: var(--radius-button);
+}
+
+/* 抹掉 EP 的 size 圆角档差（#3622）：只有 small 走 `calc(base - 1px)`。
+   胶囊下 9999-1 仍是胶囊，但显式钉住，避免基座日后回落到小值时又冒出 5px 档差。 */
 .el-button--small {
   border-radius: var(--radius-button);
 }

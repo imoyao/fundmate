@@ -45,12 +45,23 @@ const buttonTableRadii = (doc: string) => {
 };
 
 describe("全站按钮胶囊统一", () => {
-  it("按钮令牌取胶囊，EP small 与基座都接同一令牌", () => {
+  it("按钮令牌取胶囊，且在 .el-button 自身就地覆盖 EP 基座变量", () => {
     expect(tokens).toMatch(/--radius-button:\s*var\(--radius-pill\);/);
-    expect(theme).toMatch(/--el-border-radius-base:\s*var\(--radius-button\);/);
+    expect(theme).toMatch(
+      /\.el-button\s*\{[^}]*--el-border-radius-base:\s*var\(--radius-button\)/
+    );
     expect(theme).toMatch(/\.el-button--small\s*\{[^}]*--radius-button/);
     expect(theme).toMatch(
       /\.el-tag\s*\{[^}]*--el-tag-border-radius:\s*var\(--radius-pill\)/
+    );
+  });
+
+  it("两个圆角作用域相互独立：全局基座仍是控件 6px，不被按钮胶囊带成 9999px", () => {
+    const rootBlock = theme.split(":root {")[1]?.split(/\n\}/)[0] ?? "";
+    expect(rootBlock).toMatch(/--el-border-radius-base:\s*var\(--radius-sm\)/);
+    // 按钮胶囊只能写在 .el-button 块内，不得写回全局基座（否则 el-dialog 又被拉成椭圆）
+    expect(rootBlock).not.toMatch(
+      /--el-border-radius-base:\s*var\(--radius-button\)/
     );
   });
 
