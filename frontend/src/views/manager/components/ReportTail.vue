@@ -1,8 +1,16 @@
-<!-- 报告页尾部：复核条件 + 数据来源与口径。纯展示，随报告与序列只读 props 变化。 -->
+<!--
+  报告页附录（#4167，design.md §2 / §11）：复核条件 + 数据来源与口径 +
+  方法说明 + 名词卡片 + 局限，四段式 IA 的末页。纯展示，随只读 props 变化。
+-->
 <template>
   <section id="nav-review" class="rpt__sec">
-    <p class="rpt__tag">06 · 什么时候该重新看</p>
+    <p class="rpt__tag">06 · 附录 · 复核与口径</p>
     <h2 class="rpt__h2">复核条件不是免责声明，是「他失灵时你会先看到什么」</h2>
+    <div class="rpt__mini">
+      <b>小结：</b>
+      <mark class="hl">{{ report.conclusion.summary }}</mark>
+      复核条件与全部口径集中在本页，便于回看与核对。
+    </div>
     <ul class="rpt__review">
       <li>
         <b
@@ -67,6 +75,43 @@
     </ul>
     <p class="rpt__foot-note">本页所有数字由本地库计算，不构成投资建议。</p>
   </footer>
+
+  <section class="rpt__sec rpt__appendix">
+    <p class="rpt__tag">附录 · 方法、名词与局限</p>
+    <h2 class="rpt__h2">口径决定结论边界：方法、名词与局限</h2>
+    <div class="rpt__appendix-grid">
+      <div>
+        <h3>方法说明</h3>
+        <ul>
+          <li>
+            收益与基准对齐到本基金交易日，停牌日不补 0；滚动超额按 252
+            个交易日复利后相减。
+          </li>
+          <li>
+            年化 α
+            由市场、成长价值、小盘大盘三因子回归得出，样本偏少时附收缩区间作敏感性检验。
+          </li>
+          <li>
+            跟踪强度判据来自确定性事实层，判断层解释须经机器质检；QC
+            不过只渲染事实层。
+          </li>
+        </ul>
+      </div>
+      <div>
+        <h3>局限与复核</h3>
+        <ul>
+          <li>历史统计与回测只说明过去，不代表未来收益，也不构成投资建议。</li>
+          <li>
+            公开资料仅作补充；如与定期报告口径冲突，以定期报告与本地库为准。
+          </li>
+          <li>
+            代表作与私人决策卡需数据库层独立授权，公开态不展示具体产品推荐。
+          </li>
+        </ul>
+      </div>
+    </div>
+    <ReportGlossary />
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -77,6 +122,7 @@ import type {
 } from "@/api/products";
 import { fmt } from "../composables/useManagerReport";
 import ManagerNarrativeBlock from "./ManagerNarrativeBlock.vue";
+import ReportGlossary from "./ReportGlossary.vue";
 
 defineOptions({ name: "ReportTail" });
 defineProps<{
@@ -88,6 +134,48 @@ defineProps<{
 </script>
 
 <style lang="scss" scoped>
+.rpt__mini {
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0 var(--space-4);
+  font-size: var(--text-small);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border-radius: var(--radius-xs);
+}
+
+.rpt__mini b {
+  color: var(--text-primary);
+}
+
+.rpt__mini mark.hl {
+  padding: 0 2px;
+  font-weight: 600;
+  color: inherit;
+  background: linear-gradient(transparent 58%, var(--brand-100) 58%);
+}
+
+.rpt__appendix-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin-bottom: var(--space-4);
+}
+
+.rpt__appendix-grid h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-body);
+  color: var(--text-primary);
+}
+
+.rpt__appendix-grid ul {
+  padding-left: 1.2em;
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+
 .rpt__review {
   padding: 0;
   margin: 0 0 var(--space-4);

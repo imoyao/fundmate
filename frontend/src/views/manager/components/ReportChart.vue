@@ -23,7 +23,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import * as echarts from "echarts";
 import VChart from "vue-echarts";
 import { getCssVar, useThemeTick } from "@/composables/echarts/theme";
 
@@ -44,16 +45,32 @@ const props = withDefaults(
     inverted?: boolean;
     /** 是否画 0 轴参考线（超额类图表必须画） */
     zeroLine?: boolean;
+    /** 同一 group 的图表共享十字准线（#4167，design.md §9.3） */
+    group?: string;
   }>(),
-  { height: 280, unit: "%", digits: 2, inverted: false, zeroLine: false }
+  {
+    height: 280,
+    unit: "%",
+    digits: 2,
+    inverted: false,
+    zeroLine: false,
+    group: ""
+  }
 );
 
 const DEFAULT_COLORS = ["--brand-600", "--text-tertiary", "--color-fall"];
 const themeTick = useThemeTick();
 /** SVG renderer：交互（tooltip / 图例）与矢量清晰打印同时成立（设计稿 §9.5） */
 const initOptions = { renderer: "svg" as const };
-type ChartExposed = { resize: () => void };
+type ChartExposed = { resize: () => void; chart?: { group?: string } };
 const chartRef = ref<ChartExposed | null>(null);
+
+function connectGroup() {
+  if (!props.group) return;
+  const instance = chartRef.value?.chart;
+  if (instance) instance.group = props.group;
+  echarts.connect(props.group);
+}
 
 function token(name: string, fallback: string): string {
   void themeTick.value; // 主题切换时重算 option（#976）
@@ -73,12 +90,14 @@ function redrawForPrint() {
 }
 
 onMounted(() => {
+  void nextTick(connectGroup);
   window.addEventListener("beforeprint", redrawForPrint);
   window.addEventListener("afterprint", redrawForPrint);
 });
 onBeforeUnmount(() => {
   window.removeEventListener("beforeprint", redrawForPrint);
   window.removeEventListener("afterprint", redrawForPrint);
+  if (props.group) echarts.disconnect(props.group);
 });
 
 const option = computed(() => {
@@ -94,12 +113,14 @@ const option = computed(() => {
     tooltip: {
       trigger: "axis",
       confine: true,
+      axisPointer: { type: "cross" },
       backgroundColor: token("--bg-card", "#fffdf9"),
       borderColor: line,
       textStyle: { color: ink, fontSize: 12 },
       valueFormatter: (v: number) =>
         v == null ? "—" : `${v.toFixed(props.digits)}${props.unit}`
     },
+    axisPointer: { link: [{ xAxisIndex: "all" }] },
     legend: {
       show: props.series.length > 1,
       right: 0,

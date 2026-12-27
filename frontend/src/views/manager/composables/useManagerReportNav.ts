@@ -19,7 +19,7 @@ const NAV_LABELS: Record<string, string> = {
   "nav-drawdown": "回撤",
   "nav-timing": "超额时机",
   "nav-source": "超额来源",
-  "nav-review": "复核条件"
+  "nav-review": "复核与附录"
 };
 
 export function useManagerReportNav() {

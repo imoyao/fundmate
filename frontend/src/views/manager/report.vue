@@ -1,29 +1,17 @@
 <!--
-  基金经理研究报告页（#4056）。
+  基金经理研究报告页（#4056；#4167 对齐 IMA design.md 四段式 IA 与双模式交互）。
 
-  ## 为什么单独一页
-
-  详情页是「3 秒扫到那一行」的索引，报告是「读十分钟」的叙事。同一份数据换个容器，
-  排版目标就反了：详情页要压缩（30 多个区块、13/14px、无图），报告要展开（40px 标题、
-  1.75 行高、图表说话）。把报告的排版塞回详情页，得到的是「更精致的 SDK 文档」——
-  每个块一个字段名 + 一张数字表 + 一段口径脚注。
-
-  故本页的三条硬规矩：
-  1. **每个 h2 是一句结论**（「任职以来跑赢基准 12.4%」），不是字段名（「超额归因」）；
-  2. **图表先说话**，数字表退到图表之后的细读区；
-  3. **口径只出现一次**，压在页脚，不在每节末尾重复。
+  ## 页面骨架
+  结论 → 分析 → 数据 → 附录，每页五件套（页头 / 小结框 / 图表区 / 分析段落 / 翻页），
+  左上角切换「分页浏览 / 连续滚动」，方向键翻页，`?section=` 深链直达。
+  滚动/spy 仍由站点统一形态 A（PageNav <xl 胶囊 + PageToc xl+ rail）承担，
+  前端不做任何指标换算，数字唯一真相源仍是事实层与序列。
 
   ## 数据来源
-
   - 结论/归因/象限/回撤/复核：`manager-deep-analysis`（有指纹缓存，付费门禁）；
   - 图表序列：`manager-series`（不缓存，纯派生）；
   - 判断层叙事：`manager-narrative`（经机器质检，QC 不过只渲染事实层）；
   - 三个端点并发取、分别降级：叙事与序列挂了都不影响结论，结论挂了也没有图可看。
-
-  ## 不做的事
-
-  - **前端不做任何换算**（除了把「指数 = 1.05」读成「+5%」这种纯展示）：年化、超额、
-    回撤、胜率全部由后端算好，口径只有一份。
 -->
 <template>
   <div class="rpt">
@@ -52,9 +40,21 @@
       <ManagerReportExportBar v-if="report" :mgr-code="report.mgr_code" />
     </header>
 
-    <!-- 页内导航：<xl 顶部胶囊；xl+ 右侧 PageToc rail（站点统一形态 A，复用 usePageNav） -->
+    <ReportNavBar
+      v-if="report"
+      :mode="mode"
+      :tabs="tabs"
+      :active-tab="activeTab"
+      :index="activeIndex"
+      :page-info="pageInfo"
+      @update:mode="setMode"
+      @navigate="navigate"
+      @step="step"
+    />
+
+    <!-- 连续滚动模式保留站点统一形态 A；分页模式由 ReportNavBar 独占导航 -->
     <PageNav
-      v-if="navItems.length > 1"
+      v-if="mode === 'scroll' && navItems.length > 1"
       :items="navItems"
       :active-id="navActiveId"
       @navigate="goToSection"
@@ -97,214 +97,176 @@
           >
             {{ narrativeError || MANAGER_REPORT_STAGE_LABEL.failed }}
           </p>
-          <section id="nav-verdict" class="rpt__sec">
-            <p class="rpt__tag">01 · 结论</p>
-            <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
-            <ManagerVerdictFacts
+
+          <section
+            id="nav-verdict"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-verdict'
+            }"
+          >
+            <ReportSectionFrame
+              idx="01"
+              part="结论"
+              :title="report.conclusion.summary"
+              lead="先给思路与判断，数据依据放在后面各页"
+              :summary="report.conclusion.summary"
+              :mode="mode"
+              next="nav-return"
+              @navigate="navigate"
+            >
+              <ReportSummaryContent
+                :report="report"
+                :series="series"
+                :narrative="narrative"
+                :narrative-label="narrativeLabel"
+                :nav-total="navTotal"
+                :bench-total="benchTotal"
+                :drawdown-caption="drawdownCaption"
+                :alpha-caption="alphaCaption"
+              />
+            </ReportSectionFrame>
+          </section>
+
+          <section
+            id="nav-return"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-return'
+            }"
+          >
+            <ReportSectionFrame
+              idx="02"
+              part="分析"
+              :title="returnHeading"
+              summary="累计净值按共同交易日对齐，比较基准节假日不补 0。"
+              :mode="mode"
+              prev="nav-verdict"
+              next="nav-drawdown"
+              @navigate="navigate"
+            >
+              <ReportAnalysisContent
+                section="return"
+                :report="report"
+                :series="series"
+                :narrative="narrative"
+                :narrative-label="narrativeLabel"
+                :window-key="windowKey"
+                :windows="windows"
+                @update:window-key="windowKey = $event"
+              />
+            </ReportSectionFrame>
+          </section>
+
+          <section
+            id="nav-drawdown"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-drawdown'
+            }"
+          >
+            <ReportSectionFrame
+              idx="03"
+              part="分析"
+              :title="drawdownHeading"
+              :summary="drawdownHeading + '。回撤深度与修复时间决定持有体验。'"
+              :mode="mode"
+              prev="nav-return"
+              next="nav-timing"
+              @navigate="navigate"
+            >
+              <ReportAnalysisContent
+                section="drawdown"
+                :report="report"
+                :series="series"
+                :narrative="narrative"
+                :narrative-label="narrativeLabel"
+                :window-key="windowKey"
+                :windows="windows"
+                @update:window-key="windowKey = $event"
+              />
+            </ReportSectionFrame>
+          </section>
+
+          <section
+            id="nav-timing"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-timing'
+            }"
+          >
+            <ReportSectionFrame
+              idx="04"
+              part="分析"
+              :title="timingHeading"
+              :summary="
+                timingHeading + '。看超额是否稳定，而不是挑最好的一段。'
+              "
+              :mode="mode"
+              prev="nav-drawdown"
+              next="nav-source"
+              @navigate="navigate"
+            >
+              <ReportAnalysisContent
+                section="timing"
+                :report="report"
+                :series="series"
+                :narrative="narrative"
+                :narrative-label="narrativeLabel"
+                :window-key="windowKey"
+                :windows="windows"
+                @update:window-key="windowKey = $event"
+              />
+            </ReportSectionFrame>
+          </section>
+
+          <section
+            id="nav-source"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-source'
+            }"
+          >
+            <ReportSectionFrame
+              idx="05"
+              part="数据"
+              :title="sourceHeading"
+              :summary="sourceHeading + '。统计显著性只说明过去，不承诺未来。'"
+              :mode="mode"
+              prev="nav-timing"
+              next="nav-review"
+              @navigate="navigate"
+            >
+              <ReportAnalysisContent
+                section="source"
+                :report="report"
+                :series="series"
+                :narrative="narrative"
+                :narrative-label="narrativeLabel"
+                :window-key="windowKey"
+                :windows="windows"
+                @update:window-key="windowKey = $event"
+              />
+            </ReportSectionFrame>
+          </section>
+
+          <div
+            class="rpt__tail-wrap"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-review'
+            }"
+          >
+            <ReportTail
               :report="report"
               :series="series"
-              :nav-total="navTotal"
-              :bench-total="benchTotal"
-              :drawdown-caption="drawdownCaption"
-              :alpha-caption="alphaCaption"
-            />
-            <ManagerNarrativeBlock
               :narrative="narrative"
-              :label="narrativeLabel"
+              :narrative-label="narrativeLabel"
             />
-          </section>
-
-          <section id="nav-return" class="rpt__sec">
-            <p class="rpt__tag">02 · 收益</p>
-            <h2 class="rpt__h2">{{ returnHeading }}</h2>
-            <CardBlock>
-              <ReportChart
-                :categories="navCats"
-                :series="navSeries"
-                :height="320"
-                unit=""
-                :digits="2"
-              />
-              <p class="rpt__cap">
-                累计净值指数（起点 = 1），比较基准为
-                <b>{{
-                  series?.benchmark?.label || series?.benchmark?.code || "—"
-                }}</b>。只算共同交易日，停牌日不补 0——补 0
-                会造出一段凭空走平的曲线。
-              </p>
-            </CardBlock>
-            <ManagerNarrativeBlock
-              :narrative="narrative"
-              section-id="return"
-              :label="narrativeLabel"
-            />
-          </section>
-
-          <section id="nav-drawdown" class="rpt__sec">
-            <p class="rpt__tag">03 · 回撤</p>
-            <h2 class="rpt__h2">{{ drawdownHeading }}</h2>
-            <CardBlock>
-              <ReportChart
-                :categories="ddCats"
-                :series="ddSeries"
-                :height="240"
-                inverted
-              />
-              <p class="rpt__cap">
-                {{ drawdownCaption }} · {{ report.drawdown.basis }}
-              </p>
-            </CardBlock>
-            <ManagerNarrativeBlock
-              :narrative="narrative"
-              section-id="drawdown"
-              :label="narrativeLabel"
-            />
-          </section>
-
-          <section id="nav-timing" class="rpt__sec">
-            <p class="rpt__tag">04 · 超额什么时候出现</p>
-            <h2 class="rpt__h2">{{ timingHeading }}</h2>
-            <CardBlock>
-              <ReportChart
-                :categories="rollingCats"
-                :series="rollingSeries"
-                :height="220"
-                zero-line
-              />
-              <p class="rpt__cap">
-                滚动 252 个交易日的累计超额（复利后相减，不是日均 × 天数）。
-              </p>
-            </CardBlock>
-            <CardBlock class="rpt__gap">
-              <ReportChart
-                :categories="annualCats"
-                :series="annualSeries"
-                :height="240"
-              />
-              <table class="detail-table">
-                <thead>
-                  <tr>
-                    <th>年度</th>
-                    <th class="detail-table__num">基金</th>
-                    <th class="detail-table__num">基准</th>
-                    <th class="detail-table__num">超额</th>
-                    <th class="detail-table__num">交易日</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in series?.annual || []" :key="row.year">
-                    <td>
-                      {{ row.year }}
-                      <span v-if="row.partial" class="rpt__flag"
-                        >不完整年度</span
-                      >
-                    </td>
-                    <td class="detail-table__num">{{ fmt(row.fund, 2) }}%</td>
-                    <td class="detail-table__num">{{ fmt(row.bench, 2) }}%</td>
-                    <td class="detail-table__num">{{ fmt(row.excess, 2) }}%</td>
-                    <td class="detail-table__num">{{ row.days }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </CardBlock>
-            <ManagerNarrativeBlock
-              :narrative="narrative"
-              section-id="timing"
-              :label="narrativeLabel"
-            />
-          </section>
-
-          <section id="nav-source" class="rpt__sec">
-            <p class="rpt__tag">05 · 超额从哪里来</p>
-            <h2 class="rpt__h2">{{ sourceHeading }}</h2>
-            <CardBlock>
-              <table class="detail-table">
-                <thead>
-                  <tr>
-                    <th>因子</th>
-                    <th class="detail-table__num">暴露 β</th>
-                    <th class="detail-table__num">t 值</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in betaRows" :key="row.key">
-                    <td>{{ row.label }}</td>
-                    <td class="detail-table__num">{{ fmt(row.beta, 2) }}</td>
-                    <td class="detail-table__num">{{ fmt(row.t, 2) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <p class="rpt__cap">
-                年化 α <b>{{ fmt(report.attribution.alpha_annual, 2) }}%</b>（t
-                = {{ fmt(report.attribution.alpha_t, 2) }}），R² =
-                {{ fmt(report.attribution.r2, 2) }}， 样本
-                {{ report.attribution.n ?? 0 }} 天{{
-                  report.attribution.sample_short ? "（样本偏少）" : ""
-                }}。
-                {{ report.attribution.basis }}
-              </p>
-              <p
-                v-if="report.attribution.shrinkage?.available"
-                class="rpt__cap"
-              >
-                收缩区间（先验 σ =
-                {{ fmt(report.attribution.shrinkage.prior_sd_annual, 0) }}%）：
-                {{ fmt(report.attribution.shrinkage.low_annual, 2) }}% ~
-                {{ fmt(report.attribution.shrinkage.high_annual, 2) }}% ·
-                {{
-                  report.attribution.shrinkage.interval_includes_zero
-                    ? "区间跨 0，与运气无法区分"
-                    : "区间不含 0"
-                }}
-                （仅敏感性检验，不参与结论判定）
-              </p>
-            </CardBlock>
-            <CardBlock class="rpt__gap">
-              <div class="rpt__quad">
-                <div
-                  v-for="cell in report.quadrants.cells || []"
-                  :key="cell.key"
-                  class="rpt__quad-cell"
-                >
-                  <span class="rpt__quad-label">{{ cell.label }}</span>
-                  <span
-                    class="rpt__quad-value"
-                    :style="{ color: excessColor(cell.mean_excess) }"
-                  >
-                    {{ fmt(cell.mean_excess, 2, true) }}%
-                  </span>
-                  <span class="rpt__quad-meta">
-                    {{ cell.months }} 个月 · 胜率
-                    {{
-                      cell.win_rate == null
-                        ? "—"
-                        : `${Math.round(cell.win_rate)}%`
-                    }}
-                  </span>
-                </div>
-              </div>
-              <p class="rpt__cap">
-                格子内是该风格象限下的月均超额。均值必须与胜率一起看：少数月份大赚会把均值拉正，
-                而胜率仍可能很低。{{ report.quadrants.basis }}
-              </p>
-            </CardBlock>
-            <ManagerNarrativeBlock
-              :narrative="narrative"
-              section-id="source"
-              :label="narrativeLabel"
-            />
-          </section>
-
-          <ReportTail
-            :report="report"
-            :series="series"
-            :narrative="narrative"
-            :narrative-label="narrativeLabel"
-          />
+          </div>
         </template>
       </div>
       <PageToc
-        v-if="navItems.length > 1"
+        v-if="mode === 'scroll' && navItems.length > 1"
         :items="navItems"
         :active-id="navActiveId"
         @navigate="goToSection"
@@ -316,21 +278,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import CardBlock from "@/components/CardBlock/index.vue";
 import PageNav from "@/components/PageNav/index.vue";
 import PageToc from "@/components/PageToc/index.vue";
-import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
-import ReportChart from "./components/ReportChart.vue";
+import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";
+import ReportNavBar from "./components/ReportNavBar.vue";
+import ReportSectionFrame from "./components/ReportSectionFrame.vue";
+import ReportSummaryContent from "./components/ReportSummaryContent.vue";
 import ReportTail from "./components/ReportTail.vue";
 import { MANAGER_REPORT_STAGE_LABEL } from "./composables/useManagerReportTask";
 import { useManagerReportLoader } from "./composables/useManagerReportLoader";
 import { useManagerReportNav } from "./composables/useManagerReportNav";
-import {
-  excessColor,
-  fmt,
-  useManagerReportPresentation
-} from "./composables/useManagerReport";
+import { useManagerReportView } from "./composables/useManagerReportView";
+import { useManagerReportPresentation } from "./composables/useManagerReport";
 
 defineOptions({ name: "ManagerReport" });
 
@@ -358,24 +318,33 @@ const {
 } = useManagerReportNav();
 
 const {
+  mode,
+  windowKey,
+  activeTab,
+  activeIndex,
+  pageInfo,
+  tabs,
+  windows,
+  show,
+  step,
+  setMode
+} = useManagerReportView(navActiveId, goToSection);
+
+const {
   navTotal,
   benchTotal,
-  navCats,
-  navSeries,
-  ddCats,
-  ddSeries,
-  rollingCats,
-  rollingSeries,
-  annualCats,
-  annualSeries,
-  betaRows,
-  returnHeading,
-  drawdownHeading,
   drawdownCaption,
   timingHeading,
   sourceHeading,
+  returnHeading,
+  drawdownHeading,
   alphaCaption
 } = useManagerReportPresentation(report, series);
+
+function navigate(id: string) {
+  show(id);
+  if (mode.value === "scroll") goToSection(id);
+}
 </script>
 
 <style lang="scss" scoped src="./report.scss"></style>
