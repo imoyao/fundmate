@@ -263,6 +263,76 @@ def test_fetch_ttfund_ambiguous_company_raises_empty():
     with pytest.raises(sources.ManagerScoreSourceError) as ei:
         sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=lambda uid, f: raw)
     assert ei.value.kind == 'empty'
+    assert '所属公司与本地不一致' in str(ei.value)
+
+
+def test_fetch_ttfund_accepts_unique_candidate_without_company():
+    """已离任经理：companyname=null / profile.company=''，但候选仅 1 位 ⇒ 无同名可歧义，放行。"""
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '30197570', 'name': '周珊珊', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [{'code': '30197570', 'name': '周珊珊', 'companyname': None}]
+    raw['data']['manager_profile']['manager_id'] = '30197570'
+    raw['data']['manager_profile']['manager_name'] = '周珊珊'
+    raw['data']['manager_profile']['company'] = ''
+    raw['data']['manager_profile']['is_present'] = '0'
+
+    payload = sources.fetch_ttfund('4', name='周珊珊', company='交银施罗德基金', invoke=lambda uid, f: raw)
+    assert payload['manager_id'] == '30197570'
+    assert payload['manager_name'] == '周珊珊'
+
+
+def test_fetch_ttfund_multiple_candidates_without_company_raises_accurate_message():
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '999', 'name': '张坤', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [
+        {'code': '999', 'name': '张坤', 'companyname': None},
+        {'code': '30189744', 'name': '张坤', 'companyname': None},
+    ]
+    raw['data']['manager_profile']['company'] = ''
+
+    with pytest.raises(sources.ManagerScoreSourceError) as ei:
+        sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=lambda uid, f: raw)
+    assert ei.value.kind == 'empty'
+    assert '2 位同名基金经理' in str(ei.value)
+    assert '未返回所属公司' in str(ei.value)
+
+
+def test_fetch_ttfund_candidate_company_matches_full_name():
+    """候选公司给全称时也要匹配本地简称（与解析结果同一口径）。"""
+    calls = []
+    raw_wrong_company = _ttfund_raw()
+    raw_wrong_company['data']['resolution_selected'] = {'code': '999', 'name': '张坤', 'companyname': '其他基金'}
+    raw_wrong_company['data']['disambiguation_candidates'] = [
+        {'code': '999', 'name': '张坤', 'companyname': '其他基金'},
+        {'code': '30189744', 'name': '张坤', 'companyname': '易方达基金管理有限公司'},
+    ]
+    raw_right = _ttfund_raw()
+
+    def fake_call(user_id, fields):
+        calls.append(fields)
+        return raw_wrong_company if 'manager_id' not in fields else raw_right
+
+    payload = sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=fake_call)
+    assert payload['manager_id'] == '30189744'
+    assert calls[-1] == {'manager_id': '30189744'}
+
+
+def test_fetch_ttfund_explicit_manager_id_skips_company_gate():
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '30197570', 'name': '周珊珊', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [{'code': '30197570', 'name': '周珊珊', 'companyname': None}]
+    raw['data']['manager_profile']['company'] = ''
+    calls = []
+
+    def fake_call(user_id, fields):
+        calls.append(fields)
+        return raw
+
+    payload = sources.fetch_ttfund(
+        '4', name='周珊珊', company='交银施罗德基金', manager_id='30197570', invoke=fake_call
+    )
+    assert payload['manager_id'] == '30197570'
+    assert calls == [{'manager_id': '30197570'}]
 
 
 # ── 3. 门控 / 持久化 / 历史 ──
