@@ -160,9 +160,10 @@ function tenureCell(f: ManagerProfileFund): string {
           >
             {{ row.tenure_display.text }}
           </span>
-          <!-- 在任标记以 F10 任期为准：东财全量表把已卸任者仍列为现任 -->
+          <!-- 在任标记以 F10 任期为准：东财全量表把已卸任者仍列为现任；
+               null = 任期未回填（未知），不当作在任也不标「已卸任」 -->
           <span
-            v-if="!row.is_active"
+            v-if="row.is_active === false"
             class="mgr-section__badge mgr-section__badge--muted"
           >
             已卸任

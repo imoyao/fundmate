@@ -131,12 +131,12 @@ export interface ManagerProfileFund {
   start_date: string | null;
   end_date: string | null;
   /**
-   * 在任标记 = 未记录卸任日（#1970 扩展）。
+   * 在任标记 = 有任期段且未记录卸任日；`null` = 任期尚未回填（未知，**不是在任**）。
    *
    * **不能改用东财全量表的「现任基金」**：实测张坤已于 2026-05-22 卸任蓝筹精选，
    * 但 `fund_manager_em` 仍把他列为该基金现任（粗粒度、不含卸任时间）。
    */
-  is_active: boolean;
+  is_active: boolean | null;
   /** 本基金任期时长（口径见 TenureDisplay.basis） */
   tenure_display: TenureDisplay | null;
   /**

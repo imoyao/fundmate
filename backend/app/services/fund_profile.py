@@ -8,7 +8,7 @@
 为什么需要这个聚合函数（issue 的硬规则「拼不出首屏就在本卡内补端点」）：
 
 - **日涨跌**：funds 域无端点直接给，须由「最近两日单位净值」算出；照搬前端拼装就是两次串行请求（``?date=`` 当日 + 前一日），首屏被拉长；
-- **基金经理**：funds 域无「某只基金的经理」端点（``managers/search`` 按姓名模糊搜），但 ``fund_managers`` 关联表含任期起止与代表作标记，故经 join 取经理；
+- **基金经理**：funds 域无「某只基金的经理」端点（``managers/search`` 按姓名模糊搜），但 ``fund_managers`` 关联表含代表作标记、``manager_tenures`` 含任期，故经 join 取经理；
 - 费率虽有 ``/api/funds/<code>/fee-rates/``，但与净值/经理分属不同步的请求。
 故此处**一次查完**并返回；字段缺失一律返回 ``None`` 由前端降级为「—」，不编造占位值。**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
 """
@@ -47,11 +47,11 @@ def _change_pct(latest: Optional[float], prev: Optional[float]) -> Optional[floa
 
 
 def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
-    """基金经理列表（含所属公司、本页基金是否其代表作），按经理姓名排序。
-    显式 join ``fund_managers`` 关联表（``is_classic`` 只在那里），不走 relationship。
-    """
+    """**现任**基金经理（任期见 manager_tenures；无任期行退回全量关联），按姓名排序。"""
     from app.domains.funds.models import FundManager, Manager
+    from app.services.manager.fund_current_managers import current_manager_ids
 
+    current_ids = current_manager_ids(db, fund.id)
     rows = (
         db.query(Manager, FundManager.is_classic)
         .join(FundManager, FundManager.mgr_id == Manager.id)
@@ -65,13 +65,12 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
             'fund_code': fund.fund_code,
             'company': getattr(getattr(mgr, 'company', None), 'name', None),
             'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
-            # 代表作品：该经理在此基金上的标记（实测真实数据全 0，仅人工手标才有）
             'is_classic': bool(is_classic),
         }
         for mgr, is_classic in rows
+        if current_ids is None or mgr.id in current_ids
     ]
     managers.sort(key=lambda m: m['name'] or '')
-    # 「这一只是不是该经理的代表作」走同一份判据（在任满1年·权益优先·任期年化，`#1864`）
     return mark_representatives(db, managers)
 
 
