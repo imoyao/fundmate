@@ -162,137 +162,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import {
-  archiveManagerReportSnapshotToIma,
-  compareManagerReportSnapshots,
-  fetchManagerReportSnapshotHtml,
-  fetchManagerReportSnapshots,
-  getManagerReportSnapshot,
-  type ManagerReportPreviousComparison,
-  type ManagerReportSnapshot
-} from "@/api/products/managerReport";
+import { onMounted, toRef } from "vue";
+import { useManagerReportArchive } from "../composables/useManagerReportArchive";
 
 defineOptions({ name: "ManagerReportArchivePanel" });
 
 const props = defineProps<{ mgrCode: string }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
-const snapshots = ref<ManagerReportSnapshot[]>([]);
-const selectedId = ref<number | null>(null);
-const comparison = ref<ManagerReportPreviousComparison | null>(null);
-const pair = ref<{
-  left: ManagerReportSnapshot;
-  right: ManagerReportSnapshot;
-  diff: ManagerReportPreviousComparison;
-} | null>(null);
-const leftVersion = ref("");
-const rightVersion = ref("");
-const syncOptIn = ref(false);
-const loading = ref(false);
-const busy = ref(false);
-const error = ref("");
-const archiveResult = ref<{ media_id: string; file_name?: string } | null>(
-  null
-);
-
-const versionKeys = computed(() =>
-  Array.from(
-    new Set(snapshots.value.map(s => s.prompt_version || "事实层"))
-  ).sort()
-);
-
-function fmt(value: unknown): string {
-  return value === null || value === undefined || value === ""
-    ? "—"
-    : String(value);
-}
-
-function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 16) : "—";
-}
-
-async function load() {
-  loading.value = true;
-  error.value = "";
-  try {
-    const res = await fetchManagerReportSnapshots({ mgr_code: props.mgrCode });
-    snapshots.value = res.data || [];
-    if (snapshots.value.length) {
-      await select(snapshots.value[0].id);
-    }
-    leftVersion.value = versionKeys.value[0] || "";
-    rightVersion.value = versionKeys.value[versionKeys.value.length - 1] || "";
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "读取历史快照失败";
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function select(id: number) {
-  selectedId.value = id;
-  archiveResult.value = null;
-  try {
-    const res = await getManagerReportSnapshot(id);
-    comparison.value = res.data?.previous_comparison || null;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "读取上期对比失败";
-  }
-}
-
-async function runCompare() {
-  if (!leftVersion.value || !rightVersion.value) return;
-  const left = snapshots.value.find(
-    s => (s.prompt_version || "事实层") === leftVersion.value
-  );
-  const right = snapshots.value.find(
-    s => (s.prompt_version || "事实层") === rightVersion.value
-  );
-  if (!left || !right) return;
-  busy.value = true;
-  try {
-    const res = await compareManagerReportSnapshots(left.id, right.id);
-    pair.value = res.data || null;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "版本对照失败";
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function replay() {
-  if (!selectedId.value) return;
-  busy.value = true;
-  try {
-    const blob = await fetchManagerReportSnapshotHtml(selectedId.value, true);
-    const url = URL.createObjectURL(blob);
-    const win = window.open(url, "_blank", "noopener,noreferrer");
-    if (!win) URL.revokeObjectURL(url);
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "回看快照失败";
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function archive() {
-  if (!selectedId.value || !syncOptIn.value) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const res = await archiveManagerReportSnapshotToIma(selectedId.value, true);
-    archiveResult.value = res.data;
-    await load();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "归档到 IMA 失败";
-  } finally {
-    busy.value = false;
-  }
-}
+const {
+  snapshots,
+  selectedId,
+  comparison,
+  pair,
+  leftVersion,
+  rightVersion,
+  syncOptIn,
+  loading,
+  busy,
+  error,
+  archiveResult,
+  versionKeys,
+  fmt,
+  formatTime,
+  load,
+  select,
+  runCompare,
+  replay,
+  archive
+} = useManagerReportArchive(toRef(props, "mgrCode"));
 
 onMounted(load);
-watch(() => props.mgrCode, load);
 </script>
 
 <style lang="scss" scoped>
