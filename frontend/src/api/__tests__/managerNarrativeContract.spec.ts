@@ -91,17 +91,25 @@ describe("报告页 QC 降级与渲染边界", () => {
   });
 
   it("六节均接入叙事块，且结论节由后端裁剪代表作", () => {
+    // #4167 分析/数据页拆分到 ReportAnalysisContent.vue，复核与附录留在 ReportTail.vue
+    const sectionSources =
+      reportSource +
+      readFileSync(
+        new URL(
+          "../../views/manager/components/ReportAnalysisContent.vue",
+          import.meta.url
+        ),
+        "utf8"
+      ) +
+      readFileSync(
+        new URL(
+          "../../views/manager/components/ReportTail.vue",
+          import.meta.url
+        ),
+        "utf8"
+      );
     for (const id of ["return", "drawdown", "timing", "source", "review"]) {
-      expect(
-        reportSource +
-          readFileSync(
-            new URL(
-              "../../views/manager/components/ReportTail.vue",
-              import.meta.url
-            ),
-            "utf8"
-          )
-      ).toContain(`section-id="${id}"`);
+      expect(sectionSources).toContain(`section-id="${id}"`);
     }
     expect(blockSource).toContain(
       "narrative.representative_products?.by_direction?.length"

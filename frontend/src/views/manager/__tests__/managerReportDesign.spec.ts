@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  REPORT_TABS,
+  sliceReportWindow
+} from "../composables/useManagerReportView";
+import { splitHighlight } from "../composables/useManagerReportHighlight";
+
+/**
+ * 对齐 IMA design.md 的页面交互与组件回归网（#4167）。
+ *
+ * 钉住三条纪律：
+ * 1. hash 路由下页内深链走 `?section=`，绝不写 `location.hash`；
+ * 2. 滚动/spy 复用站点唯一引擎 `usePageNav`，双模式不自造滚动机制；
+ * 3. 只读高亮只高亮结论句，且只输出片段、不渲染 HTML 字符串。
+ */
+const read = (rel: string) =>
+  readFileSync(new URL(rel, import.meta.url), "utf8");
+const reportSource = read("../report.vue");
+const viewSource = read("../composables/useManagerReportView.ts");
+const chartSource = read("../components/ReportChart.vue");
+const scssSource = read("../report.scss");
+
+describe("四段式 IA 与双模式导航", () => {
+  it("页签按结论 → 分析 → 数据 → 附录排列，共六页", () => {
+    expect(REPORT_TABS.map(t => t.part)).toEqual([
+      "结论",
+      "分析",
+      "分析",
+      "分析",
+      "数据",
+      "附录"
+    ]);
+    expect(REPORT_TABS.map(t => t.id)).toEqual([
+      "nav-verdict",
+      "nav-return",
+      "nav-drawdown",
+      "nav-timing",
+      "nav-source",
+      "nav-review"
+    ]);
+  });
+
+  it("分页/连续滚动可切换，方向键翻页，打印强制展开", () => {
+    expect(reportSource).toContain("<ReportNavBar");
+    expect(reportSource).toContain("<ReportSectionFrame");
+    expect(reportSource).toContain("<ReportSummaryContent");
+    expect(reportSource).toContain("<ReportAnalysisContent");
+    expect(viewSource).toContain('e.key === "ArrowRight"');
+    expect(viewSource).toContain('e.key === "ArrowLeft"');
+    expect(scssSource).toContain(".is-paged-off");
+    expect(scssSource).toContain("@media print");
+  });
+
+  it("深链走 ?section=，不写 location.hash；滚动仍交 usePageNav", () => {
+    expect(viewSource).toContain("route.query.section");
+    expect(viewSource).toContain("router.replace");
+    const codeOnly = viewSource
+      .split("\n")
+      .filter(line => !line.trim().startsWith("//"))
+      .join("\n");
+    expect(codeOnly).not.toMatch(/location\.hash\s*=/);
+    expect(reportSource).toContain("useManagerReportNav");
+    expect(viewSource).not.toContain("scrollIntoView");
+  });
+
+  it("时间窗口切片只裁剪可见点，不重算数值", () => {
+    const pts: Array<[string, number]> = [
+      ["2022-01-01", 1],
+      ["2023-01-01", 2],
+      ["2024-01-01", 3],
+      ["2025-01-01", 4]
+    ];
+    expect(sliceReportWindow(pts, "all")).toHaveLength(4);
+    expect(sliceReportWindow(pts, "3y").map(p => p[0])).toEqual([
+      "2022-01-01",
+      "2023-01-01",
+      "2024-01-01",
+      "2025-01-01"
+    ]);
+    expect(sliceReportWindow(pts, "1y").map(p => p[0])).toEqual([
+      "2024-01-01",
+      "2025-01-01"
+    ]);
+  });
+});
+
+describe("只读高亮与图表联动", () => {
+  it("只高亮第一句承载结论的话，不高亮口径与样本说明", () => {
+    const text =
+      "数据来源：本地库日频净值。累计净值跑赢基准 3.2 个百分点，统计显著。样本 720 天。";
+    const segs = splitHighlight(text);
+    expect(segs.filter(s => s.highlight)).toHaveLength(1);
+    expect(segs.find(s => s.highlight)?.text).toContain("跑赢基准");
+    expect(segs.map(s => s.text).join("")).toBe(text);
+    expect(splitHighlight("")).toEqual([]);
+  });
+
+  it("图表组共享十字准线，表格排序与行-图高亮已接线", () => {
+    expect(chartSource).toContain("echarts.connect");
+    expect(chartSource).toContain('type: "cross"');
+    const analysisSource = read("../components/ReportAnalysisContent.vue");
+    expect(analysisSource).toContain('group="manager-timeline"');
+    expect(analysisSource).toContain("<ReportDataTable");
+    expect(analysisSource).toContain("@hover=");
+  });
+});

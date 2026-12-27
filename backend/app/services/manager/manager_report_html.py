@@ -1,21 +1,23 @@
 # -*- coding: utf-8 -*-
-"""服务端确定性渲染单文件经理深度报告（#4154，设计稿 §4 / §9.4 / §9.5）。
+"""服务端确定性渲染单文件经理深度报告（#4154 / #4167，设计稿 §4 / §9.4 / §9.5）。
 
 一份 HTML 三处消费：导出下载、浏览器打印派生 PDF、离线双击即看。与 Vue 在线页
 **共享同一事实层与判断层数据**，但不序列化 Vue DOM（设计稿 §4.2）：
 
 - 数字全部来自 `manager-deep-analysis` fact bundle 与 `manager-series` 序列，
   渲染器不做任何二次计算（涨红跌绿，与系统约定一致）；
+- 组件与交互对齐 IMA `design.md`（#4167）：结论 → 分析 → 数据 → 附录四段式 IA、
+  分页浏览 / 连续滚动双模式、逐图 `.src` 与 `.mini`、名词卡、关键数字 sparkline、
+  分项判断卡、观点地图、只读高亮、表格排序与行-图高亮；
 - ECharts 与样式全内联，零外链；
 - 判断层仅渲染 QC 通过的叙事，公开态以 `strip_for_audience` 为唯一裁剪出口；
-- `@media print` 由同一 HTML 派生静态定稿 PDF，不引入独立 PDF 引擎。
+- `@media print` 由同一 HTML 派生静态定稿 PDF，打印时强制展开全部章节。
 """
 
 from __future__ import annotations
 
-import html
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from app.services.manager import (
     manager_deep_quota,
@@ -28,47 +30,41 @@ from app.services.manager.manager_report_html_assets import (
     REPORT_SCRIPT,
     load_echarts_source,
 )
+from app.services.manager.manager_report_html_components import (
+    _e,
+    _fmt,
+    _pct,
+    highlight_text,
+    render_annual_table,
+    render_appendix,
+    render_beta_table,
+    render_glossary,
+    render_judgement_cards,
+    render_key_numbers,
+    render_mini_box,
+    render_opinion_map,
+    render_page,
+    render_quadrants,
+    render_review_list,
+)
 
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
 TOC = [
-    ('verdict', '结论'),
-    ('return', '收益'),
-    ('drawdown', '回撤'),
-    ('timing', '超额时机'),
-    ('source', '超额来源'),
-    ('review', '复核条件'),
+    ('nav-verdict', '综合结论'),
+    ('nav-return', '收益'),
+    ('nav-drawdown', '回撤'),
+    ('nav-timing', '超额时机'),
+    ('nav-source', '超额来源'),
+    ('nav-review', '复核与附录'),
 ]
-
-
-def _e(value: Any) -> str:
-    """所有动态文本的唯一转义出口。"""
-    return html.escape('' if value is None else str(value), quote=True)
-
-
-def _fmt(value: Any, digits: int = 2, signed: bool = False) -> str:
-    """纯展示格式化：None 一律显示「—」，不补 0、不改数值口径。"""
-    if value is None or isinstance(value, bool):
-        return '—'
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return '—'
-    pattern = f'{{:+.{digits}f}}' if signed else f'{{:.{digits}f}}'
-    return pattern.format(number)
-
-
-def _pct(value: Any, digits: int = 2, signed: bool = False) -> str:
-    text = _fmt(value, digits, signed)
-    return '—' if text == '—' else f'{text}%'
-
-
-def _signed_class(value: Any) -> str:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return ''
-    # 中国市场惯例：涨红跌绿
-    return 'up' if number > 0 else ('down' if number < 0 else '')
+PARTS = {
+    'nav-verdict': '结论',
+    'nav-return': '分析',
+    'nav-drawdown': '分析',
+    'nav-timing': '分析',
+    'nav-source': '数据',
+    'nav-review': '附录',
+}
 
 
 def _json_block(payload: Dict[str, Any]) -> str:
@@ -88,42 +84,30 @@ def _narrative_block(narrative: Optional[Dict[str, Any]], section_id: Optional[s
         )
         if not text:
             return ''
-        return f'<div class="narrative"><span class="badge">{_e(NARRATIVE_LABEL)}</span><p>{_e(text)}</p></div>'
+        return (
+            '<div class="narrative"><span class="badge">'
+            + _e(NARRATIVE_LABEL)
+            + '</span><p>'
+            + highlight_text(text)
+            + '</p></div>'
+        )
 
     parts = [f'<div class="narrative"><span class="badge">{_e(NARRATIVE_LABEL)}</span>']
     summary = narrative.get('summary') or {}
     if summary.get('text'):
         parts.append(f'<p>{_e(summary["text"])}</p>')
 
-    positioning = narrative.get('positioning') or []
-    if positioning:
-        parts.append('<h3>分层定位</h3>')
-        for item in positioning:
-            parts.append(
-                '<div class="panel"><p><b>'
-                + _e(item.get('label'))
-                + '</b></p>'
-                + '<p>适配：'
-                + _e(item.get('fit_for'))
-                + '</p>'
-                + '<p>不适配：'
-                + _e(item.get('not_fit_for'))
-                + '</p></div>'
-            )
-
-    conditions = narrative.get('falsifiable_conditions') or []
-    if conditions:
-        parts.append('<h3>什么情况下这个判断会作废</h3>')
-        for item in conditions:
-            parts.append(
-                '<div class="panel"><p>触发：'
-                + _e(item.get('condition'))
-                + '</p>'
-                + '<p>作废：'
-                + _e(item.get('invalidates'))
-                + '</p></div>'
-            )
-
+    for item in narrative.get('positioning') or []:
+        parts.append(
+            '<div class="panel"><p><b>' + _e(item.get('label')) + '</b></p>'
+            '<p>适配：' + _e(item.get('fit_for')) + '</p>'
+            '<p>不适配：' + _e(item.get('not_fit_for')) + '</p></div>'
+        )
+    for item in narrative.get('falsifiable_conditions') or []:
+        parts.append(
+            '<div class="panel"><p>触发：' + _e(item.get('condition')) + '</p>'
+            '<p>作废：' + _e(item.get('invalidates')) + '</p></div>'
+        )
     caveats = narrative.get('caveats') or []
     if caveats:
         parts.append('<ul>' + ''.join(f'<li>{_e(c)}</li>' for c in caveats) + '</ul>')
@@ -131,145 +115,258 @@ def _narrative_block(narrative: Optional[Dict[str, Any]], section_id: Optional[s
     return ''.join(parts)
 
 
-def _kpis(fact: Dict[str, Any], series: Optional[Dict[str, Any]]) -> str:
-    attribution = fact.get('attribution') or {}
-    drawdown = fact.get('drawdown') or {}
+def _edge_values(
+    fact: Dict[str, Any], series: Dict[str, Any]
+) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """只做展示口径的末值读取，返回 (累计净值, 基准净值, 差值百分点)。"""
+    nav = series.get('nav') or []
+    if not nav:
+        return None, None, None
+    nav_end = nav[-1][1]
+    bench_end = dict(series.get('bench') or []).get(nav[-1][0])
+    diff = None if nav_end is None or bench_end is None else (nav_end - bench_end) * 100
+    return nav_end, bench_end, diff
+
+
+def _section_verdict(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
     conclusion = fact.get('conclusion') or {}
-    nav = (series or {}).get('nav') or []
-    bench_map = dict((series or {}).get('bench') or [])
-    nav_end = nav[-1][1] if nav else None
-    bench_end = bench_map.get(nav[-1][0]) if nav else None
-    items = [
-        ('结论档位', conclusion.get('label') or conclusion.get('tier') or '—', '确定性结论层', ''),
-        (
-            '累计净值',
-            _fmt(nav_end, 2),
-            '起点 = 1' if nav_end is not None else '无净值序列',
-            _signed_class((nav_end or 1) - 1),
-        ),
-        (
-            '年化 α',
-            _pct(attribution.get('alpha_annual'), 2, True),
-            f't = {_fmt(attribution.get("alpha_t"), 2)}',
-            _signed_class(attribution.get('alpha_annual')),
-        ),
-        (
-            '最大回撤',
-            _pct(drawdown.get('max_drawdown'), 2),
-            drawdown.get('basis') or '—',
-            'down',
-        ),
-    ]
-    return ''.join(
-        f'<div class="kpi"><div class="k">{_e(label)}</div>'
-        f'<div class="v {cls}">{_e(value)}</div><div class="s">{_e(sub)}</div></div>'
-        for label, value, sub, cls in items
-    )
-
-
-BETA_LABELS = {'market': '市场', 'style': '成长 − 价值', 'size': '小盘 − 大盘'}
-
-
-def _beta_table(fact: Dict[str, Any]) -> str:
-    attribution = fact.get('attribution') or {}
-    betas = attribution.get('betas') or {}
-    t_stats = attribution.get('t_stats') or {}
-    if not betas:
-        return ''
-    body = ''.join(
-        f'<tr><td>{_e(BETA_LABELS.get(key, key))}</td>'
-        f'<td class="n">{_fmt(value, 2)}</td>'
-        f'<td class="n">{_fmt(t_stats.get(key), 2)}</td></tr>'
-        for key, value in betas.items()
-    )
-    return (
-        '<table><thead><tr><th>因子</th><th class="n">暴露 β</th>'
-        '<th class="n">t 值</th></tr></thead><tbody>' + body + '</tbody></table>'
-    )
-
-
-def _quadrants(fact: Dict[str, Any]) -> str:
-    cells = (fact.get('quadrants') or {}).get('cells') or []
-    if not cells:
-        return ''
-    blocks = []
-    for cell in cells:
-        mean = cell.get('mean_excess')
-        blocks.append(
-            '<div class="quad-cell"><span class="quad-label">'
-            + _e(cell.get('label'))
-            + '</span>'
-            + '<span class="quad-value '
-            + _signed_class(mean)
-            + '">'
-            + _pct(mean, 2, True)
-            + '</span>'
-            + '<span class="quad-meta">'
-            + _e(cell.get('months'))
-            + ' 个月 · 胜率 '
-            + ('—' if cell.get('win_rate') is None else _fmt(round(float(cell['win_rate'])), 0) + '%')
-            + '</span></div>'
+    _, _, diff = _edge_values(fact, series)
+    body = (
+        render_key_numbers(fact, series)
+        + '<div class="verdict"><p class="stamp">'
+        + _e(conclusion.get('label') or conclusion.get('tier') or '—')
+        + '</p><p>'
+        + _e(conclusion.get('summary') or '—')
+        + '</p></div>'
+        + render_glossary()
+        + render_judgement_cards(fact, narrative)
+        + render_opinion_map(
+            '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
+            '均值必须与胜率一起看，少数月份大赚会把均值拉正；悬停气泡联动分项判断卡片。',
         )
-    return '<div class="quad">' + ''.join(blocks) + '</div>'
+        + _narrative_block(narrative)
+        + (
+            '<p class="cap">' + _e(series.get('reason')) + '</p>'
+            if series.get('available') is False and series.get('reason')
+            else ''
+        )
+    )
+    mini = conclusion.get('summary') or (
+        '任职以来相对基准' + ('跑赢' if (diff or 0) >= 0 else '跑输') + '，结论以事实层为准。'
+    )
+    return render_page(
+        'nav-verdict',
+        '01 · 结论',
+        '综合结论',
+        mini,
+        body,
+        '',
+        'nav-return',
+    )
 
 
-def _annual_table(series: Optional[Dict[str, Any]]) -> str:
-    rows = (series or {}).get('annual') or []
-    if not rows:
-        return ''
-    body = ''.join(
-        '<tr><td>'
-        + _e(row.get('year'))
-        + (' <span class="quad-meta">不完整年度</span>' if row.get('partial') else '')
-        + '</td><td class="n">'
-        + _pct(row.get('fund'), 2)
-        + '</td><td class="n">'
-        + _pct(row.get('bench'), 2)
-        + '</td><td class="n '
-        + _signed_class(row.get('excess'))
-        + '">'
-        + _pct(row.get('excess'), 2, True)
-        + '</td><td class="n">'
-        + _e(row.get('days'))
-        + '</td></tr>'
-        for row in rows
+def _section_return(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    _, _, diff = _edge_values(fact, series)
+    mini = (
+        '任职以来' + ('跑赢' if diff >= 0 else '跑输') + '基准 ' + _fmt(abs(diff), 2) + ' 个百分点；可切换时间窗口。'
+        if diff is not None
+        else '末日基准数据不足，不补 0；可切换时间窗口核对共同交易日。'
+    )
+    body = render_mini_box(
+        '累计净值 vs 比较基准',
+        '起点 = 1；只算共同交易日，停牌日不补 0',
+        '本地库日频净值；' + _e((series.get('benchmark') or {}).get('label') or '—') + '；' + _e(series.get('basis')),
+        mini,
+        '<div class="panel"><div id="chart-nav" class="chart tall"></div></div>',
+        windows=True,
+    ) + _narrative_block(narrative, 'return')
+    return render_page(
+        'nav-return',
+        '02 · 分析',
+        '收益',
+        '看累计净值相对比较基准的表现，切换窗口核对不同区间是否一致。',
+        body,
+        'nav-verdict',
+        'nav-drawdown',
+    )
+
+
+def _section_drawdown(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    drawdown = fact.get('drawdown') or {}
+    recover = drawdown.get('recover_days')
+    body = render_mini_box(
+        '回撤深度与修复',
+        '从历史高点向下的跌幅面积',
+        '本地库日频净值；' + _e(drawdown.get('basis')),
+        '最深处 '
+        + _pct(drawdown.get('max_drawdown'), 2)
+        + '，'
+        + ('至今未修复' if recover is None else f'{recover} 天修复')
+        + '。',
+        '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>',
+        windows=True,
+    ) + _narrative_block(narrative, 'drawdown')
+    return render_page(
+        'nav-drawdown',
+        '03 · 分析',
+        '回撤',
+        '最难受的时候要忍多少；回撤与净值图共享十字准线，方便对照时点。',
+        body,
+        'nav-return',
+        'nav-timing',
+    )
+
+
+def _section_timing(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    annual = series.get('annual') or []
+    positive = sum(1 for row in annual if (row.get('excess') or 0) > 0)
+    body = (
+        render_mini_box(
+            '滚动 252 个交易日累计超额',
+            '复利后相减，不是日均 × 天数',
+            '本地库日频净值与基准；本报告计算',
+            '滚动一年超额区间跨 0 时，与运气无法区分，不能只看末值。',
+            '<div class="panel"><div id="chart-rolling" class="chart short"></div></div>',
+        )
+        + render_mini_box(
+            '分年度收益与超额',
+            '点击表头排序；悬停行高亮图中对应年度',
+            '本地库年度收益；不完整年度已标注',
+            f'{len(annual)} 个年度样本，超额为正的年份 {positive} 个。',
+            '<div class="panel"><div id="chart-annual" class="chart"></div></div>' + render_annual_table(series),
+        )
+        + _narrative_block(narrative, 'timing')
+    )
+    return render_page(
+        'nav-timing',
+        '04 · 分析',
+        '超额时机',
+        '超额集中在哪一段、是否跨年度稳定；表格与柱图联动核对。',
+        body,
+        'nav-drawdown',
+        'nav-source',
+    )
+
+
+def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    attribution = fact.get('attribution') or {}
+    alpha_t = attribution.get('alpha_t')
+    try:
+        significant = alpha_t is not None and float(alpha_t) >= 2
+    except (TypeError, ValueError):
+        significant = False
+    body = (
+        render_mini_box(
+            '因子暴露 β 与 t 值',
+            '年化 α 扣除了市场、成长价值、大小盘三种风格',
+            '本地库因子回归；' + _e(attribution.get('basis')),
+            '年化 α '
+            + _pct(attribution.get('alpha_annual'), 2, True)
+            + '（t = '
+            + _fmt(alpha_t, 2)
+            + '），统计'
+            + ('显著' if significant else '不显著，与运气无法区分')
+            + '。',
+            render_beta_table(fact),
+        )
+        + render_mini_box(
+            '风格象限：月均超额与胜率',
+            '均值必须与胜率一起看，少数月份大赚会把均值拉正',
+            '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
+            '格子内为月均超额，结合胜率判断稳定性；悬停格子联动表格与观点地图。',
+            render_quadrants(fact),
+        )
+        + _narrative_block(narrative, 'source')
+    )
+    return render_page(
+        'nav-source',
+        '05 · 数据',
+        '超额来源',
+        '年化 α '
+        + _pct(attribution.get('alpha_annual'), 2, True)
+        + '，t = '
+        + _fmt(alpha_t, 2)
+        + '；扣因子后的历史超额仍须看样本与胜率。',
+        body,
+        'nav-timing',
+        'nav-review',
+    )
+
+
+def _section_review(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    return render_page(
+        'nav-review',
+        '06 · 附录',
+        '复核与附录',
+        '复核条件不是免责声明，是「他失灵时你会先看到什么」。',
+        '<div class="panel">'
+        + render_review_list(fact)
+        + '</div>'
+        + render_appendix(fact)
+        + _narrative_block(narrative, 'review'),
+        'nav-source',
+        '',
+    )
+
+
+def _render_sections(
+    fact_bundle: Dict[str, Any],
+    series: Dict[str, Any],
+    safe_narrative: Optional[Dict[str, Any]],
+) -> str:
+    return ''.join(
+        [
+            _section_verdict(fact_bundle, series, safe_narrative),
+            _section_return(fact_bundle, series, safe_narrative),
+            _section_drawdown(fact_bundle, series, safe_narrative),
+            _section_timing(fact_bundle, series, safe_narrative),
+            _section_source(fact_bundle, series, safe_narrative),
+            _section_review(fact_bundle, series, safe_narrative),
+        ]
+    )
+
+
+def _render_mast(fact_bundle: Dict[str, Any], series: Dict[str, Any]) -> str:
+    window = fact_bundle.get('window') or {}
+    subject = fact_bundle.get('subject') or {}
+    benchmark = series.get('benchmark') or {}
+    name = fact_bundle.get('name') or '—'
+    fallback_flag = (
+        ' <span class="quad-meta">代表作取不到，已退化为净值点最多的基金</span>'
+        if not subject.get('is_representative')
+        else ''
     )
     return (
-        '<table><thead><tr><th>年度</th><th class="n">基金</th><th class="n">基准</th>'
-        '<th class="n">超额</th><th class="n">交易日</th></tr></thead><tbody>' + body + '</tbody></table>'
+        '<header class="mast"><p class="eyebrow">基金经理深度报告 · 离线定稿</p>'
+        f'<h1>{_e(name)}</h1>'
+        '<p class="sub">'
+        + _e(fact_bundle.get('company') or '—')
+        + ' · 代表作 '
+        + _e(subject.get('fund_name') or subject.get('fund_code') or '—')
+        + fallback_flag
+        + '</p><div class="meta"><span>窗口 <b>'
+        + _e(window.get('start'))
+        + '</b> → <b>'
+        + _e(window.get('end'))
+        + '</b></span>'
+        '<span>比较基准 <b>' + _e(benchmark.get('label') or benchmark.get('code') or '—') + '</b></span>'
+        '<span>数据截至 <b>' + _e(fact_bundle.get('as_of') or '—') + '</b></span></div>'
+        '<div class="toolbar"><button type="button" id="btn-print">打印 / 另存为 PDF</button></div>'
+        '</header>'
     )
 
 
-def _review_list(fact: Dict[str, Any]) -> str:
-    conditions = fact.get('review_conditions') or {}
-    upgrade = conditions.get('upgrade') or {}
-    downgrade = conditions.get('downgrade') or {}
-    items: List[str] = []
-    gaps = upgrade.get('gaps') or []
-    gap_text = ''.join(
-        '<span class="gap">'
-        + _e(g.get('label'))
-        + '：'
-        + _e(g.get('observed') or g.get('reason') or g.get('criterion'))
-        + '</span>'
-        for g in gaps
+def _render_nav() -> str:
+    modes = (
+        '<div class="modes"><button type="button" data-mode="paged" class="is-on">分页浏览</button>'
+        '<button type="button" data-mode="scroll">连续滚动</button></div>'
     )
-    items.append(
-        '<li><b>升级到「'
-        + _e(upgrade.get('target_label') or '—')
-        + '」还差什么</b>'
-        + '<span>'
-        + _e(upgrade.get('note'))
-        + '</span>'
-        + gap_text
-        + '</li>'
+    tabs = ''.join(f'<a href="#{cid}" data-go="{cid}" title="{_e(PARTS[cid])}">{_e(label)}</a>' for cid, label in TOC)
+    return (
+        '<nav class="toc" aria-label="章节目录">'
+        + modes
+        + f'<div class="tabs">{tabs}</div><span class="pageno">1 / {len(TOC)}</span></nav>'
     )
-    signals = downgrade.get('signals') or []
-    sig_text = ''.join(
-        '<span class="gap">' + _e(s.get('label')) + '：' + _e(s.get('criterion')) + '</span>' for s in signals
-    )
-    items.append('<li><b>下调信号</b><span>' + _e(downgrade.get('note')) + '</span>' + sig_text + '</li>')
-    return '<ul class="review">' + ''.join(items) + '</ul>'
 
 
 def _footer(fact: Dict[str, Any], series: Optional[Dict[str, Any]]) -> str:
@@ -307,132 +404,6 @@ def _footer(fact: Dict[str, Any], series: Optional[Dict[str, Any]]) -> str:
     )
 
 
-def _render_mast(fact_bundle: Dict[str, Any], series: Dict[str, Any]) -> str:
-    window = fact_bundle.get('window') or {}
-    subject = fact_bundle.get('subject') or {}
-    benchmark = series.get('benchmark') or {}
-    name = fact_bundle.get('name') or '—'
-    fallback_flag = (
-        ' <span class="quad-meta">代表作取不到，已退化为净值点最多的基金</span>'
-        if not subject.get('is_representative')
-        else ''
-    )
-    return (
-        '<header class="mast"><p class="eyebrow">基金经理深度报告 · 离线定稿</p>'
-        f'<h1>{_e(name)}</h1>'
-        '<p class="sub">'
-        + _e(fact_bundle.get('company') or '—')
-        + ' · 代表作 '
-        + _e(subject.get('fund_name') or subject.get('fund_code') or '—')
-        + fallback_flag
-        + '</p><div class="meta"><span>窗口 <b>'
-        + _e(window.get('start'))
-        + '</b> → <b>'
-        + _e(window.get('end'))
-        + '</b></span>'
-        '<span>比较基准 <b>' + _e(benchmark.get('label') or benchmark.get('code') or '—') + '</b></span>'
-        '<span>数据截至 <b>' + _e(fact_bundle.get('as_of') or '—') + '</b></span></div>'
-        '<div class="toolbar"><button type="button" id="btn-print">打印 / 另存为 PDF</button></div>'
-        '</header>'
-    )
-
-
-def _render_sections(
-    fact_bundle: Dict[str, Any],
-    series: Dict[str, Any],
-    safe_narrative: Optional[Dict[str, Any]],
-) -> str:
-    conclusion = fact_bundle.get('conclusion') or {}
-    attribution = fact_bundle.get('attribution') or {}
-    series_notice = (
-        '<p class="cap">' + _e(series.get('reason')) + '</p>'
-        if series.get('available') is False and series.get('reason')
-        else ''
-    )
-    sections = [
-        (
-            'verdict',
-            '01 · 结论',
-            _e(conclusion.get('summary') or '—'),
-            '<div class="kpis">'
-            + _kpis(fact_bundle, series)
-            + '</div>'
-            + series_notice
-            + _narrative_block(safe_narrative),
-        ),
-        (
-            'return',
-            '02 · 收益',
-            '任职窗口内累计净值相对比较基准的表现',
-            '<div class="panel"><div id="chart-nav" class="chart tall"></div></div>'
-            + '<p class="cap">累计净值指数（起点 = 1）。'
-            + _e(series.get('basis'))
-            + '</p>'
-            + _narrative_block(safe_narrative, 'return'),
-        ),
-        (
-            'drawdown',
-            '03 · 回撤',
-            '回撤的深度与修复时间',
-            '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>'
-            + '<p class="cap">最大回撤 '
-            + _pct((fact_bundle.get('drawdown') or {}).get('max_drawdown'))
-            + ' · '
-            + _e((fact_bundle.get('drawdown') or {}).get('basis'))
-            + '</p>'
-            + _narrative_block(safe_narrative, 'drawdown'),
-        ),
-        (
-            'timing',
-            '04 · 超额什么时候出现',
-            '滚动一年超额与分年度收益',
-            '<div class="panel"><div class="ph"><span class="pt">滚动 252 个交易日累计超额</span></div>'
-            '<div id="chart-rolling" class="chart short"></div></div>'
-            '<div class="panel"><div class="ph"><span class="pt">分年度收益</span></div>'
-            '<div id="chart-annual" class="chart"></div>'
-            + _annual_table(series)
-            + '</div>'
-            + _narrative_block(safe_narrative, 'timing'),
-        ),
-        (
-            'source',
-            '05 · 超额从哪里来',
-            '因子暴露与风格象限',
-            '<div class="panel">'
-            + _beta_table(fact_bundle)
-            + '<p class="cap">年化 α <b>'
-            + _pct(attribution.get('alpha_annual'), 2, True)
-            + '</b>（t = '
-            + _fmt(attribution.get('alpha_t'), 2)
-            + '），R² = '
-            + _fmt(attribution.get('r2'), 2)
-            + '，样本 '
-            + _e(attribution.get('n') or 0)
-            + ' 天'
-            + ('（样本偏少）' if attribution.get('sample_short') else '')
-            + '。'
-            + _e(attribution.get('basis'))
-            + '</p></div>'
-            '<div class="panel">'
-            + _quadrants(fact_bundle)
-            + '<p class="cap">格子内是该风格象限下的月均超额，须与胜率一起看。'
-            + _e((fact_bundle.get('quadrants') or {}).get('basis'))
-            + '</p></div>'
-            + _narrative_block(safe_narrative, 'source'),
-        ),
-        (
-            'review',
-            '06 · 什么时候该重新看',
-            '复核条件不是免责声明，是「他失灵时你会先看到什么」',
-            _review_list(fact_bundle) + _narrative_block(safe_narrative, 'review'),
-        ),
-    ]
-    return ''.join(
-        f'<section id="{cid}"><p class="sec-tag">{_e(tag)}</p><h2>{heading}</h2>{body}</section>'
-        for cid, tag, heading, body in sections
-    )
-
-
 def render_manager_report_html(
     fact_bundle: Dict[str, Any],
     series: Optional[Dict[str, Any]] = None,
@@ -453,6 +424,8 @@ def render_manager_report_html(
     bench_map = dict(series.get('bench') or [])
     # 与在线页同一口径：基准按本基金交易日对齐，停牌/节假日不补 0
     aligned_bench = [[d, bench_map[d]] for d, _ in nav_rows if d in bench_map]
+    # 只 embedding 视图需要的公开事实字段，绝不把fact bundle整包写入 JSON
+    quadrants = fact_bundle.get('quadrants') or {}
     bundle = {
         'series': {
             'nav': nav_rows,
@@ -461,18 +434,31 @@ def render_manager_report_html(
             'rolling_excess': series.get('rolling_excess') or [],
             'annual': series.get('annual') or [],
         },
+        'fact': {
+            'quadrants': {
+                'cells': [
+                    {
+                        'key': c.get('key') or c.get('label'),
+                        'label': c.get('label'),
+                        'mean_excess': c.get('mean_excess'),
+                        'win_rate': c.get('win_rate'),
+                        'months': c.get('months'),
+                    }
+                    for c in quadrants.get('cells') or []
+                ]
+            }
+        },
         'fact_fingerprint': fact_bundle.get('fact_fingerprint'),
         'as_of': fact_bundle.get('as_of'),
     }
-    toc = ''.join(f'<a href="#{cid}">{_e(label)}</a>' for cid, label in TOC)
     title = f'{fact_bundle.get("name") or "—"} · 基金经理深度报告'
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>{_e(title)}</title>'
-        f'<style>{REPORT_CSS}</style></head><body><div class="wrap">'
+        f'<style>{REPORT_CSS}</style></head><body class="mode-paged"><div class="wrap">'
         + _render_mast(fact_bundle, series)
-        + f'<nav class="toc" aria-label="章节目录">{toc}</nav>'
+        + _render_nav()
         + _render_sections(fact_bundle, series, safe_narrative)
         + _footer(fact_bundle, series)
         + '</div>'
@@ -516,6 +502,7 @@ def build_manager_report_html_document(
 
 __all__ = [
     'NARRATIVE_LABEL',
+    'PARTS',
     'TOC',
     'build_manager_report_html_document',
     'render_manager_report_html',

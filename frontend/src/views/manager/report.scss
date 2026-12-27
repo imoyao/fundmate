@@ -73,6 +73,11 @@
   border-bottom: 1px solid var(--border-light);
 }
 
+/* 分页浏览模式：只显示当前页，打印时强制展开全部章节（#4167） */
+.is-paged-off {
+  display: none;
+}
+
 .rpt__tag {
   margin: 0 0 var(--space-2);
   font-size: var(--text-label);
@@ -228,6 +233,10 @@
   :deep(.page-nav),
   :deep(.page-toc) {
     display: none;
+  }
+
+  .is-paged-off {
+    display: block;
   }
 
   .rpt__mast,
