@@ -65,6 +65,7 @@ from app.services.sync.jobs.etf_pcf_daily_job import EtfPcfDailyJob
 from app.services.sync.jobs.fund_company_backfill_job import FundCompanyBackfillJob
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
 from app.services.sync.jobs.fund_dividend_job import FundDividendJob
+from app.services.sync.jobs.fund_history_holdings_job import FundHistoryHoldingsJob
 from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 from app.services.sync.jobs.fund_list_job import FundListSyncJob
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
@@ -126,6 +127,7 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         'fund_type',
         'fund_company_backfill',
         'fund_position',
+        'fund_history_holdings',
         'fund_style',
         'position_price',
         'dividend_split',
@@ -284,6 +286,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # 解析契约与口径实证见 docs/dev/fund-rating-collection.md。
         ('fund_rating', ['__full__']),
         ('fund_position', fund_targets + etf_targets),
+        # #4066：历史持仓 / 行业配置只补缺期（先查库、无缺期零请求；与 fund_position 同目标池）
+        ('fund_history_holdings', fund_targets + etf_targets),
         # #2478：风格箱与持仓明细同目标池（持仓+自选，含场内 ETF 裸码）；
         # 上游月度更新，job 内按 (fund_code, style_name, stat_date) 去重做增量。
         ('fund_style', fund_targets + etf_targets),
@@ -327,6 +331,7 @@ class DataSyncOrchestrator:
         self.jobs: Dict[str, Any] = {}
         self._register_data_sources()
         self._register_jobs()
+        self._register_history_holdings_job()
 
     # ── 初始化 ──
 
@@ -528,6 +533,14 @@ class DataSyncOrchestrator:
         （同 `manager_tenure` 的取舍）。
         """
         self.jobs['fund_scale_history'] = FundScaleHistoryJob(ScaleHistoryAdapter(), self.db)
+
+    def _register_history_holdings_job(self) -> None:
+        """注册历史持仓 / 行业配置只补缺期 job（#4066 后续）。
+
+        同 `_register_scale_history_job` 下沉：`_register_jobs` 已顶到 120 行上限；
+        目标池由调度 / CLI 注入，本 job 先查库判定缺期、无缺期零请求。
+        """
+        self.jobs['fund_history_holdings'] = FundHistoryHoldingsJob(self.data_sources['akshare'], self.db)
 
     # ── 目标代码解析 ──
 

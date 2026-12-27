@@ -78,6 +78,8 @@ class TestLoadConfig:
             # #2817：投顾组合净值序列（详情页走势底数），紧跟持仓快照之后
             'advisor_portfolio_nav',
             'fund_position',
+            # #4066：历史持仓 / 行业配置只补缺期（月度低频，与 fund_position 同目标池）
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
@@ -140,6 +142,7 @@ class TestLoadConfig:
         assert crons['advisor_portfolio'] == ds.DEFAULT_ADVISOR_CRON
         assert crons['advisor_portfolio_nav'] == ds.DEFAULT_ADVISOR_NAV_CRON
         assert crons['fund_position'] == ds.DEFAULT_FUND_HOLDING_CRON
+        assert crons['fund_history_holdings'] == ds.DEFAULT_FUND_HISTORY_HOLDINGS_CRON
         assert crons['fund_style'] == ds.DEFAULT_FUND_STYLE_CRON
         assert crons['market_asset_daily'] == ds.DEFAULT_MARKET_ASSET_DAILY_CRON
         assert crons['fund_leaderboard'] == ds.DEFAULT_FUND_LEADERBOARD_CRON
@@ -248,6 +251,8 @@ class TestLoadConfig:
             # #2817：净值序列是**独立 job**，关掉 advisor_portfolio 不影响它
             'advisor_portfolio_nav',
             'fund_position',
+            # #4066：历史持仓补缺有独立开关，关 advisor 不影响它
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
@@ -321,6 +326,8 @@ class TestLoadConfig:
             'index_catalog',
             # #2817：上面关掉的是 advisor_portfolio，净值序列 job 有自己的开关，仍在列表里
             'advisor_portfolio_nav',
+            # #4066：历史持仓补缺有独立开关，未被上面关掉，仍在列表里
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
@@ -593,6 +600,9 @@ class TestCatchUpTargets:
                 # #1941：季频规模史与上面季度窗口同理——撞周末/节假日整日跳过要 stale
                 # 一整个季度；按 (fund_code, report_date) 幂等覆盖，休市空跑只是几次 F10 请求
                 'fund_scale_history',
+                # #4066：历史持仓补缺（月度 1 日）撞周末/节假日跳过要等 2 个月；
+                # 无缺期时只查库零外部请求，休市照跑无成本
+                'fund_history_holdings',
                 # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
                 # 下一窗口要等 3 个月——四项幂等，故休市照跑
                 'fund_manager',

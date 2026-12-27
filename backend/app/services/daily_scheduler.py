@@ -122,6 +122,8 @@ ENV_ADVISOR_NAV_ENABLED = 'SCHEDULER_ADVISOR_NAV_ENABLED'
 ENV_ADVISOR_NAV_CRON = 'SCHEDULER_ADVISOR_NAV_CRON'
 ENV_FUND_HOLDING_ENABLED = 'SCHEDULER_FUND_HOLDING_ENABLED'
 ENV_FUND_HOLDING_CRON = 'SCHEDULER_FUND_HOLDING_CRON'
+ENV_FUND_HISTORY_HOLDINGS_ENABLED = 'SCHEDULER_FUND_HISTORY_HOLDINGS_ENABLED'
+ENV_FUND_HISTORY_HOLDINGS_CRON = 'SCHEDULER_FUND_HISTORY_HOLDINGS_CRON'
 ENV_FUND_STYLE_ENABLED = 'SCHEDULER_FUND_STYLE_ENABLED'
 ENV_FUND_STYLE_CRON = 'SCHEDULER_FUND_STYLE_CRON'
 ENV_INDUSTRY_PBROE_ENABLED = 'SCHEDULER_INDUSTRY_PBROE_ENABLED'
@@ -304,6 +306,11 @@ DEFAULT_ADVISOR_NAV_CRON = '30 22 * * *'
 # ⚠️ 星期必须写 `mon` 而不是数字：APScheduler 的 `day_of_week` 是 **0 = 周一**，
 # 与 crontab 的 0 = 周日**相反**——实测写 `* * 1` 排出来的是周二。
 DEFAULT_FUND_HOLDING_CRON = '0 23 * * mon'
+# #4066 后续：历史季报持仓 / 行业配置「只补缺期」低频任务，**每月 1 日 03:00**。
+# 新季度的最新一期已由每周 fund_position 自动滚入；本 job 只补目标池里缺历史期次的基金
+# （先查库判定缺期，无缺期零外部请求；只写两张明细表、不写 funds.equity_position）。
+# 月度触发日撞周末/节假日需照跑（否则要等 2 个月），故登记 REST_DAY_JOB_NAMES。
+DEFAULT_FUND_HISTORY_HOLDINGS_CRON = '0 3 1 * *'
 # 基金风格箱（#2478）：**每月一次，不进每日**。
 # 上游（韭圈儿 get-style-history）按月更新：月末点 + 当月最新点，日变更量为 0，
 # 每日跑纯属浪费（同 fund_position 的季报逻辑，只是频率换成月）。
@@ -590,6 +597,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_FUND_HOLDING_CRON,
         ('fund', 'etf'),
         '基金持仓明细 + 行业配置（季报口径，每周一次；#870 / #1983）',
+    ),
+    (
+        # #4066 后续：历史持仓 / 行业配置只补缺期（月度 1 日 03:00）。
+        # target_kind=('fund','etf') 与 fund_position 同目标池；先查库判定缺期再请求，
+        # 补齐后常态零外部请求；只写明细表、不写 funds.equity_position（旧期不覆盖最新标量）。
+        'fund_history_holdings',
+        ENV_FUND_HISTORY_HOLDINGS_ENABLED,
+        ENV_FUND_HISTORY_HOLDINGS_CRON,
+        DEFAULT_FUND_HISTORY_HOLDINGS_CRON,
+        ('fund', 'etf'),
+        '基金历史持仓 / 行业配置只补缺期（月度低频；只写明细、不写标量；#4066）',
     ),
     (
         # 基金风格箱（#2478）。target_kind=('fund', 'etf') 同 fund_position：
@@ -1118,6 +1136,9 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 若整日跳过，数据要 stale 一整个季度。该 job 幂等（按 (fund_code, report_date)
         # 覆盖式写），休市日空跑只是几次 F10 请求。
         'fund_scale_history',
+        # #4066：历史持仓补缺（月度 1 日）——撞周末/节假日跳过要等 2 个月；无缺期时
+        # 只做一次查库（零外部请求），休市照跑无成本。
+        'fund_history_holdings',
         # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
         # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
         # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，

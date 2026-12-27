@@ -175,6 +175,8 @@ class TestExecutionPlanOrder:
                 'fund_scale_history',
                 'fund_rating',
                 'fund_position',
+                # #4066：历史持仓 / 行业配置只补缺期（与 fund_position 同目标池）
+                'fund_history_holdings',
                 'fund_style',
                 'fund_manager',
                 'fund_company_backfill',
@@ -201,6 +203,7 @@ class TestExecutionPlanOrder:
         plan = dict(build_execution_plan({'fund': ['000001'], 'stock': ['SH600519'], 'etf': ['SH510300']}))
         assert plan['fund_nav'] == ['000001']
         assert plan['price_history'] == ['SH600519']
-        # #1983：场内 ETF 裸码只进 fund_position / fund_style，不进 fund_nav
+        # #1983：场内 ETF 裸码只进 fund_position / fund_style / fund_history_holdings，不进 fund_nav
         assert plan['fund_position'] == ['000001', 'SH510300']
+        assert plan['fund_history_holdings'] == ['000001', 'SH510300']
         assert plan['fund_style'] == ['000001', 'SH510300']
