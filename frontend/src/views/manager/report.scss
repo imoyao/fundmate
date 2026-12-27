@@ -149,12 +149,59 @@
   text-align: center;
 }
 
-/* 事实层已渲染、叙事仍在后台生成时的非阻塞提示（不替换报告主体） */
+/* 事实层已渲染、AI 解释仍在后台生成时的状态条：品牌浅底 + 左竖条，
+   与 ManagerNarrativeBlock 同一套 AI 层视觉语言；只作提示，不替换报告主体。 */
 .rpt__narrative-state {
-  padding: var(--space-3) 0 0;
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-compact) var(--space-standard);
+  margin-top: var(--space-3);
+  background: var(--brand-100);
+  border-left: 3px solid var(--brand-700);
+  border-radius: var(--radius-md);
+}
+
+.rpt__narrative-spinner {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border: 2px solid var(--border-default);
+  border-top-color: var(--brand-solid);
+  border-radius: 50%;
+  animation: rpt-narrative-spin 0.8s linear infinite;
+}
+
+.rpt__narrative-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rpt__narrative-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.rpt__narrative-hint {
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+@keyframes rpt-narrative-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rpt__narrative-spinner {
+    animation: none;
+  }
 }
 
 @include bp.below("lg") {

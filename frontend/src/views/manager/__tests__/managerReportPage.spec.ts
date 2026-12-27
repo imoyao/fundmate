@@ -71,6 +71,18 @@ describe("报告加载：事实层不被叙事阻塞，轮询覆盖后端 TTL", 
     );
   });
 
+  it("AI 解释生成中显示品牌浅底状态条（非阻塞，含阶段与可读提示）", () => {
+    expect(reportSource).toContain('class="rpt__narrative-state"');
+    expect(reportSource).toContain('role="status"');
+    expect(reportSource).toContain("rpt__narrative-spinner");
+    expect(reportSource).toContain(
+      "事实数据已可阅读；AI 解释就绪后自动补入各节。"
+    );
+    const scss = read("../report.scss");
+    expect(scss).toContain("background: var(--brand-100)");
+    expect(scss).toContain("prefers-reduced-motion: reduce");
+  });
+
   it("前端轮询窗口与后端 RUNNING_TTL_SECONDS 同值（防止任务被提前收成 failed）", () => {
     const frontendTtl = Number(
       /REPORT_TASK_TTL_SECONDS = (\d+)/.exec(taskSource)?.[1]

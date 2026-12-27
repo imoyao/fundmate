@@ -74,9 +74,22 @@
         </p>
 
         <template v-else-if="report">
-          <p v-if="narrativePending" class="rpt__narrative-state">
-            {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
-          </p>
+          <div
+            v-if="narrativePending"
+            class="rpt__narrative-state"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="rpt__narrative-spinner" aria-hidden="true" />
+            <div class="rpt__narrative-copy">
+              <p class="rpt__narrative-title">
+                {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
+              </p>
+              <p class="rpt__narrative-hint">
+                事实数据已可阅读；AI 解释就绪后自动补入各节。
+              </p>
+            </div>
+          </div>
           <section id="nav-verdict" class="rpt__sec">
             <p class="rpt__tag">01 · 结论</p>
             <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
