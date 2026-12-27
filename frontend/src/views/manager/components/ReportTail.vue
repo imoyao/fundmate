@@ -1,6 +1,6 @@
 <!-- 报告页尾部：复核条件 + 数据来源与口径。纯展示，随报告与序列只读 props 变化。 -->
 <template>
-  <section id="review" class="rpt__sec">
+  <section id="nav-review" class="rpt__sec">
     <p class="rpt__tag">06 · 什么时候该重新看</p>
     <h2 class="rpt__h2">复核条件不是免责声明，是「他失灵时你会先看到什么」</h2>
     <ul class="rpt__review">

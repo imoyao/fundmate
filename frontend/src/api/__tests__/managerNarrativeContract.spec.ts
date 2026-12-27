@@ -17,6 +17,13 @@ const reportSource = readFileSync(
   new URL("../../views/manager/report.vue", import.meta.url),
   "utf8"
 );
+const loaderSource = readFileSync(
+  new URL(
+    "../../views/manager/composables/useManagerReportLoader.ts",
+    import.meta.url
+  ),
+  "utf8"
+);
 const blockSource = readFileSync(
   new URL(
     "../../views/manager/components/ManagerNarrativeBlock.vue",
@@ -42,12 +49,10 @@ describe("经理判断层 API 契约", () => {
 
 describe("报告页 QC 降级与渲染边界", () => {
   it("异步任务只在 ready 且 status === ok 时消费叙事，失败独立降级", () => {
-    expect(reportSource).toContain(
+    expect(loaderSource).toContain(
       "waitForManagerNarrative({ mgr_code: code }"
     );
-    expect(reportSource).toMatch(
-      /narrative\.value = nar\.status === "fulfilled" \? nar\.value\.narrative : null/
-    );
+    expect(loaderSource).toContain("narrative.value = outcome.narrative");
     const taskSource = readFileSync(
       new URL(
         "../../views/manager/composables/useManagerReportTask.ts",
@@ -65,6 +70,17 @@ describe("报告页 QC 降级与渲染边界", () => {
     expect(taskSource).toContain(
       'result?.status === "ok" ? result.narrative : null'
     );
+  });
+
+  it("事实层与叙事解耦：叙事不进入报告主体的 allSettled，且不阻塞事实层渲染", () => {
+    const factsPromise =
+      /Promise\.allSettled\(\[([\s\S]*?)\]\)/.exec(loaderSource)?.[1] ?? "";
+    expect(factsPromise).toContain("getManagerDeepAnalysis");
+    expect(factsPromise).toContain("getManagerSeries");
+    expect(factsPromise).not.toContain("waitForManagerNarrative");
+    // 叙事 pending 只做非阻塞提示，不得再占掉报告主体的 v-else-if 分支
+    expect(reportSource).not.toContain('v-else-if="narrativePending"');
+    expect(reportSource).toContain('v-if="narrativePending"');
   });
 
   it("渲染组件在 narrative 为空时不输出任何判断层内容", () => {
