@@ -267,7 +267,11 @@ class ManagerReportHtmlQuery(BaseModel):
 class ManagerDecisionCardAccessRequest(BaseModel):
     """`POST /api/products/manager-decision-card/access/` 的申请入参（#4157）。"""
 
-    basis: str = Field('manual_review', max_length=40, description='申请依据：risk_assessment / professional_whitelist / high_weight_review / manual_review')
+    basis: str = Field(
+        'manual_review',
+        max_length=40,
+        description='申请依据：risk_assessment / professional_whitelist / high_weight_review / manual_review',
+    )
     note: Optional[str] = Field(None, max_length=500, description='申请说明')
 
 

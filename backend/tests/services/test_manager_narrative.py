@@ -32,13 +32,18 @@ BUNDLE = {
     'review_conditions': {
         'downgrade': {'signals': [{'key': 'underperform', 'criterion': '连续两季跑输基准 5%'}]},
     },
+    'manager_funds': {
+        'active_codes': ['005827', '008261'],
+        'known_codes': ['005827', '008261', '000001'],
+        'classic_codes': ['005827'],
+    },
 }
 
 
 def _payload() -> dict:
     return {
         'contract_version': 'v1',
-        'prompt_version': 'lm-v1',
+        'prompt_version': 'lm-v2',
         'mgr_code': 'abcdef123456',
         'legs': 'default',
         'fact_fingerprint': FINGERPRINT,
@@ -103,7 +108,7 @@ def test_valid_payload_passes_and_parses_fenced_json():
     parsed = mn.parse_narrative(fenced, BUNDLE, expected_fingerprint=FINGERPRINT)
     assert parsed.contract_version == 'v1'
     assert parsed.positioning[0].key == 'offense'
-    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, 'lm-v1')
+    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, 'lm-v2')
 
 
 def test_unknown_fact_ref_and_empty_ref_rejected():

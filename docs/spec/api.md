@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **413** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **416** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -291,6 +291,9 @@ title: 核心 API 端点清单（api）
 | DELETE | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_clear` |
 | POST | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_set` |
 | GET | `/api/products/manager-compare/` | `manager_compare` |
+| GET | `/api/products/manager-decision-card/access/` | `get_manager_decision_card_access_view` |
+| POST | `/api/products/manager-decision-card/access/` | `request_manager_decision_card_access_view` |
+| POST | `/api/products/manager-decision-card/review/` | `review_manager_decision_card_view` |
 | GET | `/api/products/manager-deep-analysis/` | `manager_deep_analysis` |
 | GET | `/api/products/manager-holdings/` | `manager_holdings` |
 | POST | `/api/products/manager-narrative/` | `manager_narrative_view` |

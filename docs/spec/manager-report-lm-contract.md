@@ -23,7 +23,7 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 - **输入**：`fact_bundle`（`manager-deep-analysis` 的 `data`：`mgr_code / name / window / subject / attribution / quadrants / drawdown / legs / holdings / scale / conclusion / review_conditions / ...`）+ `legs` + `prompt_version` + `fact_fingerprint`。
   - `fact_fingerprint` 由事实层缓存键给出（目前落 `manager_analysis_cache.fingerprint`，响应未外露）；生成入口须把本次命中的 fingerprint 作为输入与输出顶层字段回显，供质检比对。
 - **缓存键**：`(mgr_code, legs, fact_fingerprint, prompt_version)`。
-  - `prompt_version` 常量 `lm-v1`（`manager_narrative.PROMPT_VERSION`）。改 system prompt、字段、质检规则任一须 bump；旧缓存自然失效。
+  - `prompt_version` 常量 `lm-v2`（`manager_narrative.PROMPT_VERSION`；`lm-v1` 为 #4148 初版）。改 system prompt、字段、质检规则任一须 bump；旧缓存自然失效。
   - `prompt_version` **不并入** `manager-deep-analysis` 的 fact fingerprint：结论缓存是确定性事实（扣首次分析额度），判断层是叙事缓存；合并会让 prompt 调整把事实缓存打废并重复扣额。
   - **`audience` 不进生成、不进缓存键**：一次生成服务公开态与私人决策卡两档，渲染时按 §6 裁剪。
 - **生成预算**：走 `services/ai_recognizer/llm.py` 的 `call_llm` + `llm_user_scope.user_llm_scope(allow_text=True)`（BYOK 优先、失败 fail-loud 不静默回落系统 Key）；限次与 token 预算沿用 `guards.assert_available` 与独立 feature 配额（不得挤占 OCR 配额）。
@@ -120,7 +120,7 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 | 编号 | 判据 | 机器判定 |
 |---|---|---|
 | **QC1** | 数字必须命中 fact bundle；`fact_refs` 必须可解析 | ① 扫所有 LM 文本字段里的数字 token（含百分号、负号；跳过 `fund_code` 与元数据），必须与 fact bundle 中的数字（数值本身/字符串内数字/百分数换算）在**四舍五入精度内**一致；② 所有 `fact_refs` 按点分路径解析到 fact bundle 实际值 |
-| **QC2** | 结论与分层定位 / 失效条件 / 推荐不自相矛盾 | ① `sections[].id` 合法且不重复；② `positioning[].key` 不重复且 1~3 个；③ `representative_products`：`direction` 必须在 `positioning[].key` 中、方向 ≤3、主推/备选/排除的 `fund_code` 互斥且不重复、`by_direction` 非空；④ **fact bundle 的 `conclusion.tier == 'skip'` 时不得给倾向性代表作**（「暂不跟踪」与推荐代表作矛盾）；⑤ `chart_bindings` 的 section/chart 在允许集合内且 section 不重复 |
+| **QC2** | 结论与分层定位 / 失效条件 / 推荐不自相矛盾 | ① `sections[].id` 合法且不重复；② `positioning[].key` 不重复且 1~3 个；③ `representative_products`：`direction` 必须在 `positioning[].key` 中、方向 ≤3、主推/备选/排除的 `fund_code` 互斥且不重复、`by_direction` 非空；④ **fact bundle 的 `conclusion.tier == 'skip'` 时不得给倾向性代表作**（「暂不跟踪」与推荐代表作矛盾）；⑤ `chart_bindings` 的 section/chart 在允许集合内且 section 不重复；⑥ **在线归属核对（#4157）**：主推/备选 `fund_code` 必须命中 `fact_bundle.manager_funds.active_codes`（F10 在管），排除项必须命中 `known_codes`（在管或曾管）；清单缺失/为空 ⇒ 拒收（fail-closed） |
 | **QC3** | 必带「什么情况下这个判断错了」，且不得出现 §2.1 禁止措辞 | ① `falsifiable_conditions` 至少 1 条，`condition` 与 `invalidates` 非空；② 所有文本字段过禁用词正则（买多少 / 怎么买 / 操作指令式买哪个，具体词表见 `manager_narrative.BANNED_PATTERNS`） |
 
 补充规则：
@@ -144,7 +144,8 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 
 - 两档都**不写** §2.1 三类操作指令；渲染前统一调用 `manager_narrative.strip_for_audience(payload, audience)`，禁止由前端各页各自裁剪。
 - `/manager/:mgrCode/report` 当前已要求 `manager-deep-analysis` 付费门禁；未来私人决策卡门槛必须落在**数据库层**（设计稿 §7），前端隐藏不算权限控制。
-- 一期所有已登录且开通权益的用户按 `public` 渲染（观察态），待数据库层授权字段上线再开 `private`。
+- 具体门槛由数据库层 `manager_decision_card_access` 与审核留痕 `manager_decision_card_audit` 决定（#4157，设计稿 §7.1），与付费等级解耦：无行 / `pending` / `rejected` / `revoked` / 过期一律 403；`manager_decision_card_access.require_private_access` 是三处 `private` 出口（叙事生成、异步任务入队与 worker、单文件 HTML）的唯一放行守卫；审核人由 `MANAGER_DECISION_CARD_REVIEWER_USER_IDS` env 白名单指定，未配置 fail-closed。
+- 已登录且开通权益的用户默认按 `public` 渲染（观察态），`private` 仅向数据库层已授权用户开放。
 
 ## 7. 验收判据（本契约的测试）
 
@@ -164,5 +165,7 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 
 - ~~热集离线预生成 / 异步任务状态机与站内就绪通知（设计稿 §5–§6）；~~ **已落地（#4150）**：`manager_report_task` 状态机 `facts_ready → enriching → drafting → qcing → ready / failed`（部分唯一索引幂等、`started_at` CAS、TTL 自愈、跨请求轮询）、`POST/GET /api/products/manager-report-tasks/`、`MANAGER_REPORT_READY` 站内就绪契约（直达 `/manager/<mgrCode>/report`）、`manager_report_hotset` 动态表与周度离线预生成 job（系统 Key 预算受限、不扣用户配额、QC 不过不落缓存）；缓存命中时任务直接 `ready` 秒读；
 - ~~单文件 HTML 渲染器与 `@media print` PDF 派生（归渲染层）；~~ **已落地（#4154）**：`GET /api/products/manager-report-html/` 与 `services/manager/manager_report_html.py` 确定性渲染零外链单文件（内联 pinned ECharts SVG renderer、品牌 CSS、事实/叙事 JSON 与口径脚注），公开态经 `strip_for_audience` 裁剪代表作、无叙事缓存时只渲染事实层；同一 HTML 经 `@media print` 四件套与 `__preparePrint()` 派生静态 PDF，报告页提供导出/打印入口；
-- 私人决策卡数据库层授权字段与审核流程（设计稿 §7，待产品拍板）；
-- 候选代表作的事实在线核对：`manager-deep-analysis` 目前不含「经理在管全部基金」列表，`representative_products` 的归属核验需生成输入侧补 `manager_funds` 事实后再收紧。
+- ~~私人决策卡数据库层授权字段与审核流程~~ **已落地（#4157，设计稿 §7.1）**：`manager_decision_card_access` + append-only `manager_decision_card_audit`、`GET|POST /api/products/manager-decision-card/access/`、`POST /api/products/manager-decision-card/review/`，env `MANAGER_DECISION_CARD_REVIEWER_USER_IDS` 审核人白名单 fail-closed；三处 `private` 出口（叙事生成、异步任务入队/worker、单文件 HTML）统一接 `require_private_access`；
+- ~~候选代表作的事实在线核对~~ **已落地（#4157）**：`manager_deep_analysis` 下发 `manager_funds`（F10 在管 / 历史关联 / 代表作标记）并进 `fact_fingerprint`，QC2 收紧主推/备选命中 `active_codes`、排除项命中 `known_codes`，`prompt_version` 升至 `lm-v2`。
+
+主线四步（#4148 / #4150 / #4154 / #4157）全部收口；后续仅剩上线措辞合规终审与定位标签体系校准（设计稿 §8 未决项）。

@@ -22,7 +22,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ErrorCode, SBException
-from app.core.time_utils import now_shanghai
+from app.core.time_utils import as_shanghai, now_shanghai
 from app.models.manager_decision_card_access import (
     ACCESS_BASES,
     BASIS_MANUAL,
@@ -35,8 +35,8 @@ from app.models.manager_decision_card_access import (
 from app.models.manager_decision_card_audit import (
     ACTION_APPROVE,
     ACTION_REJECT,
-    ACTION_REVOKE,
     ACTION_REQUEST,
+    ACTION_REVOKE,
     ManagerDecisionCardAudit,
 )
 
@@ -68,6 +68,15 @@ def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() if value else None
 
 
+def _to_db_time(value: Optional[datetime]) -> Optional[datetime]:
+    """SQLite DateTime 列不保留时区：统一落东八区墙钟 naive，读回比较才不炸。"""
+    return as_shanghai(value).replace(tzinfo=None) if value is not None else None
+
+
+def _is_expired(value: Optional[datetime]) -> bool:
+    return value is not None and as_shanghai(value) <= now_shanghai()
+
+
 def get_access(user_db: Session, user_id: int) -> Dict[str, Any]:
     """当前授权态；到期当作未授权返回（不改写行，审核留痕保持原样）。"""
     row = user_db.query(ManagerDecisionCardAccess).filter(ManagerDecisionCardAccess.user_id == user_id).first()
@@ -82,7 +91,7 @@ def get_access(user_db: Session, user_id: int) -> Dict[str, Any]:
             'decided_at': None,
             'expires_at': None,
         }
-    expired = row.expires_at is not None and row.expires_at <= now_shanghai()
+    expired = _is_expired(row.expires_at)
     return {
         'granted': row.status == STATUS_APPROVED and not expired,
         'status': 'expired' if expired else row.status,
@@ -130,9 +139,7 @@ def request_access(user_db: Session, user_id: int, basis: str, note: Optional[st
     if basis not in ACCESS_BASES:
         raise SBException(code=ErrorCode.INVALID_PARAMS.value[0], message=f'非法申请依据：{basis}', status_code=400)
     row = user_db.query(ManagerDecisionCardAccess).filter(ManagerDecisionCardAccess.user_id == user_id).first()
-    if row is not None and row.status == STATUS_APPROVED and (
-        row.expires_at is None or row.expires_at > now_shanghai()
-    ):
+    if row is not None and row.status == STATUS_APPROVED and not _is_expired(row.expires_at):
         return get_access(user_db, user_id)
     if row is None:
         row = ManagerDecisionCardAccess(user_id=user_id, status=STATUS_PENDING, basis=basis)
@@ -172,11 +179,7 @@ def review_access(
         ACTION_REJECT: STATUS_REJECTED,
         ACTION_REVOKE: STATUS_REVOKED,
     }[decision]
-    row = (
-        user_db.query(ManagerDecisionCardAccess)
-        .filter(ManagerDecisionCardAccess.user_id == target_user_id)
-        .first()
-    )
+    row = user_db.query(ManagerDecisionCardAccess).filter(ManagerDecisionCardAccess.user_id == target_user_id).first()
     if row is None:
         row = ManagerDecisionCardAccess(user_id=target_user_id, status=status)
         user_db.add(row)
@@ -185,7 +188,7 @@ def review_access(
     row.reviewer = str(actor)
     row.review_note = note
     row.decided_at = now_shanghai()
-    row.expires_at = expires_at if decision == ACTION_APPROVE else None
+    row.expires_at = _to_db_time(expires_at) if decision == ACTION_APPROVE else None
     _append_audit(
         user_db,
         user_id=target_user_id,

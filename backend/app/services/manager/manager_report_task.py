@@ -40,9 +40,9 @@ from app.models.manager_report_task import (
 )
 from app.services.ai_recognizer import guards, llm
 from app.services.manager import (
+    manager_decision_card_access,
     manager_deep_analysis,
     manager_deep_quota,
-    manager_decision_card_access,
     manager_narrative,
     manager_narrative_generate,
 )

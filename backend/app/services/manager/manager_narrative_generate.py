@@ -22,8 +22,8 @@ from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.services.ai_recognizer import guards, llm, llm_user_scope
 from app.services.manager import (
-    manager_deep_quota,
     manager_decision_card_access,
+    manager_deep_quota,
     manager_narrative,
     manager_narrative_prompt,
 )
