@@ -364,7 +364,7 @@ onMounted(() => {
 }
 
 /* 复合列列头的几何样式（flex 横排 / 两列盈亏收紧内边距 / 排序三角收窄）已拆到
-   `compositeSortHeader.css`，由本文件末尾的 `<style scoped src>` 引入——
+   `compositeSortHeader.css`，由本文件末尾的 `\3c style scoped src>` 引入——
    留在本文件会把组件顶过 400 行页面规模门禁（scripts/check_vue_size.mjs）。 */
 
 /* 表头行高 ≈36px（EP 默认 th padding 8px ≈ 40px 高）。

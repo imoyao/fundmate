@@ -147,15 +147,15 @@ function onSave(): void {
 
 .imakb__head {
   display: flex;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .imakb__heading {
   display: flex;
-  align-items: center;
   gap: var(--space-2);
+  align-items: center;
 }
 
 .imakb__title {
@@ -168,15 +168,15 @@ function onSave(): void {
 
 .imakb__count {
   padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--el-fill-color-light);
+  font-size: var(--text-label);
   color: var(--text-secondary);
-  font-size: var(--text-extra-small);
+  background: var(--bg-subtle);
+  border-radius: 999px;
 }
 
 .imakb__add {
-  padding: 0;
   height: auto;
+  padding: 0;
 }
 
 .imakb__add-icon {
@@ -185,7 +185,7 @@ function onSave(): void {
 
 .imakb__desc {
   margin: 0;
-  font-size: var(--text-extra-small);
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -193,30 +193,30 @@ function onSave(): void {
 .imakb__empty,
 .imakb__state {
   margin: 0;
-  font-size: var(--text-extra-small);
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-secondary);
 }
 
 .imakb__state--error {
-  color: var(--el-color-danger);
+  color: var(--color-danger-ink);
 }
 
 .imakb__selected {
   display: flex;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--border-radius-base);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 
 .imakb__selected-main {
   display: flex;
-  align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: baseline;
   min-width: 0;
 }
 
@@ -226,18 +226,18 @@ function onSave(): void {
 }
 
 .imakb__id {
-  font-size: var(--text-extra-small);
+  font-size: var(--text-label);
   color: var(--text-secondary);
   word-break: break-all;
 }
 
 .imakb__action {
-  padding: 0;
   height: auto;
+  padding: 0;
 }
 
 .imakb__action--danger {
-  color: var(--el-color-danger);
+  color: var(--color-danger-ink);
 }
 
 .imakb__form {
@@ -252,7 +252,7 @@ function onSave(): void {
 
 .imakb__option-id {
   float: right;
-  font-size: var(--text-extra-small);
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
