@@ -27,6 +27,7 @@ from app.core.coerce import iso_or_none
 from app.core.exceptions import ErrorCode, SBException
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
 from app.core.time_utils import now_shanghai
+from app.domains.funds.models import Manager
 from app.domains.usage.models import UserUsage
 from app.models.manager_report_task import (
     ACTIVE_STATUSES,
@@ -47,6 +48,7 @@ from app.services.manager import (
     manager_narrative_generate,
 )
 from app.services.manager.manager_cap_tier_override import get_override as get_cap_tier_override
+from app.services.manager.manager_code import bare_manager_code
 from app.services.notification_service import build_dedup_key, emit_many
 
 #: 未终态任务的超时自愈阈值。叙事冷启动走 LLM（单次 60s 超时 + 重试），实测
@@ -307,8 +309,24 @@ def _finalize(
     return bool(changed)
 
 
+def _manager_name_for_notification(mgr_code: str) -> str:
+    """就绪通知必须带经理姓名：按冗余键 ``mgr_code`` 去 market 域两步查询（不 join）。
+
+    查不到姓名时直接抛错，不退回裸编码——否则消息盒里只剩 ``MGR_xxx``，用户分不清
+    是哪位经理的报告；异常由 ``_run`` 的 try/except 记日志，不发无名称的通知。
+    """
+    code = bare_manager_code(mgr_code)
+    with closing(db_f.market_session_factory()()) as market_db:
+        manager = market_db.query(Manager).filter(Manager.mgr_code == code).first() if code else None
+        name = (manager.name or '').strip() if manager is not None else ''
+    if not name:
+        raise RuntimeError(f'经理名称缺失，无法发送报告就绪通知：{mgr_code}')
+    return name
+
+
 def _emit_ready_notification(task: Dict[str, Any]) -> None:
     """仅 `ready` 发一次就绪通知；通知失败不回滚已就绪的任务。"""
+    mgr_name = _manager_name_for_notification(task['mgr_code'])
     source_type = NotificationSourceType.MANAGER_REPORT_READY.value
     with db_f.user_session_factory()() as db:
         claimed = (
@@ -332,8 +350,8 @@ def _emit_ready_notification(task: Dict[str, Any]) -> None:
                     'category': NotificationCategory.REPORT.value,
                     'source_type': source_type,
                     'source_key': task['mgr_code'],
-                    'title': '经理研究报告已生成',
-                    'body': f'{task["mgr_code"]} 的研究报告已就绪，点击查看',
+                    'title': f'{mgr_name}的研究报告已生成',
+                    'body': f'{mgr_name}（{task["mgr_code"]}）的研究报告已就绪，点击查看',
                     'dedup_key': build_dedup_key(source_type, f'{task["mgr_code"]}:{task["fact_fingerprint"]}'),
                 }
             ],
