@@ -55,6 +55,7 @@ export function useEaccountActions(reload: () => Promise<void>) {
     try {
       await ElMessageBox.confirm(confirmMessageOf(action, row), meta.title, {
         type: meta.type,
+        customClass: "recon-dialog",
         confirmButtonText: meta.confirmText,
         cancelButtonText: "取消",
         ...(meta.confirmClass ? { confirmButtonClass: meta.confirmClass } : {})

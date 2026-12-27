@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.constants import MANAGER_SYMBOL_PREFIX
@@ -32,6 +33,7 @@ from app.domains.funds.models import AdvisorPortfolio, Fund, Manager
 from app.domains.indices.models import IndexCatalog
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistItem
+from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
 from app.services.watchlist_service import bare_code_of, looks_like_exchange_code
 
 
@@ -66,8 +68,10 @@ def resolve_by_chain(maps: NameMaps, symbol: str, asset_type: Optional[str] = No
     Manager → Security → 可转债 → AdvisorPortfolio → IndexCatalog(仅 index)
     / Fund(精确 + 场内形态裸码回退) → symbol 兜底。**改这里要同步单条版**。
     """
-    if maps.manager.get(symbol):
-        return maps.manager[symbol]
+    # #4060：经理键统一为小写 `MGR_<lower>`，兼容历史大写 symbol
+    canonical_mgr = manager_symbol(symbol) if is_manager_symbol(symbol) else ''
+    if canonical_mgr and maps.manager.get(canonical_mgr):
+        return maps.manager[canonical_mgr]
     if maps.security.get(symbol):
         return maps.security[symbol]
     if maps.bond.get(symbol):
@@ -133,11 +137,11 @@ def _fill_ref_name_maps(db: Session, symbols: list[str], maps: NameMaps) -> None
         .all()
         if n
     }
-    mgr_codes = [s[len(MANAGER_SYMBOL_PREFIX) :].upper() for s in symbols if s.startswith(MANAGER_SYMBOL_PREFIX)]
+    mgr_codes = [manager_symbol(s)[len(MANAGER_SYMBOL_PREFIX) :] for s in symbols if is_manager_symbol(s)]
     if mgr_codes:
-        for m in db.query(Manager).filter(Manager.mgr_code.in_(mgr_codes)).all():
+        for m in db.query(Manager).filter(func.lower(Manager.mgr_code).in_(mgr_codes)).all():
             if m.name:
-                maps.manager[MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()] = m.name
+                maps.manager[manager_symbol(m.mgr_code)] = m.name
 
 
 def prefetch_name_maps(db: Session, symbols: Iterable[str]) -> NameMaps:

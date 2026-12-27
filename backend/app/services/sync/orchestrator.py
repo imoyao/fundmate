@@ -65,6 +65,7 @@ from app.services.sync.jobs.etf_pcf_daily_job import EtfPcfDailyJob
 from app.services.sync.jobs.fund_company_backfill_job import FundCompanyBackfillJob
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
 from app.services.sync.jobs.fund_dividend_job import FundDividendJob
+from app.services.sync.jobs.fund_history_holdings_job import FundHistoryHoldingsJob
 from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 from app.services.sync.jobs.fund_list_job import FundListSyncJob
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
@@ -88,6 +89,8 @@ from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
 from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
+from app.services.sync.jobs.manager_report_hotset_job import ManagerReportHotsetJob
+from app.services.sync.jobs.manager_score_prefetch_job import ManagerScorePrefetchJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
@@ -99,6 +102,7 @@ from app.services.sync.jobs.price_history_job import PriceHistorySyncJob
 from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
+from app.services.sync.jobs.stock_valuation_job import StockValuationSyncJob
 from app.services.sync.jobs.strategy_signal_job import StrategySignalJob
 from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 from app.services.sync.target_guard import require_targets
@@ -125,6 +129,7 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         'fund_type',
         'fund_company_backfill',
         'fund_position',
+        'fund_history_holdings',
         'fund_style',
         'position_price',
         'dividend_split',
@@ -258,6 +263,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('industry_pbroe', []),
         ('index_daily', ['__full__']),  # 指数日线（万得全A 全量 10 年，#275）
         ('index_constituents', INDEX_TARGETS),  # 指数成分回填（#1286 数据底座）
+        # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股，job 内过滤只留 A 股）
+        ('stock_valuation', stock_targets),
         # 2026-12-18 ETF 数据连接器批量入库：目标池由 job 自策展（限量、不扫全市场），
         # 故 targets 传空；系统 Key 走 resolve_token，与用户上下文彻底分流。
         ('etf_pcf_daily', []),
@@ -266,6 +273,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('index_earning_forecast', []),
         ('fund_risk_ext', []),
         ('capital_flow_daily', []),
+        # 2026-12-27 经理评分月度预取（系统 Key，候选自扫 managers，targets 传空）
+        ('manager_score_prefetch', []),
         # ── 第三梯队：基金元数据维护（目标池级；缺一天不影响记账准确性）──
         ('fund_detail_enrich', fund_targets),  # 补充基金详情（核心池）
         ('fund_type', fund_targets),  # 回填基金类型（核心池，#1155 根治项）
@@ -281,6 +290,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # 解析契约与口径实证见 docs/dev/fund-rating-collection.md。
         ('fund_rating', ['__full__']),
         ('fund_position', fund_targets + etf_targets),
+        # #4066：历史持仓 / 行业配置只补缺期（先查库、无缺期零请求；与 fund_position 同目标池）
+        ('fund_history_holdings', fund_targets + etf_targets),
         # #2478：风格箱与持仓明细同目标池（持仓+自选，含场内 ETF 裸码）；
         # 上游月度更新，job 内按 (fund_code, style_name, stat_date) 去重做增量。
         ('fund_style', fund_targets + etf_targets),
@@ -324,6 +335,7 @@ class DataSyncOrchestrator:
         self.jobs: Dict[str, Any] = {}
         self._register_data_sources()
         self._register_jobs()
+        self._register_history_holdings_job()
 
     # ── 初始化 ──
 
@@ -469,6 +481,11 @@ class DataSyncOrchestrator:
         self.jobs['index_earning_forecast'] = IndexEarningForecastJob(NullAdapter(), self.db)
         self.jobs['fund_risk_ext'] = FundRiskExtJob(NullAdapter(), self.db)
         self.jobs['capital_flow_daily'] = CapitalFlowDailyJob(NullAdapter(), self.db)
+        # #4035：个股估值（Wind 股票域 PE/PB + 5 年分位，NullAdapter 占位）；目标池由
+        # 调度 target_kind='stock' 注入，requires_targets=True 防空池退化全市场扫描。
+        self.jobs['stock_valuation'] = StockValuationSyncJob(NullAdapter(), self.db)
+        # 2026-12-27 经理评分批量预取（系统 Key，月度滚动，每日 ≤300 次；额度进 usage_ledger）
+        self.jobs['manager_score_prefetch'] = ManagerScorePrefetchJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。
@@ -509,6 +526,8 @@ class DataSyncOrchestrator:
         # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
         # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
         self.jobs['hk_security'] = HKSecuritySyncJob(self.db)
+        # #4150：经理深度报告热集周重算 + 离线预生成（系统 Key 预算受限、不扣用户配额）
+        self.jobs['manager_report_hotset'] = ManagerReportHotsetJob(self.db)
 
     def _register_scale_history_job(self) -> None:
         """注册季频规模史 job（#1941）：逐只 F10 `gmbd`，按目标池限量。
@@ -522,6 +541,14 @@ class DataSyncOrchestrator:
         （同 `manager_tenure` 的取舍）。
         """
         self.jobs['fund_scale_history'] = FundScaleHistoryJob(ScaleHistoryAdapter(), self.db)
+
+    def _register_history_holdings_job(self) -> None:
+        """注册历史持仓 / 行业配置只补缺期 job（#4066 后续）。
+
+        同 `_register_scale_history_job` 下沉：`_register_jobs` 已顶到 120 行上限；
+        目标池由调度 / CLI 注入，本 job 先查库判定缺期、无缺期零请求。
+        """
+        self.jobs['fund_history_holdings'] = FundHistoryHoldingsJob(self.data_sources['akshare'], self.db)
 
     # ── 目标代码解析 ──
 

@@ -89,14 +89,21 @@ class BlackhorseCandidateSyncJob(SyncJob):
             return self._build_result()
 
         records: List[Dict[str, Any]] = []
-        unavailable: List[str] = []
+        skipped_targets: List[str] = []
+        errors: List[Dict[str, str]] = []
         for index, manager in enumerate(pool):
             if index:
                 time.sleep(FETCH_INTERVAL_SECONDS)
-            # 公司名兼容（原名 + 归一名）由 provider 内部按顺序尝试
-            rows = fetch_manager_tenures(manager['manager_name'], manager['company_name'])
+            name = manager['manager_name']
+            try:
+                # 公司名兼容（原名 + 归一名）由 provider 内部按顺序尝试
+                rows = fetch_manager_tenures(name, manager['company_name'])
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#4051 / #3600 同口径）
+                errors.append({'target': name, 'stage': 'blackhorse_tenure_fetch', 'reason': str(e)})
+                continue
             if not rows:
-                unavailable.append(manager['manager_name'])
+                # 上游明确无可比任期（合法空），记 skipped_targets 供审计，不进 errors
+                skipped_targets.append(name)
                 continue
             candidate = build_candidate(manager, rows)
             if candidate is None:
@@ -117,12 +124,15 @@ class BlackhorseCandidateSyncJob(SyncJob):
             'total': len(pool),
             'success': written,
             'skipped': len(pool) - len(records),
-            'failed': 0,
-            'errors': [],
-            'unavailable': unavailable[:20],  # 审计样本，不把数百姓名全塞进 sync_logs
-            'unavailable_count': len(unavailable),
+            'failed': len(errors),
+            'errors': errors,
+            'skipped_targets': skipped_targets[:20],  # 审计样本，不把数百姓名全塞进 sync_logs
+            'skipped_targets_count': len(skipped_targets),
         }
-        self.logger.info(f'黑马候选池完成：粗筛 {len(pool)} 位，候选 {written} 位，无可比任期 {len(unavailable)} 位')
+        self.logger.info(
+            f'黑马候选池完成：粗筛 {len(pool)} 位，候选 {written} 位，'
+            f'无可比任期 {len(skipped_targets)} 位，抓取失败 {len(errors)} 位'
+        )
         return self._build_result()
 
     def _empty_stats(self, reason: str) -> Dict[str, Any]:

@@ -1,5 +1,5 @@
 <template>
-  <article class="olg-group">
+  <ReconCard class="olg-group">
     <header class="olg-group__head">
       <div class="olg-group__title">
         <span class="olg-group__key">{{ title }}</span>
@@ -56,7 +56,7 @@
         </details>
       </el-collapse-item>
     </el-collapse>
-  </article>
+  </ReconCard>
 </template>
 
 <script setup lang="ts">
@@ -64,6 +64,7 @@ import { computed } from "vue";
 import type { OrphanLedgerGroup } from "@/api/reconciliation";
 import { orphanDetailLine } from "../utils/reconQueue";
 import { reconBatchTime, reconLedgerName } from "../utils/reconDisplay";
+import ReconCard from "./ReconCard.vue";
 
 /**
  * 域 G 单个归属分组卡（#2875）：只展示后端扫描结果，写动作交给弹窗。
@@ -102,32 +103,26 @@ const lines = computed(() =>
 </script>
 
 <style scoped>
-.olg-group {
-  padding: 12px 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
 .olg-group__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
 }
 
 .olg-group__title {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: baseline;
   min-width: 0;
 }
 
 .olg-group__key {
-  font-size: var(--text-body);
-  font-weight: 600;
+  font-size: var(--text-small);
+  font-weight: 500;
   color: var(--text-primary);
 }
 

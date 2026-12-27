@@ -2,9 +2,10 @@
 import { ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { getFundPerformance, type FundPerformanceResult } from "@/api/products";
+import type { FundPerformanceResult } from "@/api/products";
 import PerfFundBlock from "./perfSection/PerfFundBlock.vue";
 import PerfMoneyBlock from "./perfSection/PerfMoneyBlock.vue";
+import { fetchFundPerformance } from "./productProfileCache";
 
 /**
  * 详情页「业绩与风险」区块（#2029 卡 B · 设计卡 §4.1 #3）。
@@ -48,8 +49,7 @@ async function load() {
   loading.value = true;
   failed.value = false;
   try {
-    const res = await getFundPerformance(props.symbol);
-    perf.value = res.data;
+    perf.value = await fetchFundPerformance(props.symbol);
   } catch {
     // 非基金代码 / 未收录 / 网络异常：统一降级为空态，不影响详情页其余区块
     perf.value = null;

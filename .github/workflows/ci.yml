@@ -439,6 +439,13 @@ jobs:
       - name: 扫描控件裁切回潮（阻断）
         run: python scripts/guard_control_clip.py
 
+      # 按钮圆角唯一来源守卫（2026-12-25 owner 拍板全站胶囊、取消对账中心例外）：
+      # 禁页面级覆写 .el-button 圆角、按钮类自造 border-radius、局部重定义基座变量；
+      # 存量 29 处已收敛到 var(--radius-button)。回归网在 scripts/tests/guard_button_radius.test.js，
+      # 由 scripts_test job 的 node --test 统一收。同属前端设计语言回潮，并入本 job 不动 gate.needs。
+      - name: 扫描按钮圆角局部覆写（阻断）
+        run: python scripts/guard_button_radius.py
+
       # 栏间竖向分割线守卫（#2157）：同一根 1px 线曾被手写 5 份（3 处中 2 处贴住邻栏文字、
       # 且在 lg 以下两栏已堆叠后变成孤线），收口为全局工具类 .soft-col-divider 后，
       # 本守卫防第 5 份拷贝再长出来。存量 4 处冻结在 BASELINE 里（逐处理由见脚本 docstring），
@@ -1052,6 +1059,15 @@ jobs:
       # `node --test "scripts/tests/*.test.js"` 统一收（含 4 个变异探针 + 1 条灵敏度）。
       - name: e2e API 桩 host 作用域守卫（阻断）
         run: node scripts/guard_e2e_api_stub_host.mjs
+
+      # 编辑交易唯一入口（2026-12-24）：全仓只有一套 TransactionEditDialog 与一个
+      # updateLedgerTransaction 调用点。新增第二个编辑表单 / 新入口忘了接弹窗，
+      # 现有测试不会红——它会安静地长出旁路。判据：调用点唯一 + show-edit /
+      # TransactionEditDialog 只在已知宿主名单里（改名单即 review 点）。
+      # 回归网 scripts/tests/guard_transaction_edit_single_source.test.js
+      # （4 条变异探针 + 1 条失败态），由本 job 顶部的 `node --test` 统一收。
+      - name: 编辑交易唯一入口守卫（阻断）
+        run: node scripts/guard_transaction_edit_single_source.mjs
 
       # 设计文档索引守卫（#2981）：docs/design/ 顶层 16 篇文档里有 10 篇没登记在
       # index.md 的「设计资产索引」表里（account-dialog-form / reconcile-workbench-* /

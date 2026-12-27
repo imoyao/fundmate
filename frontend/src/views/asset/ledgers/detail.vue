@@ -120,15 +120,6 @@
         @committed="onMigrationCommitted"
       />
 
-      <!-- 复用持仓明细抽屉同款的「编辑交易」弹窗，保证两处编辑字段一致（#982 体验统一） -->
-      <TransactionEditDialog
-        v-model="editTxnDialogVisible"
-        :transaction="editingTxn"
-        :asset-type="editingTxn?.asset_type"
-        :symbol="editingTxn?.symbol"
-        @saved="onTxnSaved"
-      />
-
       <DeleteLedgerDialog
         v-model:visible="deleteDialogVisible"
         :ledger-id="deletingAccount?.id ?? 0"
@@ -156,7 +147,6 @@ import PageToc from "@/components/PageToc/index.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import DeleteLedgerDialog from "./components/DeleteLedgerDialog.vue";
 import PositionTransactionsDrawer from "./components/PositionTransactionsDrawer.vue";
-import TransactionEditDialog from "./components/TransactionEditDialog.vue";
 import EditAccountDialog from "./components/EditAccountDialog.vue";
 import MigrateDialog from "./components/MigrateDialog.vue";
 import MigrationResolvePanel from "./components/MigrationResolvePanel.vue";
@@ -198,9 +188,6 @@ const {
   refreshAfterPositionTxnChange,
   accountName,
   onMigrationCommitted,
-  editTxnDialogVisible,
-  editingTxn,
-  onTxnSaved,
   deleteDialogVisible,
   deletingAccount,
   drawerVisible,

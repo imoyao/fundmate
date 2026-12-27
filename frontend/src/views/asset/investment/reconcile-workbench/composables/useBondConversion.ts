@@ -89,7 +89,8 @@ export function useBondConversion(onChanged?: () => void) {
         {
           confirmButtonText: "确认结转",
           cancelButtonText: "再看看",
-          type: "warning"
+          type: "warning",
+          customClass: "recon-dialog"
         }
       );
     } catch {

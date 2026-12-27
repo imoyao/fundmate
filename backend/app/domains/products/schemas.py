@@ -172,6 +172,26 @@ class ManagerScoreRequest(BaseModel):
     )
 
 
+class ManagerSeriesRequest(BaseModel):
+    """`GET /api/products/manager-series/` 的查询参数（报告页图表序列，#4056）。
+
+    只比深度分析少一个 `refresh`：本端点**不缓存**（序列是纯派生数据，每天随净值变，
+    缓存只会让「今天的图」和「昨天的结论」对不上），故没有强刷的概念。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    legs: str = Field(
+        'default',
+        max_length=32,
+        description='因子腿预设 key（见 `manager_legs.PRESETS`）；决定基准用哪条指数',
+    )
+
+
 class ManagerDeepAnalysisRequest(BaseModel):
     """`GET /api/products/manager-deep-analysis/` 的查询参数（经理深度分析，2026-12-23）。
 
@@ -194,6 +214,76 @@ class ManagerDeepAnalysisRequest(BaseModel):
     refresh: bool = Field(
         False,
         description='是否忽略指纹缓存强制重算（默认 false：指纹命中直接返回）',
+    )
+    legs: str = Field(
+        'default',
+        max_length=32,
+        description=(
+            '因子腿预设（#4042）：default / gem_style / csi500_size / gem_csi500。'
+            '未知值回落 default 并在响应的 legs.key 里如实体现；该参数进缓存指纹，'
+            '切换口径不会串用上一次的缓存'
+        ),
+    )
+
+
+class ManagerNarrativeRequest(BaseModel):
+    """`POST /api/products/manager-narrative/` 的入参（判断层真实生成，#4148）。
+
+    与 `manager-deep-analysis` 同档付费门禁；`audience` 不进生成缓存键，只影响
+    渲染裁剪（契约 §2/§6）。私人决策卡数据库授权落地前只放行 `public`。
+    """
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+    refresh: bool = Field(False, description='是否忽略叙事缓存重新生成（不重算事实层、不重复扣事实额度）')
+
+
+class ManagerReportTaskRequest(BaseModel):
+    """`POST /api/products/manager-report-tasks/` 的入参（#4150 异步任务）。"""
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+
+
+class ManagerReportTaskQuery(BaseModel):
+    """`GET /api/products/manager-report-tasks/` 的轮询参数（按 task_id 优先）。"""
+
+    task_id: Optional[int] = Field(None, gt=0, description='任务 id；给定时精确查该任务')
+    mgr_code: Optional[str] = Field(None, max_length=30, description='经理编码；查该经理最近一次任务')
+    legs: Optional[str] = Field(None, max_length=32, description='因子腿预设 key（可选过滤）')
+
+
+class ManagerReportHtmlQuery(BaseModel):
+    """`GET /api/products/manager-report-html/` 的导出参数（#4154）。"""
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key')
+    audience: str = Field('public', max_length=16, description='渲染口径；私人决策卡未开放')
+    inline: bool = Field(False, description='True=浏览器内预览/打印，False=附件下载')
+
+
+class ManagerSayDoRequest(BaseModel):
+    """`GET /api/products/manager-say-do/` 的查询参数（P2 说与做一致性，#4037）。
+
+    与 `ManagerDeepAnalysisRequest` 同族入参（`mgr_code`，库内重名故不用姓名），
+    但**数据来源完全不同**：那个只读本地库、零外部请求；本端点读上游季报对账明细。
+
+    因此本端点自带一层与 `manager-profile` 相同的成本护栏：快照 TTL（季报频）+ 负缓存
+    + 单飞锁 + 一键关停。``refresh=true`` 绕过 TTL 重拉一次——只在季报刚更新时手动用，
+    默认 false 不额外产生外部请求。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略快照 TTL 重拉一次（默认 false：新鲜快照直接返回）',
     )
 
 
@@ -230,6 +320,11 @@ class RelatedSymbolsRequest(BaseModel):
         min_length=1,
         max_length=50,
         description='产品代码（带前缀形态如 SH510300 或裸代码 510300 均可）',
+    )
+    asset_type: Optional[str] = Field(
+        None,
+        max_length=20,
+        description='本标的品类（fund / etf / index / stock）；缺省退回旧口径（仅 index_etf / etf_feeder）',
     )
 
 

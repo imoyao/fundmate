@@ -17,7 +17,9 @@ const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf-8");
 
 const submit = read("../../../composables/usePositionSubmit.ts");
-const txnList = read("../ledgers/components/PositionTransactionsList.vue");
+const txnActions = read(
+  "../../../components/TransactionTable/TransactionActionProvider.vue"
+);
 const explore = read("../../explore/composables/useExploreWatchlist.ts");
 
 describe("成功提示证据 + 核验入口（#3871）", () => {
@@ -28,9 +30,9 @@ describe("成功提示证据 + 核验入口（#3871）", () => {
   });
 
   it("交易删除带对象 + 保留「持仓已重算」影响", () => {
-    expect(txnList).toContain("已删除「");
-    expect(txnList).toContain("持仓已重算");
-    expect(txnList).not.toContain(
+    expect(txnActions).toContain("已删除「");
+    expect(txnActions).toContain("持仓已重算");
+    expect(txnActions).not.toContain(
       'ElMessage.success("交易已删除，持仓已重算")'
     );
   });

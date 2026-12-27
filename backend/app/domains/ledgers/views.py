@@ -599,7 +599,7 @@ def update_ledger_transaction(ledger_id: int, transaction_id: int):
                 abort(e.status_code, e.message)
             return jsonify({'data': None, 'message': e.message, 'error_code': e.error_code}), e.status_code
 
-        return jsonify({'data': transaction_edit_payload(txn), 'message': 'ok'})
+        return jsonify({'data': transaction_edit_payload(txn, db), 'message': 'ok'})
 
 
 # ────────────────────────────── 未归置数据（orphan）归入/清理 ──────────────────────────────

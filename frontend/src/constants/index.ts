@@ -176,6 +176,18 @@ export function majorCategoryLabel(key: string): string {
  * `dividend_tax`、`bond_redeem` 这类英文原值（见用户三张截图）。补齐在**此处**而不是
  * 在对账组件里另建一份映射，避免同一枚举两套中文、各自漂移。
  */
+/** 分红方式（编辑交易弹窗的唯一类型来源）。
+ *
+ * 只在 `txn_type='dividend'` 的基金 / 货基分红行开放切换；`dividend_cash` 暂不开放
+ * （后端 `dividend_service` 的统计集合不含它，允许切换会造出「已再投但统计不认」）。
+ */
+export type DividendMode = "cash" | "reinvest";
+
+export const DIVIDEND_MODE_LABELS: Record<DividendMode, string> = {
+  cash: "现金分红",
+  reinvest: "红利再投资"
+};
+
 export const TXN_TYPE_LABELS: Record<string, string> = {
   buy: "买入",
   sell: "卖出",
@@ -259,26 +271,3 @@ export function getAllocationLabel(alloc: string): string {
 
 export type AllocationType =
   "liquid" | "stable" | "longterm" | "speculative" | "security";
-
-/** 温度指标数据来源 -> 中文显示名（单一真相源，避免页面手抄拼音/英文）。
- * 与后端温度计数据来源的 source 取值对齐（韭圈儿/且慢/东财等）。 */
-export const TEMP_SOURCE_LABELS: Record<string, string> = {
-  jiucaishuo_fear: "韭圈儿",
-  jiucaishuo_medium: "韭圈儿",
-  jiucaishuo_industry: "韭圈儿",
-  qieman: "且慢",
-  youzhiyouxing: "有知有行",
-  jisilu_cb: "集思录",
-  jisilu_indicator: "集思录",
-  eastmoney_volume: "东财",
-  eastmoney: "东财",
-  self_calc: "自算",
-  fulai: "富来智投",
-  default: ""
-};
-
-/** 温度来源中文标签：命中单一真相源则返回，否则原样返回（兼容未知来源） */
-export function tempSourceLabel(source?: string): string {
-  if (!source) return "";
-  return TEMP_SOURCE_LABELS[source] ?? source;
-}

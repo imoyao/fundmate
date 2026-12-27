@@ -29,7 +29,10 @@ const ProductDetailRoute = {
     title: "产品详情",
     showLink: false,
     keepAlive: true,
-    requiresAuth: true
+    requiresAuth: true,
+    // 显式 rank 7：排在「产品对比」（compare.ts 的 rank 6）之后，
+    // 否则 `/:assetType/:symbol` 会先把 `/compare/fund` 吃掉；不再依赖数组序兜底。
+    rank: 7
   }
 } satisfies RouteConfigsTable;
 

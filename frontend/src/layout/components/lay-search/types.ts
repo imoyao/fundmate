@@ -1,20 +1,27 @@
+export type SearchTab = "asset" | "menu";
+
+/** 菜单搜索历史条目（产品资源历史见 productSearchModel.ts 的 AssetHistoryEntry） */
 interface optionsItem {
   path: string;
-  type: "history" | "collect";
+  type: "history";
   meta: {
     icon?: string;
     title?: string;
   };
 }
 
-interface dragItem {
-  oldIndex: number;
-  newIndex: number;
+/** 菜单结果 / 菜单历史列表项 */
+interface SearchResultOption {
+  path: string;
+  meta?: {
+    icon?: string;
+    title?: string;
+  };
 }
 
-interface Props {
+interface ResultProps {
   value: string;
-  options: Array<optionsItem>;
+  options: Array<SearchResultOption>;
 }
 
-export type { optionsItem, dragItem, Props };
+export type { optionsItem, SearchResultOption, ResultProps };

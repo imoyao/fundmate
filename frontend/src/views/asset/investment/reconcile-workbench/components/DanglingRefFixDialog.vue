@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     :title="dialogTitle"
     :width="'var(--dialog-width-form)'"

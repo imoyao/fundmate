@@ -35,7 +35,6 @@ import {
   TREND_DAYS,
   toEntityType
 } from "../constants";
-import { daysFromToday } from "../helpers";
 
 /** 后端行 → 卡片视图模型 */
 function toRoadItem(raw: WatchlistItem, clearedSymbols: Set<string>): RoadItem {
@@ -73,12 +72,6 @@ function toRoadItem(raw: WatchlistItem, clearedSymbols: Set<string>): RoadItem {
   };
 }
 
-/** 是否进入「待复盘」：已设提醒且已到期或 7 天内到期 */
-function isDueReview(item: RoadItem): boolean {
-  const days = daysFromToday(item.next_review_date);
-  return days != null && days <= 7;
-}
-
 export function useRoadNotTaken() {
   const items = ref<RoadItem[]>([]);
   const tags = ref<WatchlistTag[]>([]);
@@ -114,12 +107,11 @@ export function useRoadNotTaken() {
   );
 
   /** 按状态过滤后的基数（一级胶囊计数用） */
-  const byStatus = computed<RoadItem[]>(() => {
-    if (statusFilter.value === "all") return allItems.value;
-    if (statusFilter.value === "review")
-      return allItems.value.filter(isDueReview);
-    return allItems.value.filter(i => i.holdingState === statusFilter.value);
-  });
+  const byStatus = computed<RoadItem[]>(() =>
+    statusFilter.value === "all"
+      ? allItems.value
+      : allItems.value.filter(i => i.holdingState === statusFilter.value)
+  );
 
   /** 按类别过滤后的基数（二级胶囊计数用） */
   const byEntity = computed<RoadItem[]>(() =>
@@ -137,11 +129,10 @@ export function useRoadNotTaken() {
   });
 
   const statusCounts = computed<Record<string, number>>(() => {
-    const counts: Record<string, number> = { all: byEntity.value.length };
+    const counts: Record<string, number> = {};
     for (const item of byEntity.value) {
       counts[item.holdingState] = (counts[item.holdingState] ?? 0) + 1;
     }
-    counts.review = byEntity.value.filter(isDueReview).length;
     return counts;
   });
 
@@ -193,13 +184,19 @@ export function useRoadNotTaken() {
     page.value = 1;
   }
 
+  /**
+   * 一级筛选的「全部」是唯一的清除入口：点它同时清掉类型与状态两组筛选。
+   * 状态组不再单独设「全部」，避免同一屏出现两个「全部」。
+   */
   function setEntityFilter(key: RoadEntityType | "all") {
     entityFilter.value = key;
+    if (key === "all") statusFilter.value = "all";
     resetPage();
   }
 
+  /** 再点一次当前状态即取消该状态筛选 */
   function setStatusFilter(key: RoadStatusFilter) {
-    statusFilter.value = key;
+    statusFilter.value = statusFilter.value === key ? "all" : key;
     resetPage();
   }
 
@@ -288,7 +285,7 @@ export function useRoadNotTaken() {
     // 确认放在执行之前，且 catch 里区分「用户取消」与「请求失败」——取消不应报红
     try {
       await ElMessageBox.confirm(
-        `确定将选中的 ${targets.length} 项移出特别关注吗？移出后可在「我的自选」里重新关注。`,
+        `移出后这 ${targets.length} 项不再出现在卡片流，但写过的复盘与线索会保留，仍可在「历史复盘档案」回看；也可在「我的自选」里重新关注。`,
         "批量移出特别关注",
         {
           confirmButtonText: `移出 ${targets.length} 项`,

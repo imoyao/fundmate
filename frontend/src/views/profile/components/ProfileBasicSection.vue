@@ -259,7 +259,7 @@ const p = reactive(props.page);
 
 .link-btn:focus-visible {
   outline: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   box-shadow: var(--focus-ring);
 }
 

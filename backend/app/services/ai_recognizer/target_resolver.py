@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from app.services.ai_recognizer.param_slots import (
+    KIND_ADVISOR,
     KIND_FUND,
     KIND_INDEX,
     KIND_MANAGER,
@@ -189,11 +190,19 @@ def _resolve_stock(db: Any, query: str) -> tuple:
     return [_candidate(row.symbol, row.name, KIND_STOCK) for row in rows], 'name'
 
 
+def _resolve_advisor(db: Any, query: str) -> tuple:
+    """投顾组合：复用独立模块（本文件行数被 guard_service_size 冻结）。"""
+    from app.services.ai_recognizer.target_resolver_advisor import resolve_advisor_slot
+
+    return resolve_advisor_slot(db, query)
+
+
 _RESOLVERS = {
     KIND_FUND: _resolve_fund,
     KIND_MANAGER: _resolve_manager,
     KIND_INDEX: _resolve_index,
     KIND_STOCK: _resolve_stock,
+    KIND_ADVISOR: _resolve_advisor,
 }
 
 
@@ -201,7 +210,7 @@ def resolve_slot(kind: str, query: str, *, db: Any = None, ctx: Optional[dict] =
     """解析一个槽位的取值。
 
     Args:
-        kind: ``param_slots.PARAM_SLOTS`` 里的种类（fund/manager/index/stock）。
+        kind: ``param_slots.PARAM_SLOTS`` 里的种类（fund/manager/index/stock/advisor）。
         query: 用户或模型给的原话（名称、拼音、代码均可）。
         db: 已有会话（执行层传入）；None 时自开只读会话。
         ctx: 可选上下文 ``{'held_symbols': set, 'watch_symbols': set}``。
@@ -210,7 +219,7 @@ def resolve_slot(kind: str, query: str, *, db: Any = None, ctx: Optional[dict] =
     if not text:
         return Resolution(kind=kind, query='', status=STATUS_NONE)
     resolver = _RESOLVERS.get(kind)
-    if resolver is None:  # advisor / 未知种类：本地无权威名录，交回调用方
+    if resolver is None:  # 未知种类：本地无权威名录，交回调用方
         return Resolution(kind=kind, query=text, status=STATUS_NONE)
     if db is None:
         from app.core import database

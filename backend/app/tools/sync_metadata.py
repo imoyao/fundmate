@@ -45,7 +45,7 @@ from app.services.sync.orchestrator import DataSyncOrchestrator  # noqa: E402
 
 # `--target-file` 时按 job 决定从 CSV 里取哪一类代码。
 # ⚠️ 漏掉某个 job 的后果不是报错，而是 targets 保持 None → 静默跑成「0 只处理」。
-FUND_TARGET_JOBS = ('fund_nav', 'fund_detail_enrich', 'fund_manager', 'fund_position')
+FUND_TARGET_JOBS = ('fund_nav', 'fund_detail_enrich', 'fund_manager', 'fund_position', 'fund_history_holdings')
 
 # Stock 类 job（--target-file 走 stock 池）。
 # #2585：`bond_adjust_log` 吃的是 stock 池里的转债（11x/12x），job 内部再按前缀过滤；
@@ -84,6 +84,8 @@ DB_POOL_JOBS = {
     'fund_position': ('fund', 'etf'),
     'bond_adjust_log': 'stock',
     'fund_style': ('fund', 'etf'),
+    # #4066：历史持仓只补缺期，与 fund_position 同目标池（fund + etf）同口径
+    'fund_history_holdings': ('fund', 'etf'),
 }
 
 # 显式目标透传 job：给了 --targets / --target-file 才透传，**没给就保持 targets=None**

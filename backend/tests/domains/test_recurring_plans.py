@@ -332,3 +332,57 @@ def test_overdue_grace_constant_is_a_week():
     """宽限期改动会改变用户看到的断投口径，钉住 7 天。"""
     assert svc.OVERDUE_GRACE_DAYS == 7
     assert timedelta(days=svc.OVERDUE_GRACE_DAYS) == timedelta(days=7)
+
+
+# ── 5. 录入接线（#2138）──────────────────────────────────────────────────────
+
+
+def _buy_payload(**extra):
+    payload = {
+        'op_type': 'buy',
+        'symbol': '110011',
+        'name': '易方达优质精选',
+        'type': 'fund',
+        'market': 'CN_A',
+        'quantity': 100,
+        'avg_price': 2.0,
+        'amount': 200,
+        'trade_date': '2026-03-15',
+        'ledger_id': None,
+    }
+    payload.update(extra)
+    return payload
+
+
+def test_buy_with_plan_id_links_transaction_and_counts(client, db):
+    """录入页选择计划 → 流水落 plan_id，计划摘要据此数出一期执行（#2138 接线）。"""
+    import json
+
+    from app.domains.transactions.models import Transaction
+
+    plan = _plan(db)
+    resp = client.post('/api/positions/', json=_buy_payload(plan_id=plan.id, extra={'reason': 'drip'}))
+    assert resp.status_code == 200, resp.get_json()
+
+    txn = db.query(Transaction).filter(Transaction.plan_id == plan.id).first()
+    assert txn is not None
+    assert txn.txn_type == 'buy'
+    assert json.loads(txn.extra)['reason'] == 'drip'
+
+    summary = client.get(f'/api/recurring-plans/{plan.id}/').get_json()['data']
+    assert summary['executed_count'] == 1
+    assert summary['invested_amount'] == 20000
+
+
+def test_buy_with_foreign_plan_id_is_rejected(client, db):
+    """越权（别家计划）与不存在的计划同判业务错，不落流水。"""
+    from app.domains.transactions.models import Transaction
+
+    other = _plan(db, family_id=2)
+    resp = client.post('/api/positions/', json=_buy_payload(plan_id=other.id))
+    assert resp.status_code == 400
+    assert db.query(Transaction).count() == 0
+
+    resp = client.post('/api/positions/', json=_buy_payload(plan_id=999999))
+    assert resp.status_code == 400
+    assert db.query(Transaction).count() == 0

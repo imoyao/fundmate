@@ -55,6 +55,7 @@ from app.domains.positions.models import Position
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
+from app.services.common.manager_symbol import normalize_resolve_symbol, variant_conditions
 from app.services.common.symbol_scope import build_position_symbol_conditions, build_transaction_symbol_conditions
 from app.services.watchlist_service import (
     bare_code_of,
@@ -187,9 +188,7 @@ def resolve_product_identity(
     Raises:
         ValueError: ``symbol`` 为空。
     """
-    symbol = (symbol or '').strip().upper()
-    if not symbol:
-        raise ValueError('缺少 symbol 参数')
+    symbol, symbol_variants = normalize_resolve_symbol(symbol)
 
     wl: Optional[WatchlistItem] = None
     pos: Optional[Position] = None
@@ -201,7 +200,7 @@ def resolve_product_identity(
         market_in = market_aliases(to_contract_market(market, symbol)) if market else ()
         wl_query = user_db.query(WatchlistItem).filter(
             WatchlistItem.family_id == family_id,
-            WatchlistItem.symbol == symbol,
+            WatchlistItem.symbol.in_(symbol_variants),
         )
         if market_in:
             wl_query = wl_query.filter(WatchlistItem.market.in_(market_in))
@@ -217,7 +216,7 @@ def resolve_product_identity(
         # venue 下即归一为 ``EXCHANGE:SZ159857``，与持仓行 symbol_norm 对上）。
         pos_query = user_db.query(Position).filter(
             Position.family_id == family_id,
-            or_(*build_position_symbol_conditions(symbol)),
+            or_(*variant_conditions(symbol_variants, build_position_symbol_conditions)),
         )
         if market_in:
             pos_query = pos_query.filter(Position.market.in_(market_in))
@@ -231,7 +230,7 @@ def resolve_product_identity(
             user_db.query(Transaction.id)
             .filter(
                 Transaction.family_id == family_id,
-                or_(*build_transaction_symbol_conditions(symbol)),
+                or_(*variant_conditions(symbol_variants, build_transaction_symbol_conditions)),
             )
             .first()
             is not None
@@ -273,7 +272,7 @@ def resolve_product_identity(
         display_name = resolve_display_name(symbol, market_db, asset_type)
 
     return {
-        'symbol': symbol,
+        'symbol': symbol_variants[-1],
         'asset_type': asset_type,
         'market': resolved_market,
         'venue': resolved_venue,

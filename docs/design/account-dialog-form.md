@@ -80,7 +80,7 @@
 | 回填账本 `OrphanLedgerFixDialog` | 620 |
 | 对账补录 `SupplementDialog` / 赎回费率 `SellFeeRateDialog` | 600 / 600 |
 
-**`wide` 720（11）**
+**`wide` 720（12）**
 
 | 弹窗 | 改前 |
 |---|---|
@@ -91,6 +91,7 @@
 | 确认迁移 `MigrationResolveDialog` | 720 |
 | 未归置数据明细 `OrphanCleanupDialogs`（14 张表） | 640 |
 | 尚未加入自选的持仓产品 `HoldingGapDialog` | 640 |
+| 顶部全局搜索 `lay-search/SearchModal.vue`（#4059 二轮收口：原 40vw 响应式特例迁入 wide 档） | 40vw |
 
 **`compact` 440（19）**：回款 ×2（`CashLikeTable` / `LedgerReverseRepoSettleDialog`，440→440，
 单列 4 行只有 2 个真输入，**刻意不放宽**）、到期日 `PositionMaturityDialog`（480）、
@@ -103,14 +104,14 @@
 **`confirm` 400（6）**：删除账户（400）、删除持仓（420）、移除自选（400）、
 归入未归置持仓（420）、退出登录（**300**）、离开导入拦截（440）。
 
-### 3.3 例外（只有两个，都不吃档位）
+### 3.3 例外（只有一个，不吃档位）
 
 | 弹窗 | 为什么不吃档位 |
 |---|---|
 | `components/ReDialog/index.vue` | 通用弹窗**包装器**，宽度来自调用方 `props`，本身不该有宽度 |
-| `layout/.../lay-search/SearchModal.vue` | 全屏搜索浮层，宽度是 `device === 'mobile' ? '80vw' : '40vw'` 的响应式两档，不是表单弹窗 |
 
-两者都是非 px 表达式，守卫不会误报，因此不需要 `dialog-width-allow` 标记。
+它是非 px 表达式，守卫不会误报，因此不需要 `dialog-width-allow` 标记。
+（原另一条例外 `lay-search/SearchModal.vue` 自 #4059 二轮收口起改用 `--dialog-width-wide` 令牌，已归入 `wide` 档。）
 
 ### 3.4 防回潮
 

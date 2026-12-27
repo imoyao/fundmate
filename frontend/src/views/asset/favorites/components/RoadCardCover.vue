@@ -13,7 +13,15 @@
   里并用 `:deep()` 穿透。若哪天看到「悬停不显示编辑按钮」，先查父侧那条规则。
 -->
 <template>
-  <RoadSparkline :series="series" :color="color" :metric-label="metricLabel">
+  <RoadSparkline
+    :series="series"
+    :color="color"
+    :metric-label="metricLabel"
+    :ratio="ratio"
+    :cover-mark="coverMark"
+    :reason="reason"
+    :no-trend-text="noTrendText"
+  >
     <span class="road-chip road-chip--type">{{ entityLabel }}</span>
     <span class="road-chip road-chip--state" :style="stateStyle">
       {{ stateLabel }}
@@ -58,6 +66,14 @@ const props = defineProps<{
   color: string;
   /** 封面口径标注：净值 / 点位 / 价格；空串不渲染 */
   metricLabel: string;
+  /** 封面宽高比（按实体确定性派生，制造信息流错落节奏） */
+  ratio: string;
+  /** 名称首字派生的字标 */
+  coverMark: string;
+  /** 关注理由（add_reason） */
+  reason: string;
+  /** 经理 / 投顾组合无价格曲线时的说明；非空则不画走势 */
+  noTrendText: string;
   entityLabel: string;
   stateLabel: string;
   /** 状态胶囊配色（语义色，非涨跌） */
@@ -68,8 +84,10 @@ const props = defineProps<{
   selected: boolean;
 }>();
 
-/** 与 RoadSparkline 的降级判据同源：不足两点 ⇒ 矮封面，编辑笔不参与布局 */
-const hasTrend = computed(() => (props.series ?? []).length >= 2);
+/** 与 RoadSparkline 的降级判据同源：无真实走势 ⇒ 编辑笔不参与封面布局 */
+const hasTrend = computed(
+  () => !props.noTrendText && (props.series ?? []).length >= 2
+);
 
 defineEmits<{
   (e: "toggle-select"): void;

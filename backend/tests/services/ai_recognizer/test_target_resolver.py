@@ -8,7 +8,7 @@
 import pytest
 
 from app.core import db_factory
-from app.domains.funds.models import Fund, FundManager, Manager
+from app.domains.funds.models import AdvisorPortfolio, Fund, FundManager, Manager
 from app.services.ai_recognizer.target_resolver import resolve_slot
 
 A_CODE = '110011'
@@ -109,5 +109,47 @@ def test_unknown_name_is_none_not_an_exception(market):
 
 def test_blank_query_and_unknown_kind(market):
     assert resolve_slot('fund', '   ', db=market).status == 'none'
-    # 组合（advisor）在本地没有权威名录：返回 none，交给调用方，不虚构候选
-    assert resolve_slot('advisor', '稳健组合', db=market).status == 'none'
+    assert resolve_slot('opaque', 'whatever', db=market).status == 'none'
+
+
+def _seed_advisor(session, code, name, platform='QIEMAN'):
+    row = AdvisorPortfolio(code=code, name=name, platform=platform)
+    session.add(row)
+    session.commit()
+    return row
+
+
+def test_advisor_code_is_exact(market):
+    _seed_advisor(market, 'ZH012926', '远足')
+    res = resolve_slot('advisor', 'ZH012926', db=market)
+    assert res.status == 'exact'
+    assert res.via == 'code'
+    assert res.candidates[0]['code'] == 'ZH012926'
+    assert res.candidates[0]['kind'] == 'advisor'
+
+
+def test_advisor_name_resolves_to_unique_code(market):
+    """#3831 验收：「远足」能自动定位到组合代码，不再反问用户要 ZH 编码。"""
+    _seed_advisor(market, 'ZH012926', '远足')
+    res = resolve_slot('advisor', '远足', db=market)
+    assert res.status == 'unique'
+    assert res.via == 'name'
+    assert res.candidates[0]['code'] == 'ZH012926'
+    assert res.candidates[0]['note'] == 'QIEMAN'
+
+
+def test_advisor_ambiguous_name_is_never_guessed(market):
+    """同名/近名组合多候选时交回调用方选，不取第一个。"""
+    _seed_advisor(market, 'ZH000001', '稳健成长A')
+    _seed_advisor(market, 'ZH000002', '稳健成长B')
+    res = resolve_slot('advisor', '稳健成长', db=market)
+    assert res.status == 'ambiguous'
+    assert {c['code'] for c in res.candidates} == {'ZH000001', 'ZH000002'}
+
+
+def test_advisor_unknown_name_is_none(market):
+    """资产/名录里没有这个名字时如实返回 none，不虚构候选。"""
+    _seed_advisor(market, 'ZH012926', '远足')
+    res = resolve_slot('advisor', '资产里没有的组合', db=market)
+    assert res.status == 'none'
+    assert res.candidates == []

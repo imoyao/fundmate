@@ -35,8 +35,8 @@ function dailyTenure(row: FundCheckupItem): string {
 }
 
 function peerLabel(row: FundCheckupItem): string {
-  // peer_percentiles_for 产出 sharpe/sortino/... 及回撤/波动，不含 annual_return；
-  // 用 sharpe 分位代表「同类表现」，缺样本时该键不存在 → DASH。
+  // peer_percentiles_for 产出收益/风险等指标的同类分位；用 sharpe 分位代表
+  // 「同类表现」，缺样本时该键不存在 → DASH。
   return formatPercentile(row.peer_percentile?.sharpe);
 }
 

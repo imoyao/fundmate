@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import BasisTip from "@/components/BasisTip/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import type { ManagerProfileFund, ManagerProfileResult } from "@/api/products";
 import { productRoute } from "@/utils/productIdentity";
@@ -55,12 +56,57 @@ const visibleFunds = computed<ManagerProfileFund[]>(() => {
 
 const DASH = "—";
 
+/**
+ * 现状两列的口径说明（表头 ⓘ 悬停，不铺页脚正文）：
+ * 两个规模源不等价、0 仓位是真实值，用户看到「—」或报告期标签时需要能追溯，
+ * 但解释性文字常驻页脚会污染页面，故拆到各自表头的 BasisTip。
+ */
+const SCALE_BASIS =
+  "规模为当前估算（份额×净值），无估算时用最近季报期末净资产并标报告期。";
+const POSITION_BASIS =
+  "股票仓位为最近披露期，未披露显示「—」（债基 0% 是真实值）。";
+
 function periodText(v: number | null | undefined): string {
   return v == null ? DASH : signedPercentText(v, 2);
 }
 
 function periodColor(v: number | null | undefined): string | undefined {
   return bestReturnValueColor(v);
+}
+
+/**
+ * 「现状」三列的文案（#4040）：
+ * - 类型没有就显示「—」，**不猜**（按名称解析基金类型会出错，且无法复核）；
+ * - 规模优先当前估算（无报告期），退到季报时把报告期贴在数字后面——
+ *   两个源实测差 2~15%，混成一个无出处的数字等于编造；
+ * - 仓位 `0` 是真实值（债基实测 0.0），只有 `null` 才是未披露。
+ */
+function typeText(f: ManagerProfileFund): string {
+  return f.fund_type || DASH;
+}
+
+function scaleText(f: ManagerProfileFund): string {
+  const v = f.scale;
+  if (v == null) return DASH;
+  return `${v.toFixed(2)}亿`;
+}
+
+function scaleNote(f: ManagerProfileFund): string {
+  // 估算口径没有报告期，不标注；季报口径标「季报 YYYY-MM」
+  return f.scale != null && f.scale_as_of
+    ? `季报${f.scale_as_of.slice(0, 7)}`
+    : "";
+}
+
+function positionText(f: ManagerProfileFund): string {
+  const v = f.equity_position;
+  return v == null ? DASH : `${v.toFixed(2)}%`;
+}
+
+function positionNote(f: ManagerProfileFund): string {
+  return f.equity_position != null && f.equity_position_period
+    ? f.equity_position_period
+    : "";
 }
 
 /** 任期跨度 + 时长，缺起始日整段不渲染（不显示「— ~ —」） */
@@ -73,7 +119,8 @@ function tenureCell(f: ManagerProfileFund): string {
 <template>
   <div v-if="profile.funds.length" class="mgr-section__funds">
     <h4 class="mgr-section__subtitle">任职基金</h4>
-    <!-- table-col-allow: 5 列，基金名是唯一文本列（其余为任期与三个窄数字列） -->
+    <!-- table-col-allow: 基金与任期是弹性列（min-width 分摊余量），类型/规模/仓位为字面量宽；
+         收益三列由 v-for 展开，列数与合计随常量走，故不在此写死数字 -->
     <el-table
       :data="visibleFunds"
       size="small"
@@ -95,6 +142,13 @@ function tenureCell(f: ManagerProfileFund): string {
           </RouterLink>
         </template>
       </el-table-column>
+      <el-table-column label="类型" width="84">
+        <template #default="{ row }">
+          <span class="mgr-section__fund-type">{{
+            typeText(row as ManagerProfileFund)
+          }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="任期" min-width="140">
         <template #default="{ row }">
           <span class="mgr-section__fund-tenure">{{
@@ -106,12 +160,53 @@ function tenureCell(f: ManagerProfileFund): string {
           >
             {{ row.tenure_display.text }}
           </span>
-          <!-- 在任标记以 F10 任期为准：东财全量表把已卸任者仍列为现任 -->
+          <!-- 在任标记以 F10 任期为准：东财全量表把已卸任者仍列为现任；
+               null = 任期未回填（未知），不当作在任也不标「已卸任」 -->
           <span
-            v-if="!row.is_active"
+            v-if="row.is_active === false"
             class="mgr-section__badge mgr-section__badge--muted"
           >
             已卸任
+          </span>
+        </template>
+      </el-table-column>
+      <!-- 现状两列（#4040）：横向一眼比「谁大、谁更满仓」，是逐只有没有可比性的关键；
+           口径说明走表头 ⓘ 悬停，不铺页脚正文 -->
+      <el-table-column label="规模" align="right" width="96">
+        <template #header>
+          <span class="mgr-section__fund-head">
+            规模
+            <BasisTip :text="SCALE_BASIS" aria-label="规模口径说明" />
+          </span>
+        </template>
+        <template #default="{ row }">
+          <span class="mgr-section__fund-num">{{
+            scaleText(row as ManagerProfileFund)
+          }}</span>
+          <span
+            v-if="scaleNote(row as ManagerProfileFund)"
+            class="mgr-section__fund-asof"
+          >
+            {{ scaleNote(row as ManagerProfileFund) }}
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="股票仓位" align="right" width="88">
+        <template #header>
+          <span class="mgr-section__fund-head">
+            股票仓位
+            <BasisTip :text="POSITION_BASIS" aria-label="股票仓位口径说明" />
+          </span>
+        </template>
+        <template #default="{ row }">
+          <span class="mgr-section__fund-num">{{
+            positionText(row as ManagerProfileFund)
+          }}</span>
+          <span
+            v-if="positionNote(row as ManagerProfileFund)"
+            class="mgr-section__fund-asof"
+          >
+            {{ positionNote(row as ManagerProfileFund) }}
           </span>
         </template>
       </el-table-column>
@@ -190,7 +285,31 @@ function tenureCell(f: ManagerProfileFund): string {
   }
 }
 
+/* 表头文字 + 口径问号：inline-flex 让二者垂直居中，对齐右对齐的列头 */
+.mgr-section__fund-head {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
 .mgr-section__fund-ret {
   font-variant-numeric: tabular-nums;
+}
+
+.mgr-section__fund-type,
+.mgr-section__fund-num {
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.mgr-section__fund-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 报告期标签（「季报2026-09」/「2026Q3」）：与数字同行、更小更浅，不抢数字 */
+.mgr-section__fund-asof {
+  margin-left: var(--space-1);
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
 }
 </style>

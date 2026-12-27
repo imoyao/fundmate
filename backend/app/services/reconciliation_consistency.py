@@ -12,7 +12,7 @@ discrepancies），下沉它是**唯一不需要删注释、也不需要动基�
 max_cc ≤ 20 的新文件上限，口径不变。
 """
 
-from datetime import date, datetime
+from datetime import date
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -21,11 +21,18 @@ from app.core.money import Money
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
 
-# 与 reconciliation_service 域 B 轧差共用同一份流水类型口径（唯一真源已下沉到 theory 模块）
-from app.services.reconciliation_theory import _ADD_TYPES, _SELL_TYPES  # noqa: PLC2701
+# 与 reconciliation_service 域 B 轧差共用同一份流水类型 / 尾差容差口径（唯一真源在 theory 模块）
+from app.services.reconciliation_theory import (  # noqa: PLC2701
+    _ADD_TYPES,
+    _SELL_TYPES,
+    diff_needs_report,
+    txn_date,
+    txn_quantity,
+    txn_type,
+)
 
 
-def _group_txns_by_key(db: Session, family_id: int, ledger_id: int | None) -> dict[tuple, list]:
+def _group_txns_by_key(db: Session, family_id: int, ledger_id: int | None) -> dict[tuple, list[dict]]:
     """该 family（可再限定账本）的全部流水按 (ledger_id, symbol) 聚合。
 
     一次性拉取，避免逐持仓查库放大 N+1。
@@ -40,11 +47,18 @@ def _group_txns_by_key(db: Session, family_id: int, ledger_id: int | None) -> di
     ).filter(Transaction.family_id == family_id)
     if ledger_id is not None:
         txn_q = txn_q.filter(Transaction.ledger_id == ledger_id)
-    grouped: dict[tuple, list] = {}
-    for ledger_id, symbol, txn_type, quantity, confirm_date, trade_date in txn_q.all():
+    grouped: dict[tuple, list[dict]] = {}
+    for ledger_id, symbol, row_type, quantity, confirm_date, trade_date in txn_q.all():
         if ledger_id is None or not symbol:
             continue
-        grouped.setdefault((ledger_id, symbol), []).append((txn_type, quantity or 0, confirm_date, trade_date))
+        grouped.setdefault((ledger_id, symbol), []).append(
+            {
+                'txn_type': row_type,
+                'quantity': quantity or 0,
+                'confirm_date': confirm_date,
+                'trade_date': trade_date,
+            }
+        )
     return grouped
 
 
@@ -65,10 +79,8 @@ def _report_theoretical_qty(txns: list, snapshot_qty: int, anchor_date: date) ->
     """
     theoretical = int(snapshot_qty)
     last_txn_date = None
-    for txn_type, quantity, confirm_date, trade_date in txns:
-        d = confirm_date or trade_date
-        if isinstance(d, datetime):
-            d = d.date()
+    for txn in txns:
+        d = txn_date(txn)
         if d is None:
             continue
         # 记录最新交易日期（用于温柔提醒文案：快照后是否还有交易活动）
@@ -76,14 +88,16 @@ def _report_theoretical_qty(txns: list, snapshot_qty: int, anchor_date: date) ->
             last_txn_date = d
         if d <= anchor_date:
             continue
-        if txn_type in _ADD_TYPES:
+        row_type = txn_type(txn)
+        quantity = txn_quantity(txn)
+        if row_type in _ADD_TYPES:
             theoretical += quantity
-        elif txn_type in _SELL_TYPES:
+        elif row_type in _SELL_TYPES:
             theoretical -= quantity
         elif quantity:
             logger.warning(
                 '快照一致性忽略未分类交易类型 {}(quantity={})，可能影响 theoretical 计算',
-                txn_type,
+                row_type,
                 quantity,
             )
     return theoretical, last_txn_date
@@ -139,7 +153,7 @@ def get_ledger_snapshot_consistency(db: Session, family_id: int, ledger_id: int 
             continue
         theoretical, last_txn_date = _report_theoretical_qty(txns, pos.snapshot_quantity, anchor_date)
         diff = pos.quantity - theoretical
-        if diff != 0:
+        if diff_needs_report(diff, txns, pos, anchor_date=anchor_date):
             items.append(
                 {
                     'ledger_id': pos.ledger_id,

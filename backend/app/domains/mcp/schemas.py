@@ -11,12 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class StaticTokenIn(BaseModel):
-    """用户粘贴 API Key（静态凭据型 MCP）。"""
+    """用户粘贴 API Key（静态凭据型 MCP）；IMA 额外需要 Client ID。"""
 
     provider: str = Field(..., min_length=1, max_length=50)
     api_key: str = Field(..., min_length=1, max_length=500)
+    client_id: str = Field(default='', max_length=200)
 
-    @field_validator('provider', 'api_key', mode='before')
+    @field_validator('provider', 'api_key', 'client_id', mode='before')
     @classmethod
     def _strip(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value

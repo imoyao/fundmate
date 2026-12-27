@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { toSnapshotJson } from "./dirtySnapshot";
 
 /**
  * 内嵌表单「未保存离开保护」的脏基线（#1853 / #980）。
@@ -19,16 +20,19 @@ import { computed, ref } from "vue";
  *   `isDirty` 会一直是 false —— #1853 的保护等于被静默关掉。
  *
  * 所以这里在构造时立刻记一次基线，之后只由 `markFormClean()` 手动复位。
+ *
+ * 序列化走 `dirtySnapshot.toSnapshotJson()`（与弹窗侧 `useFormDirty` 同一份）：
+ * `null` / `undefined` / `""` 与首尾空白、对象键序这类「肉眼等价」的差异不再算改动。
  */
 export function useFormDirtySnapshot<T>(readSnapshot: () => T) {
   const initialSnapshot = ref("");
 
   function markFormClean() {
-    initialSnapshot.value = JSON.stringify(readSnapshot());
+    initialSnapshot.value = toSnapshotJson(readSnapshot());
   }
 
   const isDirty = computed(
-    () => JSON.stringify(readSnapshot()) !== initialSnapshot.value
+    () => toSnapshotJson(readSnapshot()) !== initialSnapshot.value
   );
 
   // 初次挂载即视为干净（父组件可能用 v-if 只挂其中一个 tab）

@@ -25,7 +25,12 @@
       hide-title
       subtitle="汇总市场温度、行业冷热与指数快照，辅助判断当前的布局方向"
       :updated-at="headerUpdatedAt"
-    />
+    >
+      <!-- 深度档页内导航：复用 PageTocMenu 悬浮下拉，仅深度档显示 -->
+      <template #action>
+        <ExploreDetailToc v-if="activePanel === 'detail'" />
+      </template>
+    </PageHeaderBar>
 
     <!-- ===== 档位切换（分组胶囊 Tab，design.md 规范） ===== -->
     <ExplorePanelSwitch :active-panel="activePanel" @switch="switchPanel" />
@@ -176,6 +181,7 @@ import ExploreAuthGuide from "./exploreView/ExploreAuthGuide.vue";
 import ExploreAssetEntry from "./exploreView/ExploreAssetEntry.vue";
 import ExploreFundPoolPanel from "./exploreView/ExploreFundPoolPanel.vue";
 import ExploreBlackhorsePanel from "./exploreView/ExploreBlackhorsePanel.vue";
+import ExploreDetailToc from "./exploreView/ExploreDetailToc.vue";
 
 defineOptions({
   name: "ExplorePage"
@@ -239,13 +245,10 @@ const router = useRouter();
 const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 
 /**
- * 档位内容「常驻」策略（见 #980「页面只做编排、数据不重复取」）：
- * 切档只切显示、不卸载组件 —— 两档的 onMounted 各自取数
- * （概览档：温度总览 + 大类资产；深度档：温度总览 + 乖离率 + 拥挤度 + 趋势），
- * 若用 v-if 卸载重挂，每次切档都会把接口重打一遍。
- *
- * 深度档额外用 detailMounted 做「首次进入才挂载」：它的取数更重，
- * 用户从不进深度档就不该产生这批请求；概览档是首屏，直接常驻。
+ * 档位内容「常驻」策略（见 #980）：切档只切显示、不卸载组件 ——
+ * 各档 onMounted 各自取数，v-if 卸载重挂会每次切档重打接口。
+ * 深度档额外用 detailMounted 做「首次进入才挂载」（取数更重，不进不请求）；
+ * 概览档是首屏，直接常驻。
  */
 const detailMounted = ref(activePanel.value === "detail");
 

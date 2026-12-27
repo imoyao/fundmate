@@ -152,12 +152,18 @@ export interface PositionGroupedResponse {
 /** 持仓关联交易明细（后端 /<id>/transactions/ 返回项） */
 export interface PositionTransaction {
   id: number;
+  position_id?: number | null;
   trade_date: string | null;
   txn_type: string;
   /** 展示类型（设计 §3.4）：转换腿 = convert，其余等于 txn_type */
   display_type?: string | null;
   /** 转换腿的组信息；非转换腿为 null */
   conversion?: import("@/api/transactions").ConversionMeta | null;
+  /** 分红方式（仅 dividend 行）；非分红为 null */
+  dividend_mode?: import("@/constants").DividendMode | null;
+  /** 配对再投买入的净值（元）/ 份额（份）；非再投为 null */
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
   quantity: number;
   price: number;
   amount: number;
@@ -462,10 +468,25 @@ export interface WatchlistItem {
     is_classic?: boolean | null;
     basis?: string | null;
   } | null;
+  /** 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列） */
+  manager_style_labels?: {
+    dim?: string;
+    key?: string;
+    label?: string;
+    basis?: string;
+  }[];
   // ── 资金面（#watchlist 资金面卡 / 个股主力净流入 + 所属板块）──
   // 前端实时源（东财资金流）注入，**非后端字段**；后端忽略多余属性。
   main_inflow?: number | null; // 主力净流入（元），红=净流入 / 绿=净流出（A 股习惯）
   sector?: string | null; // 所属行业 / 板块名（东财 f100）
+  // ── 个股估值（#4035：stock_valuations 每日落库，仅 asset_type=stock 有值）──
+  // 口径同 Wind 股票域：PE(TTM) / PB(LF) 当前值 + 近 5 年历史分位（0–100，越大越贵）；
+  // 亏损股负 PE 由适配器丢弃为 null（前端显 —，不写 0）。
+  stock_pe?: number | null; // PE(TTM) 当前值
+  stock_pb?: number | null; // PB(LF) 当前值
+  stock_pe_percentile?: number | null; // PE 近 5 年历史分位（%）
+  stock_pb_percentile?: number | null; // PB 近 5 年历史分位（%）
+  stock_valuation_date?: string | null; // 估值交易日（YYYY-MM-DD）
   // ── 可转债条款（#1285 消费侧 / #1393）──
   // 仅 asset_type=bond 且后端 convertible_bond_terms 命中时有值，其余 null。
   // 数据源：集思录强赎（bond_cb_redeem_jsl）+ 东财基本信息（bond_zh_cov），免 cookie。
@@ -528,6 +549,7 @@ export interface WatchlistItem {
   fund_dominant_style?: string | null; // 当前主导风格
   fund_equity_position?: number | null; // 近似股票仓位（%）
   fund_sharpe_peer_percentile?: number | null; // 同类夏普分位（0-100，越大越好）
+  fund_manager_tenure_return?: number | null; // 现任经理任期年化（%，两点口径，覆盖不足365天为 null）
   // ── 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细 ──
   // link_type 两类：index_etf（指数↔场内 ETF）、etf_feeder（场内 ETF↔场外联接）。
   // 实测 akshare 无「跟踪标的」字段，关联靠名称匹配，落库口径覆盖率约 66.4%。

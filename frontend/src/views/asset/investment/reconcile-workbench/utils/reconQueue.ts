@@ -310,8 +310,8 @@ function taxItem(row: DividendTaxPendingItem): ReconQueueItem {
     sourceDomain: "E",
     title: reconQueueTitle(row.symbol, row.name),
     summary: needRecord
-      ? "已卖出但账里没配上这笔红利税，对照交割单确认有没有这笔扣款。"
-      : "已记的扣税金额超过红利税上限，可能记错了品种，需要核对。",
+      ? "已卖出，账里还没配这笔红利税。"
+      : "已记扣税超过红利税上限，可能记错品种。",
     facts: [
       isCash ? CASH_SYMBOL_HINT : "",
       reconTradeDate(row.dividend_on),
@@ -352,13 +352,15 @@ function dividendEvidenceItem(
     productSymbol: row.symbol,
     undoable: recomputeLogIds.includes(row.position_id),
     tip: manualReview
-      ? "分红只在能确认「什么时候买入」时才记：这批分红早于第一笔买入，但没有可自动清除的自动现金分红流水（可能是红利税、红利再投或送股等）。这类流水口径不同，系统不会自动删除；请到投资轨迹逐笔核对，必要时手工修正。"
-      : "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。先补买入流水，再对已有错账点重算按真实持有重记。",
+      ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水（可能是红利税、红利再投或送股等），需要人工核对；请对照交割单到投资轨迹逐笔核对，必要时手工修正。"
+      : needBuyFlow
+        ? "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），没法判断该不该记、该按多少份额算。先补买入流水，再回来按真实持有重算。"
+        : "分红只在能确认「什么时候买入」时才记：这笔分红早于首笔买入，建仓前的分红不该记。系统可按真实持有重算：清除错记的分红后按正确份额重记。",
     summary: needBuyFlow
-      ? "有分红流水，却找不到带份额的买入流水，没法判断该不该记、按多少份额算。"
+      ? "有分红流水，却缺带份额的买入流水。"
       : manualReview
-        ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水，需要人工核对。"
-        : "有分红记在第一笔买入之前，建仓前的分红不该记。",
+        ? ""
+        : "分红记在建仓前，不该记。",
     facts: [
       reconCount(row.dividend_count, "笔分红"),
       `首笔分红 ${reconTradeDate(row.first_dividend_date)}`,
@@ -375,9 +377,9 @@ function dividendEvidenceItem(
     stateReason: needBuyFlow
       ? "先把买入流水补进交易记录"
       : manualReview
-        ? "没有可自动清除的自动现金分红，请对照交割单手工核对"
+        ? "需要手工核对"
         : "按真实持有重算这笔分红",
-    stateReasonScope: "both",
+    stateReasonScope: "drawer",
     batchId: null,
     payload: { kind: "dividend", row }
   });
@@ -400,8 +402,42 @@ const SHARE_FLOW_SUMMARY: Record<ShareIntegrityItem["flow_state"], string> = {
   oversold_cleared: "账上已清仓，流水却仍欠份额（卖出多于买入）。"
 };
 
+const SHARE_FLOW_TIP: Record<ShareIntegrityItem["flow_state"], string> = {
+  oversold:
+    "系统不会按流水自动清仓：先核对流水，漏记的买入补上；若账单确认已经没有这只，点「按账单清仓」。",
+  netted_out:
+    "系统不会按流水自动清仓：先核对流水，漏记的买入补上、多记的卖出删掉；若账单确认已经没有这只，点「按账单清仓」。",
+  oversold_cleared:
+    "多半漏记了买入：到投资轨迹补上缺的买入；若是卖出记多了，删掉多记的卖出。"
+};
+
+/** 后端 remedy.hint 把「现象」与「建议」连成一段：首句直接外显（含具体份数），其余建议收进 hover */
+function splitRemedyHint(hint: string): { brief: string; advice: string } {
+  const text = (hint ?? "").trim();
+  const end = text.indexOf("。");
+  if (end === -1) return { brief: "", advice: text };
+  return { brief: text.slice(0, end + 1), advice: text.slice(end + 1).trim() };
+}
+
+/** 后端话术仍按旧入口命名：指路改成本抽屉里的实际位置与按钮名 */
+function rewriteShareAdvice(text: string): string {
+  return text
+    .replace(/系统不会照着流水替你清仓——/g, "系统不会按流水直接清仓：")
+    .replace(/到「交易记录」/g, "到投资轨迹")
+    .replace(/用「改成账单份额」把份额填 0/g, "点「按账单清仓」");
+}
+
 function shareIntegrityItem(row: ShareIntegrityItem): ReconQueueItem {
   const hasAdjustment = row.adjustment_txns.length > 0;
+  const { brief, advice } = splitRemedyHint(row.remedy.hint);
+  // 已清仓的短句带具体欠多少份（0.2 份），是用户要留住的外显信息；其余态用固定短句
+  const summary =
+    row.flow_state === "oversold_cleared" && !hasAdjustment && brief
+      ? brief
+      : SHARE_FLOW_SUMMARY[row.flow_state];
+  const tip =
+    rewriteShareAdvice(hasAdjustment ? row.remedy.hint : advice) ||
+    SHARE_FLOW_TIP[row.flow_state];
   return finish({
     id: `share-${row.position_id}`,
     task: "verify",
@@ -413,8 +449,8 @@ function shareIntegrityItem(row: ShareIntegrityItem): ReconQueueItem {
     title: reconGroupTitle(row.symbol, row.name),
     productName: row.name,
     productSymbol: row.symbol,
-    tip: "这些持仓的份额与交易记录对不上：有的是账上还有份额、流水已经卖光；有的是已经清仓、流水却显示卖出多于买入。系统不会按流水替你改份额：先核对流水有没有缺腿；账单确认已经没有这只了，用「改成账单份额」填 0。",
-    summary: SHARE_FLOW_SUMMARY[row.flow_state],
+    tip,
+    summary,
     facts: [
       hasAdjustment
         ? `含 ${reconCount(row.adjustment_txns.length, "笔对账补录")}`
@@ -425,8 +461,9 @@ function shareIntegrityItem(row: ShareIntegrityItem): ReconQueueItem {
     ].filter(Boolean),
     count: 1,
     actionLabel: hasAdjustment ? "去核对补录流水" : "去核对流水",
-    stateReason: row.remedy.hint,
-    stateReasonScope: "both",
+    stateReason: summary,
+    // 卡片上 summary（含具体份数）已经说清现象，操作建议收在问号里
+    stateReasonScope: "drawer",
     batchId: null,
     payload: { kind: "share", row }
   });

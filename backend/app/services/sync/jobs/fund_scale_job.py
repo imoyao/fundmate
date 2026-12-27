@@ -15,7 +15,7 @@
 分层定位：L3 参考展示（缓存性质，非真相源）。缺数据时前端降级显示 `—`。
 """
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Dict, Iterator, List
 
 from app.domains.funds.models import Fund
@@ -88,7 +88,7 @@ class FundScaleSyncJob(SyncJob):
                 continue  # 全市场列表里的基金本地没有 → 不新建
             shares = Decimal(str(item['shares']))
             nav = Decimal(str(item['nav']))
-            scale = (shares * nav / YI).quantize(SCALE_QUANT)
+            scale = (shares * nav / YI).quantize(SCALE_QUANT, rounding=ROUND_HALF_UP)
             if values_equal(fund.scale, scale) and values_equal(fund.recent_shares, shares):
                 unchanged += 1
                 continue

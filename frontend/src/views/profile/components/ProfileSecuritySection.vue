@@ -181,7 +181,7 @@ const p = reactive(props.page);
   cursor: pointer;
   background: transparent;
   border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -193,7 +193,7 @@ const p = reactive(props.page);
 
 .danger-btn:focus-visible {
   outline: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   box-shadow: var(--focus-ring);
 }
 

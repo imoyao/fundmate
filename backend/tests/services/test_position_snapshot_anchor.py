@@ -507,3 +507,116 @@ def test_recompute_clear_uses_last_confirm_date(db, ledger):
     db.refresh(pos)
     assert pos.ownership_status == 'cleared'
     assert pos.cleared_at.date() == date(2026, 3, 20)
+
+
+# ── 7. 归属日缺 confirm_date：写入侧与派生侧必须同源（002096 实测，2026-12-24）──
+#
+# 事故形态：锚点持仓上补录一笔**快照日之前**的卖出，表单只给了交易日期、没给确认日期。
+# 写入侧原来只认 `confirm_date`（为空 → 判「未被锚点包含」），于是
+#   ① 把历史卖出当成今天的卖出，从账上扣掉份额；
+#   ② 扣不动就抛「持仓数量不足」，正确的历史回填整条录不进去。
+# 而派生侧（`compute_anchored_state`）按 `trade_date` 兜底判「已包含」→ 不计入。
+# 同一笔流水两个答案，用户看到的就是「按流水重算份额对不上」，且份额被重算加回去。
+#
+# 真实数据：快照 2026-08-12 持有 90.92 份，2026-06-22 的卖出确认日为空；
+# 记录 7000 份赎回被拦，只能记 1600 份，重算再把 1600 份加回来（4757.6674 → 6357.6674）。
+
+
+def _sell_without_confirm(pos, qty, price, trade_day, **overrides):
+    data = {
+        'position_id': pos.id,
+        'symbol': '600000',
+        'name': '示例基金',
+        'asset_type': 'stock',
+        'ledger_id': pos.ledger_id,
+        'op_type': 'sell',
+        'quantity': qty,
+        'avg_price': price,
+        'trade_date': trade_day,
+        'source': 'manual',
+        'family_id': 1,
+    }
+    data.update(overrides)
+    return data
+
+
+def test_sell_before_snapshot_without_confirm_date_does_not_reduce(db, ledger):
+    """无确认日的历史卖出：按交易日判定「已被快照包含」→ 只落流水，份额不动。"""
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    PositionService.process_sell_or_withdraw(
+        db, _sell_without_confirm(pos, 300.0, 1.5, date(2026, 7, 1)), skip_lot_check=True, auto_purchase=False
+    )
+    db.flush()
+
+    assert _shares(pos) == 1000.0, '快照日之前的卖出已含在锚点里，不得再扣'
+    txn = db.query(Transaction).filter_by(position_id=pos.id, txn_type='sell').one()
+    assert txn.confirm_date is None, '不能为了通过判据伪造确认日——流水如实落库'
+    assert Money.min_unit_to_shares(txn.quantity) == 300.0
+
+
+def test_sell_before_snapshot_without_confirm_date_not_blocked_by_quantity(db, ledger):
+    """**本 bug 的正面回归**：账上份额远小于历史卖出量时，也不得被「持仓数量不足」拦下。
+
+    002096 实测：账上 6357.67 份（快照 90.92 + 快照后两笔买入），要补录的
+    2026-07-01 卖出 7000 份早于快照日——它本就发生在快照之前，与当前份额无关。
+    """
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    PositionService.process_buy_or_deposit(db, _buy(ledger.id, 100.0, 1.5, date(2026, 9, 1)))
+    db.flush()
+    assert _shares(pos) == 1100.0
+
+    PositionService.process_sell_or_withdraw(
+        db, _sell_without_confirm(pos, 7000.0, 1.5, date(2026, 7, 1)), skip_lot_check=True, auto_purchase=False
+    )
+    db.flush()
+
+    assert _shares(pos) == 1100.0
+    assert db.query(Transaction).filter_by(position_id=pos.id, txn_type='sell').count() == 1
+
+
+def test_sell_after_snapshot_without_confirm_date_still_reduces(db, ledger):
+    """回归：快照日之后的无确认日卖出仍按正常卖出扣减（豁免不能放过真超卖）。"""
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    PositionService.process_sell_or_withdraw(
+        db, _sell_without_confirm(pos, 300.0, 1.5, date(2026, 9, 1)), skip_lot_check=True, auto_purchase=False
+    )
+    db.flush()
+    assert _shares(pos) == 700.0
+
+
+def test_sell_after_snapshot_without_confirm_date_oversell_still_rejected(db, ledger):
+    """回归：快照日之后的无确认日卖出超量，仍必须拦下。"""
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    with pytest.raises(ValueError, match='持仓数量不足'):
+        PositionService.process_sell_or_withdraw(
+            db, _sell_without_confirm(pos, 1500.0, 1.5, date(2026, 9, 1)), skip_lot_check=True, auto_purchase=False
+        )
+    assert _shares(pos) == 1000.0
+
+
+def test_buy_before_snapshot_without_confirm_date_does_not_add(db, ledger):
+    """买入侧同源：无确认日的历史买入不得再累加到锚点份额上。
+
+    只认 ``confirm_date`` 时，快照日之前的无确认日买入会被当成今天的买入，份额重复累加，
+    直到下一次「按流水重算」才回落——与卖出侧那个 bug 同一种形态。
+    """
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    PositionService.process_buy_or_deposit(
+        db, _buy(ledger.id, 300.0, 1.5, confirm_date=None, trade_date=date(2026, 7, 1))
+    )
+    db.flush()
+
+    assert _shares(pos) == 1000.0, '快照日之前的买入已含在锚点里，不得再叠加'
+    txn = db.query(Transaction).filter_by(position_id=pos.id, txn_type='buy').one()
+    assert txn.confirm_date is None, '不能为了过判据伪造确认日——流水如实落库'
+
+
+def test_buy_after_snapshot_without_confirm_date_still_adds(db, ledger):
+    """回归：快照日之后的无确认日买入仍正常累加（兜底不能把真买入吃掉）。"""
+    pos = PositionService.upsert_from_holding(db, _snapshot(ledger.id, qty=1000.0))
+    PositionService.process_buy_or_deposit(
+        db, _buy(ledger.id, 300.0, 1.5, confirm_date=None, trade_date=date(2026, 9, 1))
+    )
+    db.flush()
+
+    assert _shares(pos) == 1300.0

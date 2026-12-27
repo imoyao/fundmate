@@ -139,25 +139,6 @@ html.dark {
     }
   }
 
-  /* 自定义菜单搜索样式 */
-  .pure-search-dialog {
-    .el-dialog__footer {
-      box-shadow:
-        0 -1px 0 0 #555a64,
-        0 -3px 6px 0 rgb(69 98 155 / 12%);
-    }
-
-    .search-footer {
-      .search-footer-item {
-        color: rgb(235 235 235 / 60%);
-
-        .icon {
-          box-shadow: none;
-        }
-      }
-    }
-  }
-
   /* ReSegmented 组件 */
   .pure-segmented {
     color: var(--text-secondary);
@@ -350,6 +331,16 @@ html.dark {
   --chart-06: #5daf85;
   --chart-07: #6a8fa8;
   --chart-08: #c4a8a8;
+
+  /* ===== 多序列分类色（对比页专用 · 暗色适配） ===== */
+  --cat-01: #6f9fd0;
+  --cat-02: #e29aa2;
+  --cat-03: #8fc27e;
+  --cat-04: #e7b76d;
+  --cat-05: #ae94cc;
+  --cat-06: #6fc0bc;
+  --cat-07: #cc9870;
+  --cat-08: #a3aebb;
 
   /* ===== 卡片边框（暗色提亮） ===== */
   --card-border: 1px solid rgb(255 255 255 / 6%);

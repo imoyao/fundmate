@@ -1116,6 +1116,52 @@ class ManagerScoreHistory(Base, PrimaryKeyMixin):
     __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
 
 
+class ManagerScoreFetchState(Base, PrimaryKeyMixin, TimestampMixin):
+    """经理评分批量预取的抓取状态 / 游标（每 ``(mgr_code, provider)`` 一行）。
+
+    与 :class:`ManagerScore`（只有成功快照）分开：失败/空结果没有快照行，但仍需记录
+    尝试时间、失败类型与冷却，否则每轮都会反复烧配额（实测已离任经理 `recordCount=0`）。
+    字段读者：``last_success_at`` → 30 天到期判定；``next_retry_at`` → 冷却过滤；
+    ``company_sig`` → 公司变更即解除冷却（经理换公司后能重新拉）；
+    ``last_personal_code`` → 空结果重试直接按 id 复取、少一次 resolve。
+    """
+
+    __tablename__ = 'manager_score_fetch_state'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    provider = Column(String(20), nullable=False, comment='数据源：当前仅 htbr')
+    last_attempt_at = Column(DateTime, nullable=True, comment='最近一次尝试时刻')
+    last_success_at = Column(DateTime, nullable=True, comment='最近一次成功落库时刻')
+    last_status = Column(String(16), nullable=False, default='pending', comment='ok/empty/ambiguous/error')
+    last_message = Column(String(120), nullable=True, comment='失败说明（截断，仅排查用）')
+    fail_count = Column(Integer, nullable=False, default=0, comment='连续失败次数（成功清零）')
+    next_retry_at = Column(DateTime, nullable=True, comment='冷却截止（到期前不重试）')
+    company_sig = Column(String(80), nullable=True, comment='上次尝试时的公司名（公司变则解除冷却）')
+    last_personal_code = Column(String(32), nullable=True, comment='已解析的华泰 personalCode')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'provider', name='uq_manager_score_fetch_state_mgr_provider'),
+        Index('ix_manager_score_fetch_state_provider_retry', 'provider', 'next_retry_at'),
+    )
+
+
+class ProviderDailyUsage(Base, PrimaryKeyMixin, TimestampMixin):
+    """外部数据源系统 Key 的每日调用计数（配额台账，market 域）。
+
+    读者：批量预取 job 计算「今日还可调用几次」。配额是**整把 Key 共享**的
+    （华泰 500/日，``etf_connectors/usage_ledger.py``），其它华泰 job 与批量预取
+    都经 ``invoke_etf(user_id=None)`` 记同一本账。``usage_date`` 为东八区自然日。
+    """
+
+    __tablename__ = 'provider_daily_usage'
+
+    provider = Column(String(20), nullable=False, comment='数据源标识（htbr 等）')
+    usage_date = Column(Date, nullable=False, comment='统计日（东八区自然日）')
+    count = Column(Integer, nullable=False, default=0, comment='当日系统 Key 已调用次数')
+
+    __table_args__ = (UniqueConstraint('provider', 'usage_date', name='uq_provider_daily_usage_provider_date'),)
+
+
 class FundScaleHistory(Base, PrimaryKeyMixin, TimestampMixin):
     """基金**季频规模与份额变动**（P1，2026-12-23）。
 
@@ -1204,6 +1250,50 @@ class ManagerAnalysisCache(Base, PrimaryKeyMixin, TimestampMixin):
     __table_args__ = (
         UniqueConstraint('mgr_code', 'fingerprint', name='uq_manager_analysis_cache_key'),
         Index('ix_manager_analysis_cache_mgr_time', 'mgr_code', 'computed_at'),
+    )
+
+
+class ManagerSayDoCache(Base, PrimaryKeyMixin):
+    """经理「说与做一致性」快照（P2，#4037 · 季报原文对账）。
+
+    ## 为什么单独建表，不塞进 `manager_analysis_cache`
+
+    `manager_analysis_cache` 的值是**本地库算出来的**，指纹含「算法版本 + 标的 + 窗口 +
+    各数据源最新日期」，任何输入变化都必须重算。本表的值是**上游给的结构化结论**
+    （行业对照明细 + 摘句），输入只有「上游某只基金某报告期」，判过期的维度完全不同
+    （季报频 TTL，不是指纹）。塞一起会让「上游更新了季报」和「本地净值多了一天」
+    互相触发重算——两件毫无关系的事绑在一个键上。
+
+    ## 只存摘句，不存原文全文（2026-12-23 口径）
+
+    `payload_json` 里每行只有：行业名 / 上游标签原值 / 动作标签 / 一句原文引句 +
+    该句在原文中的偏移 / 上游摘要。**季报 `content` 全文不落库**——它是上游的语料，
+    落一份就等于自建第二套原文库，既无收益又多一处会过期的副本。
+    需要原文时随请求向上游取，取不到进负缓存。
+
+    ## 生命周期
+
+    - `mgr_code` 唯一：同一经理只留最新一期，不堆历史（历史对账没有产品场景）；
+    - `fetched_at` 判 stale（`CACHE_TTL_DAYS`）；过期先尝试刷新，刷新失败**保留旧行**
+      并标注 stale——十天前的对账比一句「取不到」有用；
+    - `status='error'` 的行不覆盖好数据（同 `manager_profile_cache` 口径）。
+
+    字段读者：`mgr_code` → 详情页查询入口；`payload_json` → 出参装配；
+    `fetched_at` → stale 判定与界面时效标注；`source` / `status` → 来源与健康度审计。
+    """
+
+    __tablename__ = 'manager_say_do_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    #: JSON：{label, summary, fund_code, report_date, counts, nodes[{industry, label, quote, ...}]}
+    payload_json = Column(JSON, nullable=False, comment='结构化对账结果（摘句 + 枚举标签 + 报告期，不含原文全文）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='抓取时刻（stale 判定 + 界面时效）')
+    source = Column(String(30), nullable=False, default='seefundgo', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不作为快照展示')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', name='uq_manager_say_do_cache_mgr'),
+        Index('ix_manager_say_do_cache_fetched', 'mgr_code', 'fetched_at'),
     )
 
 

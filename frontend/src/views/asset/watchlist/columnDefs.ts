@@ -92,6 +92,7 @@ export type ColumnRenderer =
   | "advisor" // 投顾组合品类差异化指标（#1392：区间收益/回撤/超额/集中度）
   | "manager" // 基金经理品类指标（#4022：综合评分/从业年限/年化/规模/代表作）
   | "fund" // 基金品类指标（#4022：基金经理/区间年化/规模/仓位/评级）
+  | "stock" // 个股估值指标（#4035：PE/PB 当前值 + 近 5 年分位）
   | "actions" // 操作列（circle 按钮：置顶/关注/编辑/删除）
   | "fundFlow"; // 资金流（主力净流入，按符号着色：流入红/流出绿）
 
@@ -512,6 +513,19 @@ export const watchlistColumnDefs: ColumnDef[] = [
     draggable: true
   },
   {
+    // 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列）：
+    // concentration / industry / size 三维度，数据不足维度缺席，无标签显 —
+    key: "manager_style_labels",
+    label: "投资风格",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 160,
+    align: "left",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
     key: "created_at",
     label: "添加自选日",
     renderer: "date",
@@ -846,6 +860,19 @@ export const watchlistColumnDefs: ColumnDef[] = [
     defaultHidden: true
   },
   {
+    // 现任经理任期年化（%，两点净值口径，共管取最早任期起点）：默认隐藏可选列；
+    // 覆盖不足 365 天或净值缺失显 —（#4024）
+    key: "fund_manager_tenure_return",
+    label: "经理任期年化",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 112,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
     key: "fund_type",
     label: "基金类型",
     renderer: "text",
@@ -1057,6 +1084,32 @@ export const watchlistColumnDefs: ColumnDef[] = [
     minWidth: 132,
     align: "left",
     showOverflowTooltip: true,
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    // 个股 PE(TTM) 当前值 + 近 5 年分位（#4035）：stock_valuations 每日落库，
+    // Wind 股票域，目标池 active 持仓 ∪ 自选 A 股；默认隐藏可选列（不进预算/排序白名单）。
+    // 亏损股负 PE 由适配器丢弃为 null，前端显 —（不写 0）。
+    key: "stock_pe",
+    label: "PE(TTM)",
+    renderer: "stock",
+    appliesTo: ["stock"],
+    minWidth: 112,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    // 个股 PB(LF) 当前值 + 近 5 年分位（#4035）：口径同上，默认隐藏可选列。
+    key: "stock_pb",
+    label: "PB(LF)",
+    renderer: "stock",
+    appliesTo: ["stock"],
+    minWidth: 112,
+    align: "right",
     hideable: true,
     draggable: true,
     defaultHidden: true
@@ -1420,6 +1473,7 @@ export type ColumnGroup =
   | "fund" // 基金专属回撤
   | "manager" // 基金经理专属
   | "portfolio" // 投顾组合专属区间指标
+  | "stock" // 个股专属估值（#4035：PE/PB + 5 年分位）
   | "extra"; // 补充字段：默认隐藏、跨品类，开启后任何视图都显示
 
 /** 分组展示顺序与文案（设置面板渲染顺序即此；desc 说明该组适用场景） */
@@ -1445,6 +1499,11 @@ export const COLUMN_GROUP_META: {
     key: "portfolio",
     title: "投顾组合",
     desc: "仅在「投顾组合」品类视图显示的区间指标"
+  },
+  {
+    key: "stock",
+    title: "个股",
+    desc: "仅在「个股」品类视图显示的估值列（PE/PB + 5 年分位）"
   },
   {
     key: "extra",
@@ -1499,6 +1558,7 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   fund_dominant_style: "fund",
   fund_morningstar_rating: "fund",
   fund_sharpe_peer_percentile: "fund",
+  fund_manager_tenure_return: "fund",
   // 基金经理
   manager_company: "manager",
   manager_score: "manager",
@@ -1511,6 +1571,7 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   manager_max_drawdown_3y: "manager",
   manager_sharpe_3y: "manager",
   manager_volatility_3y: "manager",
+  manager_style_labels: "manager",
   // 投顾组合区间指标
   return_1w: "portfolio",
   return_1m: "portfolio",
@@ -1540,6 +1601,9 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   updated_at: "extra",
   notes: "extra",
   links: "extra",
+  // 个股估值（#4035）：PE(TTM) / PB(LF) + 近 5 年分位
+  stock_pe: "stock",
+  stock_pb: "stock",
   // 资金面（#watchlist）：主力净流入 / 所属板块，默认隐藏、跨品类，开启后任何视图都显示
   main_inflow: "extra",
   sector: "extra"

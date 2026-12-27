@@ -281,8 +281,29 @@ class TestSyncJob:
         monkeypatch.setattr(job_module, 'fetch_manager_tenures', lambda *a: [])
         result = job.run()
         assert result['stats']['success'] == 0
-        assert result['stats']['unavailable_count'] == 1
+        assert result['stats']['skipped_targets'] == ['无可比任期']
+        assert result['stats']['skipped_targets_count'] == 1
+        assert result['stats']['errors'] == []
+        assert 'unavailable' not in result['stats']
         assert db.query(BlackhorseCandidate).count() == 1
+
+    def test_fetch_error_goes_to_errors_not_skipped_targets(self, job, db, monkeypatch):
+        """#4051：抓取抛错进 errors（附 target/stage/reason），不混进合法空 skipped_targets。"""
+        _seed_manager(db, name='抓失败的经理', scale=9.0)
+        monkeypatch.setattr(job_module, 'enabled', lambda: True)
+        monkeypatch.setattr(job_module.time, 'sleep', lambda _: None)
+        monkeypatch.setattr(
+            job_module,
+            'fetch_manager_tenures',
+            lambda *a: (_ for _ in ()).throw(RuntimeError('fundfof 上游 503')),
+        )
+        result = job.run()
+        assert result['stats']['errors'] == [
+            {'target': '抓失败的经理', 'stage': 'blackhorse_tenure_fetch', 'reason': 'fundfof 上游 503'}
+        ]
+        assert result['stats']['skipped_targets'] == []
+        assert result['stats']['skipped_targets_count'] == 0
+        assert result['stats']['failed'] == 1
 
 
 class TestCandidateThreshold:

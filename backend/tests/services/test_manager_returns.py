@@ -16,6 +16,7 @@ from app.services.manager.manager_returns import (
     MIN_SAMPLE_DAYS,
     correlation_matrix,
     deep_drawdown_anchor,
+    drawdown_series,
     drawdown_stat,
     to_return_series,
 )
@@ -217,3 +218,26 @@ class TestDeepDrawdownAnchor:
         assert anchor.first_date == start + timedelta(days=10)
         # 目标日 = first_date + 365 = start+375（超出序列）→ 取最后一条 1.2
         assert anchor.return_1y == pytest.approx(1.2 / 0.6 - 1)
+
+
+class TestDrawdownSeries:
+    def test_running_peak_and_min_matches_drawdown_stat(self):
+        """曲线用**运行最高**算回撤，且最低点必须等于 `drawdown_stat` 的最大回撤。
+
+        两条路径各写一遍必然出现「曲线最低点 ≠ 标注的最大回撤」，是读者一眼能
+        发现的矛盾；这里把一致性钉死。
+        """
+        points = _make_points([1.0, 1.2, 0.9, 1.1, 0.6, 0.8])
+        curve = drawdown_series(points)
+        assert [v for _, v in curve] == pytest.approx(
+            [0.0, 0.0, 0.9 / 1.2 - 1, 1.1 / 1.2 - 1, 0.6 / 1.2 - 1, 0.8 / 1.2 - 1]
+        )
+        assert min(v for _, v in curve) == pytest.approx(drawdown_stat(points).max_drawdown)
+        assert [d for d, _ in curve] == [d for d, _ in points]
+
+    def test_uses_same_cleaning_as_stat(self):
+        """`None` / 非正值按同一口径剔除，不把缺数画成 −100% 断崖。"""
+        points = _make_points([1.0, None, 1.2, 0.0, 0.6])
+        curve = drawdown_series(points)
+        assert [d for d, _ in curve] == [points[0][0], points[2][0], points[4][0]]
+        assert curve[-1][1] == pytest.approx(0.6 / 1.2 - 1)

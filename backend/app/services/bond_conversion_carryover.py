@@ -48,7 +48,7 @@
 
 import json
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.orm import Session
 
@@ -189,7 +189,11 @@ def _plan_numbers(bond: Transaction, stock: Transaction, bond_pos) -> dict:
     stock_qty = int(stock.quantity or 0)
     stock_amount_after = book_cost - fractional
     stock_price_units = (
-        int((Decimal(stock_amount_after) * Decimal(1_000_000) / Decimal(stock_qty)).quantize(Decimal('1')))
+        int(
+            (Decimal(stock_amount_after) * Decimal(1_000_000) / Decimal(stock_qty)).quantize(
+                Decimal('1'), rounding=ROUND_HALF_UP
+            )
+        )
         if stock_qty
         else 0
     )

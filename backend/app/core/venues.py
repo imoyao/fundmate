@@ -151,7 +151,7 @@ _EXCHANGE_SYMBOL_FORM_RE = re.compile(r'^(SH|SZ|BJ)\d{6}$')
 # 与身份键（下文 `venue_of_symbol_form`）共用，避免两处各写一份、口径漂移。
 # - ETF：场外没有同代码标的（联接基金是另一只基金、另一个代码）⇒ 代码段即场所事实；
 # - LOF：**场内外两栖**，代码段只说明「能在场内买」，不说明「这笔在场内买」。
-_ETF_PREFIXES = ('159', '5')
+# - 519xxx 是场外开放式基金（如 519732 交银双息平衡），与 ETF 共用「5」开头但非 ETF。
 _LOF_PREFIXES = ('16', '501', '502', '506')
 
 
@@ -166,15 +166,15 @@ def is_lof_code(code: str | None) -> bool:
 
 
 def is_etf_code(code: str | None) -> bool:
-    """是否 ETF 代码段（沪市 5xxxxx / 深市 159xxx，LOF 段除外）。
+    """是否 ETF 代码段（沪市 5xxxxx / 深市 159xxx，LOF 段与 519 场外基金段除外）。
 
-    **只有这一类可以按代码段判场内**：ETF 只能交易所撮合，场外的「ETF 联接基金」
-    是另一只基金、另一个代码。
+    **只有这一类可以按代码段判场内**：ETF 只能交易所撮合，场外「ETF 联接基金」是
+    另一只基金、另一个代码；519xxx（如 519732）虽共用「5」开头却是场外开放式基金，须排除。
     """
     c = (code or '').strip()
     if c.startswith('159'):
         return True
-    return c.startswith('5') and not is_lof_code(c)
+    return c.startswith('5') and not c.startswith('519') and not is_lof_code(c)
 
 
 def is_exchange_listed_fund_code(code: str | None) -> bool:

@@ -132,6 +132,9 @@
     <BuyExtraFields
       v-model:allocation="form.allocation"
       v-model:notes="form.notes"
+      v-model:plan-id="form.plan_id"
+      :plan-picker="planPicker"
+      :symbol="form.symbol"
     />
   </el-form>
 </template>
@@ -162,6 +165,7 @@ import { useBuyPrefill } from "./composables/useBuyPrefill";
 import { useBuySecuritySelection } from "./composables/useBuySecuritySelection";
 import { useBuySubmit } from "./composables/useBuySubmit";
 import { useBuyVenue } from "./composables/useBuyVenue";
+import { useDefaultLedgerSync } from "./composables/useDefaultLedgerSync";
 import { buyQuantityMeta } from "./buyQuantityMeta";
 import {
   balanceKindOf,
@@ -175,12 +179,13 @@ const props = defineProps<{
   ledgersError?: boolean; // 账户列表加载失败（#3857）：透传账户字段，区分失败与空
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
-  /**
-   * 是否显示「交易场所」切换（场内 / 场外申购，转托管设计 §4）。默认**关闭**：
-   * 它服务场内 LOF 溢价套利（要盯溢价 + 跨日跟两步），属于完整记账的活。
-   * 详细理由见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。
-   */
+  /** 是否显示「交易场所」切换（转托管设计 §4，场内 LOF 溢价套利，默认关闭）；
+   *  详见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。 */
   showVenueToggle?: boolean;
+  /** 定投通道（manual 页 drip）：允许关联定投计划（#2138） */
+  planPicker?: boolean;
+  /** 透传流水 extra 的语义标记（如定投 reason='drip'） */
+  extra?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
@@ -248,11 +253,9 @@ const { priceRange: stockPriceRange, refresh: refreshStockRange } =
     computed(() => selectedSecurityOption.value?.type === "stock")
   );
 
-// 未保存离开保护（#1853）：脏状态住在本子组件里（父组件 TransactionDrawer 拿不到），
-// 故 expose 出去。快照声明必须在 resetForm 之前——它被 resetForm 调用。
+// 未保存离开保护（#1853）：脏状态住在本子组件，需 expose；快照须在 resetForm 之前声明
 const { markFormClean, isDirty } = useFormDirtySnapshot(() => form);
 
-// ── 账户切换 ──
 function onAccountSelected() {
   applyFeePreset();
 }
@@ -320,6 +323,7 @@ const { rules, handleSubmit, buildPreviewPayload } = useBuySubmit({
   confirmDate,
   actualNavDate,
   feeMode,
+  extra: props.extra,
   onSuccess: () => emit("submit-success")
 });
 
@@ -345,25 +349,21 @@ function resetForm() {
     form.ledger_id = props.defaultLedgerId;
   }
 
-  // 未保存离开保护的脏基线（#1853）：必须在**全部重置动作之后**再记快照。
-  //
-  // 记在前面（此前的写法）会把「本轮刚填的值」记成基线，紧接着 Object.assign 又把
-  // 表单重置成默认值——基线≠当前，isDirty 于是为 true：提交成功后
-  // TransactionDrawer 走 v-model setter 关闭时读到脏，弹出「交易表单已填写，确定
-  // 放弃吗？」，且点「继续编辑」留下的是一个已被清空的表单。正确范式见
-  // DividendForm.resetForm（先重置、后记快照）。
+  // 脏基线（#1853）：必须在**全部重置动作之后**再记快照。记在前面会把「本轮刚填的值」
+  // 当成基线，紧接着 Object.assign 又重置成默认值 ⇒ 基线≠当前，isDirty 立刻为 true：
+  // 提交成功后 TransactionDrawer 关闭时弹「确定放弃吗？」，点「继续编辑」留下的还是空表单。
   markFormClean();
 }
 
-watch(
-  () => props.defaultLedgerId,
-  newVal => {
-    if (props.hideAccountSelect && newVal) {
-      form.ledger_id = newVal;
-    }
+// 程序化写入默认账户 + 重记基线（不是用户输入，见 composable 文件头）
+useDefaultLedgerSync({
+  ledgerId: () => (props.hideAccountSelect ? props.defaultLedgerId : null),
+  apply: id => {
+    form.ledger_id = id;
   },
-  { immediate: true }
-);
+  isDirty: () => isDirty.value,
+  markClean: markFormClean
+});
 
 defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>

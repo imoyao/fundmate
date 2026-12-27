@@ -50,16 +50,15 @@
         >
           导入交割单
         </el-button>
-        <!-- 次级入口：有真实待办时导入不占主 CTA，改为同行文字链
+        <!-- 次级入口：有真实待办时导入不占主 CTA，改为同行次级按钮
              （全空态主 CTA 已是导入，故此处不重复）。不新起一行——web 右侧放得下且更顺手。 -->
-        <button
+        <el-button
           v-if="readyCount > 0 || judgeCount > 0"
-          type="button"
           class="recon-action-hero__shortcut"
           @click="emit('goImport')"
         >
           导入交割单
-        </button>
+        </el-button>
       </div>
       <!-- 后台刷新未完成：列表可以先看，确认处理要先等最新数据（#3963） -->
       <p v-if="disabled && readyCount > 0" class="recon-action-hero__judge">
@@ -70,13 +69,9 @@
         class="recon-action-hero__judge"
       >
         还有 {{ judgeCount }} 件待核对，
-        <button
-          type="button"
-          class="recon-action-hero__judge-link"
-          @click="emit('goJudge')"
-        >
+        <el-button type="primary" plain @click="emit('goJudge')">
           去核对
-        </button>
+        </el-button>
       </p>
     </template>
   </section>
@@ -145,33 +140,24 @@ const emit = defineEmits<{
   align-self: center;
 }
 
+.recon-action-hero__main :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .recon-action-hero__judge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
-.recon-action-hero__shortcut,
-.recon-action-hero__judge-link {
-  padding: 0;
-  font-family: var(--font-ui);
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  border-bottom: 1px dashed currentcolor;
-}
-
-/* 并入 __main 后与 CTA 同一基线组，避免虚线下划线随 baseline 抬高 */
+/* 并入 __main 后与 CTA 同一基线组，避免按钮基线错位 */
 .recon-action-hero__shortcut {
   flex: none;
   align-self: center;
-}
-
-.recon-action-hero__shortcut:hover,
-.recon-action-hero__judge-link:hover {
-  color: var(--brand-solid);
 }
 
 .recon-action-hero__loading {

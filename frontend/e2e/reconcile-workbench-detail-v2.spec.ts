@@ -353,7 +353,9 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await expect(drawer.locator(".recon-detail__title")).toContainText(
       "贵州茅台"
     );
-    await expect(drawer.locator(".recon-context")).toContainText(LEDGER_NAME);
+    await expect(drawer.locator(".recon-detail__ledger")).toContainText(
+      LEDGER_NAME
+    );
     await expect(drawer.locator(".recon-context")).toContainText(
       "券商流水应剩"
     );
@@ -361,7 +363,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
 
     const trail = drawer.locator(".recon-trail");
     await expect(trail).toContainText("这个产品的投资轨迹");
-    await expect(trail.locator(".recon-trail__hint")).toContainText(
+    // 账本名只在头部出现一次；轨迹提示只报笔数
+    await expect(trail.locator(".recon-trail__hint")).not.toContainText(
       LEDGER_NAME
     );
     // 文案口径：从「最近 N 笔交易」改为「共 N 笔，已显示 M 笔」
@@ -537,8 +540,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await expect(dialog).toBeVisible();
 
     // 判据一（结构）：弹窗必须 teleport 到 body。留在抽屉里时它是
-    // `.recon-detail__body` 的后代，而抽屉为了让二级弹窗「只剩一层」
-    // 会给这个容器挂 `.recon-detail--dimmed`（opacity .3）。
+    // `.recon-detail__body` 的后代，而 `AppDrawer` 在二级弹窗打开时
+    // 会给 header / body / footer 挂 `.is-dimmed`（opacity .3）。
     expect(
       await dialog.evaluate(el => el.closest(".recon-detail__body") === null)
     ).toBe(true);

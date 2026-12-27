@@ -45,6 +45,8 @@ export interface FundProfileResult {
   change_pct: number | null;
   /** 规模（亿元） */
   scale: number | null;
+  /** 规模退档到季报期末净资产时的报告期（ISO 日期）；`funds.scale` 当期值时为 null */
+  scale_as_of?: string | null;
   /** 股票仓位（占净值 %）：口径 = 行业配置合计（不是前十大之和），
    *  直持股票口径（ETF 联接仅 ≈2%，见 data-model §5.16）。
    *  null = 无行业配置数据（部分 QDII / 货基），**不是 0%** */
@@ -77,6 +79,10 @@ export interface FundProfileResult {
       fee_amount: number | null;
     }[];
     redeem: { start_day: number; end_day: number | null; rate: number }[];
+    /** A/C 份额持有成本平衡天数（天；不适用或缺数时为 null） */
+    ac_balance_days?: number | null;
+    /** A/C 平衡天数缺数原因（有值时 balance_days 为 null） */
+    ac_balance_reason?: string | null;
   } | null;
   /** 数据来源站点名（如「天天基金」）；#1969 前脚注写的是 daily_worth 这类表名 */
   source: string;

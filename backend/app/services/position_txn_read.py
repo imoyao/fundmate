@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services import dividend_pair
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.transaction_service import order_by_effective_day
 
@@ -71,3 +72,21 @@ def list_position_transactions(db: Session, position: Position) -> list[Transact
                 )
             ).all()
     return order_by_effective_day(query_transactions_by_identity(db, position)).all()
+
+
+def serialize_position_transactions(db: Session, position: Position | None) -> list[dict]:
+    """某持仓的全部流水行（持仓抽屉数据源），含分红方式。
+
+    序列化本身仍由 ``position_display.serialize_position_transaction`` 负责（单一出口）；
+    这里只在批量取数之后补上「现金 / 红利再投资」——逐行查配对 ``buy`` 会让 20 行
+    变成 20 次查询，故一次 ``pair_map`` 后回填。函数内导入避免
+    ``position_display → position_txn_read → position_display`` 的加载期循环。
+    """
+    if position is None:
+        return []
+    from app.services.position_display import serialize_position_transaction  # noqa: PLC0415
+
+    txns = list_position_transactions(db, position)
+    rows = [serialize_position_transaction(txn, position) for txn in txns]
+    dividend_pair.attach_row_fields(db, position.family_id, txns, rows)
+    return rows

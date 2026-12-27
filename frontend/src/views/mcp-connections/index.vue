@@ -71,6 +71,10 @@
       :ledgers="ledgers"
       :ledgers-loading="ledgersLoading"
       :ledgers-error="ledgersError"
+      :ima-target="imaTarget"
+      :ima-candidates="imaCandidates"
+      :ima-candidates-loading="imaCandidatesLoading"
+      :ima-candidates-error="imaCandidatesError"
       @verify="onVerify"
       @reconcile="onReconcile"
       @bind="onBind"
@@ -78,6 +82,9 @@
       @load-ledgers="reloadLedgers"
       @disconnect="disconnect"
       @unbind="onUnbind"
+      @load-ima-candidates="loadImaCandidates"
+      @save-ima-target="saveImaTarget"
+      @clear-ima-target="clearImaTarget"
     />
 
     <CliLoginDialog
@@ -143,6 +150,13 @@ const {
   accountsErrorOf,
   bindLink,
   unbindLink,
+  imaTarget,
+  imaCandidates,
+  imaCandidatesLoading,
+  imaCandidatesError,
+  loadImaCandidates,
+  saveImaTarget,
+  clearImaTarget,
   isAuthExpired,
   setAuthExpired,
   clearNotice
@@ -159,8 +173,12 @@ function reloadLedgers(): void {
   void loadLedgers(true);
 }
 
-function onConnectStatic(payload: { provider: string; apiKey: string }): void {
-  void connectStatic(payload.provider, payload.apiKey);
+function onConnectStatic(payload: {
+  provider: string;
+  apiKey: string;
+  clientId?: string;
+}): void {
+  void connectStatic(payload.provider, payload.apiKey, payload.clientId);
 }
 
 /** 扫码登录弹窗：一张卡同一时刻只开一个会话，关闭 / 卸载停表在弹窗内收口 */

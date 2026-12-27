@@ -99,6 +99,8 @@
     </div>
     <!-- 外观设置抽屉 -->
     <LaySetting />
+    <!-- 产品对比浮栏（#1969）：按当前品类桶显示，对比页自身不重复展示 -->
+    <CompareDock v-if="compareDockKind" :kind="compareDockKind" />
     <!-- 全局快速记账入口 -->
     <QuickFab @open="openQuickEntry" />
     <TransactionDrawer
@@ -144,6 +146,13 @@ import NavHorizontal from "./components/lay-sidebar/NavHorizontal.vue";
 import BackTopIcon from "@/assets/svg/back_top.svg?component";
 
 import { QuickFab, TransactionDrawer } from "@/components/QuickEntry";
+import CompareDock from "@/components/CompareDock/index.vue";
+import {
+  useCompareBasket,
+  COMPARE_KINDS,
+  kindFromPath,
+  type CompareKind
+} from "@/composables/compareBasket";
 import { isQuickEntryHidden } from "@/constants/fab";
 import { useQuickEntryHotkey } from "@/composables/useQuickEntryHotkey";
 import { useNotificationPush } from "@/composables/useNotificationPush";
@@ -167,6 +176,17 @@ const showTransactionDrawer = ref(false);
 const isGlobalFabHidden = computed(() =>
   isQuickEntryHidden(route.path, route.meta?.hideQuickEntry)
 );
+
+// 产品对比浮栏（#1969）：对比页自身不显示（页面已有槽位行与移除）；
+// 产品详情页跟随路径品类段；其余页面回退展示第一个非空篮子。
+const compareBasket = useCompareBasket();
+const compareDockKind = computed<CompareKind | null>(() => {
+  if (route.name === "ProductCompare") return null;
+  const routeKind = kindFromPath(route.params.assetType as string | undefined);
+  if (routeKind) return routeKind;
+  return COMPARE_KINDS.find(k => compareBasket.countOf(k) > 0) ?? null;
+});
+onMounted(() => void compareBasket.load());
 // 「记一笔」唯一打开动作：FAB、N 快捷键、自选页常驻按钮（#3869 emitter）三条入口共用。
 // 统一 set true（非 toggle）——抽屉已开时重复触发不会关闭；快捷键另有 hasOpenOverlay 守卫
 // 在抽屉开着时不抢键。三条入口走同一函数，杜绝「两个打架」。

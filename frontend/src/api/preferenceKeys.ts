@@ -22,7 +22,9 @@ export const PREFERENCE_KEYS = {
   /** 站内提醒偏好：弹窗总开关 / 静音类别 / 轮询间隔（设置中心，2026-12-18） */
   NOTIFICATION_PUSH_PREFS: "notification-push-prefs",
   /** 账本精灵模型选择（系统 / 免费 / 自定义），由 /api/agent/model-selection/ 读写 */
-  AGENT_MODEL_SELECTION: "agent-model-selection"
+  AGENT_MODEL_SELECTION: "agent-model-selection",
+  /** 产品对比篮子（#1969，按品类分桶；值是 JSON 对象，不存裸数组） */
+  COMPARE_BASKET: "compare-basket"
 } as const;
 
 export type PreferenceKey =

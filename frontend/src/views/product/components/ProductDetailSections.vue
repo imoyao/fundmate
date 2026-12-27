@@ -86,6 +86,7 @@
     id="nav-transactions"
     :symbol="product.symbol"
     :asset-type="product.asset_type"
+    @changed="emit('changed')"
   />
 
   <!-- 历次清仓轮次：与交易记录同门控，排在它之后——
@@ -104,6 +105,10 @@
     v-if="product.asset_type === 'fund'"
     id="nav-fund"
     :symbol="product.symbol"
+    :market="product.market"
+    :venue="product.venue"
+    :asset-type="product.asset_type"
+    :display-name="product.display_name"
   />
 
   <!-- 业绩与风险（#2029 卡 B）：仅基金品类渲染。区间收益 + 最大回撤 + 年化波动率，
@@ -112,6 +117,22 @@
     v-if="product.asset_type === 'fund'"
     id="nav-performance"
     :symbol="product.symbol"
+  />
+
+  <!-- 基金诊断（#1968）：紧跟业绩与风险，用同类内分位给五维雷达 + 一句话结论；
+       卡内直接挂「加入对比 / 设提醒」，不跳走。仅基金品类渲染。 -->
+  <ProductFundDiagnosisSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-diagnosis"
+    :product="product"
+  />
+
+  <!-- 基金对比预判（#1968）：自选 / 最近浏览 / 同赛道 / 热门候选，复用对比篮子；
+       只并排客观数值，不排序不推荐。仅基金品类渲染。 -->
+  <ProductComparePredictSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-compare-predict"
+    :product="product"
   />
 
   <!-- 高级洞察 Pro（#2272 · #994）：**紧跟业绩与风险**（用户反馈：高价值模块
@@ -223,15 +244,6 @@
     :mgr-code="product.symbol"
   />
 
-  <!-- 经理横向对比（#1945 · #1941 P1）：2–4 位并排，仅经理品类渲染。
-       入参同 manager-profile：**原样透传** product.symbol，归一由后端收口。
-       只给客观数值并排，不排序、不做推荐（D112）。 -->
-  <ManagerCompareSection
-    v-if="product.asset_type === 'manager'"
-    id="nav-manager-compare"
-    :mgr-code="product.symbol"
-  />
-
   <!-- 投顾组合（#1975）：仅投顾组合品类渲染。入参是平台组合码
        （advisor_portfolios.code，如 ZH012926）——路由 `/portfolio/<symbol>`
        传下来的就是它。组合类标的**不展示代码**（设计 §2.6），靠「名称 + 平台 +
@@ -247,7 +259,11 @@
   <!-- 关联标的（#1976）：指数 ↔ 场内 ETF ↔ 场外联接，对所有品类都可能有关系，
        故不按asset_type 过滤（持仓里的债券/基金同样可能有联接基金）。
        无关联降级「—」并附覆盖率说明；关系覆盖率约 66.4%（缺口见 #1419）。 -->
-  <ProductRelatedSection id="nav-related" :symbol="product.symbol" />
+  <ProductRelatedSection
+    id="nav-related"
+    :symbol="product.symbol"
+    :asset-type="product.asset_type"
+  />
   <!-- 后续区块槽位：走势 / 基金资料 等由 #1967-#1971 各自注入。
        刻意不渲染 mock 占位（设计 §10「不用 mock / 演示数据占位」）。 -->
   <slot name="sections" />
@@ -301,9 +317,10 @@ import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
 import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
-import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
+import ProductFundDiagnosisSection from "./ProductFundDiagnosisSection.vue";
+import ProductComparePredictSection from "./ProductComparePredictSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
@@ -324,4 +341,7 @@ defineOptions({ name: "ProductDetailSections" });
 
 /** resolve 出的产品实体：各区块自己按需取数，这里只做分发 */
 defineProps<{ product: ProductResolveResult }>();
+
+/** 交易记录的增删改可能改变 has_history / has_position：上抛给详情页重解析 */
+const emit = defineEmits<{ changed: [] }>();
 </script>

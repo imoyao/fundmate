@@ -74,6 +74,8 @@ export function listMcpProviders() {
 export function connectMcpStaticToken(data: {
   provider: string;
   api_key: string;
+  /** IMA 账号级静态凭证需要 Client ID + API Key 双字段 */
+  client_id?: string;
 }) {
   return http.request<
     McpEnvelope<{ provider: string; auth_type: "static_token" }>
@@ -106,6 +108,10 @@ export type McpVerifyResult = {
   /** 连接器校验会带回上游账户快照 / 脱敏账号摘要；MCP 服务不返回 */
   account?: Record<string, unknown>;
   account_summary?: Record<string, unknown>;
+  /** IMA 不是 MCP 协议服务：校验返回账号下可选知识库数而非上游工具数 */
+  kind?: "ima_knowledge";
+  /** 用户自选的目标知识库 ID（未选为空串） */
+  target_knowledge_base_id?: string;
 };
 
 /** 校验连接：向上游握手并拉工具清单（过期 / 失效在这一步暴露成明确文案） */
@@ -639,6 +645,57 @@ export type McpFlowPolicy = {
   /** 允许的导入方式：非空账本只有 history，不出现 opening */
   modes: ("opening" | "history")[];
 };
+
+/** IMA 账号下的知识库（仅 id/name 元数据，选库用；#4144） */
+export type ImaKnowledgeBase = {
+  knowledge_base_id: string;
+  name: string;
+  selected?: boolean;
+};
+
+/** IMA 连接态 + 用户自选目标库（服务端按 user_id 持久化；#4144） */
+export type ImaConnectionStatus = {
+  connected: boolean;
+  target_knowledge_base_id: string;
+  target_knowledge_base_name: string;
+  allowed_knowledge_base_ids: string[];
+  default_knowledge_base_id: string | null;
+  scope_notice: string;
+  authority_notice: string;
+};
+
+/** 读 IMA 连接态与目标库（纯本地状态，不打上游） */
+export function fetchImaConnectionStatus() {
+  return http.request<McpEnvelope<ImaConnectionStatus>>(
+    "get",
+    "/api/research/ima/connection/"
+  );
+}
+
+/** 按需拉 IMA 账号下可选知识库（仅元数据，不读正文） */
+export function fetchImaKnowledgeBases() {
+  return http.request<McpEnvelope<ImaKnowledgeBase[]>>(
+    "get",
+    "/api/research/ima/knowledge-bases/"
+  );
+}
+
+/** 用户自选 / 更换目标知识库 */
+export function saveImaTargetKb(knowledgeBaseId: string) {
+  return http.request<McpEnvelope<ImaConnectionStatus>>(
+    "put",
+    "/api/research/ima/target/",
+    { data: { knowledge_base_id: knowledgeBaseId } }
+  );
+}
+
+/** 移除目标知识库绑定；之后内容读写 fail-closed */
+export function clearImaTargetKb() {
+  return http.request<McpEnvelope<ImaConnectionStatus>>(
+    "delete",
+    "/api/research/ima/target/"
+  );
+}
 
 /** 读账本导入方式策略（空账本默认期初建仓；非空账本只允许历史流水） */
 export function fetchMcpFlowOptions(ledgerId: number) {

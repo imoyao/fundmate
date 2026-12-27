@@ -25,10 +25,16 @@ import {
  * 自产品详情页 #1968 子卡上提（2026-10-25 通用化，配合 #2600 组合详情 / 复盘接入）：
  * 原实现 `views/product/composables/useProductPageNav.ts` 里约 85% 是与业务无关的
  * 滚动机制，产品页只贡献「锚点 → 标签」的映射表——把它改成调用方注入的
- * `labels` / `resolveLabel`，其余原样保留。展示组件为 `components/PageNav`
- * （<xl 顶部胶囊）与 `components/PageToc`（xl+ 右侧目录 rail）。
+ * `labels` / `resolveLabel`，其余原样保留。展示组件有三套、分两派形态，均消费本
+ * 文件返回的同一份 `items / activeId / goTo`：形态 A 为 `components/PageNav`
+ * （<xl 顶部胶囊）+ `components/PageToc`（xl+ 右侧目录 rail），形态 B 为
+ * `components/PageTocMenu`（页头右上角下拉 + 滚动悬浮）。
  *
- * ## 形态（调研结论：docs/working-notes/product-detail-research-2026-10-12.md §5.3）
+ * ## 形态与选型
+ * 两派形态的适用页面与取舍见 `docs/design/components.md` §「长页面页内导航」
+ * （一句话：正文会被 160px rail 挤坏的用形态 B，否则形态 A）。本文件是唯一
+ * 状态与 scroll-spy 引擎，新增展示形态只投影状态，禁止另写滚动机制。
+ * 形态 A 的断点调研结论见 docs/working-notes/product-detail-research-2026-10-12.md §5.3：
  * - `< xl`：内容区顶部锚点胶囊（sticky 在页头下，横向可滑不换行）；
  * - `>= xl`：右侧目录 rail（sticky，~160px）。
  * 两级互斥呈现，state 收口在本文件。
@@ -72,6 +78,28 @@ export interface PageNavItem {
   label: string;
 }
 
+/**
+ * 两次扫描得到的锚点清单是否内容等价。
+ *
+ * 判据必须是**值**而不是数组引用：容器里任何 DOM 插入都会触发 MutationObserver
+ * 重扫（包括页头里 PageTocMenu 自己展开时渲染出的面板）。每次 `items.value = next`
+ * 都换一个新数组引用，消费方的 `watch(items)` 会误以为锚点集合变了——
+ * 对比页实测表现为「点目录按钮，面板刚渲染就被自己触发的重扫关掉」。
+ */
+export function sameNavItems(a: PageNavItem[], b: PageNavItem[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((item, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        item.id === other.id &&
+        item.label === other.label
+      );
+    })
+  );
+}
+
 export interface UsePageNavOptions {
   /** 锚点 id → 导航标签。与各区块的 SectionHeader 标题保持一致（读屏与视觉同一套词汇）。 */
   labels?: Record<string, string>;
@@ -81,6 +109,11 @@ export interface UsePageNavOptions {
   /** 依赖变化时作废跳转意图并重扫锚点（如产品页品类切换、路由参数变化）。
    *  与容器 ref 的 watch 互补：容器 watch 管「DOM 重建」，这里管「数据换页」。 */
   rescanOn?: WatchSource | WatchSource[];
+  /**
+   * 单锚点定位线增量（px）：页面有局部吸顶条时，把该区块的定位线往下让出吸顶条高度，
+   * 使 scroll-spy 与 goTo 落点都不被吸顶条遮住。默认 0（与既有页面行为一致）。
+   */
+  resolveLineOffset?: (id: string) => number;
   /**
    * query 深链键名（传 `"section"` 才启用，默认关闭）。
    *
@@ -135,7 +168,8 @@ export function usePageNav(
   container: Ref<HTMLElement | undefined>,
   options: UsePageNavOptions = {}
 ) {
-  const { labels, resolveLabel, rescanOn, sectionQuery } = options;
+  const { labels, resolveLabel, rescanOn, sectionQuery, resolveLineOffset } =
+    options;
   /** 深链查询参数（默认关闭）；关闭时不注入路由，保持无 router 的调用方可用 */
   const route = sectionQuery ? useRoute() : null;
   /** 已消费的深链值：同一值不重复滚动，避免刷新 / keep-alive 恢复时把用户拽回区块 */
@@ -171,6 +205,9 @@ export function usePageNav(
         }
         next.push({ id: el.id, label });
       });
+    // 内容没变就不换引用：避免消费方把「自己渲染引起的重扫」误判成锚点集合变化，
+    // 也避免每帧 / 每次 DOM 变动都把导航列表当新数据（原因见 sameNavItems 注释）
+    if (sameNavItems(items.value, next)) return;
     items.value = next;
   }
 
@@ -227,7 +264,9 @@ export function usePageNav(
     for (const item of items.value) {
       const el = document.getElementById(item.id);
       if (!el) continue;
-      if (el.getBoundingClientRect().top <= line + EPSILON) current = item.id;
+      const offset = resolveLineOffset?.(item.id) ?? 0;
+      if (el.getBoundingClientRect().top <= line + offset + EPSILON)
+        current = item.id;
     }
     // 触底兜底（仅无 pin 时执行到这里）：最后一项下方没有更多内容把它推过
     // 定位线（maxScroll 截断，实测差 400-600px），按「越过线」判据它永远
@@ -265,8 +304,9 @@ export function usePageNav(
     const host = scrollHostFor(el);
     if (!host) return; // 内容不滚（比视口矮）：置了 active 即可
 
+    const line = spyLine() + (resolveLineOffset?.(id) ?? 0);
     const jumpTo = () => {
-      const delta = el.getBoundingClientRect().top - spyLine();
+      const delta = el.getBoundingClientRect().top - line;
       host.write(clamp(host.read() + delta, 0, host.limit()));
     };
     if (prefersReducedMotion()) {
@@ -292,7 +332,10 @@ export function usePageNav(
     const host = anim.host;
     const cur = host.read();
     // 每帧重读：布局突变时目标会整体移动，按旧布局算一次终点必然过期
-    const delta = el.getBoundingClientRect().top - spyLine();
+    const delta =
+      el.getBoundingClientRect().top -
+      spyLine() -
+      (resolveLineOffset?.(anim.id) ?? 0);
     const target = clamp(cur + delta, 0, host.limit());
     if (Math.abs(target - cur) < SNAP_PX) {
       // 末段吸附：写目标值本身（maxScroll 截断场景一步到底，避开取整停机带）

@@ -30,7 +30,7 @@ M 条」，却不知道少的是哪一笔。
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.domains.transactions.dates import preview_row_day as _row_day
@@ -44,7 +44,7 @@ def _row_amount(row: Dict[str, Any]) -> Optional[Decimal]:
     if value in (None, ''):
         return None
     try:
-        return Decimal(str(value)).quantize(_CENT)
+        return Decimal(str(value)).quantize(_CENT, rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError, ArithmeticError):
         return None
 

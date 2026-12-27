@@ -18,7 +18,6 @@
     <template #action>
       <el-button
         class="workbench-head__run"
-        size="small"
         type="primary"
         :loading="running"
         @click="emit('run')"
@@ -53,11 +52,3 @@ const emit = defineEmits<{
   (e: "run"): void;
 }>();
 </script>
-
-<style scoped>
-/* 页头主行动胶囊（owner 2026-12-22 复提）：全站 el-button 默认 6px 是常规动作，
-   页头唯一主 CTA 应与页头更新时间胶囊同一形态；只在本组件局部覆盖，不动全局。 */
-.workbench-head__run {
-  border-radius: var(--radius-pill);
-}
-</style>

@@ -59,9 +59,43 @@ export function maturityHint(assetType?: string | null): string {
     return "逆回购到期后自动转为现金、不再计入投资；清空则视为「未到期」，一直计入投资。";
   }
   if (assetType === "bank_wealth") {
-    return "仅作记录：到期后资金回到活期，但持仓仍按当前金额计入总资产——回款请另记一笔现金。";
+    return "到期后登记结清：回收本金与收益分开记入流水，持仓保留但不再计入总资产。";
   }
   return "该品类没有到期日。";
+}
+
+/**
+ * 市值新鲜度文案（#3407）：bank_wealth 的 `value_override_at` 驱动。
+ * 从没改过市值 → 明说「尚未更新市值」，不要把 null 当「今天」。
+ */
+export function valueFreshnessText(
+  valueOverrideAt?: string | null,
+  today: string = formatDate(new Date())
+): string {
+  if (!valueOverrideAt) return "尚未更新市值";
+  const day = valueOverrideAt.slice(0, 10);
+  const ms =
+    new Date(`${today}T00:00:00`).getTime() -
+    new Date(`${day}T00:00:00`).getTime();
+  const days = Math.max(0, Math.round(ms / 86400000));
+  return days === 0 ? "今天更新" : `距上次更新 ${days} 天`;
+}
+
+/**
+ * 银行理财是否该引导「登记结清」：已到期且未清仓（#3407）。
+ * 未设到期日的开放式产品走「改市值」路径，不弹结清引导。
+ */
+export function bankWealthDueForSettle(
+  input: {
+    assetType?: string | null;
+    maturityDate?: string | null;
+    ownershipStatus?: string | null;
+  },
+  today: string = formatDate(new Date())
+): boolean {
+  if (input.assetType !== "bank_wealth") return false;
+  if (input.ownershipStatus === "cleared") return false;
+  return maturityState(input.maturityDate, today) === "due";
 }
 
 /**
@@ -87,6 +121,8 @@ export interface PositionEditPayload {
   maturity_date: string | null;
   name?: string;
   symbol?: string;
+  /** 人工更新市值（元，仅银行理财等 balance 估值品类，#3407） */
+  market_value_override?: number | null;
 }
 
 /**

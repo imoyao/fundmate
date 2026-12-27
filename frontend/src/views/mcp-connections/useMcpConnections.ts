@@ -8,10 +8,15 @@ import {
   fetchMcpAccounts,
   fetchMcpLinks,
   fetchMcpTools,
+  fetchImaConnectionStatus,
+  fetchImaKnowledgeBases,
   listMcpConnections,
   listMcpProviders,
   unbindMcpLink,
   verifyMcpConnection,
+  clearImaTargetKb,
+  saveImaTargetKb,
+  type ImaKnowledgeBase,
   type McpAccountGroup,
   type McpConnection,
   type McpProviderInfo,
@@ -176,6 +181,12 @@ export function useMcpConnections() {
           .filter(item => item.status === "active")
           .map(item => loadTools(item.provider))
       );
+      if (connections.value.some(item => item.provider === "ima")) {
+        void loadImaTarget();
+      } else {
+        imaTarget.value = null;
+        imaCandidates.value = null;
+      }
     } catch {
       if (!silent) fail("连接列表加载失败，请稍后重试");
     } finally {
@@ -274,6 +285,110 @@ export function useMcpConnections() {
 
   function accountsErrorOf(provider: string): string {
     return accountsError.value[provider] ?? "";
+  }
+
+  /**
+   * IMA 目标知识库（#4144）：与上游账户清单同范式——候选按需拉、目标存服务端。
+   * 每个用户的库名与 ID 不同，前端不写死、不落 localStorage，由用户显式选/改。
+   */
+  const imaTarget = ref<{ id: string; name: string } | null>(null);
+  const imaCandidates = ref<ImaKnowledgeBase[] | null>(null);
+  const imaCandidatesLoading = ref(false);
+  const imaCandidatesError = ref("");
+
+  async function loadImaTarget(): Promise<void> {
+    try {
+      const response = await fetchImaConnectionStatus();
+      const data = response.data;
+      if (!data?.connected || !data.target_knowledge_base_id) {
+        imaTarget.value = null;
+        return;
+      }
+      imaTarget.value = {
+        id: data.target_knowledge_base_id,
+        name: data.target_knowledge_base_name || data.target_knowledge_base_id
+      };
+      if (imaCandidates.value) {
+        imaCandidates.value = imaCandidates.value.map(item => ({
+          ...item,
+          selected: item.knowledge_base_id === imaTarget.value?.id
+        }));
+      }
+    } catch {
+      imaTarget.value = null;
+    }
+  }
+
+  async function loadImaCandidates(): Promise<void> {
+    imaCandidatesLoading.value = true;
+    imaCandidatesError.value = "";
+    try {
+      const response = await fetchImaKnowledgeBases();
+      imaCandidates.value = (response.data ?? []).map(item => ({
+        ...item,
+        selected: item.knowledge_base_id === imaTarget.value?.id
+      }));
+    } catch (error) {
+      imaCandidatesError.value =
+        errorMessageOf(error) || "知识库列表读取失败，请稍后重试";
+    } finally {
+      imaCandidatesLoading.value = false;
+    }
+  }
+
+  async function saveImaTarget(knowledgeBaseId: string): Promise<boolean> {
+    track("ima", true);
+    try {
+      const response = await saveImaTargetKb(knowledgeBaseId);
+      const data = response.data;
+      imaTarget.value = data?.target_knowledge_base_id
+        ? {
+            id: data.target_knowledge_base_id,
+            name:
+              data.target_knowledge_base_name || data.target_knowledge_base_id
+          }
+        : null;
+      if (imaCandidates.value) {
+        imaCandidates.value = imaCandidates.value.map(item => ({
+          ...item,
+          selected: item.knowledge_base_id === imaTarget.value?.id
+        }));
+      }
+      notice.value = {
+        type: "success",
+        text: `已将「${imaTarget.value?.name ?? "目标知识库"}」设为 IMA 目标库`
+      };
+      await load({ silent: true });
+      return true;
+    } catch (error) {
+      notice.value = {
+        type: "error",
+        text: errorMessageOf(error) || "目标知识库保存失败，请稍后重试"
+      };
+      return false;
+    } finally {
+      track("ima", false);
+    }
+  }
+
+  async function clearImaTarget(): Promise<void> {
+    track("ima", true);
+    try {
+      await clearImaTargetKb();
+      imaTarget.value = null;
+      if (imaCandidates.value) {
+        imaCandidates.value = imaCandidates.value.map(item => ({
+          ...item,
+          selected: false
+        }));
+      }
+      notice.value = { type: "success", text: "已移除 IMA 目标知识库" };
+      await load({ silent: true });
+    } catch {
+      fail("移除目标知识库失败，请稍后重试");
+    } finally {
+      track("ima", false);
+    }
   }
 
   /**
@@ -431,11 +546,16 @@ export function useMcpConnections() {
   /** 静态 API Key：前端只负责递交给后端，不留存、不回显 */
   async function connectStatic(
     provider: string,
-    apiKey: string
+    apiKey: string,
+    clientId?: string
   ): Promise<void> {
     track(provider, true);
     try {
-      await connectMcpStaticToken({ provider, api_key: apiKey });
+      await connectMcpStaticToken({
+        provider,
+        api_key: apiKey,
+        ...(clientId ? { client_id: clientId } : {})
+      });
       setAuthExpired(provider, false);
       notice.value = { type: "success", text: "API Key 已保存" };
       await load();
@@ -483,7 +603,14 @@ export function useMcpConnections() {
       setAuthExpired(provider, false);
       setVerifyState(provider, {
         status: "ok",
-        text: `连接可用，上游提供 ${data.tool_count} 个工具：${names}${more}`
+        text:
+          data.kind === "ima_knowledge"
+            ? `连接可用，账号下可见 ${data.tool_count} 个知识库${
+                data.target_knowledge_base_id
+                  ? "（已选目标库）"
+                  : "，请在连接详情中选择目标库"
+              }`
+            : `连接可用，上游提供 ${data.tool_count} 个工具：${names}${more}`
       });
       // verify 顺手刷新目录（后端此刻刚对齐过库）：
       // 工具目录与动作定义表的 sampled 标记都要跟着更新
@@ -554,6 +681,13 @@ export function useMcpConnections() {
     accountsErrorOf,
     bindLink,
     unbindLink,
+    imaTarget,
+    imaCandidates,
+    imaCandidatesLoading,
+    imaCandidatesError,
+    loadImaCandidates,
+    saveImaTarget,
+    clearImaTarget,
     isAuthExpired,
     setAuthExpired,
     clearNotice: () => {

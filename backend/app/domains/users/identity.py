@@ -63,6 +63,39 @@ class UserIdentity:
         return f'{base}_{uuid4().hex[:8]}'
 
     @staticmethod
+    def _claim_prebuilt(db, sub: str, email: str):
+        """首次登录认领邮箱预建行（#2599）。
+
+        只认 `supabase_id IS NULL` 且邮箱匹配的预建行：回填 `supabase_id`，
+        保留邀请时设定的家庭 / 权限角色 / 昵称 / 用户名，不新建行。
+        其它邮箱登录走不到这里（不命中），预建行在认领前也匹配不到任何
+        `supabase_id`（不可被登录顶替）。并发首登由唯一约束兜底，回查同一 sub。
+        """
+        email_norm = (email or '').strip().lower()
+        if not email_norm:
+            return None
+        prebuilt = (
+            db.query(User)
+            .filter(func.lower(User.email) == email_norm, User.supabase_id.is_(None))
+            .order_by(User.id.asc())
+            .first()
+        )
+        if prebuilt is None:
+            return None
+        prebuilt.supabase_id = sub
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = db.query(User).filter_by(supabase_id=sub).first()
+            if existing is not None:
+                return existing
+            raise
+        db.refresh(prebuilt)
+        logger.info('首次登录认领预建账号: user_id={} sub={}', prebuilt.id, sub)
+        return prebuilt
+
+    @staticmethod
     def provision(db, claims: dict):
         """首次登录自动创建本地用户（JIT provisioning）。
 
@@ -79,6 +112,9 @@ class UserIdentity:
         """
         sub = claims.get('sub')
         email = claims.get('email') or ''
+        claimed = UserIdentity._claim_prebuilt(db, sub, email)
+        if claimed is not None:
+            return claimed
         user_metadata = claims.get('user_metadata') or {}
         base_username = user_metadata.get('username') or email.split('@')[0] or f'user_{sub[:8]}'
         username = UserIdentity._available_username(db, base_username)

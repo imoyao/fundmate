@@ -41,6 +41,7 @@ from app.services.mcp.sync_task import dispatch, get_task
 from app.services.mcp.tools_catalog import list_tools, sync_tools
 from app.services.mcp.upstream_statement import ledger_sync_overview as load_ledger_sync_overview
 from app.services.mcp.user_credentials import delete_credential, list_connections, save_static_token
+from app.services.research import ima_bridge, ima_client
 
 mcp_bp = APIBlueprint('mcp', __name__, url_prefix='/api/mcp')
 
@@ -72,6 +73,7 @@ def _known_provider(provider: str) -> None:
         and provider not in supported_providers()
         and not is_connector(provider)
         and not is_etf_provider(provider)
+        and provider != ima_client.IMA_PROVIDER
     ):
         abort(422, description='不支持的服务')
 
@@ -102,8 +104,15 @@ def connect_static_token():
     """保存用户自带 API Key（静态凭据型 MCP）。"""
     data = parse_body(StaticTokenIn)
     _known_provider(data.provider)
+    if data.provider == ima_client.IMA_PROVIDER:
+        try:
+            token = ima_bridge.static_token_payload(data.client_id, data.api_key)
+        except ima_client.ImaError as exc:
+            abort(422, description=exc.message)
+    else:
+        token = data.api_key
     try:
-        save_static_token(_user_id(), data.provider, data.api_key)
+        save_static_token(_user_id(), data.provider, token)
     except ValueError as exc:
         abort(422, description=str(exc))
     return jsonify({'data': {'provider': data.provider, 'auth_type': 'static_token'}, 'message': 'ok'})
@@ -129,6 +138,13 @@ def verify_connection(provider: str):
     变成用户点一下就看到的明确文案，并把上游工具清单直接展示给用户。
     """
     _known_provider(provider)
+    # IMA 不是 MCP 协议服务：走白名单库受控列举校验，不触发 tools/list 握手
+    if provider == ima_client.IMA_PROVIDER:
+        try:
+            result = ima_bridge.verify_connection(_user_id())
+        except ima_client.ImaError as exc:
+            abort(exc.status_code, description=exc.message)
+        return jsonify({'data': result, 'message': 'ok'})
     connector_result = connector_verify(provider, _user_id())
     if connector_result is not None:
         return jsonify({'data': connector_result, 'message': 'ok'})

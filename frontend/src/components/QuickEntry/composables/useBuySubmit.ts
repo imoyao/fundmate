@@ -88,6 +88,8 @@ export function useBuySubmit(deps: {
   confirmDate: Ref<string>;
   actualNavDate: Ref<string>;
   feeMode: Ref<FeeMode>;
+  /** 透传流水 extra 的语义标记（如定投 reason='drip'） */
+  extra?: Record<string, unknown>;
   onSuccess: () => void;
 }) {
   const { form } = deps;
@@ -207,7 +209,8 @@ export function useBuySubmit(deps: {
       confirmDate: deps.confirmDate.value ?? "",
       navPending,
       navDate: deps.actualNavDate.value ?? "",
-      feeMode: deps.feeMode.value
+      feeMode: deps.feeMode.value,
+      extra: deps.extra
     });
 
     // 统一提交层（#933）：防抖/错误信封/成功广播单点维护，表单只组装 body
@@ -248,7 +251,8 @@ export function useBuySubmit(deps: {
       confirmDate: deps.confirmDate.value ?? "",
       navPending,
       navDate: deps.actualNavDate.value ?? "",
-      feeMode: deps.feeMode.value
+      feeMode: deps.feeMode.value,
+      extra: deps.extra
     });
   }
 

@@ -26,7 +26,8 @@
 
 路由规则
 --------
-``route`` 只按「档位」分流：OCR/显式模型永远 ARK（图片硬约束）；
+``route`` 只按「档位」分流：图片档 / 显式模型永远 ARK（图片硬约束），
+纯文本作用域（OCR 文本识别 / 摘要）允许读用户选定覆盖；
 agent 档读 ``AGENT_LLM_PROVIDER``（默认 ``ark`` 保持现网行为不变），
 ``deepseek`` 且 ``DEEPSEEK_CHAT_API_KEY`` 就绪才切换——**配置了却缺 key 直接抛错**，
 静默回落到已知 429 停摆的 ARK 等于把故障藏起来（fail-loud，不 fail-open）。
@@ -101,7 +102,13 @@ def route(
     from app.services.ai_recognizer import llm_selection
 
     if model is None or model != agent_default:
-        # None = OCR 默认档（图片硬约束）；显式模型按 ARK 直传。只有 agent 档才路由。
+        # None = 缺省档（图片硬约束 ARK）；显式模型按 ARK 直传。
+        # 仅纯文本作用域（OCR 文本识别 / 摘要）允许读用户覆盖，图片档永不走这里。
+        if model is None and llm_selection.allow_text_scope():
+            override = llm_selection.active_provider()
+            if override is not None:
+                ensure_ready(override)
+                return override, override.model
         ensure_ready(ark)
         return ark, model or ark.model
     override = llm_selection.active_provider()

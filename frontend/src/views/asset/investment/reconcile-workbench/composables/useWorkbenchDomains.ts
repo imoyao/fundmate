@@ -582,6 +582,7 @@ export function useWorkbenchDomains() {
         `重算分红 · ${item.name || item.symbol}`,
         {
           type: "warning",
+          customClass: "recon-dialog",
           confirmButtonText: "清除并重算",
           cancelButtonText: "取消"
         }
@@ -654,6 +655,7 @@ export function useWorkbenchDomains() {
         `按账单清仓 · ${item.name || item.symbol}`,
         {
           type: "warning",
+          customClass: "recon-dialog",
           confirmButtonText: "确认已清仓",
           cancelButtonText: "再核对一下",
           confirmButtonClass: "el-button--danger"
@@ -923,7 +925,12 @@ export function useWorkbenchDomains() {
         )}。重算后账上会改成流水的结果——如果这只的流水没记全，改完反而更不对；` +
           "确认流水是齐的再点。",
         "按流水重算份额",
-        { type: "warning", confirmButtonText: "重算", cancelButtonText: "取消" }
+        {
+          type: "warning",
+          customClass: "recon-dialog",
+          confirmButtonText: "重算",
+          cancelButtonText: "取消"
+        }
       );
     } catch {
       return; // 用户取消
@@ -1005,7 +1012,12 @@ export function useWorkbenchDomains() {
       await ElMessageBox.confirm(
         `确认删除「${txn.ledger_name}」中的这一笔？${ACTION_RISK_HINTS.ghostDelete}`,
         "删除重复交易",
-        { type: "warning", confirmButtonText: "删除", cancelButtonText: "取消" }
+        {
+          type: "warning",
+          customClass: "recon-dialog",
+          confirmButtonText: "删除",
+          cancelButtonText: "取消"
+        }
       );
     } catch {
       return; // 用户取消

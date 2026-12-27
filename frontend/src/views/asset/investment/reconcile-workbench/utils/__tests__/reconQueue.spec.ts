@@ -1174,6 +1174,26 @@ describe("份额被流水反证并入队列（2026-12-22，用户「收到下面
     }).find(i => i.id === "share-401")!;
     expect(item.summary).toContain("已清仓");
     expect(item.actionLabel).toBe("去核对流水");
+    expect(item.stateReasonScope).toBe("drawer");
+  });
+
+  it("后端 hint 首句带具体份数时外显；建议改口径后收进 tip", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [
+        shareRow({
+          remedy: {
+            action: "verify_flows",
+            hint: "账上已清仓，交易记录里卖出比买入多 0.2 份。系统不会照着流水替你清仓——先到「交易记录」补上缺的买入；若是卖出记多了，删掉多记的卖出。"
+          }
+        })
+      ]
+    }).find(i => i.id === "share-401")!;
+    expect(item.summary).toContain("0.2 份");
+    expect(item.summary).not.toContain("系统不会");
+    expect(item.tip).toContain("系统不会按流水直接清仓");
+    expect(item.tip).toContain("到投资轨迹");
+    expect(item.stateReason).toBe(item.summary);
   });
 
   it("含对账补录 → facts 带计数，动作改「去核对补录流水」", () => {

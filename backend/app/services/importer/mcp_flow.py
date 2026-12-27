@@ -60,7 +60,7 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
@@ -191,9 +191,9 @@ def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name:
 def _fill_trade_triplet(q: Decimal, p: Decimal, a: Decimal) -> Tuple[Decimal, Decimal, Decimal]:
     """缺一个就按 ``金额 = 数量 × 单价`` 反算（缺两个补不了，原样返回）。"""
     if a <= 0 and q > 0 and p > 0:
-        return q, p, (q * p).quantize(Decimal('0.01'))
+        return q, p, (q * p).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
     if p <= 0 and q > 0 and a > 0:
-        return q, (a / q).quantize(Decimal('0.0001')), a
+        return q, (a / q).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP), a
     return q, p, a
 
 
@@ -296,7 +296,7 @@ def map_fund_row(row: Dict[str, Any], *, account_name: str, ledger_id: int, prov
     quantity = _dec(row.get('transCount'))
     price = Decimal('0')
     if quantity > 0 and amount > 0:
-        price = (amount / quantity).quantize(Decimal('0.0001'))
+        price = (amount / quantity).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
     if biz in AMOUNT_ONLY_OPS:
         quantity, price = Decimal('0'), Decimal('0')
 
@@ -382,7 +382,7 @@ def opening_rows(
         if not code or quantity <= 0:
             continue
         symbol, asset_type = _stock_identity(code)
-        amount = (quantity * cost).quantize(Decimal('0.01'))
+        amount = (quantity * cost).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         fp = _fingerprint(provider, account_name, 'opening', symbol, quantity, cost)
         error = None if cost > 0 else '成本价为 0，无法作为期初建仓（请手工录入该持仓）'
         rows.append(

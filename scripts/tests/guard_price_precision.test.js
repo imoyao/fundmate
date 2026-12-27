@@ -109,7 +109,7 @@ test("契约自身文件豁免（否则契约一落地就自判红）", () => {
 
 test("录入：价格语义的 el-input-number 写死 precision 必须转红（真实回退探针）", () => {
   const dir = tmpSrc({
-    "views/asset/ledgers/components/TransactionEditDialog.vue": [
+    "components/TransactionTable/TransactionEditDialog.vue": [
       "<template>",
       '  <el-form-item label="单价(元)">',
       "    <el-input-number",

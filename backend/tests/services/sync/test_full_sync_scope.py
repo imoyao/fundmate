@@ -55,6 +55,8 @@ class TestRequireFullSyncScope:
             'fund_type',
             'fund_company_backfill',
             'fund_position',
+            # #4066：历史持仓只补缺期（逐只逐年份 2 次 HTTP），裸 --full-sync 同样必须带范围
+            'fund_history_holdings',
             'position_price',
             'dividend_split',
             # #167：风险指标快照也按逐标的算（不联网，但裸 full-sync 会对全库逐只读 3 年净值）

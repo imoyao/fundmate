@@ -432,8 +432,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
     # 不把无关端点也拆掉凑净零：同类改动属另一件事（同 2026-10-29 判例）。
     # 2026-12-24 收紧（#4017）：流水写入与查询下沉 service，视图少 1 条 db.query（lines 311→307、orm_queries 1→0）。
+    # 2026-12-24：持仓流水序列化下沉到 position_txn_read.serialize_position_transactions，
+    # 视图少 1 行（307→306）；orm_queries / commits / max_func 未变。
     "backend/app/domains/positions/views.py": {
-        "lines": 307,
+        "lines": 306,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 47,
@@ -506,8 +508,16 @@ BASELINE: dict[str, dict[str, int]] = {
     # `services/manager/manager_cap_tier_override`（含「建议档取不到不挡保存」的 try/except，
     # 视图侧不留异常分支）。`orm_queries` / `commits` 仍为 **0 / 0** —— 视图不碰库，
     # 两个域各自开会话再调服务，跨域不 join。
+    # 2026-12-24 经理「说与做一致性」P2（#4037）：799 → 830。增量是**一个新端点**
+    # （GET manager-say-do）的入参解析与组信封：取数（含 `.OF` 后缀归一）、摘句定位、
+    # 三档枚举映射、快照/负缓存/单飞锁/关停开关全在 `services/manager/manager_say_do.py`；
+    # 视图只开会话、调服务、404 兜底。`orm_queries` / `commits` / `max_func` 仍为 0 / 0 / 35。
+    # 2026-12-24 月度配额闭环（#4038）：830 → 826。把「市值档认定 + 按家庭配额 +
+    # 分析」的跨域编排下沉到 `services/manager/manager_deep_quota.py::build_with_quota`，
+    # 视图只合并两个 with 开会话、调编排、404 兜底，净减 4 行。`orm_queries` /
+    # `commits` 仍 0 / 0；`max_func` 实测 34（≤35）。
     "backend/app/domains/products/views.py": {
-        "lines": 799,
+        "lines": 826,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 35,

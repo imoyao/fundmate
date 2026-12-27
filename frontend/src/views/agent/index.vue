@@ -356,6 +356,10 @@ onMounted(() => {
   if (!ctx) return;
   input.value = agentAskPrefill(ctx);
   ElMessage.info(agentAskHint(ctx));
+  // 详情页「问这个」（from=detail + auto=1）：带上下文直接作答，强制 fast
+  // 不走深度思考。行内入口（自选 / 持仓）不带 auto，仍只预填、用户可改再发。
+  // 不摘 route.query：lay-content 以 fullPath 为 key，摘除会重挂载清空会话。
+  if (ctx.autoSend) void send(undefined, "fast");
 });
 
 onActivated(() => {

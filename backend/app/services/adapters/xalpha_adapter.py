@@ -28,8 +28,8 @@ import requests
 from loguru import logger
 
 from app.services.adapters.base import DataSourceAdapter
+from app.services.adapters.fund_fee_fetch import assemble_fund_fee
 from app.services.adapters.fund_fee_parser import (
-    parse_fee_page_html,
     parse_holding_range,
     parse_redemption_schedule,
     validate_redemption_schedule,
@@ -341,37 +341,16 @@ class XalphaAdapter(DataSourceAdapter):
     # ── 费率信息 ──
 
     def fetch_fund_fee(self, fund_code: str) -> Dict[str, Any]:
-        """
-        获取基金费率信息（直连 jjfl_ 费率页 + pingzhongdata 申购费率）。
-        返回 ``purchase_rate`` / ``redemption_schedule`` 以及运作费用
-        ``management_fee`` / ``custody_fee`` / ``sales_service_fee``（均为百分数）。
-        解析不到的字段保持缺省，不补 0；整体失败返回空字典。
-        """
-        result: Dict[str, Any] = {}
-        is_money_fund = False
-        try:
-            page_text = self._fetch_pingzhong(fund_code)
-            if page_text and 'Data_millionCopiesIncome' in page_text[:800]:
-                is_money_fund = True  # 货币基金无申购/赎回阶梯，但仍有运作费用
-            elif page_text:
-                purchase_rate = self._extract_purchase_rate(page_text)
-                if purchase_rate is not None:
-                    result['purchase_rate'] = purchase_rate
-        except Exception as e:
-            self.logger.warning(f'xalpha 初始化基金 {fund_code} 失败: {e}')
-
-        html = self._fetch_fee_html(fund_code)
-        if html:
-            parsed = parse_fee_page_html(html)
-            result.update(parsed.get('operating_fees') or {})
-            if not is_money_fund:
-                schedule = parsed.get('redemption_schedule') or []
-                if schedule:
-                    result['redemption_schedule'] = schedule
-        return result
+        """获取基金费率信息；组装与「标准费率优先」口径见 `fund_fee_fetch`。"""
+        return assemble_fund_fee(self, fund_code)
 
     def _extract_purchase_rate(self, page_text: str) -> Optional[float]:
-        """从 pingzhongdata 提取申购费率（fund_Rate，如 1.0 表示 1.0%）"""
+        """从 pingzhongdata 提取申购费率（fund_Rate，如 1.0 表示 1.0%）。
+
+        ⚠️ 这是**折后**费率（天天基金优惠价），不是标准申购费率。只作退化路径兜底，
+        不能用于 A/C 平衡天数等需要标准口径的计算——原费率请从速率页「申购费率」表解析
+        （``parse_standard_purchase_rate``）。
+        """
         try:
             m = re.search(r'fund_Rate\s*=\s*["\']?([0-9.]+)["\']?\s*;', page_text)
             if m:

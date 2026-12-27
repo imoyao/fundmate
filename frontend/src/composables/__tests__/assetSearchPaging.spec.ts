@@ -61,6 +61,8 @@ async function flushSearch(
 }
 
 describe("useAssetSearch 分页（#3817）", () => {
+  // 15s：该用例是文件内第一次动态 import（冷启动 + transform 在 CI 并行跑时可能 >5s），
+  // 断言本身是同步的；给足冷启动余量，避免把环境抖动误报成业务回归。
   it("首页指数满 30 条 → hasMore=true；不足 30 → false", async () => {
     const { useAssetSearch } = await import("../useAssetSearch");
     const c = useAssetSearch();
@@ -76,7 +78,7 @@ describe("useAssetSearch 分页（#3817）", () => {
     );
     await flushSearch(c, "银行");
     expect(c.hasMore.value).toBe(false);
-  });
+  }, 15000);
 
   it("loadMore 追加第 2 页，并去重其它品种的重复项", async () => {
     const { useAssetSearch } = await import("../useAssetSearch");

@@ -9,7 +9,7 @@
 import pytest
 
 from app.core import db_factory
-from app.domains.funds.models import Fund
+from app.domains.funds.models import AdvisorPortfolio, Fund
 from app.services.ai_recognizer import tools as tools_mod
 from app.services.ai_recognizer.tools import ToolExecutor
 
@@ -51,7 +51,7 @@ def _install(monkeypatch, name, properties, required, calls):
 def _cleanup_registry():
     """用例结束把探针工具从执行映射里摘掉（TOOLS_METADATA 由 monkeypatch 还原）。"""
     yield
-    for name in ('probe_fund_tool', 'probe_opaque_tool', 'probe_text_tool'):
+    for name in ('probe_fund_tool', 'probe_opaque_tool', 'probe_text_tool', 'probe_advisor_tool'):
         tools_mod._FUNCTION_MAP.pop(name, None)
 
 
@@ -114,6 +114,36 @@ def test_free_text_param_is_untouched(monkeypatch):
     assert result['status'] == 'success'
     assert calls == [{'question': '近一年 CPI 同比'}]
     assert '_arg_norm' not in result, '自由文本参数不该产生规范化留痕'
+
+
+def test_advisor_name_is_resolved_before_upstream_call(monkeypatch, market):
+    """#3831：「远足」→ ZH012926，上游调仓工具收到组合代码而非名称。"""
+    market.add(AdvisorPortfolio(code='ZH012926', name='远足', platform='QIEMAN'))
+    market.commit()
+    calls = []
+    name = _install(monkeypatch, 'probe_advisor_tool', {'code': {'type': 'string'}}, ['code'], calls)
+
+    result = ToolExecutor.run(name, {'code': '远足'})
+
+    assert result['status'] == 'success'
+    assert calls == [{'code': 'ZH012926'}], '上游必须收到组合代码，不是名称'
+    slot = result['_arg_norm']['slots'][0]
+    assert slot['status'] == 'resolved' and slot['to'] == 'ZH012926'
+
+
+def test_advisor_ambiguous_name_never_calls_upstream(monkeypatch, market):
+    """投顾组合多候选同样不猜、不调上游。"""
+    market.add(AdvisorPortfolio(code='ZH000001', name='稳健成长A', platform='QIEMAN'))
+    market.add(AdvisorPortfolio(code='ZH000002', name='稳健成长B', platform='QIEMAN'))
+    market.commit()
+    calls = []
+    name = _install(monkeypatch, 'probe_advisor_tool', {'code': {'type': 'string'}}, ['code'], calls)
+
+    result = ToolExecutor.run(name, {'code': '稳健成长'})
+
+    assert calls == []
+    assert result['status'] == 'needs_choice'
+    assert {c['code'] for c in result['candidates']} == {'ZH000001', 'ZH000002'}
 
 
 def test_missing_required_param_points_at_resolve_target(monkeypatch, market):

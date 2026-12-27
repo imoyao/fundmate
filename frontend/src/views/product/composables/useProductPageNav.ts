@@ -21,6 +21,10 @@ const NAV_LABELS: Record<string, string> = {
   "nav-cleared": "清仓轮次",
   "nav-fund": "基金资料",
   "nav-performance": "业绩与风险",
+  // 基金诊断（#1968）：五维雷达 + 一句话结论，标题与 SectionHeader 逐字一致
+  "nav-diagnosis": "基金诊断",
+  // 基金对比预判候选（#1968）：标题与 SectionHeader 逐字一致
+  "nav-compare-predict": "基金对比",
   // 「行业配置 + 持仓明细」共用一个容器端点（#2029 卡 C），合并为一个入口
   "nav-holdings": "行业与持仓",
   // 相似基金（#2480）：韭圈儿 simfund，详情页独立区块，需可点击跳转
@@ -38,8 +42,6 @@ const NAV_LABELS: Record<string, string> = {
   "nav-financials": "财报红旗",
   // 基金经理详情：卡标题已改「投资档案」（与页头副标「基金经理」去重，#1734）
   "nav-manager": "投资档案",
-  // 经理横向对比（#1945）：两位以上经理并排，标签与 SectionHeader 标题逐字一致
-  "nav-manager-compare": "经理横向对比",
   // 投顾组合（2026-11 重设计）：从「一张卡」拆成六块，各自可跳。
   // 标签与各区块 SectionHeader 标题**逐字一致**（读屏与视觉同一套词汇）。
   "nav-advisor": "概览",

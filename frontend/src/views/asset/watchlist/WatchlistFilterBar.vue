@@ -308,7 +308,7 @@ const hasActiveQuickFilters = computed(
   color: var(--text-secondary);
   background-color: transparent;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
 
   /* visibility「0s 延迟 0」：恢复可见时立即参与渲染，opacity 负责淡入；
      淡出侧的延迟见下方 .is-hidden 的 transition（进入哪态用哪态的 transition） */

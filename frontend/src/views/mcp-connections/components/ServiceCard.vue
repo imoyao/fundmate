@@ -54,6 +54,7 @@
     <ApiKeyField
       v-if="showKeyInput && !healthy"
       class="mcp-card__key"
+      :provider="service.provider"
       :pending="pending"
       @save="onSaveKey"
       @cancel="showKeyInput = false"
@@ -149,7 +150,9 @@ const emit = defineEmits<{
   reconcile: [provider: string];
   "connect-oauth": [provider: string];
   "connect-cli": [provider: string];
-  "connect-static": [payload: { provider: string; apiKey: string }];
+  "connect-static": [
+    payload: { provider: string; apiKey: string; clientId?: string }
+  ];
 }>();
 
 const showKeyInput = ref(false);
@@ -242,8 +245,8 @@ function onSwitchAuth(): void {
   showKeyInput.value = true;
 }
 
-function onSaveKey(key: string): void {
-  emit("connect-static", { provider: props.service.provider, apiKey: key });
+function onSaveKey(payload: { apiKey: string; clientId?: string }): void {
+  emit("connect-static", { provider: props.service.provider, ...payload });
   showKeyInput.value = false;
 }
 </script>

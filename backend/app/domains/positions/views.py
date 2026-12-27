@@ -30,11 +30,10 @@ from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_mone
 from app.services.position_preview import build_preview
 from app.services.position_service import (
     PositionService,
-    list_position_transactions,
     resolve_ledger_change,
     resolve_portfolio_change,
-    serialize_position_transaction,
 )
+from app.services.position_txn_read import serialize_position_transactions
 from app.services.position_valuation import allocate_value
 from app.services.price_range_service import validate_trade_price_within_range
 from app.services.trading import TradeService
@@ -87,7 +86,7 @@ def get_position_transactions(id: int):
         if not position:
             abort(404, '持仓不存在')
         assert_ledger_visible(db, position.ledger_id)
-        data = [serialize_position_transaction(t, position) for t in list_position_transactions(db, position)]
+        data = serialize_position_transactions(db, position)
         return jsonify({'data': data, 'message': 'ok'})
 
 

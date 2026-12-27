@@ -11,7 +11,9 @@
 import { describe, it, expect } from "vitest";
 import {
   PRO_NOT_ENTITLED_CODE,
+  USAGE_LIMIT_EXCEEDED_CODE,
   classifyProPanelFailure,
+  isUsageLimitExceeded,
   resolvePaywallEnabled
 } from "../proEntitlement";
 
@@ -65,6 +67,49 @@ describe("classifyProPanelFailure：403 + 1007 才是权益边界", () => {
 
   it("码值锚定后端 ErrorCode.PRO_NOT_ENTITLED（改了要两边一起改）", () => {
     expect(PRO_NOT_ENTITLED_CODE).toBe(1007);
+  });
+});
+
+describe("isUsageLimitExceeded：429 + 3004 才是配额用完（#4038）", () => {
+  it("429 且 error_code=3004 → 配额用完", () => {
+    expect(isUsageLimitExceeded(httpError(429, { error_code: 3004 }))).toBe(
+      true
+    );
+  });
+
+  it("码值锚定后端 ErrorCode.USAGE_LIMIT_EXCEEDED", () => {
+    expect(USAGE_LIMIT_EXCEEDED_CODE).toBe(3004);
+  });
+
+  it("429 但 error_code 是别的值 / 没有 → 不算配额用完", () => {
+    expect(isUsageLimitExceeded(httpError(429, { error_code: 1007 }))).toBe(
+      false
+    );
+    expect(isUsageLimitExceeded(httpError(429, {}))).toBe(false);
+  });
+
+  it("其它状态码即使带 3004 也不算（3004 是 429 的语义）", () => {
+    expect(isUsageLimitExceeded(httpError(403, { error_code: 3004 }))).toBe(
+      false
+    );
+    expect(isUsageLimitExceeded(httpError(500, { error_code: 3004 }))).toBe(
+      false
+    );
+  });
+
+  it("字符串形态的 error_code 仍认；拿不到输入一律 false 不抛异常", () => {
+    expect(isUsageLimitExceeded(httpError(429, { error_code: "3004" }))).toBe(
+      true
+    );
+    for (const v of [null, undefined, "", 429, "boom", new Error("timeout")]) {
+      expect(isUsageLimitExceeded(v)).toBe(false);
+    }
+  });
+
+  it("配额用完不属于权益未开通（classifyProPanelFailure 仍判 error，靠独立函数分开）", () => {
+    expect(classifyProPanelFailure(httpError(429, { error_code: 3004 }))).toBe(
+      "error"
+    );
   });
 });
 

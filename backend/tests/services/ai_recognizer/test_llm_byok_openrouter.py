@@ -264,6 +264,61 @@ def test_corrupt_selection_preference_fails_loud(db):
         llm_user_config.resolve_selection(db, 1)
 
 
+def test_default_selection_uses_byok_without_explicit_preference(db, public_dns, credential_key):
+    """无显式偏好时，新增 BYOK 配置即刻默认生效；删光后回落系统档。"""
+    assert llm_user_config.resolve_selection(db, 1).kind == llm_selection.SYSTEM
+
+    def _make_config(name):
+        return llm_user_config.create_config(
+            db,
+            1,
+            {'name': name, 'base_url': 'https://api.example.com/v1', 'model_id': 'm1', 'api_key': 'sk-user-1'},
+        )
+
+    first = _make_config('First')
+    db.commit()
+    sel = llm_user_config.resolve_selection(db, 1)
+    assert sel.kind == llm_selection.CUSTOM and sel.config_id == first.id
+    assert sel.spec.charge == 'user'
+
+    second = _make_config('Second')
+    db.commit()
+    assert llm_user_config.resolve_selection(db, 1).config_id == second.id
+
+    llm_user_config.delete_config(db, 1, second.id)
+    llm_user_config.delete_config(db, 1, first.id)
+    db.commit()
+    assert llm_user_config.resolve_selection(db, 1).kind == llm_selection.SYSTEM
+
+
+def test_explicit_preference_overrides_default_byok(db, public_dns, credential_key, monkeypatch):
+    """显式选过 openrouter_free / system 后，新增 BYOK 配置不覆盖该偏好。"""
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'or-key')
+    monkeypatch.setattr(
+        llm_openrouter,
+        'free_models',
+        lambda **k: {
+            'models': [{'id': 'vendor/free', 'name': 'Free', 'supports_response_format': True}],
+            'updated_at': None,
+            'stale': False,
+            'available': True,
+        },
+    )
+    llm_user_config.save_selection(db, 1, {'kind': 'openrouter_free', 'model': 'vendor/free'})
+    db.commit()
+    llm_user_config.create_config(
+        db,
+        1,
+        {'name': 'Mine', 'base_url': 'https://api.example.com/v1', 'model_id': 'm1', 'api_key': 'sk-user-1'},
+    )
+    db.commit()
+    assert llm_user_config.resolve_selection(db, 1).kind == llm_selection.OPENROUTER_FREE
+
+    llm_user_config.save_selection(db, 1, {'kind': 'system'})
+    db.commit()
+    assert llm_user_config.resolve_selection(db, 1).kind == llm_selection.SYSTEM
+
+
 # ── 路由覆盖 / 备用兜底 ──
 
 

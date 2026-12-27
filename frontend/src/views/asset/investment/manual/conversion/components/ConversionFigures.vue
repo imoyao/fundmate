@@ -7,7 +7,9 @@
  * 一处改字号、另一处忘改就会让回执和确认单对不上——所以收成一个组件，
  * 差异只有数据来源（确认页读 `estimate`，结果页读 `result`）。
  *
- * 净值走 `@/utils/pricePrecision` 契约（基金 4 位），不在这里写死小数位：
+ * 三张卡片的副行严格对称：`份额 × 净值`；转入净值也随卡片露出，
+ * 不必展开费用明细去找。净值走 `@/utils/pricePrecision` 契约（基金 4 位），
+ * 不在这里写死小数位：
  * 位数是展示契约的一部分，硬编码在模板里会绕开 `scripts/guard_price_precision.mjs`。
  */
 import type { ConversionEstimateResult } from "@/api/positions";
@@ -20,6 +22,8 @@ defineProps<{
   netAmount: number;
   /** 转入份额（预估 / 实际确认） */
   inQuantity: number;
+  /** 转入净值：与转出卡对称地露在卡片副行，不必展开费用明细去找 */
+  inNav: number;
 }>();
 </script>
 
@@ -28,7 +32,10 @@ defineProps<{
     <div class="figure">
       <div class="figure__label">转出金额</div>
       <div class="figure__value">¥{{ out.amount.toFixed(2) }}</div>
-      <div class="figure__aside">
+      <div
+        class="figure__aside"
+        :title="`${out.quantity.toFixed(2)} 份 × 净值 ${formatPrice(out.nav, 'fund')}`"
+      >
         {{ out.quantity.toFixed(2) }} 份 × 净值
         {{ formatPrice(out.nav, "fund") }}
       </div>
@@ -39,15 +46,24 @@ defineProps<{
         <!-- 0 费用不写成「−¥0.00」：负零在中文界面上读作「倒扣了零头」 -->
         {{ out.fee > 0 ? "−" : "" }}¥{{ out.fee.toFixed(2) }}
       </div>
-      <div class="figure__aside">
-        赎回 {{ out.fee_breakdown.redeem.toFixed(2) }} · 补差
+      <div
+        class="figure__aside"
+        :title="`赎回 ${out.fee_breakdown.redeem.toFixed(2)} · 申购补差 ${out.fee_breakdown.compensate.toFixed(2)}`"
+      >
+        赎回 {{ out.fee_breakdown.redeem.toFixed(2) }} · 申购补差
         {{ out.fee_breakdown.compensate.toFixed(2) }}
       </div>
     </div>
     <div class="figure figure--net">
       <div class="figure__label">净转入</div>
       <div class="figure__value">¥{{ netAmount.toFixed(2) }}</div>
-      <div class="figure__aside">预估 {{ inQuantity.toFixed(2) }} 份</div>
+      <div
+        class="figure__aside"
+        :title="`${inQuantity.toFixed(2)} 份 × 净值 ${formatPrice(inNav, 'fund')}`"
+      >
+        {{ inQuantity.toFixed(2) }} 份 × 净值
+        {{ formatPrice(inNav, "fund") }}
+      </div>
     </div>
   </div>
 </template>
@@ -92,9 +108,12 @@ defineProps<{
 
 .figure__aside {
   margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   color: var(--text-tertiary-ink);
+  white-space: nowrap;
 }
 </style>

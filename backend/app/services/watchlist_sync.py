@@ -336,6 +336,11 @@ def apply(
                 WatchlistItem.symbol.in_(tracked),
             ).update({WatchlistItem.synced_at: stamp}, synchronize_session=False)
     db.commit()
+    # 存量自愈：补名模块上线前同步的天天投顾行 name 为空、展示退化为编码。
+    # 主同步提交后单独补名回填（本地目录优先，不重复打外网；独立 commit 不牵连主同步）。
+    from app.services.watchlist_sync_advisor_names import heal_empty_advisor_names_on_apply
+
+    heal_empty_advisor_names_on_apply(db, family_id, src)
     return {
         'provider': provider,
         'source': src,

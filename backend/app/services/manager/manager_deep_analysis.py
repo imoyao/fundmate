@@ -32,13 +32,14 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import Fund, Manager, ManagerAnalysisCache
 from app.domains.indices.models import IndexDaily
+from app.services.manager import manager_cache_prune, manager_legs
 from app.services.manager.manager_attribution import (
     FACTOR_MARKET,
     FACTOR_SIZE,
@@ -47,6 +48,7 @@ from app.services.manager.manager_attribution import (
     build_factor_legs,
     factor_regression,
     quadrant_matrix,
+    shrink_alpha,
 )
 from app.services.manager.manager_cap_tier import (
     CALIBER_VERSION as CAP_TIER_VERSION,
@@ -56,11 +58,11 @@ from app.services.manager.manager_cap_tier import (
 )
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
+from app.services.manager.manager_correlation import build_correlation_block
+from app.services.manager.manager_holdings_penetration import build_holdings_penetration
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
-    MIN_SAMPLE_DAYS,
     build_return_series,
-    correlation_matrix,
     deep_drawdown_anchor,
     drawdown_stat,
 )
@@ -74,8 +76,11 @@ from app.services.manager.manager_scale import (
 )
 from app.services.manager.manager_scale_trend import build_scale_trend
 
-#: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值
-ALGO_VERSION = 'v1'
+#: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值。
+#: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、
+#: 可选腿（#4042，口径见 `manager_legs.CALIBER_VERSION`）。
+#: v3（2026-12-25）：在管基金相关性排除同基金 A/C 份额，并下发基金中文名。
+ALGO_VERSION = 'v3'
 
 #: 回归与象限窗口（自然年）
 WINDOW_YEARS = 3
@@ -84,7 +89,8 @@ CORR_WINDOW_DAYS = 365
 #: 深跌锚点阈值（郑希那份报告用的 −35%）
 DEEP_DD_THRESHOLD = -0.35
 
-#: 因子腿默认指数（2026-12-23 定稿，全部 `price_mode='raw'`）：
+#: 因子腿**默认**指数（2026-12-23 定稿，全部 `price_mode='raw'`）。可选组合见
+#: `manager_legs.PRESETS`（#4042）；下面四个常量保留为默认口径的锚点（测试与文档引用）：
 #: 市场=偏股混合型基金指数（同类的平均，比合同基准更能说明真实能力）、
 #: 小盘=万得微盘股、成长价值=大盘成长−大盘价值（**市值中性**，见 manager_attribution 注释）。
 BENCH_MARKET = '885001.WI'
@@ -107,6 +113,9 @@ class AnalysisInputs:
     #: 用户对市值档的人工认定 `(tier, updated_at_iso)`；无认定为 None。
     #: **必须进指纹**：档位参与结论层，改了不重算就是拿旧档位冒充新档位。
     tier_override: Optional[Tuple[str, Optional[str]]] = None
+    #: 因子腿预设 key（`manager_legs.PRESETS`）。**必须进指纹**：换腿等于换口径，
+    #: 两套腿的指数截止日恰好相同就会撞指纹，页面就会拿上一次口径的结论冒充这一次。
+    legs: str = manager_legs.DEFAULT_KEY
 
 
 def _sha(payload: Any) -> str:
@@ -128,6 +137,8 @@ def build_fingerprint(inputs: AnalysisInputs) -> str:
             'window': [inputs.window_start.isoformat(), inputs.window_end.isoformat()],
             'marks': inputs.marks,
             'tier_override': list(inputs.tier_override) if inputs.tier_override else None,
+            'legs': inputs.legs,
+            'legs_caliber': manager_legs.CALIBER_VERSION,
         }
     )
 
@@ -225,13 +236,21 @@ def _latest_mark(db: Session, table: str, code: str, code_column) -> Optional[st
     return value.isoformat() if hasattr(value, 'isoformat') else str(value)[:10]
 
 
-def _collect_inputs(db: Session, manager: Manager, tier_override: Optional[Dict[str, Any]] = None) -> AnalysisInputs:
+def _collect_inputs(
+    db: Session,
+    manager: Manager,
+    tier_override: Optional[Dict[str, Any]] = None,
+    preset: Optional[manager_legs.LegPreset] = None,
+) -> AnalysisInputs:
+    preset = preset or manager_legs.resolve(None)
     fund_codes = _manager_fund_codes(db, manager)
     window_end = date.today()
     window_start = date(window_end.year - WINDOW_YEARS, window_end.month, window_end.day)
     subject = _pick_subject(db, manager.id, fund_codes, window_start)
     marks: Dict[str, Optional[str]] = {}
-    for code in FACTOR_INDEX_CODES:
+    # 截止日按**这一套腿用到的指数**取：换腿后 marks 的 key 集合随之变化，
+    # 这也是 `legs` 仍要单独进指纹的原因（两套腿恰好同日截止时不能只靠 marks 区分）。
+    for code in manager_legs.index_codes(preset):
         marks[code] = _latest_mark(db, 'index_daily', code, None)
     marks[subject or ''] = _latest_mark(db, 'daily_worth', subject, None) if subject else None
     override_pair = (tier_override['tier'], tier_override.get('updated_at')) if tier_override else None
@@ -242,6 +261,7 @@ def _collect_inputs(db: Session, manager: Manager, tier_override: Optional[Dict[
         window_end=window_end,
         marks=marks,
         tier_override=override_pair,
+        legs=preset.key,
     )
 
 
@@ -352,6 +372,36 @@ def _attribution_block(
         'dropped_points': dropped,
         'style_div_drift_annual': STYLE_DIV_DRIFT_ANNUAL,
         'basis': reg.basis,
+        # 收缩区间（#4042）：只作敏感性展示，**不进 conclusion 的 satisfied 计数**
+        'shrinkage': _shrinkage_block(reg),
+    }
+
+
+def _shrinkage_block(reg: Any) -> Dict[str, Any]:
+    """α 的贝叶斯收缩区间（#4042）。只序列化，判定全在 `manager_attribution.shrink_alpha`。
+
+    为什么单独一个函数：收缩的每个数字都要能回溯到「先验 + 回归标准误」两件原料，
+    在 `_attribution_block` 里内联计算会把这两个原料藏进长表达式。
+    """
+    result = shrink_alpha(reg.alpha_annual, reg.alpha_t)
+    return {
+        'available': result.available,
+        'prior_mean_annual': round(result.prior_mean_annual * 100, 2),
+        'prior_sd_annual': round(result.prior_sd_annual * 100, 2),
+        'posterior_mean_annual': None
+        if result.posterior_mean_annual is None
+        else round(result.posterior_mean_annual * 100, 2),
+        'low_annual': None if result.low_annual is None else round(result.low_annual * 100, 2),
+        'high_annual': None if result.high_annual is None else round(result.high_annual * 100, 2),
+        'se_annual': None if result.se_annual is None else round(result.se_annual * 100, 2),
+        # 「区间跨 0」= 这点 α 与运气无法区分——用户最该看到的一句，由后端判定
+        'interval_includes_zero': (
+            None
+            if result.low_annual is None or result.high_annual is None
+            else bool(result.low_annual <= 0 <= result.high_annual)
+        ),
+        'reason': result.reason,
+        'basis': result.basis,
     }
 
 
@@ -359,6 +409,7 @@ def _quadrant_block(
     fund_returns: Dict[date, float],
     factor_returns: Dict[str, Dict[date, float]],
     legs: Optional[Dict[str, Dict[date, float]]] = None,
+    market_code: str = BENCH_MARKET,
 ) -> Dict[str, Any]:
     if legs is None:
         legs = build_factor_legs(
@@ -370,7 +421,7 @@ def _quadrant_block(
     if not legs.get('style') or not legs.get('size'):
         return {'available': False, 'reason': '因子腿不完整（指数序列缺失），无法划分象限'}
     # 象限判定用**市场指数原始收益**（不是市场因子腿：那条是 0，判象限没意义）
-    result = quadrant_matrix(fund_returns, factor_returns.get(BENCH_MARKET, {}), legs[FACTOR_STYLE], legs[FACTOR_SIZE])
+    result = quadrant_matrix(fund_returns, factor_returns.get(market_code, {}), legs[FACTOR_STYLE], legs[FACTOR_SIZE])
     if not result.total_months:
         return {'available': False, 'reason': '窗口内无可用自然月'}
     return {
@@ -389,37 +440,6 @@ def _quadrant_block(
             for c in result.cells
         ],
         'basis': result.basis,
-    }
-
-
-def _correlation_block(db: Session, fund_codes: Sequence[str], since: date) -> Dict[str, Any]:
-    """在管基金两两相关：默认近一年；共同交易日 < 250 标 `sample_short` 但**照给数值**。"""
-    series: Dict[str, Dict[date, float]] = {}
-    for code in fund_codes[:MAX_CORR_FUNDS]:
-        points = _load_nav_points(db, code, since)
-        if len(points) >= 2:
-            series[code] = build_return_series(points).series
-    if len(series) < 2:
-        return {'available': False, 'reason': '可算净值的在管基金不足 2 只'}
-    matrix = correlation_matrix(series)
-    return {
-        'available': True,
-        'window': {'start': since.isoformat(), 'end': date.today().isoformat()},
-        'codes': matrix.codes,
-        'pairs': [
-            {
-                'a': p.a,
-                'b': p.b,
-                'corr': None if p.corr is None else round(p.corr, 4),
-                'days': p.days,
-                'sample_short': p.sample_short,
-            }
-            for p in matrix.pairs
-        ],
-        'insufficient': matrix.insufficient,
-        'min_sample_days': MIN_SAMPLE_DAYS,
-        'truncated_funds': max(0, len(fund_codes) - MAX_CORR_FUNDS),
-        'basis': matrix.basis,
     }
 
 
@@ -501,7 +521,7 @@ def _scale_block(db: Session, subject: Optional[str], tier: Optional[str]) -> Di
             'opening_shares': redeem.opening_shares,
             'reason': redeem.reason,
         },
-        'basis': '规模=季报期末净资产；分位为同市值档池内位置；净赎回分母为期初份额',
+        'basis': '规模取季报期末净资产；分位为该市值档同类基金池内的位置；净赎回以期初份额为分母',
     }
 
 
@@ -544,16 +564,18 @@ def _assemble(
         report = build_return_series(nav_points)
         fund_returns, dropped = report.series, len(report.dropped)
 
+    preset = manager_legs.resolve(inputs.legs)
+    market_code, small_code, growth_code, value_code = manager_legs.index_codes(preset)
     factor_returns: Dict[str, Dict[date, float]] = {}
-    for code in FACTOR_INDEX_CODES:
+    for code in (market_code, small_code, growth_code, value_code):
         points = _load_index_points(db, code, window_start)
         if points:
             factor_returns[code] = build_return_series(points).series
     legs = build_factor_legs(
-        factor_returns.get(BENCH_MARKET, {}),
-        factor_returns.get(LEG_GROWTH, {}),
-        factor_returns.get(LEG_VALUE, {}),
-        factor_returns.get(LEG_SMALL, {}),
+        factor_returns.get(market_code, {}),
+        factor_returns.get(growth_code, {}),
+        factor_returns.get(value_code, {}),
+        factor_returns.get(small_code, {}),
     )
 
     corr_since = date.today() - timedelta(days=CORR_WINDOW_DAYS)
@@ -577,15 +599,31 @@ def _assemble(
         },
         'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative, override),
         'attribution': _attribution_block(fund_returns, factor_returns, dropped, legs),
-        'quadrants': _quadrant_block(fund_returns, factor_returns, legs),
-        'correlation': _correlation_block(db, fund_codes, corr_since),
+        'quadrants': _quadrant_block(fund_returns, factor_returns, legs, market_code),
+        'correlation': build_correlation_block(
+            db,
+            fund_codes,
+            corr_since,
+            load_nav_points=_load_nav_points,
+            max_funds=MAX_CORR_FUNDS,
+        ),
         'drawdown': _drawdown_block(nav_points),
+        # 腿的口径与指数代码都进响应：页面要能说清「现在这套结论按什么算」，
+        # 用户切过口径之后更需要这句（否则两个页面的 α 不同却看不出为什么）
+        'legs': manager_legs.describe(preset),
+        'legs_options': manager_legs.options(),
         'factor_codes': {
-            'market': BENCH_MARKET,
-            'small': LEG_SMALL,
-            'growth': LEG_GROWTH,
-            'value': LEG_VALUE,
+            'market': market_code,
+            'small': small_code,
+            'growth': growth_code,
+            'value': value_code,
         },
+        # 持仓穿透（#4041）：最新报告期前十大 vs 基准同期涨幅 + 集中度趋势
+        'holdings': build_holdings_penetration(
+            db,
+            inputs.subject_fund_code,
+            benchmark_returns=factor_returns.get(market_code, {}),
+        ),
     }
     # 规模/份额块要在结论层之前：两条规则读它（档位用 effective，含用户认定）
     payload['scale'] = _scale_block(db, inputs.subject_fund_code, payload['cap_tier'].get('effective'))
@@ -604,6 +642,8 @@ def build_manager_deep_analysis(
     mgr_code: str,
     refresh: bool = False,
     tier_override: Optional[Dict[str, Any]] = None,
+    on_first_analysis: Optional[Callable[[], None]] = None,
+    legs: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """经理深度分析聚合（带指纹缓存）。经理不存在返回 `None`（由视图转 404）。
 
@@ -612,39 +652,48 @@ def build_manager_deep_analysis(
     `tier_override` 是**视图层从 user 域读出**的用户认定（本服务不碰 user 域，见模块
     docstring）。它进指纹：用户改了档位，那份按旧档位算出的结论必须失效，否则页面
     会继续展示旧档位下的结论，而用户以为自己已经改过了。
+
+    `on_first_analysis` 是**视图层注入的配额钩子**（#4038，扣额在 user 域）：仅在确认
+    同 `(mgr_code, fingerprint)` 缓存行不存在、即真正要新算之前调用一次；命中缓存或
+    `refresh` 覆盖既有行都不调用，从而「同一经理命中缓存 0 扣额、新经理首次计算 +1」。
+    钩子抛 `SBException(USAGE_LIMIT_EXCEEDED)` 时直接中止，不计算也不写缓存。
     """
     manager = _resolve_manager(db, mgr_code)
     if manager is None:
         return None
 
-    inputs = _collect_inputs(db, manager, tier_override)
+    preset = manager_legs.resolve(legs)
+    inputs = _collect_inputs(db, manager, tier_override, preset)
     fingerprint = build_fingerprint(inputs)
 
-    if not refresh:
-        cached = (
-            db.query(ManagerAnalysisCache)
-            .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
-            .first()
-        )
-        if cached is not None:
-            payload = dict(cached.payload_json)
-            payload['cached'] = True
-            payload['computed_at'] = cached.computed_at.isoformat() if cached.computed_at else None
-            return payload
+    # 同指纹既有行：既用于命中判定，也用于 refresh 路径判「是否重复扣额」
+    existing = (
+        db.query(ManagerAnalysisCache)
+        .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
+        .first()
+    )
+    if not refresh and existing is not None:
+        payload = dict(existing.payload_json)
+        payload['cached'] = True
+        payload['fact_fingerprint'] = fingerprint
+        payload['computed_at'] = existing.computed_at.isoformat() if existing.computed_at else None
+        return payload
+
+    # 真正的新分析（无缓存行）才扣「首次分析」配额；超限在开算前中止
+    if existing is None and on_first_analysis is not None:
+        on_first_analysis()
 
     candidate = select_representative_candidate(db, manager.id)
     is_representative = bool(candidate and candidate.get('fund_code') == inputs.subject_fund_code)
     payload = _assemble(db, manager, inputs, is_representative, tier_override)
     payload['cached'] = False
+    # 判断层缓存键要用本次事实指纹（契约 §2）：旧缓存行可能没有该字段，统一在出口回显。
+    payload['fact_fingerprint'] = fingerprint
 
     # 同指纹重算（`refresh=True` 的路径）必须**更新**既有行，不能 add。
     # 直接 `db.add` 会撞 `uq_manager_analysis_cache_key`，然后被 except 兜底成
     # 「读缓存」——「刷新」变成「原样返回旧值」，而且看起来一切正常。
-    row = (
-        db.query(ManagerAnalysisCache)
-        .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
-        .first()
-    )
+    row = existing
     if row is None:
         row = ManagerAnalysisCache(
             mgr_code=manager.mgr_code,
@@ -670,10 +719,14 @@ def build_manager_deep_analysis(
         if cached is not None:
             payload = dict(cached.payload_json)
             payload['cached'] = True
+            payload['fact_fingerprint'] = fingerprint
             return payload
         raise
 
     payload['computed_at'] = row.computed_at.isoformat() if row.computed_at else None
+    # 写入路径顺手做缓存清理（#4039）：指纹含「窗口起点 + 各源最新日期」，随「今天」变，
+    # 所以同一经理每天都会多一行。膨胀发生在这一步，在源头压掉最省事；失败不影响返回值。
+    manager_cache_prune.after_write(db, manager.mgr_code)
     return payload
 
 

@@ -291,6 +291,8 @@ export interface FeeLedgerView {
   penaltyCondition: string | null;
   penaltyText: string | null;
   acBalanceText: string;
+  /** A/C 平衡公式是否成立（false = 该份额无申购费或无销售服务费，应写「不适用」而非「—」） */
+  acBalanceApplicable: boolean;
   acBalanceReason: string | null;
   annualRows: AnnualCostRow[];
   annualTotalText: string;
@@ -308,6 +310,7 @@ export function feeLedgerView(data: FundDiagnosisResult): FeeLedgerView {
       penaltyCondition: null,
       penaltyText: null,
       acBalanceText: DASH,
+      acBalanceApplicable: true,
       acBalanceReason: null,
       annualRows: [],
       annualTotalText: DASH,
@@ -340,8 +343,17 @@ export function feeLedgerView(data: FundDiagnosisResult): FeeLedgerView {
         : null,
     penaltyText:
       short.available && short.applies ? formatPercent(short.rate ?? 0) : null,
+    /* 三种态必须分开渲染，混成一个「—」会让「本来不成立」看起来像「数据没同步」：
+       - 算得出 → 「365 天」
+       - 公式不成立（A 类无销售服务费 / C 类无申购费）→ 「不适用」
+       - 缺数据 → 「—」+ 问号说明原因 */
     acBalanceText:
-      ac.available && ac.balance_days != null ? `${ac.balance_days} 天` : DASH,
+      ac.available && ac.balance_days != null
+        ? `${ac.balance_days} 天`
+        : ac.applicable === false
+          ? "不适用"
+          : DASH,
+    acBalanceApplicable: ac.applicable !== false,
     acBalanceReason: ac.available ? null : (ac.reason ?? null),
     annualRows: annual.available
       ? rows

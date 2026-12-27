@@ -3,7 +3,7 @@ import {
   HIGH_THRESHOLD,
   LEGEND,
   MID_THRESHOLD,
-  barWidth,
+  TIER_LABEL,
   buildFootnote,
   buildSkippedNote,
   buildSummary,
@@ -44,13 +44,15 @@ describe("tone：档位边界是闭区间", () => {
   });
 });
 
-describe("barWidth：半轨百分比", () => {
-  it("|ρ| × 50%，四舍五入到整数百分比", () => {
-    expect(barWidth(1)).toBe("50%");
-    expect(barWidth(-1)).toBe("50%");
-    expect(barWidth(0.5)).toBe("25%");
-    expect(barWidth(-0.26)).toBe("13%");
-    expect(barWidth(0)).toBe("0%");
+describe("TIER_LABEL：档位短词（颜色之外的第二维编码）", () => {
+  it("四档都有短词，且两两不同（同色系看不出差别，靠文字认档）", () => {
+    expect(TIER_LABEL).toEqual({
+      danger: "集中",
+      warn: "联动",
+      hedge: "对冲",
+      low: "弱"
+    });
+    expect(new Set(Object.values(TIER_LABEL)).size).toBe(4);
   });
 });
 
@@ -58,6 +60,15 @@ describe("LEGEND", () => {
   it("四档齐全且含阈值，顺序与档位一致", () => {
     expect(LEGEND.map(l => l.tier)).toEqual(["danger", "warn", "hedge", "low"]);
     expect(LEGEND[0].text).toContain(String(HIGH_THRESHOLD));
+  });
+
+  it("每条图例都带档位短词（与行内标签同一套词）", () => {
+    expect(LEGEND.map(l => l.label)).toEqual([
+      TIER_LABEL.danger,
+      TIER_LABEL.warn,
+      TIER_LABEL.hedge,
+      TIER_LABEL.low
+    ]);
   });
 });
 

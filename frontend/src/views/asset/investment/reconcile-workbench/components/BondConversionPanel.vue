@@ -23,21 +23,22 @@
     <template v-if="open">
       <p v-if="loadError" class="bond-conv__hint">
         {{ loadError }}
-        <el-button size="small" text @click="load">重试</el-button>
+        <el-button size="small" @click="load">重试</el-button>
       </p>
 
       <ul v-else-if="candidates.length > 0" class="bond-conv__list">
-        <li
+        <ReconCard
           v-for="item in candidates"
           :key="item.pair_key"
+          tag="li"
           class="bond-conv__row"
         >
           <div class="bond-conv__row-title">
-            <span class="bond-conv__pair">
-              {{ reconGroupTitle(item.bond_symbol, item.bond_name) }}
+            <div class="bond-conv__pair">
+              <ReconProductDisplay :product="bondProductOf(item)" />
               <span class="bond-conv__arrow">→</span>
-              {{ reconGroupTitle(item.stock_symbol, item.stock_name) }}
-            </span>
+              <ReconProductDisplay :product="stockProductOf(item)" />
+            </div>
             <el-tag v-if="item.day" type="info" size="small">
               {{ item.day }}
             </el-tag>
@@ -78,6 +79,7 @@
             <el-button
               type="primary"
               size="small"
+              plain
               :loading="applyingKey === item.pair_key"
               :disabled="busy"
               @click="confirmApply(item)"
@@ -86,14 +88,13 @@
             </el-button>
             <el-button
               size="small"
-              text
               :disabled="busy"
               @click="markNotConversion(item)"
             >
               不是转股，别再提示
             </el-button>
           </div>
-        </li>
+        </ReconCard>
       </ul>
 
       <div v-if="ignored.length > 0" class="bond-conv__ignored">
@@ -113,20 +114,15 @@
             :key="row.id"
             class="bond-conv__ignored-row"
           >
-            <span>
-              {{ reconGroupTitle(row.bond_symbol, row.bond_name) }}
+            <span class="bond-conv__ignored-pair">
+              <ReconProductDisplay :product="bondProductOf(row)" />
               <span class="bond-conv__arrow">→</span>
-              {{ reconGroupTitle(row.stock_symbol, row.stock_name) }}
+              <ReconProductDisplay :product="stockProductOf(row)" />
               <span v-if="row.day" class="bond-conv__ignored-day">
                 {{ row.day }}
               </span>
             </span>
-            <el-button
-              size="small"
-              text
-              :disabled="busy"
-              @click="undoIgnore(row)"
-            >
+            <el-button size="small" :disabled="busy" @click="undoIgnore(row)">
               撤销
             </el-button>
           </li>
@@ -141,8 +137,10 @@ import type {
   BondConversionCandidate,
   BondConversionIgnore
 } from "@/api/reconciliation";
-import { reconGroupTitle } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
 import { formatCents, formatShares } from "../composables/useBondConversion";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 defineOptions({ name: "BondConversionPanel" });
 
@@ -185,6 +183,16 @@ function markNotConversion(item: BondConversionCandidate): void {
 function undoIgnore(row: BondConversionIgnore): void {
   emit("undo-ignore", row);
 }
+
+type BondPair = BondConversionCandidate | BondConversionIgnore;
+
+function bondProductOf(item: BondPair) {
+  return reconProductOf(item.bond_symbol, item.bond_name);
+}
+
+function stockProductOf(item: BondPair) {
+  return reconProductOf(item.stock_symbol, item.stock_name);
+}
 </script>
 
 <style scoped>
@@ -194,7 +202,7 @@ function undoIgnore(row: BondConversionIgnore): void {
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-left: 3px solid var(--color-warning);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-md);
 }
 
 .bond-conv__toggle {
@@ -203,7 +211,8 @@ function undoIgnore(row: BondConversionIgnore): void {
   justify-content: space-between;
   width: 100%;
   padding: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-small);
+  font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
   background: none;
@@ -211,21 +220,21 @@ function undoIgnore(row: BondConversionIgnore): void {
 }
 
 .bond-conv__toggle-action {
-  font-size: var(--text-small);
+  font-size: var(--text-label);
   color: var(--color-primary);
 }
 
 .bond-conv__desc,
 .bond-conv__note {
   margin: var(--space-2) 0 0;
-  font-size: var(--text-small);
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-secondary);
 }
 
 .bond-conv__hint {
   margin: var(--space-2) 0 0;
-  font-size: var(--text-small);
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
@@ -239,21 +248,23 @@ function undoIgnore(row: BondConversionIgnore): void {
 }
 
 .bond-conv__row {
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-card);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-card);
+  list-style: none;
 }
 
 .bond-conv__row-title {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
 
 .bond-conv__pair {
-  font-weight: 600;
-  color: var(--text-primary);
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
 }
 
 .bond-conv__arrow {
@@ -271,7 +282,7 @@ function undoIgnore(row: BondConversionIgnore): void {
 .bond-conv__fact {
   display: flex;
   gap: var(--space-1);
-  font-size: var(--text-small);
+  font-size: var(--text-label);
 }
 
 .bond-conv__fact dt {
@@ -286,8 +297,14 @@ function undoIgnore(row: BondConversionIgnore): void {
 
 .bond-conv__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+  justify-content: flex-end;
   margin-top: var(--space-2);
+}
+
+.bond-conv__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .bond-conv__ignored {
@@ -314,8 +331,16 @@ function undoIgnore(row: BondConversionIgnore): void {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-1) 0;
-  font-size: var(--text-small);
+  font-size: var(--text-label);
   color: var(--text-secondary);
+}
+
+.bond-conv__ignored-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
 }
 
 .bond-conv__ignored-day {

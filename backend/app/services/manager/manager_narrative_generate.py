@@ -1,0 +1,230 @@
+# -*- coding: utf-8 -*-
+"""经理研究报告 LM 判断层真实生成与叙事缓存（#4148，契约 §2/§4/§6）。
+
+三层职责边界：
+- 事实层 `manager_deep_analysis.build_with_quota` 是唯一数字真相源，带指纹缓存与
+  首次分析配额；本模块只读它，绝不重复扣事实层额度。
+- 判断层走 `user_llm_scope(allow_text=True)`（BYOK 优先、失败 fail-loud），
+  输出经 `manager_narrative.parse_narrative` 机器质检；**QC 不过不半渲染**，
+  返回 `status='degraded'` 让报告页只显示确定性事实层。
+- `strip_for_audience` 是渲染裁剪唯一出口；私人决策卡数据库授权尚未落地
+  （设计稿 §7 / 第 4 步），本期只放行 `public`，`private` 显性拒绝。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from app.core import database
+from app.core.exceptions import ErrorCode, SBException
+from app.core.time_utils import today_shanghai
+from app.domains.usage.models import UserUsage
+from app.models.manager_narrative_cache import ManagerNarrativeCache
+from app.services.ai_recognizer import guards, llm, llm_user_scope
+from app.services.manager import manager_deep_quota, manager_narrative, manager_narrative_prompt
+
+NARRATIVE_FEATURE = 'manager_narrative'
+NARRATIVE_DAILY_QUOTA = 10  # 与 guards._get_usage 预置行一致，不挤占 OCR / research_summary
+NARRATIVE_LABEL = 'AI 解释 · 待核对'
+
+
+def _bad(message: str, status_code: int = 400) -> SBException:
+    return SBException(code=ErrorCode.INVALID_PARAMS.value[0], message=message, status_code=status_code)
+
+
+def _ensure_quota_row(user_id: int) -> None:
+    """预置叙事独立配额行，使 guards.consume_usage 按本 feature 计次。"""
+    period = today_shanghai()
+    with database.get_session() as usage_db:
+        row = (
+            usage_db.query(UserUsage).filter_by(user_id=user_id, feature=NARRATIVE_FEATURE, period_date=period).first()
+        )
+        if row is None:
+            usage_db.add(
+                UserUsage(
+                    user_id=user_id,
+                    feature=NARRATIVE_FEATURE,
+                    period_date=period,
+                    count=0,
+                    quota=NARRATIVE_DAILY_QUOTA,
+                )
+            )
+            usage_db.commit()
+
+
+def _qc_bundle(fact_bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """QC 数字收集用事实包副本：剔除顶层指纹 hex，避免指纹里的数字段误放行编造数字。"""
+    return {key: value for key, value in fact_bundle.items() if key != 'fact_fingerprint'}
+
+
+def _cache_row(market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str):
+    return (
+        market_db.query(ManagerNarrativeCache)
+        .filter(
+            ManagerNarrativeCache.mgr_code == mgr_code,
+            ManagerNarrativeCache.legs == legs,
+            ManagerNarrativeCache.fact_fingerprint == fact_fingerprint,
+            ManagerNarrativeCache.prompt_version == prompt_version,
+        )
+        .first()
+    )
+
+
+def _save_cache(market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str, payload: dict):
+    """写入叙事缓存；同键并发撞唯一约束时回滚并复用已有行（与事实层同口径）。"""
+    row = _cache_row(market_db, mgr_code, legs, fact_fingerprint, prompt_version)
+    if row is None:
+        row = ManagerNarrativeCache(
+            mgr_code=mgr_code,
+            legs=legs,
+            fact_fingerprint=fact_fingerprint,
+            prompt_version=prompt_version,
+            contract_version=manager_narrative.CONTRACT_VERSION,
+            payload_json=payload,
+        )
+        market_db.add(row)
+    else:
+        row.payload_json = payload
+        row.computed_at = today_shanghai()
+    try:
+        market_db.commit()
+    except Exception:  # noqa: BLE001 - 并发写入同键：撞唯一约束时复用已有行
+        market_db.rollback()
+        existing = _cache_row(market_db, mgr_code, legs, fact_fingerprint, prompt_version)
+        if existing is None:
+            raise
+        return existing.payload_json
+    return payload
+
+
+def get_cached_narrative(market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str):
+    """公开给异步 worker 与热集预生成读取叙事缓存。"""
+    return _cache_row(market_db, mgr_code, legs, fact_fingerprint, prompt_version)
+
+
+def save_narrative_cache(
+    market_db, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str, payload: dict
+):
+    """公开给异步 worker 与热集预生成写入叙事缓存（仅写 QC 通过的 payload）。"""
+    return _save_cache(market_db, mgr_code, legs, fact_fingerprint, prompt_version, payload)
+
+
+def generate_narrative(
+    *,
+    user_id: int,
+    family_id: int,
+    mgr_code: str,
+    legs: str,
+    audience: str,
+    user_db,
+    market_db,
+    refresh: bool = False,
+    call_llm_fn: Optional[Callable] = None,
+) -> Dict[str, Any]:
+    """生成（或命中缓存）判断层叙事；QC 不过降级回事实层，不半渲染。"""
+    if audience != manager_narrative.AUDIENCE_PUBLIC:
+        raise _bad('私人决策卡尚未开放，请稍后再试', status_code=403)
+
+    # 与 `manager-deep-analysis` 端点同一编排（同一 user 域认定档 → 同一事实指纹）
+    fact_bundle = manager_deep_quota.build_with_quota(user_db, market_db, family_id, mgr_code, refresh=False, legs=legs)
+    if fact_bundle is None:
+        raise _bad(f'基金经理不存在：{mgr_code}', status_code=404)
+
+    fact_fingerprint = fact_bundle.get('fact_fingerprint')
+    if not fact_fingerprint:
+        raise _bad('事实层未回显指纹，无法生成判断层', status_code=422)
+
+    prompt_version = manager_narrative.PROMPT_VERSION
+    envelope = {
+        'contract_version': manager_narrative.CONTRACT_VERSION,
+        'prompt_version': prompt_version,
+        'fact_fingerprint': fact_fingerprint,
+        'mgr_code': mgr_code,
+        'legs': legs,
+        'audience': audience,
+        'label': NARRATIVE_LABEL,
+    }
+
+    cached = _cache_row(market_db, mgr_code, legs, fact_fingerprint, prompt_version)
+    if cached is not None and not refresh:
+        return {
+            **envelope,
+            'status': 'ok',
+            'cached': True,
+            'narrative': manager_narrative.strip_for_audience(cached.payload_json, audience),
+        }
+
+    invoke = call_llm_fn or llm.call_llm
+    _ensure_quota_row(user_id)
+    guards.consume_usage(user_id, feature=NARRATIVE_FEATURE)
+    try:
+        payload = invoke_and_parse(
+            fact_bundle,
+            fact_fingerprint=fact_fingerprint,
+            legs=legs,
+            prompt_version=prompt_version,
+            invoke=invoke,
+            user_id=user_id,
+            user_db=user_db,
+        )
+    except manager_narrative.NarrativeQCError as exc:
+        # QC 不过不缓存、不半渲染；报告页据此只展示确定性事实层
+        return {
+            **envelope,
+            'status': 'degraded',
+            'cached': False,
+            'narrative': None,
+            'qc_violations': exc.violations[:10],
+        }
+    except Exception:
+        guards.refund_usage(user_id, feature=NARRATIVE_FEATURE)
+        raise
+
+    saved = _save_cache(market_db, mgr_code, legs, fact_fingerprint, prompt_version, payload)
+    return {
+        **envelope,
+        'status': 'ok',
+        'cached': False,
+        'narrative': manager_narrative.strip_for_audience(saved, audience),
+    }
+
+
+def invoke_and_parse(
+    fact_bundle: Dict[str, Any],
+    *,
+    fact_fingerprint: str,
+    legs: str,
+    prompt_version: str,
+    invoke: Callable,
+    user_id: Optional[int] = None,
+    user_db=None,
+) -> Dict[str, Any]:
+    """跑一次「提示词正文 → 模型调用 → 机器质检」，供同步端点、异步 worker 与热集共用。
+
+    ``user_id`` 非空时走 `user_llm_scope`（BYOK 优先、失败 fail-loud）；热集离线预生成
+    不传 `user_id`，直接用系统 Key 且不扣任何用户配额。
+    """
+    user_content = manager_narrative_prompt.build_user_content(
+        _qc_bundle(fact_bundle),
+        legs=legs,
+        fact_fingerprint=fact_fingerprint,
+    )
+    if user_id is not None:
+        with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
+            raw = invoke(
+                [{'type': 'text', 'text': user_content}],
+                manager_narrative_prompt.SYSTEM_PROMPT,
+                thinking='disabled',
+            )
+    else:
+        raw = invoke(
+            [{'type': 'text', 'text': user_content}],
+            manager_narrative_prompt.SYSTEM_PROMPT,
+            thinking='disabled',
+        )
+    return manager_narrative.parse_narrative(
+        raw,
+        _qc_bundle(fact_bundle),
+        expected_fingerprint=fact_fingerprint,
+        expected_prompt_version=prompt_version,
+    ).model_dump()

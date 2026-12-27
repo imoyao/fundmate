@@ -152,6 +152,49 @@ def test_profile_lists_managers():
     assert '张三' in [m['name'] for m in profile['managers']]
 
 
+def test_profile_lists_only_current_managers_when_tenures_exist():
+    """有任期行时「基金经理」只列在任者：已卸任者不再混进基金详情。"""
+    from app.domains.funds.models import ManagerTenure
+
+    fund_id = _seed_fund('004368', '任期过滤基金')
+    _seed_manager(fund_id, mgr_code='MGR_CUR', name='在任甲')
+    _seed_manager(fund_id, mgr_code='MGR_GONE', name='已卸任乙')
+    with closing(_market_db()) as db:
+        db.query(ManagerTenure).filter(ManagerTenure.fund_id == fund_id).delete()
+        m_cur = db.query(Manager).filter(Manager.mgr_code == 'MGR_CUR').first()
+        m_gone = db.query(Manager).filter(Manager.mgr_code == 'MGR_GONE').first()
+        db.add(
+            ManagerTenure(
+                fund_id=fund_id,
+                mgr_id=m_cur.id,
+                start_date=date(2026, 9, 19),
+                end_date=None,
+                current=True,
+                source='test',
+            )
+        )
+        db.add(
+            ManagerTenure(
+                fund_id=fund_id,
+                mgr_id=m_gone.id,
+                start_date=date(2025, 12, 27),
+                end_date=date(2026, 9, 18),
+                current=False,
+                source='test',
+            )
+        )
+        db.commit()
+    try:
+        with closing(_market_db()) as db:
+            profile = build_fund_profile(db, '004368')
+        assert profile is not None
+        assert [m['name'] for m in profile['managers']] == ['在任甲']
+    finally:
+        with closing(_market_db()) as db:
+            db.query(ManagerTenure).filter(ManagerTenure.fund_id == fund_id).delete()
+            db.commit()
+
+
 def test_manager_is_classic_read_from_link_table():
     """代表作品标记只存在于 fund_managers 关联表，须经关联表 join 才能取到。
 
@@ -198,6 +241,43 @@ def test_fee_rates_degrade_to_none():
 
     assert profile is not None
     assert 'fee_rates' in profile
+
+
+def test_fee_rates_carry_ac_balance_days_and_reason(monkeypatch):
+    """详情页「基金资料」费率格复用 fund_fee_ledger：天数 + 缺数原因同源下发。
+
+    不另算口径：销售服务费 0.4%/年、标准申购费 1.5% → 1.5 / 0.4 × 365 = 1368.8 天；
+    无销售服务费时给 reason 而不是编造 0 天。
+    """
+    from app.domains.funds.models import FeeRatio
+    from app.services.fund_service import FundService
+
+    _seed_fund()
+    _seed_navs(values=(2.0, 2.1))
+    monkeypatch.setattr(
+        FundService,
+        'get_fund_fee_rates',
+        lambda db, code: {'purchase': [{'start_quota': 0, 'rate': 0.015}], 'redeem': []},
+    )
+
+    def _set_sales_service(rate):
+        with closing(_market_db()) as db:
+            db.query(FeeRatio).filter(FeeRatio.fund_code == '004369', FeeRatio.fee_type == 'sales_service').delete()
+            if rate is not None:
+                db.add(FeeRatio(fund_code='004369', fee_type='sales_service', rate=rate))
+            db.commit()
+
+    _set_sales_service(0.004)
+    with closing(_market_db()) as db:
+        rates = build_fund_profile(db, '004369')['fee_rates']
+    assert rates['ac_balance_days'] == 1368.8
+    assert rates['ac_balance_reason'] is None
+
+    _set_sales_service(None)
+    with closing(_market_db()) as db:
+        rates = build_fund_profile(db, '004369')['fee_rates']
+    assert rates['ac_balance_days'] is None
+    assert '销售服务费率未入库' in rates['ac_balance_reason']
 
 
 # ── 晨星评级（#1440）────────────────────────────────────────────────────

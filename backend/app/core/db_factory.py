@@ -512,9 +512,22 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理评分/画像快照与变更历史（2026-12-22 详情页「经理评分」区块）：公开市场参考数据、无家庭字段，同 managers 域。
     'manager_score': DOMAIN_MARKET,
     'manager_score_history': DOMAIN_MARKET,
+    # 2026-12-27 经理评分批量预取（系统 Key 月度滚动）：抓取状态/游标 + 每日配额台账；
+    # 均无 user_id/family_id，公开市场数据 ⇒ market 域。
+    'manager_score_fetch_state': DOMAIN_MARKET,
+    'provider_daily_usage': DOMAIN_MARKET,
     # 经理深度分析派生结果缓存（2026-12-23 付费功能 S3）：由公开行情+持仓算出的标量，
     # 无家庭字段，与 managers 同域同读者；只存结论不存原始序列（data-strategy §5）。
     'manager_analysis_cache': DOMAIN_MARKET,
+    # 经理深度报告 LM 判断层叙事缓存（#4148）：按 (mgr_code, legs, fact_fingerprint,
+    # prompt_version) 共享，无家庭字段，与事实缓存同域同读者、但缓存键独立。
+    'manager_narrative_cache': DOMAIN_MARKET,
+    # 经理深度报告热集动态表（#4150）：每周重算的公开市场派生，无家庭字段 ⇒ market 域。
+    'manager_report_hotset': DOMAIN_MARKET,
+    # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：上游公开季报对账明细的窄结构投影
+    # （摘句 + 枚举标签 + 报告期，不含原文全文），无家庭字段，与 managers 同域同读者。
+    # 不并进 manager_analysis_cache：那张表按「本地数据指纹」失效，本表按季报 TTL 失效。
+    'manager_say_do_cache': DOMAIN_MARKET,
     # 基金季频规模与份额（2026-12-23 P1）：公开季报数据、无家庭字段，与 funds 同域。
     # 上游为天天基金 F10 gmbd（一次请求给全史），按目标池逐只回填。
     'fund_scale_history': DOMAIN_MARKET,
@@ -527,6 +540,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'fee_ratios': DOMAIN_MARKET,
     'etf_fee_rates': DOMAIN_MARKET,  # ETF 管理/托管费率缓存小表（#2333：双 HTML 源兜底，etf_compare 读）
     'price_history': DOMAIN_MARKET,  # 历史行情（最大体积表）
+    'stock_valuations': DOMAIN_MARKET,  # 个股估值快照（#4035：PE/PB + 5 年分位，Wind 股票域）
     'securities': DOMAIN_MARKET,
     # 个股/可转债 → 行业映射（#1981）。随 securities 同域：公开证券主数据，
     # 无家庭私有字段，且 penetration 读它时要与 securities / price_history 同会话。
@@ -546,6 +560,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'families': DOMAIN_USER,
     'users': DOMAIN_USER,
     'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
+    'user_ima_target_kb': DOMAIN_USER,  # 用户自选 IMA 目标知识库（#4144）：按 user_id 隔离
     'connector_login_sessions': DOMAIN_USER,  # 扫码登录临时会话（含 user_id + 加密设备私钥）
     'connector_trade_cache': DOMAIN_USER,  # 连接器上游交易详情缓存（含 user_id + 个人交易明细）
     'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier
@@ -556,6 +571,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
+    'manager_report_task': DOMAIN_USER,  # 异步报告生成任务（#4150；含 user_id/family_id）
     'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
@@ -610,6 +626,12 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'agent_memory': DOMAIN_USER,  # 账本精灵跨会话长期记忆（D149：偏好/约束，含 user_id）
     'agent_feedback': DOMAIN_USER,  # 账本精灵消息赞踩反馈（#3758 P1：二元 like/dislike，含 user_id）
     'user_llm_configs': DOMAIN_USER,  # 用户自定义 LLM 配置（BYOK：含 user_id + 加密 Key，绝不落市场库）
+    'content_blob': DOMAIN_USER,  # 全局 SHA-256 内容池（#4082：可见性视图，非物理分库）
+    'blob_acl': DOMAIN_USER,  # 私有 blob 的用户级读授权（#4082：含 user_id）
+    # #4083：BYO 单目标写入授权与 research_material 主记录（断链预期态载体，均含 user_id）
+    'user_storage_configs': DOMAIN_USER,  # 用户 R2/S3 scoped token 密文（Fernet，绝不落市场库）
+    'research_material': DOMAIN_USER,  # 外部素材权威记录，原件可达性实时派生、撤销授权不级联删
+    'research_snapshot': DOMAIN_USER,  # 认知快照 append-only（#4084：零存储状态列，撤销授权不级联删）
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录

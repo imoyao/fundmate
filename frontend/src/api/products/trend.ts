@@ -5,22 +5,29 @@ import type { ApiResponse } from "@/api/types";
 
 /** 跨渠道关联标的条目（`/api/products/related-symbols/` 返回） */
 export interface RelatedSymbolLink {
-  /** 关联标的**裸代码**（关系表统一存裸代码，无市场前缀） */
+  /** 关联标的**裸代码**（关系表统一存裸代码；股票端除外，见后端 related_symbols） */
   code: string;
   /** 名称；缺失时为 null，前端降级显示代码 */
   name: string | null;
-  /** 关系类型：index_etf（指数↔场内ETF）/ etf_feeder（场内ETF↔场外联接） */
-  link_type: "index_etf" | "etf_feeder";
-  /** 按本标的角色决定的称呼，如「同标的 ETF」「跟踪指数」「场外联接」 */
+  /**
+   * 关系类型：
+   * - `index_etf` 指数↔场内 ETF / `etf_feeder` 场内 ETF↔场外联接（#1976）
+   * - `index_otc` 指数↔场外指数基金（被动 / 增强）/ 同基金其他份额（#2504）
+   * - `stock_fund` 股票→持股基金（前 20，#2504 层 4）
+   */
+  link_type:
+    "index_etf" | "etf_feeder" | "index_otc" | "share_class" | "stock_fund";
+  /** 按本标的角色决定的称呼，如「同标的 ETF」「跟踪指数」「场外联接」「持股基金（前 20）」 */
   label: string;
   /**
-   * **对端**在本条关系中的角色（#1974）：`index` 指数 / `etf` 场内 ETF /
-   * `feeder` 场外联接基金。前端按它决定跳 `/index/` `/etf/` 还是 `/fund/`。
+   * **对端**在本条关系中的角色（#1974 / #2504）：`index` 指数 / `etf` 场内 ETF /
+   * `feeder` 场外联接基金 / `fund` 场外基金 / `stock` 股票。前端按它决定跳
+   * `/index/` `/etf/` `/fund/` 还是 `/stock/`。
    *
    * 为什么必须后端给：同一条 `index_etf` 关系，站在指数侧看到的是 ETF、站在 ETF 侧
    * 看到的是指数——前端只看 `label` 文案反推等于拿给人看的文案当数据用。
    */
-  peer_role: "index" | "etf" | "feeder";
+  peer_role: "index" | "etf" | "feeder" | "fund" | "stock";
 }
 
 /** 关联标的聚合结果（#1976）。links 为空即无关联，前端降级「—」，不是错误。 */
@@ -31,12 +38,16 @@ export interface RelatedSymbolsResult {
 }
 
 /**
- * 跨渠道关联标的（指数 ↔ 场内 ETF ↔ 场外联接）。
+ * 跨渠道关联标的（指数 ↔ 场内 ETF ↔ 场外联接/指数基金 ↔ 同基金其他份额；股票→持股基金）。
  *
- * 关系靠名称匹配建立，落库口径覆盖率约 66.4%（跨境 / 商品 ETF 缺口见 #1419），
- * 故**无关联是正常情形**，后端返回空列表而非 404。
+ * 关系靠名称匹配建立（#2504 增层 3/4 与份额），无关联是正常情形，后端返回空列表而非 404。
+ * `asset_type` 传详情页品类：后端据此按「本标的品类 + 关系侧别」筛选（裸代码跨品类重叠，
+ * 不带品类会把股票 000001 的关联挂到基金 000001 上）；不传时退回旧口径。
  */
-export function getRelatedSymbols(params: { symbol: string }) {
+export function getRelatedSymbols(params: {
+  symbol: string;
+  asset_type?: string;
+}) {
   return http.request<ApiResponse<RelatedSymbolsResult>>(
     "get",
     "/api/products/related-symbols/",

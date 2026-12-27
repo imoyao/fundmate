@@ -20,10 +20,18 @@
 """
 
 from app.core.constants import AnchorKind
+from app.core.venues import EXCHANGE, OTC, venue_of_row
 from app.domains.transactions.dates import txn_day
 
 _ADD_TYPES = ('buy', 'deposit', 'split')
 _SELL_TYPES = ('sell', 'withdraw')
+_SHARE_TYPES = _ADD_TYPES + _SELL_TYPES
+
+# 平台份额舍入口径 → 对账尾差理论上限（最小单位；1 份 = 10000 最小单位，同 Money.SHARE_FACTOR）。
+# 场外平台份额四舍五入到 2 位：单笔最多差 0.005 份 ⇒ 50 最小单位，N 笔最多差 50×N。
+OTC_TOL_UNITS_PER_FLOW = 50
+# 场内份额截位到整数份：误差在买入端一次性结清（单笔上限 0.5 份 ⇒ 5000 最小单位），不随笔数累积。
+EXCHANGE_TOL_UNITS = 5000
 
 
 def txn_type(t) -> str:
@@ -123,6 +131,70 @@ def theoretical_qty(txns, position) -> int:
                 total -= txn_quantity(t)
         return total
     return net_quantity(txns)
+
+
+def participating_flows(txns, position=None, anchor_date=None) -> list:
+    """参与份额轧差的流水：份额级类型、数量非 0；有锚点时只留快照日之后的。
+
+    「快照日之后」的判据与 `theoretical_qty` 同源（`txn_date` 归位、日期缺失跳过）：
+    锚点前流水已被 `snapshot_quantity` 包含，若也计入笔数会把尾差上限按全部历史
+    流水放大，等于给真差异开后门。
+
+    `anchor_date` 供调用方显式给基准日（快照一致性报告会回退
+    `position_import_meta.snapshot_date`，与 `has_anchor` 的判据不同）；不传时按
+    `has_anchor(position)` 取 `position.snapshot_date`。
+    """
+    if anchor_date is None and position is not None and has_anchor(position):
+        anchor_date = position.snapshot_date
+    out = []
+    for t in txns:
+        if txn_type(t) not in _SHARE_TYPES or not txn_quantity(t):
+            continue
+        if anchor_date is not None:
+            d = txn_date(t)
+            if d is None or d <= anchor_date:
+                continue
+        out.append(t)
+    return out
+
+
+def share_rounding_tolerance(n_flows: int, venue: str | None, position=None) -> int | None:
+    """平台舍入能解释的尾差上限（最小单位）；venue 判不出返回 None（不猜，保持现状报差异）。
+
+    - OTC：`50 × max(n_flows, 1)`（0.005 份 × 笔数，1 笔起算）；
+    - EXCHANGE：`5000`（0.5 份，不随笔数累积）；
+    - 其余 / 空 venue：`None`，调用方不得据此放过差异。
+
+    `position` 只为调用点签名同源留位（锚点过滤已在 `participating_flows` 完成），
+    不参与数值推导。唯一数值来源，禁止在调用方另写常量或第二份公式。
+    """
+    normalized = (venue or '').strip().upper()
+    if normalized == OTC:
+        return OTC_TOL_UNITS_PER_FLOW * max(int(n_flows), 1)
+    if normalized == EXCHANGE:
+        return EXCHANGE_TOL_UNITS
+    return None
+
+
+def diff_within_rounding_tolerance(diff: int, txns, position, anchor_date=None, symbol: str | None = None) -> bool:
+    """差额是否落在平台舍入可解释的尾差上限内。
+
+    venue 判不出（`share_rounding_tolerance` 返回 None）恒为 False —— 保持现状报差异，
+    绝不因为判不出场所而静默放过。域 B 对账与快照一致性报告共用本判据。
+    """
+    if position is None:
+        return False
+    venue = venue_of_row(symbol or getattr(position, 'symbol', None), getattr(position, 'asset_type', None))
+    n_flows = len(participating_flows(txns, position, anchor_date))
+    tol = share_rounding_tolerance(n_flows, venue, position)
+    return tol is not None and abs(int(diff)) <= tol
+
+
+def diff_needs_report(diff: int, txns, position, anchor_date=None, symbol: str | None = None) -> bool:
+    """差额是否需要进入差异报告：`diff != 0` 且超出平台舍入尾差上限。"""
+    if diff == 0:
+        return False
+    return not diff_within_rounding_tolerance(diff, txns, position, anchor_date=anchor_date, symbol=symbol)
 
 
 def flow_disproves_position(txns, position) -> bool:

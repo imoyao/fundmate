@@ -31,7 +31,7 @@ deviation / deviation_pct），供「预估 vs 官方」对照展示与数据源
 """
 
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Dict, List, Tuple
 
 from app.core.time_utils import now_shanghai
@@ -115,9 +115,9 @@ class FundValuationReconcileJob(SyncJob):
             estimated = item['estimated_nav']
             if estimated is None:
                 continue  # 防御：estimated_nav 是非空列，理论上不会出现
-            deviation = (estimated - official).quantize(DEVIATION_QUANTUM)
+            deviation = (estimated - official).quantize(DEVIATION_QUANTUM, rounding=ROUND_HALF_UP)
             # 防御：nav 恒为正，0/负值属脏数据 → 偏差率置 NULL（不除零）
-            pct = (deviation / official * 100).quantize(PCT_QUANTUM) if official > 0 else None
+            pct = (deviation / official * 100).quantize(PCT_QUANTUM, rounding=ROUND_HALF_UP) if official > 0 else None
             confirmed.append(
                 {
                     'id': item['id'],

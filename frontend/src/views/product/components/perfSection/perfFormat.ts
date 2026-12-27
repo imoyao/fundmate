@@ -54,6 +54,7 @@ export function daysText(days: number | null | undefined): string {
 export const PEER_METRIC_LABEL: Record<string, string> = {
   current_drawdown: "本轮回撤",
   max_drawdown: "最大回撤",
+  annual_return: "年化收益",
   annual_volatility: "波动率",
   sharpe: "夏普",
   sortino: "索提诺",

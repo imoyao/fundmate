@@ -94,6 +94,7 @@ def test_db_pool_jobs_scope_is_explicit():
         'fund_position': ('fund', 'etf'),
         'bond_adjust_log': 'stock',
         'fund_style': ('fund', 'etf'),
+        'fund_history_holdings': ('fund', 'etf'),
     }
 
 

@@ -40,7 +40,7 @@ test("源码里确实有「基线为 null 视为不脏」这行（防实现与�
   // #980 起 TransactionEditDialog 的表单状态机搬进 useTransactionEditForm.ts，
   // 判据跟着代码走（否则这条守门会因为「文件里不再有那行」而假红）。
   for (const f of [
-    "frontend/src/views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts",
+    "frontend/src/components/TransactionTable/transactionEdit/useTransactionEditForm.ts",
     "frontend/src/views/asset/inventory/components/AssetEditDialog.vue",
     "frontend/src/views/asset/ledgers/components/CreateAccountDialog.vue"
   ]) {
@@ -67,7 +67,7 @@ test("#1880：弹窗关闭侧也必须复位基线（否则「保存后」仍弹
       mustMatch: /fillOnOpen\(val/
     },
     {
-      f: "frontend/src/views/asset/ledgers/components/TransactionEditDialog.vue",
+      f: "frontend/src/components/TransactionTable/TransactionEditDialog.vue",
       // 挂 @close（关闭后复位）而不是 before-close（那是「询问是否关闭」）
       mustMatch: /@close="resetAfterClose"/
     }
@@ -166,7 +166,7 @@ test("#1884：成功路径内必须复位脏基线（打开时复位不算）", 
     },
     {
       // #980：handleSave 从 SFC 搬进 useTransactionEditForm.ts，判据跟着代码走
-      f: "frontend/src/views/asset/ledgers/components/transactionEdit/useTransactionEditForm.ts",
+      f: "frontend/src/components/TransactionTable/transactionEdit/useTransactionEditForm.ts",
       fn: "handleSave",
       reset: /markClean\(\)/
     },
@@ -482,6 +482,147 @@ test("resetForm 必须先重置表单再记脏基线（否则提交成功后误�
       markAt > resetAt,
       `${f} 的 resetForm 必须「先重置表单、后 markFormClean()」——记在前面会把本轮填写值记成基线，` +
         `重置后 isDirty 反而为 true，用户提交成功后仍被问「确定放弃吗」`
+    );
+  }
+});
+
+/**
+ * 脏快照里不得放「界面状态」（2026-12-24）。
+ *
+ * ## 现象（2026-12-24 用户实测）
+ *
+ * 自选页 → 导入 → 「AI 批量导入」：点开弹窗后把「上传图片」切到「粘贴文本」，
+ * 一个字都没输，点关闭必弹「已输入内容，确定放弃吗？」。用户的原话是
+ * 「明明只是看了一下，你不让我关」。
+ *
+ * ## 根因
+ *
+ * `OcrImportModal` 的脏快照里列了 `tab: activeTab.value`。切 tab **不丢任何数据**
+ * （两个面板的内容都留在各自的 ref 里），把它算成改动纯粹是噪音。
+ *
+ * ## 判据为什么盯「快照里有哪些键」而不是「有没有弹框」
+ *
+ * 弹框是否出现依赖运行时交互，静态守门抓不到；而「快照是否含界面状态」是源码事实。
+ * 同时必须断言**输入内容仍在快照里**——否则「把快照删空」这种假修复也能过，守卫就空转了。
+ */
+test("2026-12-24：脏快照只放用户输入，tab 等界面状态不得进快照", () => {
+  const t = stripComments(
+    readFileSync(
+      join(process.cwd(), "frontend/src/components/QuickEntry/OcrImportModal.vue"),
+      "utf8"
+    )
+  );
+  const m = t.match(/useFormDirty\(\(\) => \(\{[\s\S]*?\}\)\)/);
+  assert.ok(m, "OcrImportModal 应用 useFormDirty 声明脏快照");
+  assert.doesNotMatch(
+    m[0],
+    /\btab\s*:/,
+    "tab 是界面状态：切入口不丢数据，算进快照会让「点开看了看」也被拦"
+  );
+  // 反向保护：真正会丢的输入必须还在快照里
+  assert.match(m[0], /\btext\s*:/, "已粘贴的文本必须在快照里");
+  assert.match(m[0], /\bfile\s*:/, "已选的图片必须在快照里");
+});
+
+/**
+ * 程序化写入的默认值必须重记基线（2026-12-24 第二形态）。
+ *
+ * `BuyForm` / `SellForm` 的默认账户 watcher 是 `immediate` 的，跑在
+ * `useFormDirtySnapshot` 记基线**之后**：只写值不重记基线，手动记账页一打开就是脏的
+ * ——用户切一下操作类型 / 离开页面就被问「记账表单已填写，确定放弃吗？」，
+ * 而他一个字都没填（`useOpTypeSwitch` 的注释把这种情形叫「莫名其妙的确认框」）。
+ *
+ * `SellForm` 那一侧先 `clearFormData()`（nextTick 里整体重置），重置动作结束时
+ * 必须自己重记基线；顺序反过来（先记基线后重置）就是 #1853 那个坑的复刻。
+ */
+test("2026-12-24：程序化默认值写入后必须重记基线（否则页面一打开就是脏的）", () => {
+  // 判据收在 composable 里：两个表单各自写一遍 immediate watcher 是最初的形态，
+  // 但同一段语义写两遍就会漂移（一处记得重记基线、一处置之不理）。
+  const sync = stripComments(
+    readFileSync(
+      join(
+        process.cwd(),
+        "frontend/src/components/QuickEntry/composables/useDefaultLedgerSync.ts"
+      ),
+      "utf8"
+    )
+  );
+  assert.match(sync, /immediate: true/, "默认账户必须在挂载时立即生效（否则表单是空账户）");
+  assert.match(
+    sync,
+    /const pristine = !opts\.isDirty\(\)/,
+    "必须先判断表单是否仍干净，再决定要不要重记基线"
+  );
+  assert.match(
+    sync,
+    /if \(pristine\) opts\.markClean\(\)/,
+    "程序化写入默认账户后必须重记基线，否则手动记账页一打开就是脏的"
+  );
+
+  // 两个宿主都必须真的接线（只把 composable 写出来没人调，等于没修）
+  for (const f of ["BuyForm.vue", "SellForm.vue"]) {
+    const t = stripComments(
+      readFileSync(
+        join(process.cwd(), "frontend/src/components/QuickEntry", f),
+        "utf8"
+      )
+    );
+    assert.match(t, /useDefaultLedgerSync\(/, `${f} 必须接上 useDefaultLedgerSync`);
+  }
+
+  // SellForm 那一侧先 clearFormData（nextTick 里整体重置）⇒ 重置动作结束时自己重记基线，
+  // 且必须「先重置、后 markFormClean()」——反了就是重置本身被判成用户编辑（#1853 同款）
+  const actions = stripComments(
+    readFileSync(
+      join(
+        process.cwd(),
+        "frontend/src/components/QuickEntry/composables/useSellFormActions.ts"
+      ),
+      "utf8"
+    )
+  );
+  const body = extractFunctionBody(actions, "clearFormData");
+  assert.ok(body, "useSellFormActions 应有 function clearFormData");
+  const resetAt = body.search(/Object\.assign\(\s*form/);
+  const cleanAt = body.search(/markFormClean\(\)/);
+  assert.ok(resetAt !== -1, "clearFormData 应把表单重置成默认值");
+  assert.ok(cleanAt !== -1, "clearFormData 重置完必须重记脏基线");
+  assert.ok(cleanAt > resetAt, "必须「先重置、后 markFormClean()」");
+});
+
+/**
+ * 快照序列化必须只有一份实现、且两边都走它（2026-12-24 第三形态）。
+ *
+ * 归一化（`null` / `undefined` / `""` 等价、去首尾空白、对象键序无关）只要有一侧漏了，
+ * 比较就退化成「原始 JSON 比文本」，前面所有修复都会被绕过去——而且症状是静默的：
+ * 不报错、只是又开始弹「确定放弃吗」。
+ */
+test("2026-12-24：脏基线的序列化必须走 toSnapshotJson（归一化不许只做一半）", () => {
+  const guard = stripComments(
+    readFileSync(
+      join(process.cwd(), "frontend/src/composables/useUnsavedChangesGuard.ts"),
+      "utf8"
+    )
+  );
+  const form = stripComments(
+    readFileSync(
+      join(process.cwd(), "frontend/src/composables/useFormDirtySnapshot.ts"),
+      "utf8"
+    )
+  );
+  for (const [name, src] of [
+    ["useUnsavedChangesGuard.ts", guard],
+    ["useFormDirtySnapshot.ts", form]
+  ]) {
+    assert.match(
+      src,
+      /toSnapshotJson\(/,
+      `${name} 必须走 toSnapshotJson 记基线 / 比当前值`
+    );
+    assert.doesNotMatch(
+      src,
+      /JSON\.stringify\(\s*(getValue\(\)|readSnapshot\(\)|form\.value)/,
+      `${name} 不得直接 JSON.stringify 表单值——归一化只做一半等于没做`
     );
   }
 });

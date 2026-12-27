@@ -24,7 +24,13 @@
   ⇒ ``test_job_amount_uses_shares_at_ex_date`` 转红；
 - 2026-12-18 起 dividend job 走买入证据闸门（``dividend_buy_evidence``）：
   ``test_job_skips_pure_snapshot_without_buy_flow`` 钉住「无买入流水不记分红」，
-  把闸门去掉（回退到 ``p.quantity``）即转红——这正是 021180 的根因。
+  把闸门去掉（回退到 ``p.quantity``）即转红——这正是 021180 的根因；
+- 2026-12-26 锚点重置口径（快照锚点是基线、不是增量，真实案例 012708 p253 翻倍）：
+  把 ``held_shares_on`` 里的锚点 ``net = delta`` 改回 ``net += delta``
+  ⇒ ``test_anchor_resets_baseline_not_additive`` 与
+  ``test_job_amount_not_doubled_by_snapshot_anchor`` 转红；
+- 去掉 ``if not cleared`` 分支（锚点无条件重置）⇒
+  ``test_anchor_after_clearing_flows_does_not_revive`` 转红（陈旧锚点复活已清仓持仓）。
 """
 
 from datetime import date, timedelta
@@ -172,6 +178,75 @@ def test_anchor_with_small_sell_keeps_real_dividend(db, make_position, make_tran
     assert held_shares_on(db, p, EX) == Money.shares_to_min_unit(Decimal('1200'))
 
 
+# ── 锚点 = 基线重置（不是增量叠加）──────────────────────────────────────
+
+
+def test_anchor_resets_baseline_not_additive(db, make_position, make_transaction):
+    """锚点前的买入已含在快照里：锚点日把净额重置为快照份额，不得与之相加翻倍。
+
+    口径与持仓表一致：``quantity = snapshot_quantity + Σ(confirm_date > snapshot_date)``。
+    修复前把锚点当增量叠加，012708 p253 的真实份额 11083.2244 被算成 22166.4444。
+    """
+    anchor_day = BUY_BEFORE + timedelta(days=20)
+    p = _make_position(
+        make_position,
+        quantity=1108.3224,
+        snapshot_quantity=Money.shares_to_min_unit(Decimal('1108.3224')),
+        snapshot_date=anchor_day,
+    )
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=500, price=1, confirm_date=BUY_BEFORE, symbol=p.symbol)
+    assert held_shares_on(db, p, EX) == Money.shares_to_min_unit(Decimal('1108.3224'))
+
+
+def test_anchor_reset_then_later_flow_applies_on_top(db, make_position, make_transaction):
+    """锚点重置之后，锚点日的净额增减继续生效（1000 快照 − 100 卖出 = 900）。"""
+    anchor_day = BUY_BEFORE + timedelta(days=20)
+    p = _make_position(
+        make_position,
+        quantity=1000,
+        snapshot_quantity=Money.shares_to_min_unit(Decimal('1000')),
+        snapshot_date=anchor_day,
+    )
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=400, price=1, confirm_date=BUY_BEFORE, symbol=p.symbol)
+    make_transaction(
+        p.id,
+        p.ledger_id,
+        txn_type='sell',
+        quantity=100,
+        price=1,
+        confirm_date=anchor_day + timedelta(days=5),
+        symbol=p.symbol,
+    )
+    assert held_shares_on(db, p, EX) == Money.shares_to_min_unit(Decimal('900'))
+
+
+def test_anchor_after_clearing_flows_does_not_revive(db, make_position, make_transaction):
+    """锚点在清仓流水之后（仍早于除息日）：陈旧锚点不得复活已清仓持仓。
+
+    020124 p339 形态：买入/卖出份额相抵后清仓，晚于卖出日的 E 账户锚点仍早于
+    后续除息日，若无 ``if not cleared`` 这层，会被当成「重新持有」放行分红。
+    """
+    p = _make_position(
+        make_position,
+        quantity=0,
+        snapshot_quantity=Money.shares_to_min_unit(Decimal('1234')),
+        snapshot_date=BUY_BEFORE + timedelta(days=10),
+    )
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=100, price=10, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(
+        p.id,
+        p.ledger_id,
+        txn_type='sell',
+        quantity=100,
+        price=10,
+        confirm_date=BUY_BEFORE + timedelta(days=5),
+        symbol=p.symbol,
+    )
+    assert held_shares_on(db, p, EX) == 0
+
+
 # ── job 端到端：建仓前不记、金额按除息日份额 ─────────────────────────────
 
 
@@ -207,3 +282,35 @@ def test_job_skips_pure_snapshot_without_buy_flow(db, make_position):
     job = _make_job(db, [p])
     recs = job._events_to_records({'symbol': p.symbol, 'ex_date': EX, 'cash_ratio': 2.0, 'desc': '10派2元'})
     assert recs == [], '无买入流水不得补记分红'
+
+
+def test_job_amount_not_doubled_by_snapshot_anchor(db, make_position, make_transaction):
+    """端到端：012708 p253 形态——锚点前买入 + 快照锚点，金额按快照份额算不翻倍。
+
+    修复前 additive 语义把锚点叠在买入上（11083.2244 → 14408.7711 份），每份 0.004 元
+    算成 57.64；修复后按锚点重置为 11083.2244 份 → 44.33。
+    """
+    anchor_day = BUY_BEFORE + timedelta(days=20)
+    p = _make_position(
+        make_position,
+        symbol='012708',
+        quantity=11083.2244,
+        snapshot_quantity=Money.shares_to_min_unit(Decimal('11083.2244')),
+        snapshot_date=anchor_day,
+    )
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=1838.4627, price=1, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(
+        p.id,
+        p.ledger_id,
+        txn_type='buy',
+        quantity=1487.0840,
+        price=1,
+        confirm_date=anchor_day - timedelta(days=10),
+        symbol=p.symbol,
+    )
+    job = _make_job(db, [p])
+    recs = job._events_to_records({'symbol': '012708', 'ex_date': EX, 'per_share': 0.004, 'desc': '基金分红'})
+    assert len(recs) == 1
+    assert recs[0].amount == Decimal('44.33')

@@ -162,6 +162,9 @@ export interface ProAllocationPeer {
   /** 产品名称（可能为 null：导入时没拿到名字的那几行） */
   name: string | null;
   asset_type: string | null;
+  /** 是否 QDII / 海外市场产品（与服务端 `qdii_classifier` 同源）。
+   *  不同市场的序列相关性天然偏低，故在标的名前打 Tag 说明，界面不再列「同期交易日」。 */
+  is_qdii?: boolean;
   /** Pearson 相关系数（-1 ~ +1）；这里恒有值——算不出的已被后端跳过 */
   correlation: number;
   /** 配对上的同期交易日数（低于 60 天的不出现在结果里） */
@@ -318,6 +321,8 @@ export interface FundDiagnosisFeeLedger extends DiagnosisBlockMeta {
     end_day?: number | null;
   };
   ac_balance: DiagnosisBlockMeta & {
+    /** 公式是否成立：A 类无销售服务费 / C 类无申购费 ⇒ false（「不适用」≠「缺数据」） */
+    applicable?: boolean;
     purchase_fee_rate: number | null;
     service_fee_annual_rate: number | null;
     balance_days: number | null;

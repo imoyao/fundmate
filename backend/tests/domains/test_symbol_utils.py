@@ -7,6 +7,7 @@
 import pytest
 
 from app.core.constants import CASH_SYMBOL
+from app.core.symbol_candidates import symbol_identity_candidates
 from app.core.symbol_utils import (
     StockCodeNormalizer,
     derive_security_type,
@@ -535,6 +536,61 @@ class TestSymbolIdentity:
         assert all(symbol_identity('SZ004369', 'fund') == first for _ in range(5))
 
 
+class TestSymbolIdentityCandidates:
+    """读侧候选身份：默认 → EXCHANGE → OTC，无场所实体不出 EXCHANGE 候选、枚举不告警。"""
+
+    def test_regular_symbol_keeps_three_venue_forms(self):
+        assert symbol_identity_candidates('000001') == (
+            'NO_VENUE:000001',
+            'EXCHANGE:SZ000001',
+            'OTC:000001',
+        )
+        assert symbol_identity_candidates('SZ000001') == (
+            'NO_VENUE:SZ000001',
+            'EXCHANGE:SZ000001',
+            'OTC:000001',
+        )
+        # 已知 asset_type 时默认形态与 EXCHANGE 去重
+        assert symbol_identity_candidates('SZ000001', 'etf') == (
+            'EXCHANGE:SZ000001',
+            'OTC:000001',
+        )
+
+    def test_no_venue_entity_skips_exchange_candidate_without_warning(self):
+        """`MGR_*` 无场所实体：EXCHANGE 归一不成 ⇒ 不出该候选，且不刷告警。"""
+        from loguru import logger
+
+        captured: list[str] = []
+        sink_id = logger.add(lambda m: captured.append(m.record['message']), level='WARNING')
+        try:
+            got = symbol_identity_candidates('MGR_0a57b07a5710')
+            # 带场内 asset_type 的默认形态同样走非告警路径（不能落到 normalize_by_venue 告警分支）
+            got_with_type = symbol_identity_candidates('MGR_0a57b07a5710', 'stock')
+        finally:
+            logger.remove(sink_id)
+
+        assert got == ('NO_VENUE:MGR_0A57B07A5710', 'OTC:MGR_0A57B07A5710')
+        assert got_with_type == ('OTC:MGR_0A57B07A5710',)
+        assert not [m for m in captured if 'EXCHANGE 归一失败' in m]
+
+    def test_empty_and_cash_sentinel(self):
+        assert symbol_identity_candidates('') == ()
+        assert symbol_identity_candidates(None) == ()
+        assert symbol_identity_candidates(CASH_SYMBOL, 'stock') == ('NO_VENUE:__CASH__',)
+
+    def test_symbol_identity_write_side_still_warns_by_default(self):
+        """候选枚举不告警是按路径分流，不是静音写侧：`symbol_identity` 显式 EXCHANGE 仍告警。"""
+        from loguru import logger
+
+        captured: list[str] = []
+        sink_id = logger.add(lambda m: captured.append(m.record['message']), level='WARNING')
+        try:
+            symbol_identity('MGR_0A57B07A5710', 'manager', venue=EXCHANGE)
+        finally:
+            logger.remove(sink_id)
+        assert any('EXCHANGE 归一失败' in m for m in captured)
+
+
 class TestDeriveSecurityTypeEtfSegments:
     """`derive_security_type` 的沪市 ETF 号段覆盖（含扩容后的新段）。
 
@@ -581,3 +637,14 @@ class TestDeriveSecurityTypeEtfSegments:
         assert derive_security_type('000001', 'SZ') == 'stock'
         assert derive_security_type('110067', 'SH') == 'bond'
         assert derive_security_type('128063', 'SZ') == 'bond'
+
+    def test_519_otc_open_end_fund_not_etf(self):
+        """519xxx（如 519732 交银双息平衡）是场外开放式基金段，非证券主分类 → None。
+
+        它与沪市 ETF 共用「5」开头，旧口径 `code[:2] == '51'` 会把它判成 etf（或在
+        backfill 里被误改），名录同步 / 回填都必须返回 None（不动）。
+        变异探针：把 `derive_security_type` 里 `None if code.startswith('519')` 换回
+        `'etf'`，本用例转红。
+        """
+        assert derive_security_type('519732', 'SH') is None
+        assert derive_security_type('519771', 'SH') is None

@@ -4,7 +4,7 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是契约清单里的 24 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1），一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 37 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
  * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
  * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
@@ -20,14 +20,15 @@ vi.mock("@/utils/http", () => ({
 import * as products from "@/api/products";
 import * as advisor from "@/api/products/advisor";
 import * as bond from "@/api/products/bond";
+import * as compare from "@/api/products/compare";
 import * as fund from "@/api/products/fund";
 import * as fundCheckup from "@/api/products/fundCheckup";
 import * as fundRisk from "@/api/products/fundRisk";
 import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
-import * as managerCompare from "@/api/products/managerCompare";
 import * as managerDeep from "@/api/products/managerDeep";
+import * as managerReport from "@/api/products/managerReport";
 import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
@@ -53,8 +54,9 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（33 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
+/** 产品域契约函数导出（41 个，字典序；+ #4148 经理判断层生成 1、#4150 异步任务端点 2、#4154 单文件 HTML 导出 1；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
+  "createManagerReportTask",
   "fetchEtfTracking",
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
@@ -62,11 +64,13 @@ const ALL_FUNCTIONS = [
   "fetchIndexReturns",
   "fetchIndexSignals",
   "fetchIndexWeights",
+  "fetchManagerReportHtml",
   "fetchProAllocation",
   "fetchProDiagnosis",
   "fetchProInsight",
   "fetchProRisk",
   "fetchProStatus",
+  "generateManagerNarrative",
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
@@ -77,12 +81,16 @@ const ALL_FUNCTIONS = [
   "getFundRiskTypes",
   "getIndexProfile",
   "getIndustryProfile",
-  "getManagerCompare",
   "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
+  "getManagerReportTask",
+  "getManagerSayDo",
   "getManagerScore",
+  "getManagerSeries",
   "getManagerTenures",
+  "getProductCompare",
+  "getProductCompareTrend",
   "getProductTrend",
   "getRelatedSymbols",
   "getStockFinancials",
@@ -94,6 +102,7 @@ const ALL_FUNCTIONS = [
 const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ["resolve", resolve, ["resolveProduct"]],
   ["bond", bond, ["getBondProfile"]],
+  ["compare", compare, ["getProductCompare", "getProductCompareTrend"]],
   ["fundCheckup", fundCheckup, ["getFundCheckup"]],
   [
     "fund",
@@ -122,8 +131,18 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     manager,
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
-  ["managerCompare", managerCompare, ["getManagerCompare"]],
-  ["managerDeep", managerDeep, ["getManagerDeepAnalysis"]],
+  ["managerDeep", managerDeep, ["getManagerDeepAnalysis", "getManagerSayDo"]],
+  [
+    "managerReport",
+    managerReport,
+    [
+      "createManagerReportTask",
+      "fetchManagerReportHtml",
+      "generateManagerNarrative",
+      "getManagerReportTask",
+      "getManagerSeries"
+    ]
+  ],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -170,7 +189,44 @@ const call = (
     ? ["get", url]
     : ["get", url, config === undefined ? { params } : { params, ...config }];
 
+/** POST body 必须放在第三参数的 `data` 字段（#4148 经理判断层生成） */
+const postCall = (url: string, data: unknown): unknown[] => [
+  "post",
+  url,
+  { data }
+];
+
 const ENDPOINTS: EndpointCase[] = [
+  {
+    name: "generateManagerNarrative",
+    args: [{ mgr_code: "M001", audience: "public" }],
+    expected: postCall("/api/products/manager-narrative/", {
+      mgr_code: "M001",
+      audience: "public"
+    })
+  },
+  {
+    name: "createManagerReportTask",
+    args: [{ mgr_code: "M001", audience: "public" }],
+    expected: postCall("/api/products/manager-report-tasks/", {
+      mgr_code: "M001",
+      audience: "public"
+    })
+  },
+  {
+    name: "getManagerReportTask",
+    args: [{ task_id: 7 }],
+    expected: call("/api/products/manager-report-tasks/", { task_id: 7 })
+  },
+  {
+    name: "fetchManagerReportHtml",
+    args: [{ mgr_code: "M001", audience: "public", inline: true }],
+    expected: call(
+      "/api/products/manager-report-html/",
+      { mgr_code: "M001", audience: "public", inline: true },
+      { responseType: "blob" }
+    )
+  },
   {
     name: "resolveProduct",
     args: [{ symbol: SYMBOL }],
@@ -265,16 +321,24 @@ const ENDPOINTS: EndpointCase[] = [
     )
   },
   {
-    name: "getManagerCompare",
-    args: [{ mgr_codes: "M001,M002" }],
-    expected: call("/api/products/manager-compare/", { mgr_codes: "M001,M002" })
-  },
-  {
     name: "getManagerDeepAnalysis",
     args: [{ mgr_code: "M001", refresh: true }],
     expected: call("/api/products/manager-deep-analysis/", {
       mgr_code: "M001",
       refresh: true
+    })
+  },
+  {
+    name: "getManagerSayDo",
+    args: [{ mgr_code: "M001" }],
+    expected: call("/api/products/manager-say-do/", { mgr_code: "M001" })
+  },
+  {
+    name: "getManagerSeries",
+    args: [{ mgr_code: "M001", legs: "core,satellite" }],
+    expected: call("/api/products/manager-series/", {
+      mgr_code: "M001",
+      legs: "core,satellite"
     })
   },
   {
@@ -351,6 +415,24 @@ const ENDPOINTS: EndpointCase[] = [
       symbol: SYMBOL,
       asset_type: undefined
     })
+  },
+  {
+    name: "getProductCompare",
+    args: [{ type: "fund", symbols: ["021179", "017960"], range: "1Y" }],
+    expected: call("/api/products/compare/", {
+      type: "fund",
+      symbols: ["021179", "017960"],
+      range: "1Y"
+    })
+  },
+  {
+    name: "getProductCompareTrend",
+    args: [{ type: "fund", symbols: ["021179", "017960"], range: "3Y" }],
+    expected: call("/api/products/compare/trend/", {
+      type: "fund",
+      symbols: ["021179", "017960"],
+      range: "3Y"
+    })
   }
 ];
 
@@ -359,13 +441,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 33 个函数", () => {
+  it("运行时导出恰好是契约里的 41 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十四个子域各自只认领本域函数，合计仍是 33 个", () => {
+  it("十六个子域各自只认领本域函数，合计仍是 41 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

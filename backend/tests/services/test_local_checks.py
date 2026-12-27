@@ -25,6 +25,7 @@ from app.services.cold_set_check import CheckOutcome
 from app.services.common import cold_set_guard
 from app.services.common.cold_set_guard import GuardReport
 from app.services.daily_scheduler import _JOB_TEMPLATES, load_config
+from app.services.manager import manager_cache_prune
 
 _DDL = """
 CREATE TABLE sync_logs (
@@ -62,6 +63,7 @@ class TestCheckWhitelist:
             cold_set_guard.GUARD_JOB_NAME,
             position_share_audit.JOB_NAME,
             index_daily_outlier_check.JOB_NAME,
+            manager_cache_prune.JOB_NAME,
         ]
 
     def test_check_names_do_not_collide_with_daily_jobs(self):
@@ -100,14 +102,22 @@ class TestCheckWhitelist:
         assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_COLD_SET_GUARD_ENABLED: '0'})] == [
             position_share_audit.JOB_NAME,
             index_daily_outlier_check.JOB_NAME,
+            manager_cache_prune.JOB_NAME,
         ]
         assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0'})] == [
             cold_set_guard.GUARD_JOB_NAME,
             index_daily_outlier_check.JOB_NAME,
+            manager_cache_prune.JOB_NAME,
         ]
         assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0'})] == [
             cold_set_guard.GUARD_JOB_NAME,
             position_share_audit.JOB_NAME,
+            manager_cache_prune.JOB_NAME,
+        ]
+        assert [c.job_name for c in local_checks.build_checks({local_checks.ENV_MANAGER_CACHE_GUARD_ENABLED: '0'})] == [
+            cold_set_guard.GUARD_JOB_NAME,
+            position_share_audit.JOB_NAME,
+            index_daily_outlier_check.JOB_NAME,
         ]
 
     def test_index_daily_outlier_is_weekly(self):
@@ -123,6 +133,20 @@ class TestCheckWhitelist:
             for c in local_checks.build_checks({local_checks.ENV_INDEX_DAILY_OUTLIER_CRON: '15 5 * * thu'})
         }[index_daily_outlier_check.JOB_NAME]
         assert override.cron == '15 5 * * thu'
+
+    def test_manager_cache_guard_is_weekly(self):
+        """缓存膨胀巡检周频、cron 可覆盖（#4039）：按日增长已由写入路径压住。"""
+        from apscheduler.triggers.cron import CronTrigger
+
+        spec = {c.job_name: c for c in local_checks.build_checks({})}[manager_cache_prune.JOB_NAME]
+        CronTrigger.from_crontab(spec.cron)
+        assert spec.cron.split()[4] != '*'
+        assert spec.min_interval_days is None, '周频沿用模块级 6 天到期判据'
+        override = {
+            c.job_name: c
+            for c in local_checks.build_checks({local_checks.ENV_MANAGER_CACHE_GUARD_CRON: '50 5 * * tue'})
+        }[manager_cache_prune.JOB_NAME]
+        assert override.cron == '50 5 * * tue'
 
     def test_cron_can_be_overridden(self):
         spec = local_checks.build_checks({local_checks.ENV_COLD_SET_GUARD_CRON: '0 5 * * sun'})[0]
@@ -141,6 +165,7 @@ class TestCheckWhitelist:
                 local_checks.ENV_COLD_SET_GUARD_ENABLED: '0',
                 local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0',
                 local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0',
+                local_checks.ENV_MANAGER_CACHE_GUARD_ENABLED: '0',
             }
         )
         assert disabled_all.checks == ()
@@ -259,6 +284,7 @@ class TestDueChecks:
             {
                 local_checks.ENV_SHARE_INTEGRITY_ENABLED: '0',
                 local_checks.ENV_INDEX_DAILY_OUTLIER_ENABLED: '0',
+                local_checks.ENV_MANAGER_CACHE_GUARD_ENABLED: '0',
             }
         )
 

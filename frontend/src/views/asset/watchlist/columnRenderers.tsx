@@ -129,15 +129,14 @@ export interface RenderCtx {
   ) => DerivedValue;
   /** 打开标签编辑弹窗（product 列 add-tag 按钮） */
   openTagEditor: (row: WatchlistRow) => void;
+  /**
+   * 对比篮子动作文案（#1969）：加入对比 / 移出对比 / 对比已满 N 个；
+   * 不可对比的品类（股票/可转债等）返回空串，操作列据此不渲染该菜单项。
+   * 读取篮子状态时需保持响应式（在渲染期间调用，篮子变化会触发重渲染）。
+   */
+  compareActionLabel: (row: WatchlistRow) => string;
   /** 是否批量管理模式（true 时 actions 列显示 "-" 占位） */
   batchMode: boolean;
-  /**
-   * 当前是否处于**自定义分组**视图（activeGroup 以 custom_ 开头）。
-   * 用途：操作列「移除」按钮的语义分流——自定义分组内的「移除」= 仅从当前分组移除，
-   * 持仓（HOLDING）资产同样允许；系统分组/全部视图下的「移除」= 彻底删除自选，
-   * 持仓资产在此禁用（持仓即自选，删除无意义，见 useWatchlistData.executeRemove）。
-   */
-  currentIsCustom: boolean;
   /**
    * 是否处于「品类视图」（类型筛选命中单一品类，见 #1285）。
    * 用途：让产品列的分层信息行与**品类专属列**去重——例如基金经理的「所属公司」
@@ -171,6 +170,8 @@ export interface RenderCtx {
     askAbout: (row: WatchlistRow) => void;
     /** 「设置提醒」：打开速览抽屉并展开提醒区块（不另造第二个提醒抽屉，#1864） */
     openAlert: (row: WatchlistRow) => void;
+    /** 加入 / 移出产品对比篮子（#1969）；不写自选、与自选互不影响 */
+    toggleCompare: (row: WatchlistRow) => void;
   };
   /** 近 N 日收盘价序列（sparkline 列，#990）：symbol → close 数组；无数据的 symbol 键缺省 */
   trends: Record<string, number[]>;
@@ -715,6 +716,7 @@ const renderActions: FunctionalComponent<{
     );
   }
   const a = ctx.actions;
+  const compareLabel = ctx.compareActionLabel(row);
   // 操作列（fixed:right）= **两个常驻按钮 + 一个 ··· 菜单**（2026-11-02 收敛，方案 B）。
   //
   // 为什么常驻的是「置顶 / 特别关注」：这两个是**状态型**操作——当前值必须一眼可见
@@ -730,13 +732,14 @@ const renderActions: FunctionalComponent<{
   // 只有「既无 id 又无业务键」的草稿行才不可编辑。
   const editable = row.id != null || row.metadata_identity != null;
   /**
-   * 移除按钮是否被「持仓不可删」挡住——按**当前分组语义**分流，不再无条件按 HOLDING 禁用：
-   * - 自定义分组视图：移除 = 仅从当前分组摘除（分组是用户自管的元数据，与持仓不冲突）
-   *   → 持仓资产不禁用、正常可点；弹窗默认范围也落在「仅从当前分组移除」。
-   * - 系统分组 / 全部视图：移除 = 彻底删除自选记录，而持仓即自选（#1458），删了仍会回来
-   *   → 持仓资产禁用 + 保留原提示，引导用户先处理持仓。
+   * 是否存在可移除的**自选记录**（#3855 解耦后的移除判据）。
+   * 「移除自选」删的是 watchlist 表记录，与 positions 表的持仓物理隔离——
+   * 故有自选 id 的行（含派生 status=HOLDING 的持仓标的）均可移除自选，
+   * 持仓不受影响；无 id 的纯持仓虚拟行本就不是自选，没有「移除自选」可做，
+   * 直接隐藏该菜单项（而非禁用报错）。弹窗默认范围由 useWatchlistRowActions
+   * 按当前是否自定义分组分流。
    */
-  const holdingBlocked = row.status === "HOLDING" && !ctx.currentIsCustom;
+  const hasWatchlistRow = row.id != null;
   const tooltipBtn = (
     tip: string,
     icon: string,
@@ -839,6 +842,7 @@ const renderActions: FunctionalComponent<{
             if (command === "addToGroup") a.addToGroup(row);
             else if (command === "askAbout") a.askAbout(row);
             else if (command === "openAlert") a.openAlert(row);
+            else if (command === "toggleCompare") a.toggleCompare(row);
             else if (command === "remove") a.remove(row);
           }
         },
@@ -858,17 +862,19 @@ const renderActions: FunctionalComponent<{
             h(ElDropdownMenu, null, () => [
               menuItem("addToGroup", "ep:folder-add", "加入分组"),
               menuItem("openAlert", "ep:bell", "设置提醒"),
+              ...(compareLabel
+                ? [menuItem("toggleCompare", "ep:data-analysis", compareLabel)]
+                : []),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
-              menuItem(
-                "remove",
-                "ep:delete",
-                holdingBlocked ? "持仓资产无法直接移除" : "移除自选",
-                {
-                  danger: true,
-                  divided: true,
-                  disabled: holdingBlocked
-                }
-              )
+              // 无自选 id 的纯持仓虚拟行本就不是自选，隐藏「移除自选」（而非禁用报错）
+              ...(hasWatchlistRow
+                ? [
+                    menuItem("remove", "ep:delete", "移除自选", {
+                      danger: true,
+                      divided: true
+                    })
+                  ]
+                : [])
             ])
         }
       )
@@ -1183,7 +1189,7 @@ const renderLinks: FunctionalComponent<{
 }> = props => {
   const links =
     (field(props.row, "links") as WatchlistLinkItem[] | undefined) ?? [];
-  const groups = groupLinks(links);
+  const groups = groupLinks(links, assetTypeOf(props.row));
   // 无关联（或分组后为空）一律降级 `—`：宁可少显示，也不给一个空浮层
   if (!groups.length) return h("span", { class: "link-empty" }, "—");
 
@@ -1370,6 +1376,17 @@ function parseDisplayPercent(raw: unknown): number | null {
  * - 任职年化 = 天天 ttfund `performance.annualized_return`（百分数）；
  * - 代表作 = `build_manager_representative`（在任满 1 年 + 权益优先 + 任期年化）。
  */
+/**
+ * 风格标签强度档（与 mgrSection/mgrModel.styleTierClass 同口径）：
+ * 由稳定 key 后缀分 is-low / is-mid / is-high，is-high 再加主标签品牌色 is-key。
+ */
+function styleTierClass(key: string): string {
+  const suffix = key.split("_").pop() ?? "";
+  if (suffix === "low" || suffix === "small") return "is-low";
+  if (suffix === "high" || suffix === "large") return "is-high";
+  return "is-mid";
+}
+
 /** 近3年风险指标三列（#4024 Phase 2a）：天天 ttfund risk_metrics，回撤为正数幅度 % */
 const MANAGER_RISK_3Y_META: Record<
   string,
@@ -1505,6 +1522,46 @@ const renderManager: FunctionalComponent<{
     );
   }
 
+  if (def.key === "manager_style_labels") {
+    // 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列）：
+    // 紧凑展示最多 2 个 Badge（强度高者优先），title 挂全部维度 basis 与依据。
+    const labels = (field(row, "manager_style_labels") ?? []) as {
+      dim?: string;
+      key?: string;
+      label?: string;
+      basis?: string;
+    }[];
+    if (!labels.length) return dash();
+    const ranked = [...labels].sort((a, b) => {
+      const strong = (k?: string) =>
+        styleTierClass(k ?? "") === "is-high" ? 0 : 1;
+      return strong(a.key) - strong(b.key);
+    });
+    const shown = ranked.slice(0, 2);
+    const title = labels
+      .map(
+        lb => `${lb.label ?? lb.dim ?? ""}${lb.basis ? `：${lb.basis}` : ""}`
+      )
+      .join(" · ");
+    return h(
+      "span",
+      { class: "inline-flex items-center gap-1", title },
+      shown.map(lb => {
+        const tier = styleTierClass(lb.key ?? "");
+        const cls = tier === "is-high" ? "is-key" : tier;
+        return h(
+          "span",
+          {
+            key: lb.key ?? lb.dim ?? lb.label,
+            class: `wl-style-badge ${cls}`,
+            title: lb.basis || lb.label
+          },
+          lb.label ?? "—"
+        );
+      })
+    );
+  }
+
   return dash();
 };
 
@@ -1608,7 +1665,69 @@ const renderFund: FunctionalComponent<{
     );
   }
 
+  if (def.key === "fund_manager_tenure_return") {
+    const v = field(row, "fund_manager_tenure_return") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        title:
+          "现任经理任期年化（%，起点后首末两点净值口径；共管取最早任期起点，覆盖不足365天不出值）"
+      },
+      [h(RiseFallText, { value: v, size: "sm" })]
+    );
+  }
+
   return dash();
+};
+
+/**
+ * 个股估值列（#4035）：PE(TTM) / PB(LF) 当前值 + 近 5 年历史分位。
+ * 主显当前值（如 23.26），副显分位（如 43.5%），title 挂完整口径 / 交易日 / 窗口；
+ * 亏损股负 PE 由适配器丢弃为 null（前端显 `—`，不写 0）。
+ */
+const renderStock: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+  const isPe = def.key === "stock_pe";
+  const v = field(row, def.key) as number | null | undefined;
+  if (v == null) return dash();
+  const pct = field(
+    row,
+    isPe ? "stock_pe_percentile" : "stock_pb_percentile"
+  ) as number | null | undefined;
+  const date = field(row, "stock_valuation_date") as string | null | undefined;
+  const metric = isPe ? "PE(TTM)" : "PB(LF)";
+  const pctText = pct == null ? "—" : `${pct.toFixed(1)}%`;
+  const title = [
+    `${metric} 当前值 ${v.toFixed(2)}`,
+    `近 5 年分位 ${pctText}（0–100，越大越贵）`,
+    date ? `交易日 ${date}` : null,
+    "来源 Wind 股票域（每日落库）"
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return h("span", { class: "text-sm font-mono", title }, [
+    h("span", {}, v.toFixed(2)),
+    h(
+      "span",
+      {
+        class: "text-xs",
+        style: { color: "var(--text-tertiary)", "margin-left": "4px" }
+      },
+      pctText
+    )
+  ]);
 };
 
 /**
@@ -1664,6 +1783,7 @@ const REGISTRY: Record<
   advisor: renderAdvisor as never,
   manager: renderManager as never,
   fund: renderFund as never,
+  stock: renderStock as never,
   sparkline: renderSparkline as never,
   actions: renderActions as never,
   fundFlow: renderFundFlow as never

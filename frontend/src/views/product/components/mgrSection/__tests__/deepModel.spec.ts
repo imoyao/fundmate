@@ -18,6 +18,8 @@ import {
   alphaToneText,
   betaBarPercent,
   betaMaxAbs,
+  buildCorrelationMatrixView,
+  concentrationBarPercent,
   corrCellText,
   corrTone,
   corrToneLabel,
@@ -160,6 +162,53 @@ describe("correlation", () => {
     ).toBe("0.81");
     expect(corrCellText(null)).toBe("—");
   });
+
+  it("builds a symmetric named matrix from upper-triangle pairs", () => {
+    const view = buildCorrelationMatrixView({
+      available: true,
+      funds: [
+        { code: "004683", name: "建信高端医疗股票A" },
+        { code: "000547", name: "建信健康民生混合A" },
+        { code: "008923", name: "建信医疗健康行业股票A" }
+      ],
+      pairs: [
+        { a: "004683", b: "000547", corr: 0.65, days: 120, sample_short: true },
+        {
+          a: "004683",
+          b: "008923",
+          corr: 0.91,
+          days: 260,
+          sample_short: false
+        },
+        { a: "000547", b: "008923", corr: 0.42, days: 260, sample_short: false }
+      ]
+    });
+    expect(view.funds.map(f => f.name)).toEqual([
+      "建信高端医疗股票A",
+      "建信健康民生混合A",
+      "建信医疗健康行业股票A"
+    ]);
+    expect(view.rows[0].cells[0].text).toBe("—");
+    expect(view.rows[0].cells[1].text).toBe("0.65†");
+    expect(view.rows[1].cells[0].text).toBe("0.65†");
+    expect(view.rows[0].cells[1].title).toContain(
+      "建信高端医疗股票A 与 建信健康民生混合A"
+    );
+    expect(view.pairs[0].nameA).toBe("建信高端医疗股票A");
+    expect(view.pairs[0].corr).toBe(0.91);
+    expect(view.pairs[2].strength).toBe("差异明显");
+  });
+
+  it("falls back to codes when backend omits names", () => {
+    const view = buildCorrelationMatrixView({
+      available: true,
+      codes: ["000001", "000002"],
+      pairs: [
+        { a: "000001", b: "000002", corr: 0.8, days: 300, sample_short: false }
+      ]
+    });
+    expect(view.funds.map(f => f.name)).toEqual(["000001", "000002"]);
+  });
 });
 
 describe("pctText", () => {
@@ -206,5 +255,33 @@ describe("scaleTrendGeometry", () => {
       { net_assets: 3, rolling_alpha_annual: 3 }
     ]);
     expect(g.alphaSegments).toHaveLength(0); // 每段只有一个点，不成线
+  });
+});
+
+/**
+ * 集中度条形宽度（#4041）。
+ *
+ * 这条图的语义是「同一只基金自己随报告期的变化」，所以 max 只在本次序列内取；
+ * 若改成按 100% 净值归一，10~40% 的前十大合计会全挤成一小截，趋势差别看不见。
+ */
+describe("concentrationBarPercent", () => {
+  it("以本段最大值为满格", () => {
+    expect(concentrationBarPercent(28.6, 33.73)).toBe(85);
+    expect(concentrationBarPercent(33.73, 33.73)).toBe(100);
+  });
+
+  it("缺失值给 0（不画柱子），不返回 NaN", () => {
+    expect(concentrationBarPercent(null, 33.73)).toBe(0);
+    expect(concentrationBarPercent(undefined, 33.73)).toBe(0);
+    expect(Number.isNaN(concentrationBarPercent(NaN, 33.73))).toBe(false);
+  });
+
+  it("最小值保底 2%，避免出现「有数据却看不见」的空柱", () => {
+    expect(concentrationBarPercent(0.1, 40)).toBe(2);
+  });
+
+  it("max 缺失或为 0 时退化为 1，不抛除零", () => {
+    expect(concentrationBarPercent(10, 0)).toBe(100);
+    expect(Number.isFinite(concentrationBarPercent(10, null))).toBe(true);
   });
 });

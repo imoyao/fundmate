@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
@@ -7,6 +8,8 @@ import type { FundProfileResult } from "@/api/products";
 import { fetchFundProfile } from "./productProfileCache";
 import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
+import FundTradeTimeline from "./FundTradeTimeline.vue";
+import ProductAlertButton from "./ProductAlertButton.vue";
 import {
   purchaseFeeText,
   redeemFeeLadder,
@@ -34,6 +37,10 @@ import { formatEquityPositionText } from "./fundPositionFormat";
 
 const props = defineProps<{
   symbol: string;
+  market?: string | null;
+  venue?: string | null;
+  assetType?: string | null;
+  displayName?: string | null;
 }>();
 
 const loading = ref(false);
@@ -58,6 +65,15 @@ const redeemTiers = computed(() =>
   redeemFeeLadder(profile.value?.fee_rates?.redeem)
 );
 
+/** A/C 平衡天数：复用 fund_fee_ledger 口径（不重复计算），缺数时问号给原因 */
+const acBalanceDays = computed(() => {
+  const days = profile.value?.fee_rates?.ac_balance_days;
+  return days == null ? null : `${days} 天`;
+});
+const acBalanceReason = computed(
+  () => profile.value?.fee_rates?.ac_balance_reason ?? null
+);
+
 /** 基金经理列表：接口缺字段时为 null（FundProfileResult 契约：缺失一律降级），
  *  统一收敛为空数组——模板不裸取 .length（#2191：缺字段时渲染抛错，Vue 中止
  *  更新，整个区块永远停在「正在读取」）。 */
@@ -73,6 +89,16 @@ const ratingText = computed(() =>
 const ratingDeltaText = computed(() =>
   formatRatingDeltaText(profile.value?.morningstar_rating_delta)
 );
+
+/** 规模退档到季报期末净资产时的报告期（YYYY-MM 或 YYYYQn）。
+ *  `funds.scale` 当期值（规模榜覆盖）没有报告期，此处为空串不标。 */
+const scaleAsOfText = computed(() => {
+  const raw = profile.value?.scale_as_of;
+  if (!raw) return "";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}Q${Math.floor(date.getMonth() / 3) + 1}`;
+});
 
 /** 股票仓位（源 GitHub imoyao/fundmate#3700）：口径与降级都在纯函数里
  *  （`fundPositionFormat.ts`）——报告期随值一起念，缺失显示「—」而不是 0%。 */
@@ -151,7 +177,11 @@ watch(() => props.symbol, load, { immediate: true });
           <dt class="facts-grid__label">规模</dt>
           <dd class="facts-grid__value">
             <template v-if="profile.scale != null">
-              {{ profile.scale.toFixed(2) }} 亿元
+              {{ profile.scale.toFixed(2) }} 亿元<span
+                v-if="scaleAsOfText"
+                class="facts-grid__note"
+                >（{{ scaleAsOfText }}）</span
+              >
             </template>
             <template v-else>{{ DASH }}</template>
           </dd>
@@ -214,6 +244,19 @@ watch(() => props.symbol, load, { immediate: true });
             <template v-else>{{ DASH }}</template>
           </dd>
         </div>
+        <div class="facts-grid__cell">
+          <dt class="facts-grid__label">
+            A/C 平衡天数
+            <BasisTip
+              v-if="acBalanceDays === null && acBalanceReason"
+              :text="acBalanceReason"
+              aria-label="A/C 平衡天数缺数原因"
+            />
+          </dt>
+          <dd class="facts-grid__value">
+            {{ acBalanceDays || DASH }}
+          </dd>
+        </div>
         <div class="fund-section__fact facts-grid__cell--wide">
           <dt class="facts-grid__label">业绩基准</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
@@ -225,6 +268,15 @@ watch(() => props.symbol, load, { immediate: true });
       <!-- 费率科普（#1015）：唯一没有后端字段归属的维度——费率数字属 data，
            「怎么读」属知识，故落在前端静态文案里（子组件，主区块不再长行数）。 -->
       <FundFeeGuide :tiers="redeemTiers" />
+      <FundTradeTimeline />
+      <ProductAlertButton
+        variant="chips"
+        :symbol="symbol"
+        :market="market"
+        :venue="venue"
+        :asset-type="assetType ?? 'fund'"
+        :display-name="displayName"
+      />
 
       <!-- 来源给站点名：净值 / 费率 / 基础资料整条链路都走天天基金（#1969） -->
       <p class="section-footnote">数据来源：{{ profile.source }}</p>
@@ -265,6 +317,13 @@ watch(() => props.symbol, load, { immediate: true });
     outline: 2px solid var(--brand-700);
     outline-offset: 2px;
   }
+}
+
+/* 规模退档到季报值时的报告期标记（「436.72 亿元（2026Q3）」）：弱化到辅助级，
+   它修饰的是同一条数据的口径，不是新数值 */
+.facts-grid__note {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
 /* 费率科普折叠（#1015）的样式在 `FundFeeGuide.vue` 里——它是独立的可点区块，

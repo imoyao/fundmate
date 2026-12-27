@@ -158,6 +158,8 @@ class TestExecutionPlanOrder:
                 'industry_pbroe',
                 'index_daily',
                 'index_constituents',
+                # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+                'stock_valuation',
                 # 2026-12-18 ETF 连接器第一批批量入库（目标池 job 自策展，传空）
                 'etf_pcf_daily',
                 'etf_index_valuation',
@@ -166,6 +168,8 @@ class TestExecutionPlanOrder:
                 'index_earning_forecast',
                 'fund_risk_ext',
                 'capital_flow_daily',
+                # 2026-12-27 经理评分月度预取（系统 Key，候选自扫 managers，targets 传空）
+                'manager_score_prefetch',
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',
@@ -173,6 +177,8 @@ class TestExecutionPlanOrder:
                 'fund_scale_history',
                 'fund_rating',
                 'fund_position',
+                # #4066：历史持仓 / 行业配置只补缺期（与 fund_position 同目标池）
+                'fund_history_holdings',
                 'fund_style',
                 'fund_manager',
                 'fund_company_backfill',
@@ -199,6 +205,7 @@ class TestExecutionPlanOrder:
         plan = dict(build_execution_plan({'fund': ['000001'], 'stock': ['SH600519'], 'etf': ['SH510300']}))
         assert plan['fund_nav'] == ['000001']
         assert plan['price_history'] == ['SH600519']
-        # #1983：场内 ETF 裸码只进 fund_position / fund_style，不进 fund_nav
+        # #1983：场内 ETF 裸码只进 fund_position / fund_style / fund_history_holdings，不进 fund_nav
         assert plan['fund_position'] == ['000001', 'SH510300']
+        assert plan['fund_history_holdings'] == ['000001', 'SH510300']
         assert plan['fund_style'] == ['000001', 'SH510300']

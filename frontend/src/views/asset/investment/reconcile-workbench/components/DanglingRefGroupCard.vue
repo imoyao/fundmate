@@ -1,10 +1,8 @@
 <template>
-  <article class="df-group">
+  <ReconCard class="df-group">
     <header class="df-group__head">
       <div class="df-group__title">
-        <span class="df-group__key">{{
-          reconGroupTitle(group.symbol, group.display_name)
-        }}</span>
+        <ReconProductDisplay :product="product" />
         <span class="df-group__symbol">{{ subtitle }}</span>
       </div>
       <div class="df-group__actions">
@@ -63,23 +61,25 @@
         </ul>
       </el-collapse-item>
     </el-collapse>
-  </article>
+  </ReconCard>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import type { DanglingRefGroup } from "@/api/reconciliation";
 import { danglingDetailLine } from "../utils/reconQueue";
+import { reconProductOf } from "../utils/reconProduct";
 import {
   reconBatchLabel,
   reconCount,
   reconFlag,
-  reconGroupTitle,
   reconOwnership,
   reconQuantity,
   reconRecordRef
 } from "../utils/reconDisplay";
 import { groupUniqueKey } from "../utils/danglingRefEnrichScope";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 /**
  * 域 F 单个分组卡（#2866 → 漏斗 2026-11-13）：只展示扫描结果 + 一个「处理」
@@ -90,6 +90,9 @@ import { groupUniqueKey } from "../utils/danglingRefEnrichScope";
 const props = defineProps<{ group: DanglingRefGroup }>();
 const emit = defineEmits<{ openItem: [group: DanglingRefGroup] }>();
 
+const product = computed(() =>
+  reconProductOf(props.group.symbol, props.group.display_name)
+);
 const flags = computed(() => props.group.flags.map(reconFlag));
 /**
  * 错挂组：这笔流水**现在**挂在哪条持仓上（错误标的）。空表示不是错挂组
@@ -122,16 +125,9 @@ const subtitle = computed(() =>
 </script>
 
 <style scoped>
-.df-group {
-  padding: 12px 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-}
-
 .df-group__head {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
 }
@@ -139,22 +135,16 @@ const subtitle = computed(() =>
 .df-group__actions {
   display: flex;
   flex-shrink: 0;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .df-group__title {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: baseline;
+  gap: var(--space-2);
+  align-items: center;
   min-width: 0;
-}
-
-.df-group__key {
-  font-size: var(--text-body);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 .df-group__symbol {

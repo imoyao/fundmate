@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **382** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **412** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -133,6 +133,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/families/members/profiles/` | `create_member_profile` |
 | DELETE | `/api/families/members/profiles/<int:member_id>/` | `delete_member_profile` |
 | PATCH | `/api/families/members/profiles/<int:member_id>/` | `update_member_profile` |
+| POST | `/api/families/members/profiles/invite/` | `invite_member_profile` |
 | GET | `/api/feedlog-token/` | `feedlog_token` |
 | POST | `/api/feedlog-token/` | `feedlog_token` |
 | GET | `/api/financial-plan/` | `get_financial_plan` |
@@ -259,6 +260,7 @@ title: 核心 API 端点清单（api）
 | PATCH | `/api/positions/<int:id>/` | `update_position` |
 | GET | `/api/positions/<int:id>/advisor-context/` | `get_position_advisor_context` |
 | POST | `/api/positions/<int:id>/recompute/` | `recompute_position` |
+| POST | `/api/positions/<int:id>/settle/` | `settle_bank_wealth_position` |
 | GET | `/api/positions/<int:id>/transactions/` | `get_position_transactions` |
 | POST | `/api/positions/<int:id>/transfer/` | `submit_venue_transfer` |
 | POST | `/api/positions/allocate-value/` | `allocate_position_value` |
@@ -269,6 +271,8 @@ title: 核心 API 端点清单（api）
 | POST | `/api/positions/validate/` | `validate_trade_order` |
 | GET | `/api/products/advisor-profile/` | `advisor_profile` |
 | GET | `/api/products/bond-profile/` | `bond_profile` |
+| GET | `/api/products/compare/` | `product_compare` |
+| GET | `/api/products/compare/trend/` | `product_compare_trend` |
 | GET | `/api/products/etf-tracking/` | `etf_tracking` |
 | GET | `/api/products/fund-checkup/` | `fund_checkup` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
@@ -289,8 +293,14 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/manager-compare/` | `manager_compare` |
 | GET | `/api/products/manager-deep-analysis/` | `manager_deep_analysis` |
 | GET | `/api/products/manager-holdings/` | `manager_holdings` |
+| POST | `/api/products/manager-narrative/` | `manager_narrative_view` |
 | GET | `/api/products/manager-profile/` | `manager_profile` |
+| GET | `/api/products/manager-report-html/` | `manager_report_html_view` |
+| GET | `/api/products/manager-report-tasks/` | `get_manager_report_task_view` |
+| POST | `/api/products/manager-report-tasks/` | `create_manager_report_task_view` |
+| GET | `/api/products/manager-say-do/` | `manager_say_do` |
 | GET | `/api/products/manager-score/` | `manager_score` |
+| GET | `/api/products/manager-series/` | `manager_series` |
 | GET | `/api/products/manager-tenures/` | `manager_tenures` |
 | GET | `/api/products/pro-allocation/` | `pro_allocation` |
 | GET | `/api/products/pro-diagnosis/` | `pro_fund_diagnosis` |
@@ -370,11 +380,31 @@ title: 核心 API 端点清单（api）
 | POST | `/api/recurring-plans/<int:plan_id>/end/` | `end_plan` |
 | POST | `/api/recurring-plans/<int:plan_id>/pause/` | `pause_plan` |
 | POST | `/api/recurring-plans/<int:plan_id>/resume/` | `resume_plan` |
+| GET | `/api/research/archive/` | `get_archive` |
+| DELETE | `/api/research/ima/connection/` | `ima_disconnect` |
+| GET | `/api/research/ima/connection/` | `ima_connection_status` |
+| POST | `/api/research/ima/connection/` | `ima_connect` |
+| POST | `/api/research/ima/import/` | `ima_import_material` |
+| GET | `/api/research/ima/knowledge-bases/` | `ima_list_knowledge_bases` |
+| GET | `/api/research/ima/knowledge/` | `ima_list_knowledge` |
+| POST | `/api/research/ima/mirror/` | `ima_mirror_material` |
+| DELETE | `/api/research/ima/target/` | `ima_clear_target` |
+| PUT | `/api/research/ima/target/` | `ima_select_target` |
+| GET | `/api/research/materials/` | `list_materials` |
+| POST | `/api/research/materials/` | `create_material` |
+| GET | `/api/research/materials/<int:material_id>/` | `get_material` |
+| POST | `/api/research/materials/<int:material_id>/summarize/` | `summarize_material` |
+| POST | `/api/research/snapshots/` | `create_snapshot` |
 | GET | `/api/search/assets/` | `search_assets` |
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
 | GET | `/api/securities/search/` | `search_securities` |
 | GET | `/api/stocks/financials/` | `get_stock_financials_view` |
 | GET | `/api/stocks/valuation/` | `get_stock_valuation` |
+| POST | `/api/storage/blobs/` | `upload_blob` |
+| GET | `/api/storage/blobs/<sha256>/` | `read_blob` |
+| DELETE | `/api/storage/byo/` | `revoke_byo_storage` |
+| GET | `/api/storage/byo/` | `get_byo_storage` |
+| POST | `/api/storage/byo/` | `configure_byo_storage` |
 | DELETE | `/api/strategy/allocation/` | `delete_allocation` |
 | GET | `/api/strategy/allocation/` | `get_allocation` |
 | PUT | `/api/strategy/allocation/` | `put_allocation` |

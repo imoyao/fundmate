@@ -164,7 +164,7 @@ describe("子域只报「是否已写库」，不自己刷新", () => {
     expect(pageFetches()).toBe(0);
   });
 
-  it("executeRemove 彻底删除成功 → true；持仓行被闸门拦下 → false 且不发删除", async () => {
+  it("executeRemove 彻底删除成功 → true（#3855 解耦后持仓标的也能移除自选，不动持仓）", async () => {
     const { rowActions } = setupRowActions();
     m.deleteItem.mockResolvedValue(undefined);
 
@@ -178,20 +178,41 @@ describe("子域只报「是否已写库」，不自己刷新", () => {
     expect(pageFetches()).toBe(0);
 
     m.deleteItem.mockClear();
+    // 有自选 id 的持仓标的：移除自选记录，删除的是 watchlist 行，positions 不受影响
     rowActions.confirmRemove(row({ status: "HOLDING" }));
-    await expect(rowActions.executeRemove()).resolves.toBe(false);
-    expect(m.deleteItem).not.toHaveBeenCalled();
-    expect(m.warning).toHaveBeenCalled();
+    await expect(rowActions.executeRemove()).resolves.toBe(true);
+    expect(m.deleteItem).toHaveBeenCalledWith(1);
+    expect(m.warning).not.toHaveBeenCalled();
   });
 
-  it("batchDelete：选中全为持仓 → false 且不弹确认框", async () => {
+  it("confirmRemove 无自选 id 的虚拟持仓行 → 不弹窗、不写库", async () => {
+    const { rowActions } = setupRowActions();
+    rowActions.confirmRemove(row({ id: null as never, status: "HOLDING" }));
+    expect(rowActions.removeDialogVisible.value).toBe(false);
+    expect(m.deleteItem).not.toHaveBeenCalled();
+  });
+
+  it("batchDelete：选中全为无自选 id 的虚拟持仓行 → false 且不弹确认框", async () => {
     const toolbar = makeToolbar();
     const { rowActions } = setupRowActions(toolbar);
-    toolbar.selectedItems.value = [row({ status: "HOLDING" })];
+    toolbar.selectedItems.value = [
+      row({ id: null as never, status: "HOLDING" })
+    ];
 
     await expect(rowActions.batchDelete()).resolves.toBe(false);
     expect(m.confirm).not.toHaveBeenCalled();
     expect(m.deleteItem).not.toHaveBeenCalled();
+  });
+
+  it("batchDelete：含持仓标的但有自选 id → 正常可删（与单行语义一致）", async () => {
+    const toolbar = makeToolbar();
+    const { rowActions } = setupRowActions(toolbar);
+    toolbar.selectedItems.value = [row({ id: 3, status: "HOLDING" })];
+    m.confirm.mockResolvedValue(undefined);
+    m.deleteItem.mockResolvedValue(undefined);
+
+    await expect(rowActions.batchDelete()).resolves.toBe(true);
+    expect(m.deleteItem).toHaveBeenCalledWith(3);
   });
 
   it("batchDelete 确认成功 → true，退出批量态并清空选择", async () => {
@@ -313,9 +334,9 @@ describe("父级 wrapper：每个操作恰好刷新一次", () => {
     expect(pageFetches()).toBe(1);
   });
 
-  it("操作未写库（持仓闸门 / 无选中）→ 一次都不刷新", async () => {
+  it("操作未写库（虚拟持仓行无自选 id / 无选中）→ 一次都不刷新", async () => {
     const { data } = setupData();
-    data.confirmRemove(row({ status: "HOLDING" }));
+    data.confirmRemove(row({ id: null as never, status: "HOLDING" }));
     await data.executeRemove();
     await flush();
 

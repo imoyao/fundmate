@@ -277,7 +277,7 @@ function save(): void {
   cursor: pointer;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-button);
   transition:
     background-color 150ms ease,
     color 150ms ease;

@@ -245,7 +245,7 @@ function resetAllFilters() {
   color: var(--text-secondary);
   background-color: transparent;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     background-color 150ms ease,
     color 150ms ease,

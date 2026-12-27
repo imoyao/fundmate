@@ -7,17 +7,10 @@
 
 为什么需要这个聚合函数（issue 的硬规则「拼不出首屏就在本卡内补端点」）：
 
-- **日涨跌**：funds 域没有任何端点直接给。它必须由「最近两日单位净值」算出，
-  照搬前端拼装就是两次串行请求（``?date=`` 当日 + 前一日），详情页首屏直接被拉长；
-- **基金经理**：funds 域没有「某只基金的经理」端点（``managers/search`` 是按姓名模糊搜），
-  但关系本身在数据层是完整的（``fund_managers`` 关联表含任期起止与代表作标记），
-  缺的只是「读出来」的出口——故此处经关联表 join 取经理；
+- **日涨跌**：funds 域无端点直接给，须由「最近两日单位净值」算出；照搬前端拼装就是两次串行请求（``?date=`` 当日 + 前一日），首屏被拉长；
+- **基金经理**：funds 域无「某只基金的经理」端点（``managers/search`` 按姓名模糊搜），但 ``fund_managers`` 关联表含代表作标记、``manager_tenures`` 含任期，故经 join 取经理；
 - 费率虽有 ``/api/funds/<code>/fee-rates/``，但与净值/经理分属不同步的请求。
-
-故此处**一次查完**并返回，前端一次请求拿到首屏所需全部字段。字段缺失一律返回
-``None`` 由前端降级为「—」，不编造占位值。
-
-**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
+故此处**一次查完**并返回；字段缺失一律返回 ``None`` 由前端降级为「—」，不编造占位值。**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
 """
 
 from __future__ import annotations
@@ -29,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund_company_backfill import ensure_fund_company
 from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.fund_scale_fallback import resolve_scale
 from app.services.manager.manager_representative import mark_representatives
 
 
@@ -53,12 +47,11 @@ def _change_pct(latest: Optional[float], prev: Optional[float]) -> Optional[floa
 
 
 def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
-    """基金经理列表（含所属公司、本页基金是否其代表作），按经理姓名排序。
-
-    显式 join ``fund_managers`` 关联表（``is_classic`` 只在那里），不走 relationship。
-    """
+    """**现任**基金经理（任期见 manager_tenures；无任期行退回全量关联），按姓名排序。"""
     from app.domains.funds.models import FundManager, Manager
+    from app.services.manager.fund_current_managers import current_manager_ids
 
+    current_ids = current_manager_ids(db, fund.id)
     rows = (
         db.query(Manager, FundManager.is_classic)
         .join(FundManager, FundManager.mgr_id == Manager.id)
@@ -72,25 +65,31 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
             'fund_code': fund.fund_code,
             'company': getattr(getattr(mgr, 'company', None), 'name', None),
             'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
-            # 代表作品：该经理在此基金上的标记（实测真实数据全 0，仅人工手标才有）
             'is_classic': bool(is_classic),
         }
         for mgr, is_classic in rows
+        if current_ids is None or mgr.id in current_ids
     ]
     managers.sort(key=lambda m: m['name'] or '')
-    # 「这一只是不是该经理的代表作」走同一份判据（在任满1年·权益优先·任期年化，`#1864`）
     return mark_representatives(db, managers)
 
 
 def _fee_rates_of(db: Session, fund_code: str) -> Optional[Dict[str, Any]]:
-    """费率（申购/赎回阶梯）。取不到时返回 None，由前端降级为「—」。"""
+    """费率（申购/赎回阶梯 + A/C 平衡天数）；取不到时返回 None，由前端降级为「—」。"""
+    from app.services.fund_fee_ledger import build_fee_ledger
     from app.services.fund_service import FundService
 
+    rates = None
     try:
-        return FundService.get_fund_fee_rates(db, fund_code)
-    except Exception:
-        # 费率是补充信息，缺它不该让整个资料不可用
-        return None
+        rates = FundService.get_fund_fee_rates(db, fund_code)
+        if rates is not None:
+            ledger = build_fee_ledger(db, fund_code, rates)
+            ac = ledger.get('ac_balance') or {}
+            rates['ac_balance_days'] = ac.get('balance_days')
+            rates['ac_balance_reason'] = ac.get('reason')
+    except Exception:  # noqa: BLE001 — 费率是补充信息，缺它不该让整个资料不可用
+        pass
+    return rates
 
 
 def _company_or_none(db: Session, code: str, allow_backfill: bool) -> Optional[str]:
@@ -127,6 +126,8 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
     fund_type = getattr(fund, 'fund_type', None)
     variety = getattr(fund, 'variety', None)
 
+    scale_value, scale_as_of = resolve_scale(db, code, fund.scale)
+
     profile = {
         'fund_code': fund.fund_code,
         'name': fund.name,
@@ -142,18 +143,17 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'prev_nav_date': prev_date.isoformat() if prev_date else None,
         'change_pct': _change_pct(latest_nav, prev_nav),
         # 资料项
-        'scale': float(fund.scale) if fund.scale is not None else None,
+        'scale': scale_value,
+        # 退档到季报期末净资产时给出报告期（ISO 日期）；`funds.scale` 当期值时为 None
+        'scale_as_of': scale_as_of,
         # 股票仓位 = 行业配置合计、直持股票（ETF 联接仅 ≈2%，data-model §5.16）；无源保持 None
         'equity_position': float(fund.equity_position) if fund.equity_position is not None else None,
         'equity_position_period': fund.equity_position_period,
         'create_time': fund.create_time.isoformat() if fund.create_time else None,
         'risk_level': fund.risk_level,
         'benchmark': fund.benchmark,
-        # 晨星 3 年期星级（#1440）：源为东财评级总汇页（晨星授权内容），
-        # 与净值/费率那条「天天基金」链路**不是同一口径**，故不并入 source 标签——
-        # 前端在资料区自己标注机构与期限（「3 星（3年期）」）。
-        # 缺失 = 该基金无晨星评级（货基/新基金常态），不是「采集失败」，
-        # 故一律给 None 由前端显示「—」，不猜 0、不编默认值。
+        # 晨星 3 年期星级（#1440）：东财评级总汇页（晨星授权），与净值/费率链路非同口径故不并入 source，前端自标机构与期限；
+        # 缺失 = 无评级（货基/新基金常态），不是采集失败，给 None 显示「—」，不猜 0。
         'morningstar_rating': fund.morningstar_rating,
         'morningstar_rating_delta': fund.morningstar_rating_delta,
         'morningstar_rating_asof': (fund.morningstar_rating_asof.isoformat() if fund.morningstar_rating_asof else None),
@@ -164,10 +164,8 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'source': FUND_NAV_SOURCE_LABEL,
     }
 
-    # 「基金公司」按需回填（#2037 方案 A）：`company_id` 为空时按 symbol 单只回填并落库；
-    # 查不到/抓取失败一律降级 None（前端显示「—」），绝不因此让整个资料 500；触达不到的
-    # 基金永远不请求、永远不存——全库覆盖率不是本方案的目标。
-    # 放在拼装之后：回填会 commit，会话内 ORM 实例随之过期，再读 fund.xxx 要逐字段 refresh。
+    # 「基金公司」按需回填（#2037 方案 A）：`company_id` 为空时按 symbol 单只回填并落库，失败降级 None；
+    # 触达不到的基金永远不请求、不存——全库覆盖率不是目标。放在拼装之后：回填会 commit 使 ORM 实例过期。
     if profile['company'] is None:
         profile['company'] = _company_or_none(db, code, allow_backfill)
     return profile

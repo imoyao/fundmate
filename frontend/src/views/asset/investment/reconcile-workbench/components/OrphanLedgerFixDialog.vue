@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     :title="`回填账本 · ${group?.resolved_ledger?.name || '缺账本流水'}`"
     :width="'var(--dialog-width-form)'"

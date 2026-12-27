@@ -7,7 +7,11 @@
 // 于是「写了没人读」。取证确认库内无同码多实体后按「URL 不承载消歧参数」收敛，
 // 这组用例把这个结论钉住——将来谁想加回来，先看这里为什么要删。
 import { describe, expect, it } from "vitest";
-import { parseProductRef, productRoute } from "../productIdentity";
+import {
+  managerSymbol,
+  parseProductRef,
+  productRoute
+} from "../productIdentity";
 
 describe("productRoute", () => {
   it("只产出品类段 + symbol", () => {
@@ -57,6 +61,22 @@ describe("productRoute", () => {
   it("symbol 只编码一次（含特殊字符的代码不被中途改写）", () => {
     expect(productRoute({ assetType: "stock", symbol: "A B" })).toBe(
       "/stock/A%20B"
+    );
+  });
+
+  it("#4060 经理 URL 统一 MGR_<小写哈希>，保留 MGR_ 命名空间", () => {
+    expect(managerSymbol("MGR_98CE0328FFF1")).toBe("MGR_98ce0328fff1");
+    expect(managerSymbol("98CE0328FFF1")).toBe("MGR_98ce0328fff1");
+    expect(managerSymbol("mgr_98ce0328fff1")).toBe("MGR_98ce0328fff1");
+    expect(
+      productRoute({ assetType: "manager", symbol: "MGR_98CE0328FFF1" })
+    ).toBe("/manager/MGR_98ce0328fff1");
+    expect(productRoute({ assetType: "manager", symbol: "98ce0328fff1" })).toBe(
+      "/manager/MGR_98ce0328fff1"
+    );
+    // 其他品类大小写不变（不误伤 SH/SZ 市场前缀）
+    expect(productRoute({ assetType: "stock", symbol: "SH601899" })).toBe(
+      "/stock/SH601899"
     );
   });
 });

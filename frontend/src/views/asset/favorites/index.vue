@@ -29,6 +29,9 @@
       @update:keyword="onKeywordChange"
       @update:sort-by="onSortChange"
       @update:preview-mode="previewMode = $event"
+      @open-archive="openArchive(null)"
+      @open-material="openWriter('material', null)"
+      @open-snapshot="openWriter('snapshot', null)"
       @toggle-manage="toggleManage"
     />
 
@@ -61,6 +64,7 @@
             @save="onSave"
             @pin="togglePin"
             @remove="confirmRemove"
+            @open-archive="item => openArchive(item.symbol)"
           />
         </div>
 
@@ -84,6 +88,35 @@
         @toggle-preview="previewMode = !previewMode"
       />
     </div>
+
+    <RoadArchiveDrawer
+      v-model="archiveOpen"
+      :subject-key="archiveSubjectKey"
+      :known-names="knownNames"
+      :favorite-symbols="favoriteSymbols"
+      :refresh-key="archiveRefreshKey"
+      @open-material="key => openWriter('material', key)"
+      @open-snapshot="key => openWriter('snapshot', key)"
+    />
+
+    <RoadMaterialDrawer
+      v-model="materialOpen"
+      :subject-key="draftSubjectKey"
+      :subject-name="draftSubjectName"
+      :subject-options="subjectOptions"
+      @update:subject-key="draftSubjectKey = $event"
+      @saved="onResearchSaved"
+    />
+
+    <RoadSnapshotDrawer
+      v-model="snapshotOpen"
+      :subject-key="draftSubjectKey"
+      :subject-name="draftSubjectName"
+      :subject-options="subjectOptions"
+      :materials="draftMaterials"
+      @update:subject-key="draftSubjectKey = $event"
+      @saved="onResearchSaved"
+    />
   </div>
 </template>
 
@@ -95,6 +128,10 @@ import RoadFilterBar from "./components/RoadFilterBar.vue";
 import RoadBatchToolbar from "./components/RoadBatchToolbar.vue";
 import RoadCard from "./components/RoadCard.vue";
 import RoadEmptyState from "./components/RoadEmptyState.vue";
+import RoadArchiveDrawer from "./components/RoadArchiveDrawer.vue";
+import RoadMaterialDrawer from "./components/RoadMaterialDrawer.vue";
+import RoadSnapshotDrawer from "./components/RoadSnapshotDrawer.vue";
+import { getResearchArchive, type ResearchMaterialItem } from "@/api/research";
 import { useRoadNotTaken } from "./composables/useRoadNotTaken";
 import { PAGE_SIZE } from "./constants";
 import type { RoadItem } from "@/types/favorites";
@@ -105,6 +142,7 @@ defineOptions({ name: "Favourites" });
 const GAP = 20;
 
 const {
+  items: allItems,
   tags,
   loading,
   entityFilter,
@@ -138,6 +176,58 @@ const {
 } = useRoadNotTaken();
 
 const listHostRef = ref<HTMLElement | null>(null);
+
+/** 历史复盘档案抽屉：以 symbol 作为 subject_key，与后端研究记录同口径 */
+const archiveOpen = ref(false);
+const archiveSubjectKey = ref<string | null>(null);
+const knownNames = computed<Record<string, string>>(() =>
+  Object.fromEntries(allItems.value.map(i => [i.symbol, i.display_name]))
+);
+const favoriteSymbols = computed(() => allItems.value.map(i => i.symbol));
+function openArchive(symbol: string | null) {
+  archiveSubjectKey.value = symbol;
+  archiveOpen.value = true;
+}
+
+/** 增加线索 / 记一次复盘：优先沿用档案里选中的标的，否则取当前列表第一张卡 */
+const materialOpen = ref(false);
+const snapshotOpen = ref(false);
+const draftSubjectKey = ref("");
+const archiveRefreshKey = ref(0);
+const archiveMaterials = ref<ResearchMaterialItem[]>([]);
+const draftSubjectName = computed(
+  () => knownNames.value[draftSubjectKey.value] || draftSubjectKey.value
+);
+const subjectOptions = computed(() => {
+  const names = { ...knownNames.value };
+  for (const m of archiveMaterials.value) {
+    if (!names[m.subject_key]) names[m.subject_key] = m.title || m.subject_key;
+  }
+  return Object.entries(names).map(([key, label]) => ({ key, label }));
+});
+const draftMaterials = computed(() =>
+  archiveMaterials.value.filter(m => m.subject_key === draftSubjectKey.value)
+);
+
+async function loadArchiveMaterials() {
+  try {
+    const res = await getResearchArchive();
+    archiveMaterials.value = res.data?.materials || [];
+  } catch {
+    archiveMaterials.value = [];
+  }
+}
+function openWriter(kind: "material" | "snapshot", symbol: string | null) {
+  draftSubjectKey.value =
+    symbol || archiveSubjectKey.value || pagedItems.value[0]?.symbol || "";
+  void loadArchiveMaterials();
+  if (kind === "material") materialOpen.value = true;
+  else snapshotOpen.value = true;
+}
+function onResearchSaved() {
+  archiveRefreshKey.value += 1;
+  void loadArchiveMaterials();
+}
 
 /**
  * 列数随容器实宽响应式计算（侧栏收起 / 分屏 / 窗口缩放都会改变容器宽度，
@@ -191,7 +281,7 @@ function selectAllOnPage() {
 async function confirmRemove(item: RoadItem) {
   try {
     await ElMessageBox.confirm(
-      `把「${item.display_name}」移回普通自选？写过的笔记会保留。`,
+      `移出后「${item.display_name}」不再出现在卡片流，但写过的复盘与线索会保留，仍可在「历史复盘档案」回看。`,
       "移出特别关注",
       { type: "warning", confirmButtonText: "移出", cancelButtonText: "再想想" }
     );

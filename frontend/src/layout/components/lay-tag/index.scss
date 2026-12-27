@@ -372,7 +372,7 @@
     width: 16px;
     height: 16px;
     color: #666;
-    border-radius: 50%;
+    border-radius: var(--radius-button);
 
     &:hover {
       color: white;

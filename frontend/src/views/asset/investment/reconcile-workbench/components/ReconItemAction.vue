@@ -1,5 +1,5 @@
 <template>
-  <!-- 抽屉「处理动作」聚焦版：只给这一条一个明确动作；差异/E账户/重复/孤儿的弹窗在
+  <!-- 抽屉底部固定栏「处理动作」聚焦版：只给这一条一个明确动作；差异/E账户/重复/孤儿的弹窗在
        index.vue 收口（这里 emit），补记红利税/补全信息弹窗自包含就地打开。 -->
   <div class="recon-item-action">
     <p v-if="isDone" class="recon-item-action__done">{{ doneText }}</p>
@@ -16,7 +16,6 @@
          错挂组不给「删除」（后端删除端点只认悬空流水，点了必 400）；
          无归属组（#3126）判据在 decideDanglingAction，没主动作时写原因。 -->
     <template v-else-if="danglingPayload">
-      <p class="recon-item-action__lead">{{ item.summary }}</p>
       <p v-if="action.unowned" class="recon-item-action__reason">
         {{ action.unowned.reason }}
       </p>
@@ -65,10 +64,6 @@
 
     <!-- 其余域：明确的一条动作 -->
     <template v-else>
-      <p class="recon-item-action__lead">{{ item.summary }}</p>
-      <p v-if="item.stateReason" class="recon-item-action__reason">
-        {{ item.stateReason }}
-      </p>
       <div v-if="actions.length || discRow" class="recon-item-action__buttons">
         <el-button
           v-for="(btn, i) in actions"
@@ -153,7 +148,7 @@ const emit = defineEmits<{
   fixOrphan: [item: ReconQueueItem];
   /** 份额被流水反证：按账单清仓（流水已在抽屉轨迹里，不另开抽屉；判据在后端） */
   clearShare: [row: ShareIntegrityItem];
-  /** 无归属组的「核对并挂回」：弹窗归域 F 阶段面板（`ReconStagePanel`）持有 */
+  /** 无归属组的「核对并挂回」：弹窗归抽屉底部固定栏持有 */
   reattach: [group: DanglingRefGroup];
   refresh: [key: string];
 }>();
@@ -337,21 +332,13 @@ const actions = computed(() => {
 
 <style scoped>
 .recon-item-action {
-  padding: var(--space-standard);
-  background: var(--bg-soft);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-}
-
-.recon-item-action__lead {
-  margin: 0 0 10px;
-  font-size: var(--text-small);
-  line-height: 1.7;
-  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .recon-item-action__reason {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
@@ -361,6 +348,7 @@ const actions = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  justify-content: flex-end;
 }
 
 .recon-item-action__hint {

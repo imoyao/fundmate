@@ -34,7 +34,7 @@ from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
 from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
-from app.services import transaction_edit
+from app.services import dividend_pair, transaction_edit
 from app.services.family_member_service import (
     FamilyMemberError,
     get_member,
@@ -576,6 +576,7 @@ def _patch_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
     try:
         if patch_txn_dates(txn, data):
             touched = True
+        dividend_pair.apply_edit(db, txn, data)
     except ValueError as e:
         raise LedgerWriteError(str(e), 400, None)
 

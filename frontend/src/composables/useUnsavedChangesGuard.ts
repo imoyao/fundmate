@@ -2,6 +2,7 @@ import { ElMessageBox } from "element-plus";
 import { onBeforeRouteLeave } from "vue-router";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { Ref } from "vue";
+import { toSnapshotJson } from "./dirtySnapshot";
 
 /**
  * 未保存离开保护（#1853 / #1835）。
@@ -22,6 +23,25 @@ import type { Ref } from "vue";
  * （`isDirty = computed(...)`），或脏状态住在子组件里（`TransactionDrawer`
  * 包着 `BuyForm`/`SellForm`，需子组件 `defineExpose({ isDirty })`，
  * 父组件用 `buyForm.value?.isDirty` 这种间接读法）。
+ *
+ * ## 快照里放什么（2026-12-24，最容易被写错的约定）
+ *
+ * `getValue()` 返回的快照**只放用户可感知的输入**。下面这些一律不进快照，
+ * 因为它们变了并不等于「用户填了东西」，放进去就是一次纯噪音的拦停：
+ *
+ * | 不该进快照 | 真实案例 |
+ * |---|---|
+ * | 分段控制器 / tab / step | `OcrImportModal` 把 `tab` 放进快照，用户只是从「上传图片」切到「粘贴文本」、一个字没输，关弹窗就弹「已输入内容，确定放弃吗？」 |
+ * | 搜索关键字、搜索结果 | 搜两下没选中，也被判成「改过」 |
+ * | 展开态、排序、筛选、分页 | 纯视图偏好 |
+ * | 异步派生值 | 净值回填、费率重算、格式化后的展示值 |
+ * | **打开时程序化写入的默认值** | 账户 / 分类默认选中——写入发生在基线之后，一打开就是脏的（见 `BuyForm` / `SellForm` 的默认账户 watcher） |
+ *
+ * 前四条靠「写快照时别列它」，最后一条要靠「写完之后重记基线」（`markClean()`），
+ * 且只在表单仍然干净时重记，避免吞掉用户已经输入的内容。
+ *
+ * 快照的序列化统一走 `dirtySnapshot.ts` 的 `toSnapshotJson()`：`null` / `undefined` /
+ * `""` 与首尾空白、对象键序这些「肉眼等价」的差异不再算改动。
  *
  * @param isDirty 返回当前是否有未保存改动
  */
@@ -94,6 +114,10 @@ export function useUnsavedChangesGuard(
 /**
  * 表单脏状态：拿「打开时的快照」和「当前值」比。
  *
+ * 入参两侧都应是 `dirtySnapshot.toSnapshotJson()` 的产物（归一化后的快照），
+ * 这样 `null` / `undefined` / `""` 与首尾空白、对象键序这类「肉眼等价」的差异
+ * 不会被当成改动。直接传原始 `JSON.stringify` 会绕开那一层（见 `dirtySnapshot.ts`）。
+ *
  * ## 为什么不各写各的
  *
  * 三个弹窗（TransactionEditDialog / AssetEditDialog / CreateAccountDialog）原本各自
@@ -128,12 +152,12 @@ export function useFormDirty<T>(getValue: () => T) {
   const baseline = ref<string | null>(null);
 
   const isDirty = computed(() =>
-    isFormDirtyJson(baseline.value, JSON.stringify(getValue()))
+    isFormDirtyJson(baseline.value, toSnapshotJson(getValue()))
   );
 
   /** 记下「当前值即干净」——打开弹窗时与保存成功后各调一次 */
   function markClean() {
-    baseline.value = JSON.stringify(getValue());
+    baseline.value = toSnapshotJson(getValue());
   }
 
   return { isDirty, markClean };

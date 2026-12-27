@@ -99,7 +99,7 @@ function handleCreateLedger() {
   color: var(--text-primary);
   background-color: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition:
     background-color 150ms ease,
     border-color 150ms ease;

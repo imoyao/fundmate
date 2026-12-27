@@ -22,7 +22,8 @@ export function createBuyFormDefaults() {
     isAfter15: false,
     currency: "CNY",
     buyAmount: undefined as number | undefined,
-    shares: undefined as number | undefined
+    shares: undefined as number | undefined,
+    plan_id: undefined as number | undefined
   };
 }
 

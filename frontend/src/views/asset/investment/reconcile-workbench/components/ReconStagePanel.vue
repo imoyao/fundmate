@@ -1,35 +1,10 @@
 <template>
   <div class="recon-stage">
-    <!-- 单组执行区（漏斗 §3.4）：区块标题 + 返回路径 + 动作。动作唯一入口在执行区，
-         面板自身不做任何写操作；差异 / 重建 / 改挂的弹窗由 ReconItemAction 自包含，
-         无归属组的「核对并挂回」由本面板持有（`@reattach` 递组进来）。
-         返回控件进 `SectionHeader` 的操作槽（与「投资轨迹」的「刷新流水」同一位置）：
-         旧写法是标题下方一枚裸文字按钮，读起来像正文断了一行。 -->
-    <template v-if="focusedItem">
-      <SectionHeader title="处理动作">
-        <template #action>
-          <el-button size="small" type="primary" link @click="clearFocus">
-            <IconifyIconOffline icon="ep:arrow-left" class="mr-1" />
-            返回阶段列表
-          </el-button>
-        </template>
-      </SectionHeader>
-      <ReconItemAction
-        :item="focusedItem"
-        @fix-dangling="emit('fixDangling', $event)"
-        @reattach="openReattach"
-        @refresh="emit('refresh', $event)"
-      />
-      <UnownedReattachDialog
-        v-model="reattachVisible"
-        :group="reattachGroup"
-        @done="emit('refresh', 'dangling')"
-      />
-    </template>
-
     <!-- 阶段导航：按 DANGLING_STAGES 固定顺序只渲染有组的段，
-         空阶段整段不渲染（不渲染空标题、不渲染占位）。 -->
-    <template v-else>
+         空阶段整段不渲染（不渲染空标题、不渲染占位）。
+         聚焦单组后的动作区与返回入口统一由抽屉底部操作栏承载，
+         面板自身只负责列表与批量入口。 -->
+    <template v-if="focusKey === null">
       <section
         v-for="seg in segments"
         :key="seg.stage"
@@ -86,7 +61,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { DanglingRefGroup } from "@/api/reconciliation";
-import { IconifyIconOffline } from "@/components/ReIcon";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import {
@@ -99,10 +73,8 @@ import { danglingStageHeading, danglingStageItem } from "../utils/reconQueue";
 import { discrepancySceneSentence } from "../utils/reconDisplay";
 import type { ReconQueueItem } from "../utils/reconQueue";
 import DomainFDanglingRefs from "./DomainFDanglingRefs.vue";
-import ReconItemAction from "./ReconItemAction.vue";
 import DanglingRefSettleClearedBatchDialog from "./DanglingRefSettleClearedBatchDialog.vue";
 import ReconRebuildBatchDialog from "./ReconRebuildBatchDialog.vue";
-import UnownedReattachDialog from "./UnownedReattachDialog.vue";
 
 defineOptions({ name: "ReconStagePanel" });
 
@@ -118,7 +90,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 聚焦单组 / 退回导航时上抛合成队列项，供抽屉头部、轨迹、来龙去脉切换 */
   "update:focusItem": [item: ReconQueueItem | null];
-  fixDangling: [group: DanglingRefGroup];
   refresh: [key: string];
   retry: [];
 }>();
@@ -164,35 +135,19 @@ function hasBatchAction(seg: StageSegment): boolean {
   if (seg.stage === "unowned") return settleCandidateCount(seg.groups) >= 2;
   return false;
 }
-const focusedItem = computed<ReconQueueItem | null>(() => {
-  if (focusKey.value === null) return null;
-  for (const seg of segments.value) {
-    const group = seg.groups.find(g => groupUniqueKey(g) === focusKey.value);
-    if (group) return danglingStageItem(seg.stage, [group]);
-  }
-  return null;
-});
-
 function focusGroup(stage: DanglingStage, group: DanglingRefGroup): void {
   focusKey.value = groupUniqueKey(group);
   emit("update:focusItem", danglingStageItem(stage, [group]));
 }
 
-/** 返回阶段列表：只清本地聚焦，不动 activeStage（阶段面板还在） */
+/** 返回入口：只清本地聚焦，不动 activeStage（阶段面板还在） */
 function clearFocus(): void {
   if (focusKey.value === null) return;
   focusKey.value = null;
   emit("update:focusItem", null);
 }
 
-/** 核对挂回弹窗：目标持仓与份额预览都在弹窗里现算，这里只持有「给哪一组开」 */
-const reattachVisible = ref(false);
-const reattachGroup = ref<DanglingRefGroup | null>(null);
-
-function openReattach(group: DanglingRefGroup): void {
-  reattachGroup.value = group;
-  reattachVisible.value = true;
-}
+defineExpose({ clearFocus });
 
 /** rebuild 段顶部只露一次场景句：这批流水缺的是持仓行，账本现记为 0 */
 function rebuildScene(groups: DanglingRefGroup[]): string {

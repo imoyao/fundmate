@@ -1,7 +1,13 @@
 import { ref, computed, type ComputedRef } from "vue";
 import { useRouter } from "vue-router";
+import { ElMessage } from "element-plus";
 import type { WatchlistItem } from "@/api/watchlist";
 import { agentAskQuery } from "@/utils/agentAsk";
+import {
+  useCompareBasket,
+  COMPARE_LIMITS,
+  type CompareKind
+} from "@/composables/compareBasket";
 import type { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import type { useWatchlistTags } from "@/composables/useWatchlistTags";
 import type { useWatchlistData } from "@/composables/useWatchlistData";
@@ -36,7 +42,24 @@ interface TableRenderOptions {
 export function useWatchlistTable(options: TableRenderOptions) {
   const { groups, tags, toolbar, data, valuation, actions } = options;
   const router = useRouter(); // 「问这个」跳转用（#1764）
+  const compareBasket = useCompareBasket();
   const { batchMode } = toolbar;
+
+  /** 自选行 → 对比篮子品类；只有基金 / 指数 / 基金经理三品类可入对比篮子 */
+  function compareKindOf(row: WatchlistItem): CompareKind | null {
+    const t = (row.asset_type || "").toLowerCase();
+    return t === "fund" || t === "index" || t === "manager" ? t : null;
+  }
+
+  function compareActionLabel(row: WatchlistItem): string {
+    const kind = compareKindOf(row);
+    if (!kind) return "";
+    if (compareBasket.has(kind, row.symbol)) return "移出对比";
+    const limit = COMPARE_LIMITS[kind];
+    return compareBasket.countOf(kind) >= limit
+      ? `对比已满 ${limit} 个`
+      : "加入对比";
+  }
   const {
     realtimeEnabled,
     getValuationItem,
@@ -211,6 +234,7 @@ export function useWatchlistTable(options: TableRenderOptions) {
       };
     },
     openTagEditor: data.openTagEditor,
+    compareActionLabel,
     batchMode: batchMode.value,
     // 品类视图（类型筛选命中单一品类）：供产品列与品类专属列去重（#1425）
     categoryView: options.activeCategory.value !== null,
@@ -222,10 +246,6 @@ export function useWatchlistTable(options: TableRenderOptions) {
     setHoveredRowKey: (key: string | number | null) => {
       hoveredRowKey.value = key;
     },
-    // 是否处于自定义分组视图：操作列「移除」按钮据此区分语义——
-    // 自定义分组内移除 = 从当前分组移除（持仓资产也允许）；
-    // 系统分组/全部视图内移除 = 彻底删除自选（持仓资产禁用 + 提示）。
-    currentIsCustom: groups.currentIsCustom.value,
     actions: {
       togglePin: data.handleTogglePin,
       toggleFavorite: data.handleToggleFavorite,
@@ -233,6 +253,18 @@ export function useWatchlistTable(options: TableRenderOptions) {
       openNotesEditor: data.openNotesEditor,
       addToGroup: actions.openMultiGroupDialog,
       openAlert: actions.openAlertForRow,
+      toggleCompare: row => {
+        const kind = compareKindOf(row);
+        if (!kind) return;
+        const res = compareBasket.toggle(kind, row.symbol);
+        if (res.action === "limit") {
+          ElMessage.warning(`最多对比 ${res.limit} 个，先移除一个再添加`);
+        } else if (res.action === "added") {
+          // §10.1：Dock / 槽位优先显示产品名，缺失回退 symbol；
+          // 自选行入口必须写名字，否则篮子只认得编码（详情页 CompareToggle 同理）。
+          compareBasket.rememberName(kind, row.symbol, row.display_name || "");
+        }
+      },
       // 「问这个」（#1764）：带行上下文跳账本精灵页；query 由 router 编码，
       // 接收端 parseAgentAskQuery 消费即摘除（刷新无残留）
       askAbout: row => {

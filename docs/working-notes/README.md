@@ -1,6 +1,6 @@
 # 工作备忘索引（working-notes）
 
-> 共 **157 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
+> 共 **159 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
 > 归位与归档的判断依据见 [docs-audit-2026-10-19.md](./docs-audit-2026-10-19.md)。
 > 「摘要」列是卡片开头若干字符的**机械截取**，不是结论——结论以卡片本体为准。
 
@@ -15,7 +15,7 @@
 | — | 判据未跑 | 索引生成后才入库的卡，机械判据未覆盖；补录时不硬套上面四档 |
 
 
-## 账本与记账（23 张）
+## 账本与记账（24 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -43,6 +43,7 @@
 | [pnl-calendar-design-2026-10-06](./pnl-calendar-design-2026-10-06.md) | 304 | ◐ | #1812 原方案（读 asset_snapshots 画日历）不可行，因asset_snapshots |
 | [portfolio-lot-attribution-design-2026-08-25](./portfolio-lot-attribution-design-2026-08-25.md) | 180 | ◐ | - 同标的分批分属不同组合的场景，现有 positions 聚合行（同账户同标的 = 一行，总量 + 摊薄成本）在  |
 | [reconciliation-framework-design-2026-08-31](./reconciliation-framework-design-2026-08-31.md) | 423 | ◐ | 手动导入是投资记账的核心场景，数据源头在用户手里，系统永远无法 100% 自动正确。现有三套流程各自独立、形态不一： |
+| [share-precision-tail-diff-2026-12-24](./share-precision-tail-diff-2026-12-24.md) | 167 | — | 基金记账与平台对账的精度分层：4 位不能降，要改的是对账判据（`diff != 0` → 按舍入上限判）；建议 A 档先做（统一舍入 + 单一容差判据），附只读统计脚本 |
 
 ## 数据源与落库（36 张）
 
@@ -100,7 +101,7 @@
 | [concept-explainer-five-buckets-and-goals-2026-08-13](./concept-explainer-five-buckets-and-goals-2026-08-13.md) | 64 | · | 你打开多多贝，会看到两个主页面：投资概览 和 资产总览。它们说的不是同一件事，用一个比喻就通了： |
 | [ledger-detail-info-redesign-plan-2026-08-27](./ledger-detail-info-redesign-plan-2026-08-27.md) | 41 | · | 用户在使用账户详情页时发现三处体验问题，经讨论确定方向： |
 
-## 自选与探市（15 张）
+## 自选与探市（16 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -119,6 +120,8 @@
 | [mvp-launch-blockers-2026-08-18](./mvp-launch-blockers-2026-08-18.md) | 94 | ◐ | 用户定义的 MVP 红线：探市页可用、温度计页可用、注册功能可用，并且要能从「本机 localhost」走到「部署上 |
 | [qieman-strategy-catalog-2026-09-13](./qieman-strategy-catalog-2026-09-13.md) | 179 | ◐ | 此前系统只建档 2 只且慢组合（scripts/seed_advisors.py 里手写的 SEED 列表）， |
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
+| [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（10261 组→14064 对）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车；含字母指数代码保留与 code_variants 匹配 |
+| [manager-score-batch-prefetch-2026-12-27](./manager-score-batch-prefetch-2026-12-27.md) | 173 | — | 华泰经理评分批量预取（系统 Key、每日≤300 次、月度滚动、500/日配额台账、空结果 7 天/错误 1 天冷却且换公司即解除、历史同 as_of 只留一条、读快照不再要求用户连接）；4,452 位经理首轮约 30 天铺满、之后约 15 天一轮 |
 
 ## 产品详情页（2 张）
 

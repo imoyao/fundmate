@@ -23,6 +23,7 @@ from collections import defaultdict
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.symbol_candidates import symbol_identity_candidates
 from app.core.symbol_utils import symbol_identity
 from app.core.venues import venue_of_asset_type
 from app.domains.positions.models import Position
@@ -48,19 +49,13 @@ def identity_key(symbol: str | None, asset_type=None, symbol_norm: str | None = 
 
 
 def target_identities(symbol: str, asset_type=None) -> set[str]:
-    """一个标的代码可能对应的身份键集合（不知道 venue 时把三种都列上，与 symbol_scope 同口径）。"""
+    """一个标的代码可能对应的身份键集合（与 `symbol_identity_candidates` 同口径）。"""
     if not (symbol or '').strip():
         return set()
-    keys = {symbol_identity(symbol, asset_type)}
+    keys: set[str] = set()
     try:
-        keys.update(
-            {
-                symbol_identity(symbol),
-                symbol_identity(symbol, venue='EXCHANGE'),
-                symbol_identity(symbol, venue='OTC'),
-            }
-        )
-    except Exception:  # noqa: BLE001 — 归一失败退化为已有候选，不让整次判据抛错
+        keys.update(symbol_identity_candidates(symbol, asset_type))
+    except Exception:  # noqa: BLE001 — 归一失败退化为空候选，不让整次判据抛错
         pass
     keys.discard('')
     return keys

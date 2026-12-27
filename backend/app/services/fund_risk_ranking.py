@@ -314,6 +314,7 @@ def peer_percentiles_for(db: Session, codes: Sequence[str]) -> Dict[str, Dict[st
 
     type_ids = sorted(set(type_by_code.values()))
     metrics = (
+        'annual_return',
         'sharpe',
         'sortino',
         'calmar',

@@ -237,7 +237,7 @@ function onPick(value: string | number | boolean) {
   cursor: pointer;
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition: background 150ms ease;
 
   &:hover {

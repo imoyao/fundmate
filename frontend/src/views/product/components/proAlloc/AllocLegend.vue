@@ -14,15 +14,16 @@ import BasisTip from "@/components/BasisTip/index.vue";
   <ul class="pro-alloc__legend" aria-label="相关性档位图例">
     <li v-for="item in LEGEND" :key="item.tier" class="pro-alloc__legend-item">
       <span
-        class="pro-alloc__legend-dot"
-        :class="`pro-alloc__legend-dot--${item.tier}`"
-      />
-      {{ item.text }}
+        class="pro-alloc__legend-chip"
+        :class="`pro-alloc__legend-chip--${item.tier}`"
+        >{{ item.label }}</span
+      >
+      <span>{{ item.text }}</span>
     </li>
-    <!-- 「虚线 = 0 轴 · 轨道全程 ρ ∈ [−1, +1]」是公式说明，收进图例末尾的问号（#1864）。 -->
+    <!-- 档位阈值说明收进图例末尾的问号（#1864）；条形的「0 轴」已随 2026-12-26 去条形一起删掉 -->
     <li class="pro-alloc__legend-note">
       <BasisTip
-        text="虚线 = 0 轴；相关系数 ρ 的取值区间是 [−1, +1]。"
+        text="档位按 Pearson 相关系数 ρ（取值区间 [−1, +1]）分：ρ ≥ 0.8 集中、0.4–0.8 联动、ρ ≤ −0.4 对冲、|ρ| < 0.4 弱。"
         aria-label="相关性图例说明"
       />
     </li>
@@ -45,28 +46,35 @@ import BasisTip from "@/components/BasisTip/index.vue";
 
 .pro-alloc__legend-item {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-items: center;
 }
 
-.pro-alloc__legend-dot {
+/* 档位短标签（与表格行内同一套语言）；四档跨色相：红 / 橙 / 靛蓝 / 灰 */
+.pro-alloc__legend-chip {
   flex-shrink: 0;
-  width: 10px;
-  height: 10px;
-  background: var(--border-default);
+  padding: 0 6px;
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-neutral);
+  background: var(--bg-soft);
   border-radius: var(--radius-xs);
 }
 
-.pro-alloc__legend-dot--danger {
-  background: var(--color-danger);
+.pro-alloc__legend-chip--danger {
+  color: var(--color-danger);
+  background: var(--color-danger-20);
 }
 
-.pro-alloc__legend-dot--warn {
-  background: var(--color-warning-fill);
+.pro-alloc__legend-chip--warn {
+  color: var(--color-warning-ink);
+  background: var(--color-warning-10);
 }
 
-.pro-alloc__legend-dot--hedge {
-  background: var(--color-info);
+.pro-alloc__legend-chip--hedge {
+  color: var(--color-primary-ink);
+  background: var(--color-primary-10);
 }
 
 .pro-alloc__legend-note {

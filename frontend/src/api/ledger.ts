@@ -1,5 +1,6 @@
 import { http } from "@/utils/http";
 import type { ApiResponse, DeleteResponse, Position } from "@/api/types";
+import type { DividendMode } from "@/constants";
 
 export interface LedgerItem {
   id: number;
@@ -511,6 +512,9 @@ export interface LedgerPositionUpdateInput {
   /** 登记编码（#931）：仅银行理财可改；后端归一成大写去空白，且会连同该持仓的
    *  流水快照一起改（`symbol` 是持仓身份与流水匹配键，不是装饰文本） */
   symbol?: string;
+  /** 人工更新市值（元，#3407）：仅 balance 估值品类（银行理财/投顾组合）可改，
+   *  后端换算为分并刷新 value_override_at */
+  market_value_override?: number | null;
 }
 
 /** 交易编辑入参（PATCH /api/ledgers/<lid>/transactions/<tid>/，#1112）。
@@ -526,6 +530,12 @@ export interface LedgerTransactionUpdateInput {
   trade_date?: string | null;
   confirm_date?: string | null;
   notes?: string | null;
+  /** 分红方式（仅 `txn_type='dividend'`）：显式切换或保持在再投时传 */
+  dividend_mode?: DividendMode;
+  /** 再投净值（元），`dividend_mode='reinvest'` 时必填 */
+  reinvest_nav?: number;
+  /** 再投份额（份），`dividend_mode='reinvest'` 时必填 */
+  reinvest_shares?: number;
 }
 
 /** 交易编辑响应 data（后端组装的 Money 反算字段） */
@@ -539,6 +549,12 @@ export interface LedgerTransactionUpdateResult {
   confirm_date: string | null;
   notes: string | null;
   import_hash: string | null;
+  /** 分红方式；非分红行 / 后端未解析时为 null */
+  dividend_mode: DividendMode | null;
+  /** 配对买入的净值（元）；非再投为 null */
+  reinvest_nav: number | null;
+  /** 配对买入的份额（份）；非再投为 null */
+  reinvest_shares: number | null;
 }
 
 /** 获取账户概览卡片数据 */

@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>产品对比 · 设计原型（基金 / 指数 / 基金经理）</title>
+<style>
+:root{
+  --bg-page:#FDFBF7; --bg-card:#FFFFFF; --bg-soft:#F5F0EB; --bg-subtle:#F7F3EE; --bg-hover:#F2EDE8;
+  --brand-100:#FFF5F3; --brand-200:#FEEDE8; --brand-300:#FDD9D0; --brand-400:#FABDB0;
+  --brand-700:#E34F38; --brand-800:#CC3D27; --brand-solid:#CC3D27;
+  --rise:#E34F38; --rise-ink:#C5351F; --fall:#7BC49A; --fall-ink:#12724A;
+  --ink:#2D2A24; --sub:#6B655C; --muted:#716A60; --line:#E5DDD4; --line-soft:#F0EBE4;
+  --c1:#E34F38; --c2:#F06B57; --c3:#E8A87C; --c4:#D4A68A; --c5:#C9B89C; --c6:#7BC49A; --c7:#A3B5C7; --c8:#D5C4C4;
+  --radius:14px; --rad-sm:8px; --pill:9999px;
+  --shadow:0 1px 2px rgba(120,90,70,.04), 0 6px 20px rgba(180,150,130,.05);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Inter,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg-page);color:var(--ink);font-family:var(--font);line-height:1.6;font-size:13px;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:22px 18px 90px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.up{color:var(--rise-ink)} .dn{color:var(--fall-ink)} .mut{color:var(--muted)}
+.topbar{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;flex-wrap:wrap;gap:10px}
+.brand{font-size:12.5px;color:var(--sub)} .brand b{color:var(--brand-800)}
+.stamp{font-size:11.5px;color:var(--muted)}
+
+.screen{margin-bottom:38px}
+.cap{font-size:12px;color:var(--sub);margin:0 0 8px 2px;letter-spacing:.2px}
+.cap b{color:var(--brand-800);font-weight:600}
+
+.page{background:var(--bg-card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.phead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap;gap:10px}
+.phead h1{font-size:19px;font-weight:600;letter-spacing:.2px}
+.phead .sub{font-size:11.5px;color:var(--muted);margin-top:1px}
+.hactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{font:inherit;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:var(--rad-sm);padding:5px 10px;cursor:pointer;color:var(--ink);white-space:nowrap}
+.btn:hover{border-color:var(--brand-400);background:var(--brand-100)}
+.btn--solid{background:var(--brand-solid);border-color:var(--brand-solid);color:#fff}
+.btn--solid:hover{background:#A52E1C;border-color:#A52E1C}
+.btn--text{border:none;background:transparent;color:var(--brand-700);padding:4px 6px}
+.btn--ghost{border:none;background:transparent;color:var(--muted);padding:4px 6px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:var(--pill);padding:2px 9px;font-size:11px;color:var(--sub);background:var(--bg-subtle);white-space:nowrap}
+.chip--brand{background:var(--brand-100);border-color:var(--brand-300);color:var(--brand-800)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+
+/* 标的槽位行 */
+.slots{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line-soft);overflow-x:auto}
+.slot{border:1px solid var(--line);border-radius:10px;padding:8px 9px;background:var(--bg-card);min-width:0;position:relative}
+.slot__top{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.slot__name{font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot__x{margin-left:auto;border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px}
+.slot__x:hover{color:var(--brand-700)}
+.slot__meta{font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.slot--add{border-style:dashed;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;font-size:12px;min-height:56px}
+.slot--add:hover{border-color:var(--brand-400);color:var(--brand-700);background:var(--brand-100)}
+
+/* 口径条 */
+.basisbar{display:flex;gap:12px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line-soft);background:var(--bg-subtle);flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--bg-soft);border-radius:var(--pill);padding:2px;gap:2px}
+.seg span{font-size:11.5px;padding:3px 10px;border-radius:var(--pill);color:var(--sub);cursor:pointer;white-space:nowrap}
+.seg span.on{background:var(--brand-100);color:var(--brand-700);font-weight:600}
+.basistext{font-size:11.5px;color:var(--muted)}
+.q{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid var(--line);color:var(--muted);font-size:10px;align-items:center;justify-content:center;cursor:help;flex:none}
+
+/* 区块 */
+.block{padding:15px 18px;border-bottom:1px solid var(--line-soft)}
+.block:last-child{border-bottom:none}
+.btitle{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.btitle:before{content:"";width:3px;height:13px;background:var(--brand-700);border-radius:2px;flex:none}
+.btitle .hint{font-size:11px;font-weight:400;color:var(--muted)}
+.btitle .right{margin-left:auto;font-size:11px;color:var(--muted);font-weight:400}
+
+/* 表格 */
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.tbl th,.tbl td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line-soft);white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{text-align:left;position:sticky;left:0;background:var(--bg-card);color:var(--sub);font-weight:500;min-width:120px}
+.tbl thead th{font-size:11px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line)}
+.tbl thead th:first-child{background:var(--bg-card)}
+.tbl tr:last-child td{border-bottom:none}
+.tbl .v-best{color:var(--rise-ink);font-weight:600}
+.tbl .v-close{color:var(--ink)}
+.tbl .tag{font-size:10px;border-radius:var(--pill);padding:0 5px;margin-left:4px;vertical-align:1px}
+.tag--best{background:var(--brand-100);color:var(--rise-ink);border:1px solid var(--brand-300)}
+.tag--close{background:var(--bg-subtle);color:var(--muted);border:1px solid var(--line-soft)}
+.dash{color:var(--muted)}
+.scrollx{overflow-x:auto}
+
+/* 图 */
+.chart{position:relative;height:210px;margin-top:4px}
+.chart svg{width:100%;height:100%;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--sub);margin-top:8px}
+.legend i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
+.axis{font-size:10.5px;fill:var(--muted)}
+
+/* 矩阵 */
+.matrix{border-collapse:collapse;font-size:12px;width:100%}
+.matrix td,.matrix th{padding:5px 8px;border-bottom:1px solid var(--line-soft);font-size:11.5px}
+.matrix th{font-weight:500;color:var(--sub);text-align:left}
+.matrix td{text-align:center;color:var(--ink)}
+.matrix .diag{color:var(--muted)}
+
+/* 底栏 */
+.footerbar{font-size:11px;color:var(--muted);padding:10px 18px;background:var(--bg-subtle)}
+.disclaimer{font-size:11px;color:var(--muted);padding:10px 18px;border-top:1px solid var(--line-soft)}
+
+/* 对比栏 */
+.dock{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:5;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(120,90,70,.16);display:flex;align-items:center;gap:10px;padding:9px 12px;max-width:940px;width:calc(100% - 32px);flex-wrap:wrap}
+.dock__label{font-size:12px;color:var(--sub);white-space:nowrap}
+.dock .chip{padding:3px 10px;font-size:11.5px}
+.dock__acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+/* 入口按钮 demo */
+.demo{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--bg-card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow)}
+.demo .lab{font-size:11px;color:var(--muted);margin-right:2px}
+.statebtn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:var(--rad-sm);padding:5px 10px;font-size:12px;background:#fff}
+.statebtn.on{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-800);font-weight:600}
+.statebtn.full{color:var(--muted);background:var(--bg-subtle)}
+.note{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.7}
+@media (max-width:640px){
+  .wrap{padding:14px 10px 100px}
+  .slots{grid-auto-columns:minmax(150px,1fr)}
+  .tbl{font-size:12px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">多多贝 FundMate · <b>产品对比设计原型 v1</b> · 源 issue CNB #1969</div>
+    <div class="stamp">令牌取自 frontend/design.md · 涨红跌绿 · 数据为示意</div>
+  </div>
+
+  <!-- ============ 屏幕 1：基金对比 ============ -->
+  <section class="screen" id="s-fund">
+    <div class="cap"><b>① 基金对比</b> · 5 指标的外框（产品页同款页头 + 槽位行 + 口径条 + 归一化走势 + 指标表）</div>
+    <div class="page">
+      <div class="phead">
+        <div>
+          <h1>基金对比</h1>
+          <div class="sub">5 只基金 · 同类（股票型）· 数据截至 2026-12-23</div>
+        </div>
+        <div class="hactions">
+          <button class="btn">分享</button>
+          <button class="btn btn--text">＋ 添加基金</button>
+        </div>
+      </div>
+
+      <div class="slots">
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c1)"></span><span class="slot__name">易方达产业机遇混合A</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">021179.OF <span class="chip">股票型</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c2)"></span><span class="slot__name">招商趋势领航混合A</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">017960.OF <span class="chip">股票型</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c3)"></span><span class="slot__name">融通鑫新灵活配置混合</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">001470.OF <span class="chip">混合型</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c4)"></span><span class="slot__name">国泰价值优选灵活配置(LOF)A</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">501064.SH <span class="chip">灵活配置</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c5)"></span><span class="slot__name">中航趋势领航混合发起A</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">021489.OF <span class="chip">股票型</span></div>
+        </div>
+        <div class="slot slot--add">＋ 添加</div>
+      </div>
+
+      <div class="basisbar">
+        <div class="seg">
+          <span>1月</span><span>3月</span><span>6月</span><span class="on">1年</span><span>3年</span><span>5年</span><span>成立以来</span>
+        </div>
+        <span class="basistext">同类基金 · 可直接比绝对值；<b>条越长＝该项越优</b></span>
+        <span class="q" title="同类（股票型 / 混合型 / LOF）可直接比较绝对值；跨类型基金只比同类分位（分位已归一为越大越好）。">?</span>
+      </div>
+
+      <div class="block">
+        <div class="btitle">业绩走势 <span class="hint">归一化：区间起点 = 100</span><span class="right">区间 1年</span></div>
+        <div class="chart"><svg id="chart-fund" viewBox="0 0 900 210" preserveAspectRatio="none"></svg></div>
+        <div class="legend">
+          <span><i style="background:var(--c1)"></i>易方达产业机遇混合A</span>
+          <span><i style="background:var(--c2)"></i>招商趋势领航混合A</span>
+          <span><i style="background:var(--c3)"></i>融通鑫新灵活配置混合</span>
+          <span><i style="background:var(--c4)"></i>国泰价值优选(LOF)A</span>
+          <span><i style="background:var(--c5)"></i>中航趋势领航发起A</span>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">区间收益 <span class="hint">%</span><span class="right">涨红跌绿</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>易方达产业机遇A</th><th>招商趋势领航A</th><th>融通鑫新灵活配置</th><th>国泰价值优选A</th><th>中航趋势领航A</th></tr></thead>
+          <tbody class="num">
+            <tr><td>近 1 月</td><td class="up">+1.32%</td><td class="dn">-0.81%</td><td class="up">+5.02%</td><td class="up">+1.76%</td><td class="up">+20.27% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>近 3 月</td><td class="dn">-13.65%</td><td class="dn">-2.25%</td><td class="dn">-29.63%</td><td class="dn">-2.97%</td><td class="up">+20.50% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>近 1 年</td><td class="up">+91.00% <span class="tag tag--best">优</span></td><td class="up">+21.61%</td><td class="up">+20.08%</td><td class="up">+33.52%</td><td class="up">+5.79%</td></tr>
+            <tr><td>近 3 年</td><td class="up">+166.52% <span class="tag tag--best">优</span></td><td class="up">+105.09%</td><td class="up">+32.68%</td><td class="up">+71.83%</td><td class="up">+156.51%</td></tr>
+            <tr><td>今年以来</td><td class="up">+89.10% <span class="tag tag--best">优</span></td><td class="up">+21.80%</td><td class="up">+20.01%</td><td class="up">+26.60%</td><td class="dn">-9.42%</td></tr>
+            <tr><td>成立以来</td><td class="up">+166.52% <span class="tag tag--best">优</span></td><td class="up">+78.73%</td><td class="up">+132.84%</td><td class="up">+28.47%</td><td class="up">+156.51%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">风险调整 <span class="hint">快照 · 近 3 年口径</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标 <span class="q" title="方向说明来自权威表 SORTABLE_METRICS：年化波动 / 溃疡指数为越小越好；回撤存负数，-8 优于 -25。">?</span></th><th>易方达产业机遇A</th><th>招商趋势领航A</th><th>融通鑫新灵活配置</th><th>国泰价值优选A</th><th>中航趋势领航A</th></tr></thead>
+          <tbody class="num">
+            <tr><td>年化波动 ↓ 越小越好</td><td class="dn">18.42% <span class="tag tag--best">优</span></td><td>22.10%</td><td>29.85%</td><td>20.33%</td><td>27.64%</td></tr>
+            <tr><td>最大回撤</td><td class="dn">-22.80% <span class="tag tag--best">优</span></td><td class="dn">-23.44%</td><td class="dn">-48.39%</td><td class="dn">-10.09%</td><td class="dn">-43.05%</td></tr>
+            <tr><td>夏普</td><td>2.63 <span class="tag tag--best">优</span></td><td>0.77</td><td>0.35</td><td>1.39</td><td>0.18</td></tr>
+            <tr><td>卡玛</td><td>3.91 <span class="tag tag--best">优</span></td><td>0.93</td><td>0.41</td><td>2.64</td><td>0.22</td></tr>
+            <tr><td>溃疡指数 ↓ 越小越好</td><td class="dn">9.55% <span class="tag tag--best">优</span></td><td>12.61%</td><td>19.89%</td><td>5.20%</td><td>24.64%</td></tr>
+            <tr><td>同类分位（近1年）</td><td>92 <span class="tag tag--best">优</span></td><td>58</td><td>41</td><td>64</td><td>33</td></tr>
+            <tr><td>业绩基准超额（近1年）</td><td class="up">+38.2pp <span class="tag tag--best">优</span></td><td class="up">+2.1pp</td><td class="up">-6.4pp</td><td class="up">+11.0pp</td><td class="dn">-18.3pp</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">持仓与集中 <span class="hint">最新报告期</span><span class="right">口径：季报前十大</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>易方达产业机遇A</th><th>招商趋势领航A</th><th>融通鑫新灵活配置</th><th>国泰价值优选A</th><th>中航趋势领航A</th></tr></thead>
+          <tbody class="num">
+            <tr><td>股票仓位</td><td>86.36%</td><td>72.37%</td><td>93.67%</td><td>69.92%</td><td>94.11%</td></tr>
+            <tr><td>前十大集中度</td><td>52.09%</td><td>36.73%</td><td>75.42%</td><td>34.67%</td><td>63.74%</td></tr>
+            <tr><td>第一大重仓</td><td>药明康德 9.83%</td><td>长江电力 5.98%</td><td>中芯国际 9.86%</td><td>新集能源 9.98%</td><td>斯菱智驱 9.79%</td></tr>
+            <tr><td>第一大行业</td><td>有色金属 26.91%</td><td>公用事业 12.61%</td><td>电子 63.01%</td><td>煤炭 4.98%</td><td>汽车 43.00%</td></tr>
+            <tr><td>主导风格</td><td>大盘成长</td><td>大盘价值</td><td>小盘成长</td><td>大盘价值</td><td>小盘成长</td></tr>
+            <tr><td>与首只重仓重叠</td><td>—</td><td>70%</td><td>56%</td><td>50%</td><td>39%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">费率 <span class="hint">%/年</span><span class="right">缺项显示「—」</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>项目</th><th>易方达产业机遇A</th><th>招商趋势领航A</th><th>融通鑫新灵活配置</th><th>国泰价值优选A</th><th>中航趋势领航A</th></tr></thead>
+          <tbody class="num">
+            <tr><td>管理费</td><td>1.20%</td><td>1.20%</td><td>0.60% <span class="tag tag--best">优</span></td><td>1.20%</td><td>1.20%</td></tr>
+            <tr><td>托管费</td><td>0.20%</td><td>0.20%</td><td>0.15% <span class="tag tag--best">优</span></td><td>0.20%</td><td>0.20%</td></tr>
+            <tr><td>销售服务费</td><td class="dash">—</td><td class="dash">—</td><td class="dash">—</td><td class="dash">—</td><td class="dash">—</td></tr>
+            <tr><td>申购费率（＜100万）</td><td>1.50%</td><td>1.50%</td><td>0.50% <span class="tag tag--best">优</span></td><td>1.50%</td><td>1.50%</td></tr>
+            <tr><td>赎回费率（＜7天）</td><td>1.50%</td><td>1.50%</td><td>1.50%</td><td>1.50%</td><td>1.50%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">基础资料</div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>项目</th><th>易方达产业机遇A</th><th>招商趋势领航A</th><th>融通鑫新灵活配置</th><th>国泰价值优选A</th><th>中航趋势领航A</th></tr></thead>
+          <tbody class="num">
+            <tr><td>成立日期</td><td>2024-08-28</td><td>2023-03-21</td><td>2015-06-15</td><td>2022-01-10</td><td>2024-06-18</td></tr>
+            <tr><td>基金规模</td><td>6.06 亿</td><td>3.58 亿</td><td>0.92 亿</td><td>0.78 亿</td><td>7.62 亿</td></tr>
+            <tr><td>基金经理</td><td>杨宗昌</td><td>梁辰</td><td>王迪</td><td>郑有为</td><td>王森</td></tr>
+            <tr><td>基金公司</td><td>易方达基金</td><td>招商基金</td><td>融通基金</td><td>国泰基金</td><td>中航基金</td></tr>
+            <tr><td>晨星评级（3年）</td><td>★★★★</td><td>★★★</td><td>★★</td><td>★★★★</td><td>—</td></tr>
+            <tr><td>我的持有（XIRR）</td><td class="up">+18.4%</td><td class="dash">未持有</td><td class="dash">—</td><td class="up">+6.1%</td><td class="dash">—</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="footerbar">数据来源：天天基金（净值 / 费率 / 资料） · 季报前十大（持仓） · 快照口径 acc_nav</div>
+      <div class="disclaimer">客观参考，非投资建议。缺数显示「—」，不代表 0。</div>
+    </div>
+  </section>
+
+  <!-- ============ 屏幕 2：指数对比 ============ -->
+  <section class="screen" id="s-index">
+    <div class="cap"><b>② 指数对比</b> · 同一外框，维度换成「收益 / 风险 / 估值分位 / 成分」</div>
+    <div class="page">
+      <div class="phead">
+        <div><h1>指数对比</h1><div class="sub">3 只指数 · 数据截至 2026-12-23</div></div>
+        <div class="hactions"><button class="btn">分享</button><button class="btn btn--text">＋ 添加指数</button></div>
+      </div>
+      <div class="slots">
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c1)"></span><span class="slot__name">沪深300</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">000300.SH <span class="chip">宽基</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c2)"></span><span class="slot__name">中证500</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">000905.SH <span class="chip">宽基</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c3)"></span><span class="slot__name">创业板指</span><button class="slot__x">×</button></div>
+          <div class="slot__meta num">399006.SZ <span class="chip">宽基</span></div>
+        </div>
+        <div class="slot slot--add">＋ 添加</div>
+      </div>
+      <div class="basisbar">
+        <div class="seg"><span>1月</span><span>3月</span><span>6月</span><span class="on">1年</span><span>3年</span><span>5年</span></div>
+        <span class="basistext">指数点位不可比 → <b>统一归一化到起点 100</b>；收益 / 风险 / 分位可直接比</span>
+      </div>
+
+      <div class="block">
+        <div class="btitle">业绩走势 <span class="hint">归一化：区间起点 = 100</span></div>
+        <div class="chart"><svg id="chart-index" viewBox="0 0 900 210" preserveAspectRatio="none"></svg></div>
+        <div class="legend">
+          <span><i style="background:var(--c1)"></i>沪深300</span>
+          <span><i style="background:var(--c2)"></i>中证500</span>
+          <span><i style="background:var(--c3)"></i>创业板指</span>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">区间收益与风险 <span class="hint">%</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>沪深300</th><th>中证500</th><th>创业板指</th></tr></thead>
+          <tbody class="num">
+            <tr><td>近 1 月</td><td class="up">+2.10%</td><td class="up">+3.42% <span class="tag tag--best">优</span></td><td class="up">+4.05%</td></tr>
+            <tr><td>近 3 月</td><td class="up">+1.06%</td><td class="up">+0.44%</td><td class="dn">-3.21%</td></tr>
+            <tr><td>近 1 年</td><td class="up">+14.62%</td><td class="up">+18.20%</td><td class="up">+22.48% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>今年至今</td><td class="up">+13.88%</td><td class="up">+17.05%</td><td class="up">+21.30% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>近 3 年</td><td class="up">+8.40%</td><td class="up">+3.62%</td><td class="dn">-6.12%</td></tr>
+            <tr><td>年化波动（近1年）↓</td><td class="dn">16.2% <span class="tag tag--best">优</span></td><td>19.8%</td><td>27.4%</td></tr>
+            <tr><td>距近1年高点</td><td class="dn">-2.1% <span class="tag tag--best">优</span></td><td class="dn">-3.0%</td><td class="dn">-8.6%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">估值 <span class="hint">市价相对盈利 / 净资产</span><span class="right">分位窗口 近5年</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>沪深300</th><th>中证500</th><th>创业板指</th></tr></thead>
+          <tbody class="num">
+            <tr><td>PE(TTM)</td><td>12.84</td><td>24.10</td><td>33.72</td></tr>
+            <tr><td>PE 近5年分位 ↓</td><td>58% <span class="tag tag--best">优（更低）</span></td><td>41%</td><td>72%</td></tr>
+            <tr><td>PB</td><td>1.42</td><td>1.88</td><td>4.20</td></tr>
+            <tr><td>股息率</td><td>3.02% <span class="tag tag--best">优</span></td><td>1.55%</td><td>0.62%</td></tr>
+            <tr><td>股债性价比（1/PE−10Y）</td><td>6.28% <span class="tag tag--best">优</span></td><td>2.65%</td><td>0.97%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">成分与权重 <span class="hint">月频</span><span class="right">缺项显示「—」</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>沪深300</th><th>中证500</th><th>创业板指</th></tr></thead>
+          <tbody class="num">
+            <tr><td>成分股数</td><td>300</td><td>500</td><td>100</td></tr>
+            <tr><td>前十大权重合计</td><td>22.4%</td><td>6.1%</td><td>48.9%</td></tr>
+            <tr><td>第一大成分</td><td>贵州茅台 4.21%</td><td>中际旭创 1.32%</td><td>宁德时代 18.62%</td></tr>
+            <tr><td>加权方式</td><td>自由流通市值</td><td>自由流通市值</td><td>自由流通市值</td></tr>
+            <tr><td>发布机构</td><td>中证指数公司</td><td>中证指数公司</td><td>国证指数</td></tr>
+            <tr><td>关联 ETF 数</td><td>24 只</td><td>18 只</td><td>12 只</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+      <div class="disclaimer">客观参考，非投资建议。估值分位来自近 5 年基线；样本不足不显示分位。</div>
+    </div>
+  </section>
+
+  <!-- ============ 屏幕 3：基金经理对比 ============ -->
+  <section class="screen" id="s-manager">
+    <div class="cap"><b>③ 基金经理对比</b> · 同框架，维度换成「代表作 / 分年度 / 风格 / 重仓重叠」</div>
+    <div class="page">
+      <div class="phead">
+        <div><h1>基金经理对比</h1><div class="sub">4 位经理 · 代表作口径 · 数据截至 2026-12-23</div></div>
+        <div class="hactions"><button class="btn">分享</button><button class="btn btn--text">＋ 添加经理</button></div>
+      </div>
+      <div class="slots">
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c1)"></span><span class="slot__name">张坤</span><button class="slot__x">×</button></div>
+          <div class="slot__meta">易方达基金 <span class="chip">13 年</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c2)"></span><span class="slot__name">葛兰</span><button class="slot__x">×</button></div>
+          <div class="slot__meta">中欧基金 <span class="chip">10 年</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c3)"></span><span class="slot__name">谢治宇</span><button class="slot__x">×</button></div>
+          <div class="slot__meta">兴证全球 <span class="chip">13 年</span></div>
+        </div>
+        <div class="slot">
+          <div class="slot__top"><span class="dot" style="background:var(--c4)"></span><span class="slot__name">朱少醒</span><button class="slot__x">×</button></div>
+          <div class="slot__meta">富国基金 <span class="chip">19 年</span></div>
+        </div>
+        <div class="slot slot--add">＋ 添加</div>
+      </div>
+      <div class="basisbar">
+        <div class="seg"><span class="on">代表作比</span><span>在管全部</span></div>
+        <span class="basistext">同一只基金共管时代表作会重合 → 只做事实并排，不排序</span>
+        <span class="q" title="代表作按同一选择判据（在任满 1 年 · 权益优先 · 任期年化）。重仓重叠只在披露口径相同时计算。">?</span>
+      </div>
+
+      <div class="block">
+        <div class="btitle">身份与规模</div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>项目</th><th>张坤</th><th>葛兰</th><th>谢治宇</th><th>朱少醒</th></tr></thead>
+          <tbody class="num">
+            <tr><td>所属公司</td><td>易方达基金</td><td>中欧基金</td><td>兴证全球</td><td>富国基金</td></tr>
+            <tr><td>从业年限</td><td>13 年 3 月</td><td>10 年 1 月</td><td>13 年 0 月</td><td>19 年 2 月</td></tr>
+            <tr><td>在管规模</td><td>608 亿</td><td>421 亿</td><td>285 亿</td><td>312 亿</td></tr>
+            <tr><td>在管基金数</td><td>4</td><td>9</td><td>5</td><td>4</td></tr>
+            <tr><td>代表作</td><td>易方达蓝筹精选</td><td>中欧医疗健康A</td><td>兴全合润</td><td>富国天惠成长</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">代表作业绩与风险 <span class="hint">快照 · 同类分位</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>指标</th><th>张坤</th><th>葛兰</th><th>谢治宇</th><th>朱少醒</th></tr></thead>
+          <tbody class="num">
+            <tr><td>任期年化</td><td class="up">+11.4%</td><td class="up">+6.2%</td><td class="up">+12.8% <span class="tag tag--best">优</span></td><td class="up">+17.3%</td></tr>
+            <tr><td>近 1 年</td><td class="up">+8.2%</td><td class="dn">-6.4%</td><td class="up">+14.0%</td><td class="up">+18.9% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>近 3 年</td><td class="dn">-12.0%</td><td class="dn">-31.5%</td><td class="up">+6.1%</td><td class="up">+9.4% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>最大回撤</td><td class="dn">-38.2%</td><td class="dn">-52.4%</td><td class="dn">-33.0%</td><td class="dn">-31.6% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>年化波动 ↓</td><td>22.8%</td><td>28.2%</td><td>21.0%</td><td class="dn">20.4% <span class="tag tag--best">优</span></td></tr>
+            <tr><td>夏普</td><td>0.62</td><td>0.19</td><td>0.74</td><td>0.91 <span class="tag tag--best">优</span></td></tr>
+            <tr><td>同类分位（近1年）</td><td>68</td><td>22</td><td>81</td><td>86 <span class="tag tag--best">优</span></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">分年度收益 <span class="hint">%</span><span class="right">缺年显示「—」</span></div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>年度</th><th>张坤</th><th>葛兰</th><th>谢治宇</th><th>朱少醒</th></tr></thead>
+          <tbody class="num">
+            <tr><td>2025</td><td class="up">+8.2% / -22.1%</td><td class="dn">-6.4% / -40.3%</td><td class="up">+14.0% / -18.2%</td><td class="up">+18.9% / -16.4%</td></tr>
+            <tr><td>2024</td><td class="up">+3.8% / -20.0%</td><td class="dn">-14.2% / -38.9%</td><td class="up">+9.7% / -16.8%</td><td class="up">+11.1% / -15.1%</td></tr>
+            <tr><td>2023</td><td class="dn">-15.3% / -30.0%</td><td class="dn">-22.1% / -42.0%</td><td class="dn">-9.2% / -24.1%</td><td class="dn">-7.8% / -22.4%</td></tr>
+            <tr><td>2022</td><td class="dn">-18.2% / -29.6%</td><td class="dn">-26.4% / -44.5%</td><td class="dn">-17.0% / -28.1%</td><td class="dn">-12.4% / -23.8%</td></tr>
+            <tr><td>2021</td><td class="dn">-11.7% / -28.4%</td><td class="dn">-9.4% / -33.2%</td><td class="dn">-6.3% / -20.3%</td><td class="up">+6.4% / -11.2%</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">风格与漂移</div>
+        <div class="scrollx">
+        <table class="tbl">
+          <thead><tr><th>项目</th><th>张坤</th><th>葛兰</th><th>谢治宇</th><th>朱少醒</th></tr></thead>
+          <tbody>
+            <tr><td>风格 DNA</td><td>大盘价值 · 高集中</td><td>医药 · 中小盘成长</td><td>均衡 · 偏好制造业</td><td>大盘成长 · 长期持有</td></tr>
+            <tr><td>主导风格（最新）</td><td>大盘价值</td><td>小盘成长</td><td>大盘均衡</td><td>大盘成长</td></tr>
+            <tr><td>风格切换次数</td><td>1</td><td>3</td><td>2</td><td>0</td></tr>
+            <tr><td>换手率</td><td>0.68</td><td>1.42</td><td>1.05</td><td>0.72</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="btitle">代表权重仓重叠 <span class="hint">两两 · 共同重仓</span></div>
+        <table class="matrix num">
+          <tr><th></th><th>张坤</th><th>葛兰</th><th>谢治宇</th><th>朱少醒</th></tr>
+          <tr><th>张坤</th><td class="diag">—</td><td>0.09</td><td>0.21</td><td>0.14</td></tr>
+          <tr><th>葛兰</th><td>0.09</td><td class="diag">—</td><td>0.12</td><td>0.08</td></tr>
+          <tr><th>谢治宇</th><td>0.21</td><td>0.12</td><td class="diag">—</td><td>0.26</td></tr>
+          <tr><th>朱少醒</th><td>0.14</td><td>0.08</td><td>0.26</td><td class="diag">—</td></tr>
+        </table>
+        <div class="note">口径说明：口径不同（季报前十大 / 半年报全量）不计算 → 显示「—」并注明原因。</div>
+      </div>
+      <div class="disclaimer">客观参考，非投资建议。共管代表作会重合；同一经理多基金聚合不造数。</div>
+    </div>
+  </section>
+
+  <!-- ============ 屏幕 4：对比篮子入口与浮栏 ============ -->
+  <section class="screen" id="s-basket">
+    <div class="cap"><b>④ 对比篮子</b> · 入口三态 + 底部浮栏（全部品类共用）</div>
+    <div class="demo">
+      <span class="lab">页头 / 行内入口三态：</span>
+      <span class="statebtn">＋ 对比</span>
+      <span class="statebtn on">✓ 已加入对比</span>
+      <span class="statebtn full">对比已满 5 个</span>
+    </div>
+    <div class="demo" style="margin-top:10px">
+      <span class="lab">自选行 / 搜索结果：</span>
+      <span class="chip chip--brand">对比中 · 3</span>
+      <span class="chip">对比中 · 1</span>
+      <span class="note" style="margin:0">「对比」是独立于「自选」的第二只篮子：临时、同品类、上限 5，互不写入。</span>
+    </div>
+    <div class="dock" style="position:static;transform:none;margin-top:14px;max-width:100%">
+      <span class="dock__label">对比篮子 · 基金 3/5</span>
+      <span class="chip"><i class="dot" style="background:var(--c1)"></i>易方达产业机遇A</span>
+      <span class="chip"><i class="dot" style="background:var(--c2)"></i>招商趋势领航A</span>
+      <span class="chip"><i class="dot" style="background:var(--c3)"></i>融通鑫新灵活配置</span>
+      <div class="dock__acts">
+        <button class="btn btn--ghost">清空</button>
+        <button class="btn btn--text">＋ 再加一个</button>
+        <button class="btn btn--solid">开始对比（3）</button>
+      </div>
+    </div>
+    <div class="note">浮栏只在「当前品类桶 ≥1」时出现；N=1 时主按钮提示「再选 1 个」（禁用）；链接可分享：<code>/compare/fund?symbols=021179,017960,001470</code>。</div>
+  </section>
+
+</div>
+
+<!-- 底部常驻对比栏（屏幕 1–3 共用示意） -->
+<div class="dock" id="dock">
+  <span class="dock__label">对比篮子 · 基金 5/5</span>
+  <span class="chip"><i class="dot" style="background:var(--c1)"></i>易方达产业机遇A</span>
+  <span class="chip"><i class="dot" style="background:var(--c2)"></i>招商趋势领航A</span>
+  <span class="chip"><i class="dot" style="background:var(--c3)"></i>融通鑫新灵活配置</span>
+  <span class="chip"><i class="dot" style="background:var(--c4)"></i>国泰价值优选A</span>
+  <span class="chip"><i class="dot" style="background:var(--c5)"></i>中航趋势领航A</span>
+  <div class="dock__acts">
+    <button class="btn btn--ghost">清空</button>
+    <button class="btn btn--solid">开始对比（5）</button>
+  </div>
+</div>
+
+<script>
+// 造两条示意曲线：走势归一化到 100
+function seeded(seed){ let s=seed; return ()=> (s = (s*9301 + 49297) % 233280) / 233280; }
+function series(seed, drift, vol, n=120){
+  const r=seeded(seed); let v=100; const out=[];
+  for(let i=0;i<n;i++){ v = v * (1 + drift/n + (r()-0.5)*vol/Math.sqrt(n)); out.push(v); }
+  return out;
+}
+function draw(svgId, list){
+  const svg=document.getElementById(svgId); if(!svg) return;
+  const W=900,H=210, padL=44, padR=12, padT=10, padB=22;
+  const all=list.flatMap(d=>d.data);
+  const min=Math.min(...all), max=Math.max(...all);
+  const y=v=>padT+(max-v)/(max-min||1)*(H-padT-padB);
+  const x=i=>padL+i/((list[0].data.length-1)||1)*(W-padL-padR);
+  let h='';
+  // 网格
+  for(let g=0; g<=4; g++){
+    const v=min+(max-min)*g/4; const yy=y(v);
+    h+=`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="#F0EBE4" stroke-width="1"/>`;
+    h+=`<text x="6" y="${yy+3.5}" class="axis">${v.toFixed(1)}</text>`;
+  }
+  const months=['1月','3月','5月','7月','9月','11月','12月'];
+  months.forEach((m,i)=>{
+    const xx=padL+i/(months.length-1)*(W-padL-padR);
+    h+=`<text x="${xx-10}" y="${H-6}" class="axis">${m}</text>`;
+  });
+  list.forEach(d=>{
+    const pts=d.data.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    h+=`<polyline points="${pts}" fill="none" stroke="${d.color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`;
+  });
+  svg.innerHTML=h;
+}
+draw('chart-fund', [
+  {color:'var(--c1)', data: series(11, 0.60, 0.30)},
+  {color:'var(--c2)', data: series(23, 0.14, 0.28)},
+  {color:'var(--c3)', data: series(37, 0.10, 0.42)},
+  {color:'var(--c4)', data: series(41, 0.24, 0.24)},
+  {color:'var(--c5)', data: series(53, -0.06, 0.40)},
+]);
+draw('chart-index', [
+  {color:'var(--c1)', data: series(7, 0.12, 0.16)},
+  {color:'var(--c2)', data: series(19, 0.16, 0.20)},
+  {color:'var(--c3)', data: series(29, 0.20, 0.28)},
+]);
+</script>
+</body>
+</html>

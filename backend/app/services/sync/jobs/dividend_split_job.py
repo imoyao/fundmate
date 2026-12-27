@@ -29,7 +29,7 @@
 """
 
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional
 
 from app.core.exceptions import ErrorCode, SBException
@@ -384,8 +384,8 @@ class DividendSplitSyncJob(SyncJob):
             ratio = self._num(ev.get('rights_ratio'))
             price = self._num(ev.get('rights_price'))
             if ratio > 0 and price > 0:
-                sub_shares = (held * ratio / Decimal('10')).quantize(Decimal('0.0001'))
-                amount = (sub_shares * price).quantize(Decimal('0.01'))
+                sub_shares = (held * ratio / Decimal('10')).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+                amount = (sub_shares * price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                 pay_date = ev.get('pay_end') or ev.get('pay_start') or ex_date
                 ratio_key = f'10配{ratio}@{price}'
                 rec = self._build_record(
@@ -410,7 +410,7 @@ class DividendSplitSyncJob(SyncJob):
         if ev.get('split_ratio'):
             ratio = self._num(ev.get('split_ratio'))
             if ratio > 0:
-                add = (held * (ratio - 1)).quantize(Decimal('0.0001'))
+                add = (held * (ratio - 1)).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
                 if add > 0:
                     records.append(
                         self._build_record(
@@ -435,7 +435,7 @@ class DividendSplitSyncJob(SyncJob):
 
         # ③ 基金分红：现金分红 / 红利再投
         if per_share > 0:
-            amount = (held * per_share).quantize(Decimal('0.01'))
+            amount = (held * per_share).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             kind = 'dividend_reinvest' if reinvest else 'dividend_cash'
             records.append(
                 self._build_record(
@@ -455,7 +455,7 @@ class DividendSplitSyncJob(SyncJob):
 
         # ④ 股票现金分红：每 10 股派息
         if cash_ratio > 0:
-            amount = (held * cash_ratio / Decimal('10')).quantize(Decimal('0.01'))
+            amount = (held * cash_ratio / Decimal('10')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             records.append(
                 self._build_record(
                     symbol=symbol,
@@ -474,7 +474,7 @@ class DividendSplitSyncJob(SyncJob):
         bonus = self._num(ev.get('bonus_ratio'))
         transfer = self._num(ev.get('transfer_ratio'))
         if bonus > 0 or transfer > 0:
-            add = (held * (bonus + transfer) / Decimal('10')).quantize(Decimal('0.0001'))
+            add = (held * (bonus + transfer) / Decimal('10')).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
             if add > 0:
                 records.append(
                     self._build_record(

@@ -141,7 +141,7 @@ const p = reactive(props.page);
   color: var(--brand-700);
   background: transparent;
   border: 1px solid var(--brand-400);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   transition:
     background-color 150ms ease,
     border-color 150ms ease;

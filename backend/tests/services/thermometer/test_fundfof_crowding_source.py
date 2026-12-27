@@ -81,36 +81,27 @@ class TestToggle:
         assert fc.enabled() is True
 
 
-def test_enabled_defaults_to_off(monkeypatch):
-    """`FUNDFOF_CROWDING_ENABLED` 默认必须是**关闭**（#1502 止血，2026-12-07）。
+def test_enabled_defaults_to_on(monkeypatch):
+    """`FUNDFOF_CROWDING_ENABLED` 默认必须是**开启**（#1502，2026-12-24 已获授权）。
 
-    为什么这条要钉住：本仓是 **public 仓库**，模块 docstring 里写着 `www.fundfof.com`、
-    接口路径与字段映射——代码里能看到 = 全世界都能看到。一个**未授权**源不该在生产
-    默认开启。与 `_merge_sw_bias_enabled` 的默认**开**相反，两者方向不同、不可混用。
-
-    回归意义：这条用例把「默认值」钉成关闭。有人日后为了「先跑起来」把它改回默认开，
-    本用例立刻转红。
+    此前 2026-12-07 因未授权默认关停；用户已获得授权，恢复与 `_merge_sw_bias_enabled`
+    同款的黑名单默认开语义。回归意义：钉住「已授权 ⇒ 默认开启」，防止被误改回止血态。
     """
     monkeypatch.delenv('FUNDFOF_CROWDING_ENABLED', raising=False)
-    assert fc.enabled() is False
+    assert fc.enabled() is True
 
 
-def test_empty_string_does_not_enable_unauthorized_source(monkeypatch):
-    """空串**不得**被当成开启——未授权源只能被显式打开。
-
-    这条是 #1502 止血里最容易写错的一处：若沿用「不在关停名单里就算开」的旧写法，
-    空串会命中兜底分支被判成**开**，于是「部署时环境变量没配」这种最常见的情形
-    反而把未授权源打开了。故开关是显式白名单（`1/true/yes/on`）而非黑名单。
-    """
+def test_empty_string_keeps_default_on(monkeypatch):
+    """空串不改变默认（开）——显式关停只能靠 `0/false/no/off` 白名单。"""
     monkeypatch.setenv('FUNDFOF_CROWDING_ENABLED', '')
-    assert fc.enabled() is False
+    assert fc.enabled() is True
 
 
 @pytest.mark.parametrize('value', ['bogus', '2', 'enabled', 'yes please'])
-def test_garbage_value_does_not_enable_unauthorized_source(monkeypatch, value):
-    """乱值一律判关（fail-safe 方向）：配置写错时宁可少功能，不可静默开未授权源。"""
+def test_garbage_value_keeps_default_on(monkeypatch, value):
+    """乱值不改变默认（开）：与 `_merge_sw_bias_enabled` 同款黑名单语义。"""
     monkeypatch.setenv('FUNDFOF_CROWDING_ENABLED', value)
-    assert fc.enabled() is False
+    assert fc.enabled() is True
 
 
 def test_merge_sw_bias_enabled_by_default(monkeypatch):

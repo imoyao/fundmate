@@ -78,12 +78,16 @@ class TestLoadConfig:
             # #2817：投顾组合净值序列（详情页走势底数），紧跟持仓快照之后
             'advisor_portfolio_nav',
             'fund_position',
+            # #4066：历史持仓 / 行业配置只补缺期（月度低频，与 fund_position 同目标池）
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',
@@ -111,6 +115,10 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -138,6 +146,7 @@ class TestLoadConfig:
         assert crons['advisor_portfolio'] == ds.DEFAULT_ADVISOR_CRON
         assert crons['advisor_portfolio_nav'] == ds.DEFAULT_ADVISOR_NAV_CRON
         assert crons['fund_position'] == ds.DEFAULT_FUND_HOLDING_CRON
+        assert crons['fund_history_holdings'] == ds.DEFAULT_FUND_HISTORY_HOLDINGS_CRON
         assert crons['fund_style'] == ds.DEFAULT_FUND_STYLE_CRON
         assert crons['market_asset_daily'] == ds.DEFAULT_MARKET_ASSET_DAILY_CRON
         assert crons['fund_leaderboard'] == ds.DEFAULT_FUND_LEADERBOARD_CRON
@@ -147,6 +156,8 @@ class TestLoadConfig:
         assert crons['dividend_split'] == ds.DEFAULT_DIVIDEND_SPLIT_CRON
         assert crons['orphan_backfill'] == ds.DEFAULT_ORPHAN_BACKFILL_CRON
         assert crons['strategy_signal'] == ds.DEFAULT_SIGNAL_ALERT_CRON
+        assert crons['manager_score_prefetch'] == ds.DEFAULT_MANAGER_SCORE_PREFETCH_CRON
+        assert crons['manager_report_hotset'] == ds.DEFAULT_MANAGER_REPORT_HOTSET_CRON
         assert crons['asset_snapshot'] == ds.DEFAULT_ASSET_SNAPSHOT_CRON
         # 顺序即依赖（#1104）：现价回写读的是净值 job 刚落库的 daily_worth、
         # 以及场内日线 job 刚落库的 price_history.close，早于两者会写到旧口径。
@@ -246,12 +257,16 @@ class TestLoadConfig:
             # #2817：净值序列是**独立 job**，关掉 advisor_portfolio 不影响它
             'advisor_portfolio_nav',
             'fund_position',
+            # #4066：历史持仓补缺有独立开关，关 advisor 不影响它
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',
@@ -277,6 +292,10 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             'asset_snapshot',
         ]
 
@@ -317,12 +336,16 @@ class TestLoadConfig:
             'index_catalog',
             # #2817：上面关掉的是 advisor_portfolio，净值序列 job 有自己的开关，仍在列表里
             'advisor_portfolio_nav',
+            # #4066：历史持仓补缺有独立开关，未被上面关掉，仍在列表里
+            'fund_history_holdings',
             'fund_style',
             'market_asset_daily',
             # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',
@@ -347,6 +370,10 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
+            'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -387,6 +414,10 @@ class TestLoadConfig:
             'capital_flow_daily',
             'convertible_bond',
             'fund_valuation_reconcile',
+            # 2026-12-27 经理评分预取：候选由 job 自扫 managers（到期/规模排序），不吃目标池
+            'manager_score_prefetch',
+            # #4150 热集候选由动态表自扫，不吃目标池
+            'manager_report_hotset',
         ):
             spec = next(s for s in cfg.jobs if s.job_name == name)
             assert spec.target_kind is None, f'{name} 的 target_kind 应为 None'
@@ -587,6 +618,9 @@ class TestCatchUpTargets:
                 # #1941：季频规模史与上面季度窗口同理——撞周末/节假日整日跳过要 stale
                 # 一整个季度；按 (fund_code, report_date) 幂等覆盖，休市空跑只是几次 F10 请求
                 'fund_scale_history',
+                # #4066：历史持仓补缺（月度 1 日）撞周末/节假日跳过要等 2 个月；
+                # 无缺期时只查库零外部请求，休市照跑无成本
+                'fund_history_holdings',
                 # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
                 # 下一窗口要等 3 个月——四项幂等，故休市照跑
                 'fund_manager',
@@ -598,6 +632,10 @@ class TestCatchUpTargets:
                 'index_catalog',
                 # 万得系指数档案同为月度 1 日，撞周末需照跑
                 'index_wind_profile',
+                # 2026-12-27 经理评分月度预取：与交易日无关；休市日跳过会少 1/3 机会
+                'manager_score_prefetch',
+                # #4150 周度热集重算：撞周末跳过会整周漏掉
+                'manager_report_hotset',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True

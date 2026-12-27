@@ -14,9 +14,6 @@
         >
           家庭成员
         </h2>
-        <p class="text-sm mt-1" :style="{ color: 'var(--text-tertiary-ink)' }">
-          把账户归属到具体成员，之后就能按人看资产、做汇总
-        </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <el-button
@@ -46,10 +43,7 @@
       class="text-center py-20"
       :style="{ color: 'var(--text-tertiary-ink)' }"
     >
-      <p class="mb-2">还没有家庭成员</p>
-      <p class="text-sm mb-4">
-        成员是「这笔钱是谁的」的归属维度。添加成员后，就能把账户挂到具体成员名下
-      </p>
+      <p class="mb-4">还没有家庭成员，点击「新增成员」开始</p>
       <el-button type="primary" @click="openCreateDialog">新增成员</el-button>
     </div>
 
@@ -71,6 +65,24 @@
       <el-table-column label="身份" min-width="130">
         <template #default="{ row }">
           <el-tag size="small" effect="plain">{{ row.role_label }}</el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="登录账号" min-width="200">
+        <template #default="{ row }">
+          <div v-if="row.email" class="flex flex-col items-start gap-1">
+            <span :style="{ color: 'var(--text-secondary)' }">
+              {{ row.email }}
+            </span>
+            <el-tag
+              size="small"
+              :type="row.account_status === 'claimed' ? 'success' : 'info'"
+              effect="plain"
+            >
+              {{ row.account_status === "claimed" ? "已认领" : "待认领" }}
+            </el-tag>
+          </div>
+          <span v-else :style="{ color: 'var(--text-tertiary-ink)' }">—</span>
         </template>
       </el-table-column>
 
@@ -135,6 +147,32 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="!editingMember" label="邮箱">
+          <el-input
+            v-model="form.email"
+            placeholder="用于邀请登录（选填）"
+            maxlength="200"
+            clearable
+          />
+        </el-form-item>
+        <el-form-item v-else-if="editingMember.email" label="登录账号">
+          <div class="flex items-center gap-2">
+            <span :style="{ color: 'var(--text-secondary)' }">
+              {{ editingMember.email }}
+            </span>
+            <el-tag
+              size="small"
+              :type="
+                editingMember.account_status === 'claimed' ? 'success' : 'info'
+              "
+              effect="plain"
+            >
+              {{
+                editingMember.account_status === "claimed" ? "已认领" : "待认领"
+              }}
+            </el-tag>
+          </div>
+        </el-form-item>
         <!-- 停用是软删：名下账户仍归属该成员，只是不能再被指派新账户（#1173） -->
         <el-form-item v-if="editingMember" label="启用状态">
           <el-switch
@@ -158,10 +196,12 @@
 import { onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { Loading } from "@element-plus/icons-vue";
+import { errorMessageOf } from "@/utils/errorMessage";
 import {
   MEMBER_ROLE_OPTIONS,
   createMemberProfile,
   deleteMemberProfile,
+  inviteMemberProfile,
   listMemberProfiles,
   updateMemberProfile
 } from "@/api/family";
@@ -171,6 +211,7 @@ import {
   type MemberForm,
   canDeactivate,
   deactivateEffectHint,
+  validateMemberEmail,
   validateMemberForm
 } from "./familyMemberModel";
 
@@ -209,7 +250,8 @@ const openEditDialog = (member: FamilyMemberProfile) => {
   form.value = {
     name: member.name,
     role: member.role,
-    is_active: member.is_active
+    is_active: member.is_active,
+    email: ""
   };
   dialogVisible.value = true;
 };
@@ -220,6 +262,13 @@ const handleSave = async () => {
     ElMessage.warning(err);
     return;
   }
+  if (!editingMember.value) {
+    const emailErr = validateMemberEmail(form.value.email);
+    if (emailErr) {
+      ElMessage.warning(emailErr);
+      return;
+    }
+  }
   saving.value = true;
   try {
     if (editingMember.value) {
@@ -229,6 +278,13 @@ const handleSave = async () => {
         is_active: form.value.is_active
       });
       ElMessage.success("成员已更新");
+    } else if (form.value.email?.trim()) {
+      await inviteMemberProfile({
+        name: form.value.name.trim(),
+        role: form.value.role,
+        email: form.value.email.trim()
+      });
+      ElMessage.success("已邀请，等待对方首次登录认领");
     } else {
       await createMemberProfile({
         name: form.value.name.trim(),
@@ -239,7 +295,7 @@ const handleSave = async () => {
     dialogVisible.value = false;
     await fetchMembers();
   } catch (e) {
-    ElMessage.error("保存失败");
+    ElMessage.error(errorMessageOf(e) || "保存失败");
   } finally {
     saving.value = false;
   }

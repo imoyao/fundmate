@@ -11,20 +11,24 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchlistTag } from "@/api/watchlist";
-import { toEntityType } from "../../constants";
+import { ENTITY_TABS, STATUS_TABS, toEntityType } from "../../constants";
 import {
   DEFAULT_ENTITY_COLOR,
   DEFAULT_ENTITY_LABEL,
   DEFAULT_STATE_LABEL,
+  coverMarkOf,
+  coverRatioOf,
   emptyMetricsText,
   entityColorOf,
   entityLabelOf,
   favoriteDaysOf,
   isReviewDue,
   metricKindLabelOf,
+  noTrendTextOf,
   normalizeAssetType,
   pickTags,
   reviewTextOf,
+  showCodeOf,
   stateChipStyleOf,
   stateLabelOf,
   venueLabelOf
@@ -226,11 +230,53 @@ describe("toEntityType", () => {
     expect(toEntityType("manager")).toBe("manager");
   });
 
-  it("ETF / 可转债归股票（交易属性一致），未登记类型保守归股票", () => {
+  it("ETF / 历史别名 cb 归股票，未登记类型保守归股票", () => {
     expect(toEntityType("etf")).toBe("stock");
     expect(toEntityType("cb")).toBe("stock");
     expect(toEntityType("stock")).toBe("stock");
     expect(toEntityType(null)).toBe("stock");
+  });
+
+  it("后端 bond（可转债）单列，不再吞进股票", () => {
+    expect(toEntityType("bond")).toBe("bond");
+    expect(toEntityType("BOND")).toBe("bond");
+  });
+});
+
+describe("信息流封面与 ProductDisplay 口径", () => {
+  it("只有一个「全部」，状态组不再出现第二个「全部」", () => {
+    expect(ENTITY_TABS.filter(t => t.key === "all")).toHaveLength(1);
+    expect(STATUS_TABS.some(t => t.label.includes("全部"))).toBe(false);
+    expect(STATUS_TABS.map(t => t.label)).toEqual([
+      "观察中",
+      "持仓中",
+      "已清仓"
+    ]);
+  });
+
+  it("封面宽高比按实体确定性派生，制造信息流错落节奏", () => {
+    expect(coverRatioOf("manager")).toBe("3/4");
+    expect(coverRatioOf("fund")).toBe("4/5");
+    expect(coverRatioOf("bond")).toBe("1/1");
+    expect(coverRatioOf("stock")).toBe("4/3");
+  });
+
+  it("字标取名称首字，空或纯符号退回类型字标", () => {
+    expect(coverMarkOf("张坤", "manager")).toBe("张");
+    expect(coverMarkOf("易方达蓝筹精选混合", "fund")).toBe("易");
+    expect(coverMarkOf("  ", "bond")).toBe("债");
+    expect(coverMarkOf("【未命名】", "portfolio")).toBe("组");
+  });
+
+  it("经理 / 投顾组合不画走势、隐藏编码；其它类型显示编码", () => {
+    expect(noTrendTextOf("manager")).toBe("无价格曲线 · 看人而非看线");
+    expect(noTrendTextOf("portfolio")).toBe("无价格曲线 · 看人而非看线");
+    expect(noTrendTextOf("fund")).toBe("");
+    expect(showCodeOf("manager")).toBe(false);
+    expect(showCodeOf("portfolio")).toBe(false);
+    expect(showCodeOf("fund")).toBe(true);
+    expect(showCodeOf("stock")).toBe(true);
+    expect(showCodeOf("bond")).toBe(true);
   });
 });
 

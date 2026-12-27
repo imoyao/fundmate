@@ -54,6 +54,27 @@ export interface ManagerAttributionBlock {
   style_div_drift_annual?: number;
   basis?: string;
   reason?: string;
+  /** α 的贝叶斯收缩敏感性区间（#4042）：只做展示，不参与结论判定 */
+  shrinkage?: ManagerShrinkage;
+}
+
+/**
+ * α 收缩区间（#4042）。
+ *
+ * 先验 N(0, 5%) 与回归估计按精度加权；`intervalIncludesZero` 由**后端判定**
+ * （前端不重算），它回答的是「这点 α 有多少可能是运气」。**不参与结论层计数。**
+ */
+export interface ManagerShrinkage {
+  available: boolean;
+  prior_mean_annual?: number;
+  prior_sd_annual?: number;
+  posterior_mean_annual?: number | null;
+  low_annual?: number | null;
+  high_annual?: number | null;
+  se_annual?: number | null;
+  interval_includes_zero?: boolean | null;
+  reason?: string | null;
+  basis?: string;
 }
 
 export interface ManagerQuadrantCell {
@@ -84,14 +105,26 @@ export interface ManagerCorrelationPair {
   sample_short: boolean;
 }
 
+/** 同基金不同份额（A/C 等）去重分组：只保留一只代表进入两两相关 */
+export interface ManagerShareClassGroup {
+  base_name: string;
+  kept_code: string;
+  kept_share: string;
+  excluded_codes: string[];
+  company_id: number | null;
+}
+
 export interface ManagerCorrelationBlock {
   available: boolean;
   window?: { start: string; end: string };
   codes?: string[];
+  /** 与 codes 同序的中文名，缺名降级为代码（矩阵/列表展示用，不再露裸编码） */
+  funds?: Array<{ code: string; name: string }>;
   pairs?: ManagerCorrelationPair[];
   insufficient?: string[];
   min_sample_days?: number;
   truncated_funds?: number;
+  share_class_groups?: ManagerShareClassGroup[];
   basis?: string;
   reason?: string;
 }
@@ -231,6 +264,77 @@ export interface ManagerReviewConditionsBlock {
   basis: string;
 }
 
+/** 对比方案（#4042）：页面必须能说清「这套结论按什么基准算」 */
+export interface ManagerLegs {
+  key: string;
+  label: string;
+  market: string;
+  /** 比较基准的中文名（如「偏股混合型基金指数」） */
+  market_label?: string;
+  small: string;
+  growth: string;
+  value: string;
+  style_label: string;
+  size_label: string;
+  note: string;
+  caliber_version: string;
+}
+
+export interface ManagerLegOption {
+  key: string;
+  label: string;
+  note: string;
+  style: string;
+  size: string;
+}
+
+/** 一只重仓股的同期对照（#4041）；缺行情时 `available=false` + reason，不插值 */
+export interface ManagerHoldingQuote {
+  available: boolean;
+  start_date?: string;
+  end_date?: string;
+  points?: number;
+  return_pct?: number;
+  benchmark_pct?: number;
+  excess_pct?: number;
+  price_basis?: "adj_close" | "close";
+  reason?: string;
+}
+
+export interface ManagerHoldingPenetrationItem {
+  stock_code: string;
+  stock_name: string | null;
+  ratio_in_nv: number | null;
+  rank: number | null;
+  symbol: string | null;
+  quote: ManagerHoldingQuote;
+}
+
+/** 一期集中度（同口径才可比，跨口径期次进 `skipped_periods`） */
+export interface ManagerHoldingConcentration {
+  period: string;
+  report_date: string;
+  basis: string;
+  stock_count: number;
+  top10_ratio: number | null;
+}
+
+/** 持仓穿透对照块（#4041） */
+export interface ManagerHoldingsBlock {
+  available: boolean;
+  fund_code?: string;
+  period?: string;
+  report_date?: string;
+  holding_basis?: string;
+  items?: ManagerHoldingPenetrationItem[];
+  concentration?: ManagerHoldingConcentration[];
+  concentration_note?: string;
+  skipped_periods?: { period: string; basis: string; reason: string }[];
+  quote_coverage?: { covered: number; total: number };
+  basis_note?: string;
+  reason?: string | null;
+}
+
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
 export interface ManagerDeepAnalysisResult {
   mgr_code: string;
@@ -254,6 +358,12 @@ export interface ManagerDeepAnalysisResult {
   scale_trend: ManagerScaleTrendBlock;
   conclusion: ManagerConclusionBlock;
   review_conditions: ManagerReviewConditionsBlock;
+  /** 本次使用的对比方案（#4042） */
+  legs: ManagerLegs;
+  /** 可切换的对比方案预设（顺序即展示顺序） */
+  legs_options: ManagerLegOption[];
+  /** 持仓穿透对照（#4041） */
+  holdings: ManagerHoldingsBlock;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */
   cached: boolean;
@@ -267,10 +377,93 @@ export interface ManagerDeepAnalysisResult {
 export function getManagerDeepAnalysis(params: {
   mgr_code: string;
   refresh?: boolean;
+  /** 对比方案预设（#4042）：切换方案会走不同指纹，不会串用上一次的缓存 */
+  legs?: string;
 }) {
   return http.request<ApiResponse<ManagerDeepAnalysisResult>>(
     "get",
     "/api/products/manager-deep-analysis/",
+    { params }
+  );
+}
+
+// ── P2 说与做一致性（#4037，独立端点）──
+// 为什么单独一个端点而不是并进上面的聚合：这一块的原料只在上游（季报对账明细），
+// 并进聚合就等于让「打开经理页」变成一次外部请求。独立取、独立降级。
+
+/** 一条行业对账：上游摘要 + 从季报原文摘出的**可定位**引句 + 三档枚举标签 */
+export interface ManagerSayDoNode {
+  industry: string | null;
+  node_type: string | null;
+  /** 上游原值（`一致` / `不一致` / `隐形看好` / `隐形看空`），保留供复核 */
+  upstream_status: string | null;
+  /** 上游动作标签（`知行合一增持` / `反向清仓` / `悄悄建仓` …） */
+  action_tag: string | null;
+  /** 本层三档枚举：由上游字段映射，**不经模型** */
+  label: "一致" | "有温差" | "信息不足";
+  /** 上游对「小作文」的改写摘要（不是原文，故单独命名字段） */
+  statement: string | null;
+  /** 上游摘要是否本身就出现在原文里（false = 改写过的） */
+  statement_verbatim: boolean;
+  /** 从季报原文摘出的原句（可用 `quote_offset` 在原文中定位） */
+  quote: string | null;
+  /** 命中的行业名或公共短语，给人复核用 */
+  quote_matched: string | null;
+  quote_offset: number | null;
+  quote_reason: string | null;
+  industries: {
+    name: string | null;
+    tier: string | null;
+    ratio_in_nv: number | null;
+    change_label: string | null;
+    ratio_change: number | null;
+  }[];
+}
+
+export interface ManagerSayDoBlock {
+  available: boolean;
+  label: "一致" | "有温差" | "信息不足";
+  summary: string | null;
+  /** 不可用 / 降级原因（`available=false` 与 `stale=true` 时都有） */
+  reason?: string | null;
+  fund_code?: string | null;
+  fund_name?: string | null;
+  report_date?: string | null;
+  report_type?: string | null;
+  counts?: {
+    total: number;
+    consistent: number;
+    drift: number;
+    unknown: number;
+    quote_verbatim: number;
+  };
+  upstream_counts?: Record<string, number | null>;
+  nodes?: ManagerSayDoNode[];
+  /** 探测过的基金及结果（诚实交代「为什么是这只基金」） */
+  probed_funds?: { fund_code: string; status: string; reason: string | null }[];
+  algo_version?: string;
+  /** 强制出处标注（页尾原样展示，不得改写或省略） */
+  source_note?: string;
+  basis?: string;
+  cached?: boolean;
+  /** true = 展示的是过期快照（上游刷新失败） */
+  stale?: boolean;
+  fetched_at?: string | null;
+}
+
+/**
+ * 经理「说与做一致性」（P2）。**付费功能**，与深度分析同档门禁。
+ *
+ * 该端点在缓存过期时会触达上游，故有 TTL + 负缓存 + 一键关停；失败一律
+ * `200 + available=false`，前端按块降级即可，不会因为它在页面上把整卡打掉。
+ */
+export function getManagerSayDo(params: {
+  mgr_code: string;
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerSayDoBlock>>(
+    "get",
+    "/api/products/manager-say-do/",
     { params }
   );
 }

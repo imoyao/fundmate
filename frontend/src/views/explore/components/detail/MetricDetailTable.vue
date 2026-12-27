@@ -9,7 +9,9 @@
   新增页面表格直接用 <el-table> 即可自动继承基线，无需任何样式代码」。
   自绘结果就是本表与同页 BiasTable / CrowdingTable 视觉不一致（边框、表头底色、
   行高、hover 全都各写一套）。改为 el-table 后三张表共享同一基线。
-  内部复用 utils/temperatureFormat 的 displaySource / formatValue / valueColorClass。
+  内部复用 utils/temperatureFormat 的 formatValue / valueColorClass。
+  来源不在逐行展示：由页面页脚 PageFooter 统一标注，避免中英文裸 key 混杂上屏
+  （详见 docs/features/temperature-redesign.md §2.3）。
 -->
 <template>
   <CardBlock class="cards-section">
@@ -29,12 +31,6 @@
               <el-icon class="info-icon"><Info-Filled /></el-icon>
             </el-tooltip>
           </div>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="来源" min-width="130">
-        <template #default="{ row }">
-          <span class="source-tag">{{ displaySource(row.source) }}</span>
         </template>
       </el-table-column>
 
@@ -79,7 +75,6 @@ import SectionHeader from "@/components/SectionHeader/index.vue";
 import TemperatureLevelBadge from "@/components/TemperatureLevelBadge/index.vue";
 import { InfoFilled } from "@element-plus/icons-vue";
 import {
-  displaySource,
   formatValue,
   hasVerifiedLevel,
   valueColorClass
@@ -132,17 +127,6 @@ const rowClassName = ({ row }: { row: MetricItem }) =>
      若改用 -ink 会与相邻正文同权，反而压平层级。登记见 docs/spec/tech-debt.md（#1586） */
   color: var(--text-tertiary);
   cursor: help;
-}
-
-/* 来源小标签：仅作来源标注，视觉与全站胶囊族一致 */
-.source-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  font-size: var(--text-label);
-  line-height: 1.4;
-  color: var(--text-secondary);
-  background: var(--bg-soft);
-  border-radius: 6px;
 }
 
 .metric-value {

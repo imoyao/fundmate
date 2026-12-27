@@ -29,6 +29,10 @@ export type FamilyMemberProfile = {
   is_active: boolean;
   /** 该成员名下绑定的账户数（删成员前要看这个数） */
   ledger_count: number;
+  /** #2599 邮箱邀请的账号信息：email 为空 = 未邀请登录 */
+  email?: string | null;
+  /** pending = 已邀请待首次登录认领；claimed = 已认领 */
+  account_status?: "pending" | "claimed" | null;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -80,6 +84,19 @@ export const createMemberProfile = (data: { name: string; role?: string }) => {
   return http.request<{ data: FamilyMemberProfile; message: string }>(
     "post",
     "/api/families/members/profiles/",
+    { data }
+  );
+};
+
+/** 按邮箱邀请成员（#2599，仅主理人）：预建未认领账号并绑定成员档案 */
+export const inviteMemberProfile = (data: {
+  name: string;
+  role?: string;
+  email: string;
+}) => {
+  return http.request<{ data: FamilyMemberProfile; message: string }>(
+    "post",
+    "/api/families/members/profiles/invite/",
     { data }
   );
 };

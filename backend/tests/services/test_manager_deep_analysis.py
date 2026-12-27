@@ -47,7 +47,8 @@ def _seed_manager(db):
     mgr = Manager(mgr_code=MGR, name='测试经理', company_id=comp.id)
     db.add(mgr)
     db.flush()
-    for code, name in ((FUND_A, '测试成长A'), (FUND_B, '测试成长C')):
+    # 两只不同基金：名称不带 A/C 份额后缀（份额去重另见 test_manager_correlation.py）
+    for code, name in ((FUND_A, '测试成长混合'), (FUND_B, '测试价值混合')):
         fund = Fund(fund_code=code, name=name)
         db.add(fund)
         db.flush()

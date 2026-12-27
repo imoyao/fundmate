@@ -175,7 +175,7 @@ const hiddenStockCount = computed(() =>
     padding: var(--space-standard);
     background: var(--bg-card);
     border: 1px solid var(--divider-default);
-    border-radius: var(--radius-button);
+    border-radius: var(--radius-sm);
   }
 
   &__head {

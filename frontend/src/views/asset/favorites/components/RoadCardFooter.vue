@@ -9,10 +9,20 @@
 -->
 <template>
   <footer class="road-footer" @click.stop>
-    <span class="road-review" :class="{ 'is-due': isDue }">
-      <IconifyIconOffline icon="ep:alarm-clock" />
-      {{ reviewText || "还没定复盘日期" }}
-    </span>
+    <div class="road-footer__left">
+      <span class="road-review" :class="{ 'is-due': isDue }">
+        <IconifyIconOffline icon="ep:alarm-clock" />
+        {{ reviewText || "还没定复盘日期" }}
+      </span>
+      <button
+        type="button"
+        class="road-op road-op--archive"
+        title="查看写过的复盘与线索"
+        @click="$emit('open-archive')"
+      >
+        复盘档案 →
+      </button>
+    </div>
     <div class="road-ops">
       <button
         type="button"
@@ -63,6 +73,7 @@ defineEmits<{
   (e: "start-edit"): void;
   (e: "pin"): void;
   (e: "remove"): void;
+  (e: "open-archive"): void;
 }>();
 </script>
 
@@ -72,8 +83,14 @@ defineEmits<{
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 8px 2px 0;
+}
+
+.road-footer__left {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
 }
 
 .road-review {
@@ -82,6 +99,10 @@ defineEmits<{
   align-items: center;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.road-op--archive {
+  color: var(--brand-ink);
 }
 
 .road-review.is-due {

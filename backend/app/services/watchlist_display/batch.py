@@ -11,7 +11,7 @@ from collections import namedtuple
 from datetime import date, timedelta
 from typing import Optional
 
-from sqlalchemy import func, or_, text
+from sqlalchemy import func, text
 
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
@@ -23,6 +23,8 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
+from app.services.channel_link_types import fetch_rows_for_symbols, select_rows
+from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
 from app.services.common.position_scope import active_holdings
 from app.services.display_names import (
     NameMaps,
@@ -144,7 +146,7 @@ class BatchContext:
         self._bond_adjust: dict[str, dict] = {}
         self._index_valuations: dict[str, IndexValuation] = {}
         self._fund_drawdowns: dict[str, dict] = {}
-        self._channel_links: dict[str, list[ChannelLink]] = {}
+        self._channel_links: list[ChannelLink] = []
         # 品类视图统一表（#4022）：经理/基金核心指标 + 基金区间收益（裸码键）
         self._category_fields: dict = {}
         self._fund_returns: dict[str, dict] = {}
@@ -377,19 +379,17 @@ class BatchContext:
                 self._advisor_ratios[adv.code] = ratios
 
     def _prefetch_managers(self):
-        # 6. Manager（watchlist symbol 为 MGR_<mgr_code>，需去前缀；symbol 已在入库时归一为大写）
+        # 6. Manager（watchlist symbol 为 MGR_<mgr_code>，需去前缀）。
+        # #4060：新写入统一小写、历史行仍可能是大写，故字典键与读取都按
+        # `manager_symbol` 归一，大小写混存命中同一位经理。
         manager_codes = []
         for sym in self.symbols:
-            if sym.startswith(MANAGER_SYMBOL_PREFIX):
-                code = sym[len(MANAGER_SYMBOL_PREFIX) :]
-                if code:
-                    manager_codes.append(code.upper())  # 归一大写，便于后续按大写 symbol 查
+            if is_manager_symbol(sym):
+                manager_codes.append(manager_symbol(sym)[len(MANAGER_SYMBOL_PREFIX) :])
         if manager_codes:
-            managers = self.db.query(Manager).filter(func.upper(Manager.mgr_code).in_(manager_codes)).all()
+            managers = self.db.query(Manager).filter(func.lower(Manager.mgr_code).in_(manager_codes)).all()
             for m in managers:
-                # key 用完整 symbol（MGR_XXX），便于后续直接按 symbol 取
-                full_sym = MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()
-                self._manager[full_sym] = m
+                self._manager[manager_symbol(m.mgr_code)] = m
             self._manager_reps = batch_representative_funds(self.db, self._manager)
 
     def _prefetch_names(self):
@@ -524,17 +524,8 @@ class BatchContext:
                 self._fund_returns[code] = returns
 
     def _prefetch_channel_links(self, bare_codes: list):
-        # 8d. 跨渠道关联
-        if not bare_codes:
-            return
-        link_rows = (
-            self.db.query(ChannelLink)
-            .filter(or_(ChannelLink.from_symbol.in_(bare_codes), ChannelLink.to_symbol.in_(bare_codes)))
-            .all()
-        )
-        for r in link_rows:
-            for code in (r.from_symbol, r.to_symbol):
-                self._channel_links.setdefault(code, []).append(r)
+        # 8d. 跨渠道关联（#2504：取数在 channel_link_types；按品类筛侧别在 collect_links）
+        self._channel_links = fetch_rows_for_symbols(self.db, self.symbols, bare_codes)
 
     # —— 取数接口（enrich 函数调用）——
     def get_position_stats(self, symbol: str) -> Optional[dict]:
@@ -559,10 +550,10 @@ class BatchContext:
         return self._advisor_ratios.get(symbol)
 
     def get_manager(self, symbol: str) -> Optional[object]:
-        return self._manager.get(symbol)
+        return self._manager.get(manager_symbol(symbol))
 
     def get_manager_reps(self, symbol: str) -> list[str]:
-        return self._manager_reps.get(symbol, [])
+        return self._manager_reps.get(manager_symbol(symbol), [])
 
     def get_fund_type(self, symbol: str) -> Optional[str]:
         code = bare_code(symbol)
@@ -676,9 +667,9 @@ class BatchContext:
         code = bare_code(symbol)
         return self._fund_drawdowns.get(code) if code else None
 
-    def get_channel_links(self, symbol: str) -> list[ChannelLink]:
-        code = bare_code(symbol)
-        return self._channel_links.get(code, []) if code else []
+    def get_channel_links(self, symbol: str, asset_type: str = '') -> list[ChannelLink]:
+        """预取行里属于本标的（按 `asset_type` 定侧别）的关联行。"""
+        return [row for row, _side, _role in select_rows(self._channel_links, symbol, asset_type)]
 
     def get_category_fields(self) -> dict:
         """品类视图统一表的批量预取结果（#4022）：{'manager': {...}, 'fund': {...}}。"""

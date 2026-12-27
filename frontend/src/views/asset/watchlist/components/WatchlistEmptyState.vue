@@ -104,7 +104,7 @@ const emit = defineEmits<{
   cursor: pointer;
   background-color: transparent;
   border: 1px dashed var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     color 150ms ease,
     background-color 150ms ease,

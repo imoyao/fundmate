@@ -1,5 +1,6 @@
 import type {
   ManagerAttributionBlock,
+  ManagerCorrelationBlock,
   ManagerCorrelationPair,
   ManagerQuadrantCell
 } from "@/api/products";
@@ -32,6 +33,10 @@ export function tierLabel(tier: string | null | undefined): string {
   if (!tier) return "—";
   return TIER_LABELS[tier] ?? tier;
 }
+
+/** 因子腿口径定义（ManagerDeepAnalysis 的因子腿标签 ⓘ，不放页脚常驻文字） */
+export const LEG_BASIS =
+  "市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值（已做股息漂移校正）；α 与象限都按这套口径计算。";
 
 /** 档位来源文案：用户必须一眼看出「这是算的」还是「你指定的」 */
 export function tierSourceLabel(source: string | undefined): string {
@@ -102,12 +107,233 @@ export function betaMaxAbs(
   return vals.length ? Math.max(...vals.map(v => Math.abs(v))) : 0;
 }
 
-/** β 腿的中文名（顺序即展示序：市场 → 小盘 → 成长价值） */
+/** 三条风格敏感度的中文名（顺序即展示序：市场基准 → 小盘倾向 → 成长倾向） */
 export const FACTOR_LABELS: Array<{ key: string; label: string }> = [
-  { key: "market", label: "市场" },
-  { key: "size", label: "小盘" },
-  { key: "style", label: "成长价值" }
+  { key: "market", label: "市场基准" },
+  { key: "size", label: "小盘倾向" },
+  { key: "style", label: "成长倾向" }
 ];
+
+/**
+ * 每条敏感度的左右方向提示 + 悬停说明。
+ *
+ * 数字本身没有方向语义：用户看到 `0.35` 不知道该读「偏小盘」还是「偏大盘」，
+ * 也分不清正负方向代表什么。把两端含义直接写在条旁边，比堆一段回归公式有用。
+ */
+export const FACTOR_DIRECTION_HINTS: Record<
+  string,
+  { left: string; right: string; tip: string }
+> = {
+  market: {
+    left: "联动弱",
+    right: "联动强",
+    tip: "衡量基金跟随偏股混合型基金指数整体涨跌的程度。接近 1 表示与同类平均同步；明显大于 1 表示波动更大，明显小于 1 表示更抗跌或更独立。"
+  },
+  size: {
+    left: "偏大盘",
+    right: "偏小盘",
+    tip: "衡量基金相对偏大盘还是偏小盘。正数表示更偏小盘股，负数表示更偏大盘股，0 附近表示大小盘较均衡。"
+  },
+  style: {
+    left: "偏价值",
+    right: "偏成长",
+    tip: "衡量基金相对偏成长还是偏价值。正数表示更偏成长股，负数表示更偏价值股，0 附近表示成长与价值较均衡。"
+  }
+};
+
+/**
+ * 把后端下发的 `basis` / `note` 里的内部行话翻成普通话（用于悬停说明）。
+ *
+ * 后端历史上把回归里的参照指数叫「腿」，也会在字符串里留 `**` 强调符号；
+ * 这些都不该出现在用户眼前。这里统一兜底替换，避免漏一个就露出来。
+ */
+export function plainBasisText(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/\*\*/g, "")
+    .replace(/成长价值腿/g, "成长价值参照")
+    .replace(/风格腿/g, "风格参照")
+    .replace(/小盘腿/g, "小盘参照")
+    .replace(/市场腿/g, "市场基准")
+    .replace(/成长腿/g, "成长参照")
+    .replace(/市值腿/g, "市值参照")
+    .replace(/因子腿/g, "风格因子")
+    .replace(/指数腿/g, "参照指数")
+    .replace(/两腿/g, "两类参照")
+    .replace(/腿/g, "参照");
+}
+
+/** 结论判据卡片的主数值与副说明（把后端 `t=0.94，α=+10.49%` 这类串翻译成可读形态） */
+export interface RuleMetricText {
+  value: string;
+  caption: string;
+}
+
+export function ruleMetricText(rule: {
+  key: string;
+  available: boolean;
+  observed?: string | null;
+  reason?: string | null;
+}): RuleMetricText {
+  if (!rule.available) {
+    return { value: "暂缺数据", caption: rule.reason || "暂无法评估" };
+  }
+  const obs = rule.observed || "";
+  if (rule.key === "alpha_significance") {
+    const m = /α=([+-]?\d+(?:\.\d+)?)%/.exec(obs);
+    return { value: m ? `${m[1]}%` : obs || "—", caption: "年化超额" };
+  }
+  if (rule.key === "regime_tailwind") {
+    const win = /胜率\s*([\d.]+)%/.exec(obs);
+    const months = /（(\d+)\s*个月）/.exec(obs);
+    return {
+      value: win ? `${win[1]}%` : obs || "—",
+      caption: months ? `历史胜率 · ${months[1]} 个月` : "当前环境历史胜率"
+    };
+  }
+  if (rule.key === "size_not_overloaded") {
+    const pct = /分位\s*(\d+(?:\.\d+)?)%/.exec(obs);
+    const pool = /池\s*(\d+)\s*只/.exec(obs);
+    return {
+      value: pct ? `P${pct[1]}` : obs || "—",
+      caption: pool ? `规模分位 · 同类 ${pool[1]} 只` : "同类规模分位"
+    };
+  }
+  if (rule.key === "no_redemption_feedback") {
+    const sub = /净申购\s*([\d.]+)%/.exec(obs);
+    const redeem = /净赎回\s*([+-]?[\d.]+)%/.exec(obs);
+    const q = /近\s*(\d+)\s*季/.exec(obs)?.[1] || "2";
+    if (sub) return { value: `${sub[1]}%`, caption: `近 ${q} 季净申购` };
+    if (redeem) return { value: `${redeem[1]}%`, caption: `近 ${q} 季净赎回` };
+    return { value: obs || "—", caption: "份额申赎变动" };
+  }
+  return { value: obs || "—", caption: "实测值" };
+}
+
+const RULE_CRITERION_TIPS: Record<string, string> = {
+  alpha_significance:
+    "年化超额大于 0，且统计显著性指标 t 不低于 2（t 越高，越能排除是碰巧赚到的）",
+  regime_tailwind: "当前所处的风格环境下，历史跑赢比较基准的月份占比不低于 60%",
+  size_not_overloaded:
+    "管理规模在同类市值档基金池中的分位低于 80（超过 80 说明规模在同档里偏大）",
+  no_redemption_feedback:
+    "近两季净赎回不超过期初份额的 20%（净申购代表份额增加，不算赎回压力）"
+};
+
+/** 判据阈值的人话说明（悬停用）；未知 key 回落后端原文 */
+export function ruleCriterionTip(rule: {
+  key: string;
+  criterion?: string | null;
+}): string {
+  return RULE_CRITERION_TIPS[rule.key] || rule.criterion || "";
+}
+
+/** 2×2 象限的展示顺序：行=小盘/大盘，列=成长/价值 */
+export const QUADRANT_GRID_ORDER: string[] = [
+  "growth_small",
+  "value_small",
+  "growth_large",
+  "value_large"
+];
+
+/** 按 2×2 网格顺序重排象限格；缺的格补 `null`（模板渲染占位，不留空洞） */
+export function orderedQuadrantCells<T extends { key: string }>(
+  cells: T[] | null | undefined
+): Array<T | null> {
+  const list = cells || [];
+  return QUADRANT_GRID_ORDER.map(key => list.find(c => c.key === key) ?? null);
+}
+
+/** 市值档占比条的一段（按 A 股仓位归一；微盘合并中证2000与其余小市值） */
+export interface CapShareSegment {
+  key: string;
+  label: string;
+  value: number;
+  percent: number;
+}
+
+export function capShareSegments(
+  shares: Record<string, number> | null | undefined
+): CapShareSegment[] {
+  if (!shares) return [];
+  const hasMicroSplit = shares.micro2000 != null || shares.micro_out != null;
+  const defs = [
+    { key: "large", label: "大盘", raw: Number(shares.large) || 0 },
+    { key: "mid", label: "中盘", raw: Number(shares.mid) || 0 },
+    { key: "small", label: "小盘", raw: Number(shares.small) || 0 },
+    {
+      key: "micro",
+      label: "微盘",
+      raw: hasMicroSplit
+        ? (Number(shares.micro2000) || 0) + (Number(shares.micro_out) || 0)
+        : Number(shares.micro) || 0
+    }
+  ].filter(d => d.raw > 0);
+  const total = defs.reduce((sum, d) => sum + d.raw, 0);
+  if (total <= 0) return [];
+  return defs.map(d => ({
+    key: d.key,
+    label: d.label,
+    value: Math.round(d.raw * 10) / 10,
+    percent: (d.raw / total) * 100
+  }));
+}
+
+/** 持仓披露口径的中文名（后端 `top10` / `full` 不应直接出现在页面上） */
+export function holdingBasisLabel(basis: string | null | undefined): string {
+  if (basis === "top10") return "季报前十大";
+  if (basis === "full") return "全量披露";
+  return basis || "—";
+}
+
+/** 深跌锚点阈值文案：`-0.35` → `回撤首次超过 35% 后` */
+export function anchorThresholdText(
+  threshold: number | null | undefined
+): string {
+  if (threshold == null || !Number.isFinite(threshold)) return "深跌之后";
+  const pct = Math.abs(threshold * 100);
+  const digits = Number.isInteger(pct) ? 0 : 1;
+  return `回撤首次超过 ${pct.toFixed(digits)}% 后`;
+}
+
+/** 规模与申赎卡（份额变动）的标题 / 数值 / 单位 / 副文案 */
+export interface ScaleFlowCard {
+  title: string;
+  value: string;
+  unit: string;
+  caption: string;
+}
+
+export function scaleFlowCard(
+  redeem:
+    | {
+        available: boolean;
+        ratio: number | null;
+        quarters: number;
+        reason: string | null;
+      }
+    | null
+    | undefined
+): ScaleFlowCard {
+  if (!redeem?.available || redeem.ratio == null) {
+    return {
+      title: "份额变动",
+      value: "--",
+      unit: "",
+      caption: redeem?.reason || "暂无数据"
+    };
+  }
+  const abs = Math.abs(redeem.ratio).toFixed(1);
+  const isInflow = redeem.ratio < 0;
+  return {
+    title: isInflow
+      ? `近 ${redeem.quarters} 季净申购`
+      : `近 ${redeem.quarters} 季净赎回`,
+    value: abs,
+    unit: "%",
+    caption: "相对期初份额"
+  };
+}
 
 /** 象限格的涨跌令牌：0 归涨（不涨不跌不涂绿，与全站一致） */
 export function excessColorVar(
@@ -164,6 +390,147 @@ export function corrCellText(
   return pair.sample_short ? `${base}（样本不足）` : base;
 }
 
+/**
+ * 矩阵格的紧凑文案：`0.94†` 用上标标「样本不足」，完整解释放 cell `title` 悬停。
+ * 矩阵里塞「0.94（样本不足）」会把每格撑变形，与 `HoldingCorrelationMatrix` 同纪律。
+ */
+export const CORR_SHORT_MARK = "†";
+
+export function corrMatrixText(
+  pair: ManagerCorrelationPair | null | undefined
+): string {
+  if (!pair || pair.corr == null) return "—";
+  return `${pair.corr.toFixed(2)}${pair.sample_short ? CORR_SHORT_MARK : ""}`;
+}
+
+export function corrMatrixTitle(
+  pair: ManagerCorrelationPair | null | undefined,
+  nameA: string,
+  nameB: string
+): string {
+  if (!pair) return "共同交易日不足，无法计算";
+  if (pair.corr == null) return `${nameA} 与 ${nameB}：样本不足，无法计算`;
+  return `${nameA} 与 ${nameB}：${pair.corr.toFixed(2)} · 共同交易日 ${pair.days} 天${
+    pair.sample_short ? "（样本不足，仅供参考）" : ""
+  }`;
+}
+
+/** 强度文字（与 `corrToneLabel` 的旧兼容语义分开：null 是「无数据」不是「样本不足」） */
+export function corrStrengthLabel(corr: number | null | undefined): string {
+  const tone = corrTone(corr);
+  if (tone === "high") return "高度同质";
+  if (tone === "mid") return "部分重叠";
+  if (tone === "low") return "差异明显";
+  return "—";
+}
+
+export interface CorrelationMatrixCell {
+  code: string;
+  name: string;
+  corr: number | null;
+  days: number | null;
+  sampleShort: boolean;
+  text: string;
+  title: string;
+  tone: CorrTone | "self" | "none";
+}
+
+export interface CorrelationListPair {
+  a: string;
+  b: string;
+  nameA: string;
+  nameB: string;
+  corr: number | null;
+  days: number;
+  sampleShort: boolean;
+  text: string;
+  title: string;
+  tone: CorrTone | "none";
+  strength: string;
+}
+
+export interface CorrelationMatrixView {
+  funds: Array<{ code: string; name: string }>;
+  rows: Array<{
+    fund: { code: string; name: string };
+    cells: CorrelationMatrixCell[];
+  }>;
+  /** 按相关系数降序，null 末尾；列表视图用 */
+  pairs: CorrelationListPair[];
+}
+
+/**
+ * 从后端 `correlation` 块派生对称矩阵 + 排序列表（纯函数，可单测）。
+ * 基金名称优先取 `block.funds`，缺后端名称时降级为代码，绝不显示空白轴。
+ */
+export function buildCorrelationMatrixView(
+  block: ManagerCorrelationBlock | null | undefined
+): CorrelationMatrixView {
+  const funds = (
+    block?.funds?.length
+      ? block.funds
+      : (block?.codes ?? []).map(code => ({ code, name: code }))
+  ).map(f => ({
+    code: f.code,
+    name: f.name || f.code
+  }));
+  const nameOf = (code: string): string =>
+    funds.find(f => f.code === code)?.name ?? code;
+  const pairMap = new Map<string, ManagerCorrelationPair>();
+  for (const p of block?.pairs ?? []) {
+    pairMap.set([p.a, p.b].sort().join("|"), p);
+  }
+  const lookup = (a: string, b: string): ManagerCorrelationPair | undefined =>
+    pairMap.get([a, b].sort().join("|"));
+
+  const rows = funds.map(rowFund => ({
+    fund: rowFund,
+    cells: funds.map(colFund => {
+      if (rowFund.code === colFund.code) {
+        return {
+          code: colFund.code,
+          name: colFund.name,
+          corr: 1,
+          days: null,
+          sampleShort: false,
+          text: "—",
+          title: `${rowFund.name}（自比）`,
+          tone: "self" as const
+        };
+      }
+      const pair = lookup(rowFund.code, colFund.code);
+      return {
+        code: colFund.code,
+        name: colFund.name,
+        corr: pair?.corr ?? null,
+        days: pair?.days ?? null,
+        sampleShort: pair?.sample_short ?? false,
+        text: corrMatrixText(pair),
+        title: corrMatrixTitle(pair, rowFund.name, colFund.name),
+        tone: corrTone(pair?.corr) ?? ("none" as const)
+      };
+    })
+  }));
+
+  const pairs: CorrelationListPair[] = (block?.pairs ?? [])
+    .map(p => ({
+      a: p.a,
+      b: p.b,
+      nameA: nameOf(p.a),
+      nameB: nameOf(p.b),
+      corr: p.corr,
+      days: p.days,
+      sampleShort: p.sample_short,
+      text: corrCellText(p),
+      title: corrMatrixTitle(p, nameOf(p.a), nameOf(p.b)),
+      tone: corrTone(p.corr) ?? ("none" as const),
+      strength: corrStrengthLabel(p.corr)
+    }))
+    .sort((x, y) => (y.corr ?? -2) - (x.corr ?? -2));
+
+  return { funds, rows, pairs };
+}
+
 /** 百分比（后端已给百分数，**不要再 ×100**） */
 export function pctText(
   v: number | null | undefined,
@@ -173,6 +540,23 @@ export function pctText(
   if (v == null || !Number.isFinite(v)) return "—";
   const sign = signed && v > 0 ? "+" : "";
   return `${sign}${v.toFixed(digits)}%`;
+}
+
+/**
+ * 集中度条形宽度百分比（#4041）：以**本段最大值为满格**，最小值保底 2%。
+ *
+ * 为什么不按 100% 净值归一：前十大合计通常在 10~40% 之间，按 100 归一会让所有柱子都
+ * 缩成一小截，趋势的差别看不见。为什么不跨基金比较：不同基金满格对应的绝对占比不同，
+ * 这条图的语义是「同一只基金自己的变化」，所以 max 只在本次序列内取。
+ */
+export function concentrationBarPercent(
+  value: number | null | undefined,
+  max: number | null | undefined
+): number {
+  if (value == null || !Number.isFinite(value)) return 0;
+  const ceiling = max != null && Number.isFinite(max) && max > 0 ? max : 1;
+  // 夹到 [2, 100]：max 非法时退化为 1 也不会把柱子撑到 1000%（那会让整行溢出）
+  return Math.min(100, Math.max(2, Math.round((value / ceiling) * 100)));
 }
 
 /** 规模稀释双轴图的几何判定（纯函数）。 */

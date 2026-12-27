@@ -82,6 +82,36 @@ export function isVenuePickable(assetType?: string | null): boolean {
   return venueOfAssetType(assetType) === VENUE_OTC;
 }
 
+/**
+ * 品种纠正入口（预览页提交前，用户手动纠错用）。
+ *
+ * 背景：沪市 ETF 与场外开放式基金共用「5」开头（如 519732 交银双息平衡），后端
+ * `is_etf_code` 按代码段判 ETF 时存在固有误判风险。导入预览页的 type 由后端反查
+ * 决定、此前只读；一旦判错，用户只能删行重导。这里给 ETF 行一枚可点下拉，允许
+ * 就地纠成场外基金（fund），提交阶段后端 `commit_from_preview` 采信前端 type/venue
+ * 并按 venue 把 `SH519732` 归一成裸码 `519732`（见 orchestrator_parse._build_import_data）。
+ *
+ * 只开放给 ETF 一行：ETF 是「按代码段判场内」唯一可能误伤场外基金的品种，且改完
+ * type=fund 后场所徽标随即出现（isVenuePickable 为真），用户可继续确认场所。
+ * 不放开 stock/bond 等：它们由名录/代码段唯一确定，给下拉等于让用户造不存在的交易。
+ */
+export const TYPE_CORRECTION_OPTIONS: ReadonlyArray<{
+  value: string;
+  label: string;
+}> = [
+  { value: "etf", label: "ETF（场内）" },
+  { value: "fund", label: "基金（场外）" }
+];
+
+export function hasTypeCorrection(assetType?: string | null): boolean {
+  return assetType === "etf";
+}
+
+/** 纠正品种后同步到的场所：复用「品种 → 缺省场所」唯一真相源，不另写一份。 */
+export function correctedVenueOfType(assetType: string): string {
+  return venueOfAssetType(assetType);
+}
+
 /** 导入格式目录（唯一清单；顺序即无账户类型约束时的下拉顺序）。 */
 export interface ImportModeOption {
   label: string;

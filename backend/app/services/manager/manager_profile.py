@@ -100,6 +100,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
+from app.services.manager.fund_current_managers import active_from_tenure
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_fund_returns import managed_funds_payload
 from app.services.manager.manager_representative import build_manager_representative
@@ -338,10 +339,9 @@ def _managed_funds(db: Session, mgr_id: int, limit: int, as_of: Optional[date] =
             'is_classic': bool(is_classic),
             'start_date': _iso(start_date),
             'end_date': _iso(end_date),
-            # 在任标记 = 未记录卸任日。**不能用东财全量表的「现任基金」**：
-            # 实测张坤已于2026-05-22 卸任蓝筹精选，但 `fund_manager_em` 仍把他列为
-            # 该基金现任（粗粒度、不含卸任时间）。以 F10 任期分段为准才准确。
-            'is_active': end_date is None,
+            # 在任 = 有任期段且未写卸任日；**任期从未回填 → None（未知，不得当在任）**。
+            # 不用东财全量表的「现任基金」（仍把已卸任者列为现任，实测张坤）；以 F10 为准。
+            'is_active': active_from_tenure(tenure),
             'tenure_display': build_tenure_display(
                 start_date,
                 'em_days_derived' if start_date else 'derived_from_start',
@@ -349,11 +349,11 @@ def _managed_funds(db: Session, mgr_id: int, limit: int, as_of: Optional[date] =
             ),
         }
         # 重复关联行的取舍（元组越大越优）。为什么「任期完整性」必须排在
-        # is_active 前面：is_active = (end_date is None) 会把「任期从未回填」
-        # 也读成在任，只按 is_active 优先会选中空行，把已卸任的基金显示成「至今」。
+        # is_active 前面：无任期行时 is_active=None（未知），只按 is_active 优先
+        # 会选中空行，把已卸任的基金显示成「至今」。
         rank = (
             1 if start_date is not None else 0,  # ① 任期已回填的行更完整
-            1 if end_date is None else 0,  # ② 同等完整时保留在任行（is_active 优先）
+            1 if active_from_tenure(tenure) is True else 0,  # ② 同等完整时保留在任行
             1 if is_classic else 0,  # ③ 代表作标记是信息，True 优先
             -rel_id,  # ④ 兜底稳定序：先落库的原始行
         )

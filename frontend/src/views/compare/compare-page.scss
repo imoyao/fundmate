@@ -1,0 +1,173 @@
+@use "@/style/breakpoints" as bp;
+
+.compare-page {
+  padding: 0 var(--space-standard) var(--space-loose);
+  font-variant-numeric: tabular-nums;
+
+  @include bp.below("md") {
+    padding: 0 var(--space-compact) var(--space-loose);
+  }
+}
+
+.compare-page__kinds {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: var(--space-compact);
+}
+
+.compare-page__section {
+  margin-bottom: var(--space-compact);
+}
+
+/* 页级吸顶条（§10.3 方案 A + 2026-12-25 列对齐）：与表格共享 --compare-label-col，
+   首列标题 + 其余等分数据列，一格对一列；sticky 边界是 .compare-metrics。 */
+.compare-metrics {
+  --compare-label-col: clamp(120px, 14vw, 176px);
+
+  position: relative;
+}
+
+.compare-metrics__sticky {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: grid;
+  grid-template-columns: var(--compare-label-col) repeat(
+      var(--compare-cols, 5),
+      minmax(0, 1fr)
+    );
+  align-items: center;
+  padding: var(--space-2) var(--space-standard);
+  margin-bottom: var(--space-compact);
+  background-color: var(--glass-bg);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+  backdrop-filter: blur(12px) saturate(160%);
+
+  /* D2：窄屏隐藏吸顶名称行，交由表格首列 sticky 承担对齐，避免两套横滚不同步 */
+  @include bp.below("md") {
+    display: none;
+  }
+}
+
+.compare-metrics__title {
+  padding: 0 var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.compare-metrics__basis {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--brand-ink);
+  background-color: var(--brand-100);
+  border-radius: var(--radius-pill);
+}
+
+.compare-metrics__col {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.compare-metrics__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.compare-metrics__name,
+.compare-metrics__rep {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-metrics__name {
+  color: var(--text-primary);
+}
+
+.compare-metrics__rep {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.compare-page__card {
+  padding: var(--space-compact);
+  margin-bottom: var(--space-compact);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.compare-page__state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-loose) var(--space-compact);
+  text-align: center;
+}
+
+.compare-page__empty-title {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.compare-page__empty-hint {
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+/* 口径条 */
+.compare-basisbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-compact);
+  align-items: center;
+  padding: var(--space-2) var(--space-compact);
+}
+
+.compare-basisbar__basis,
+.compare-basisbar__asof,
+.compare-basisbar__loading {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.compare-basisbar__asof {
+  margin-left: auto;
+}
+
+.compare-basisbar__loading {
+  color: var(--brand-ink);
+}
+
+.compare-page__foot {
+  padding: var(--space-compact);
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  text-align: center;
+}
+
+.compare-page__caveat {
+  margin-top: var(--space-compact);
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+}

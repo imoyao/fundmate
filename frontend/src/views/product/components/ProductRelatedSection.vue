@@ -33,6 +33,8 @@ import ProductEtfCompare from "./ProductEtfCompare.vue";
 const props = defineProps<{
   /** 标准化 symbol（`SH510300`）或裸代码均可——后端按裸代码匹配 */
   symbol: string;
+  /** 本标的品类（#2504）：后端按它定关系侧别，避免裸代码跨品类误挂（缺省退回旧口径） */
+  assetType?: string;
 }>();
 
 const loading = ref(false);
@@ -68,8 +70,17 @@ const hasEtfLinks = computed(() =>
 const PEER_ASSET_TYPE: Record<RelatedSymbolLink["peer_role"], string> = {
   index: "index",
   etf: "etf",
-  feeder: "fund"
+  feeder: "fund",
+  fund: "fund",
+  stock: "stock"
 };
+
+/** 空态说明随品类变化（#2504）：股票侧按持股市值取前 20 只基金；其余按名称匹配 */
+const emptyHint = computed(() =>
+  props.assetType === "stock"
+    ? "（持股基金按持股市值列前 20 只；取不到时显示 —）"
+    : "（关联关系按名称匹配建立，跨境与商品类标的可能尚未覆盖）"
+);
 
 /** 无详情页时的说明（挂 title，避免无解释地「点不动」） */
 const NO_DETAIL_TITLE = "该品类暂无详情页";
@@ -87,7 +98,10 @@ async function load() {
   loading.value = true;
   failed.value = false;
   try {
-    const res = await getRelatedSymbols({ symbol: props.symbol });
+    const res = await getRelatedSymbols({
+      symbol: props.symbol,
+      asset_type: props.assetType
+    });
     related.value = res.data;
   } catch {
     // 关联关系是补充信息，取不到不该让详情页不可用
@@ -98,7 +112,9 @@ async function load() {
   }
 }
 
-watch(() => props.symbol, load, { immediate: true });
+watch(() => `${props.symbol}|${props.assetType ?? ""}`, load, {
+  immediate: true
+});
 </script>
 
 <template>
@@ -113,9 +129,7 @@ watch(() => props.symbol, load, { immediate: true });
 
     <p v-else-if="!related?.links.length" class="rel-section__hint">
       {{ DASH }}
-      <span class="rel-section__hint-note">
-        （关联关系按名称匹配建立，跨境与商品类标的可能尚未覆盖）
-      </span>
+      <span class="rel-section__hint-note">{{ emptyHint }}</span>
     </p>
 
     <div v-else class="rel-section__groups">

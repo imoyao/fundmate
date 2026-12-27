@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { useNav } from "@/layout/hooks/useNav";
-import MdiKeyboardEsc from "@/assets/svg/keyboard_esc.svg?component";
 import EnterOutlined from "@/assets/svg/enter_outlined.svg?component";
-import ArrowUpLine from "~icons/ri/arrow-up-line";
-import ArrowDownLine from "~icons/ri/arrow-down-line";
 
 withDefaults(defineProps<{ total?: number }>(), {
   total: 0
@@ -13,49 +10,70 @@ const { device } = useNav();
 </script>
 
 <template>
-  <div class="search-footer text-[#333] dark:text-white">
-    <span class="search-footer-item">
-      <EnterOutlined class="icon" />
-      确认
+  <div class="search-footer">
+    <div class="search-footer-keys">
+      <span class="search-footer-item">
+        <kbd class="search-kbd"><EnterOutlined class="kbd-icon" /></kbd>
+        <span>打开</span>
+      </span>
+      <span class="search-footer-item">
+        <kbd class="search-kbd">↑↓</kbd>
+        <span>切换</span>
+      </span>
+      <span class="search-footer-item">
+        <kbd class="search-kbd">Esc</kbd>
+        <span>关闭</span>
+      </span>
+    </div>
+    <span v-if="device !== 'mobile' && total > 0" class="search-footer-total">
+      共 {{ total }} 项
     </span>
-    <span class="search-footer-item">
-      <IconifyIconOffline :icon="ArrowUpLine" class="icon" />
-      <IconifyIconOffline :icon="ArrowDownLine" class="icon" />
-      切换
-    </span>
-    <span class="search-footer-item">
-      <MdiKeyboardEsc class="icon" />
-      关闭
-    </span>
-    <p v-if="device !== 'mobile' && total > 0" class="search-footer-total">
-      {{ `共 ${total} 项` }}
-    </p>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .search-footer {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
 
-  .search-footer-item {
-    display: flex;
-    align-items: center;
-    margin-right: 14px;
-  }
+.search-footer-keys {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
 
-  .icon {
-    padding: 2px;
-    margin-right: 3px;
-    font-size: var(--text-heading);
-    box-shadow:
-      inset 0 -2px #cdcde6,
-      inset 0 0 1px 1px var(--text-inverse),
-      0 1px 2px 1px #1e235a66;
-  }
+.search-footer-item {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
 
-  .search-footer-total {
-    position: absolute;
-    right: 20px;
-  }
+.search-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  font-family: var(--font-ui);
+  font-size: var(--text-label);
+  line-height: 1;
+  color: var(--text-secondary);
+  background-color: var(--bg-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+}
+
+.kbd-icon {
+  font-size: var(--text-small);
+}
+
+.search-footer-total {
+  font-variant-numeric: tabular-nums;
 }
 </style>

@@ -720,7 +720,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_index_valuation.py": {'lines': 227, 'max_func': 97, 'max_cc': 22},
     # 2026-12-08 278→279：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
-    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 399, 'max_func': 50, 'max_cc': 14},
+    # 2026-12-26 费率组装下沉 `adapters/fund_fee_fetch.py`（60/36/16），按 --report 收紧 399→378。
+    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 378, 'max_func': 50, 'max_cc': 14},
     "backend/app/services/adj_close_lookup.py": {'lines': 116, 'max_func': 70, 'max_cc': 12},
     "backend/app/services/advisor_nav.py": {'lines': 322, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
@@ -849,7 +850,8 @@ BASELINE: dict[str, dict[str, int]] = {
     #   「覆盖面扩大」）——按需回补季频规模史走既有回填闸门（写锁 / locked 重试 / in-flight
     #   去重）。max_func / max_cc 未变（新函数 35 行 / cc 8）。与 `_backfill_fund_nav`
     #   同一纪律，不做别的事；再长就该把它拆成 `services/fund_scale_backfill.py`。
-    "backend/app/services/async_backfill.py": {'lines': 362, 'max_func': 65, 'max_cc': 13},
+    # 2026-12-26 费率回补下沉 `fund_fee_backfill.py`（49/30/5），压注释后 max_func 65→63（lines 362 不变）。
+    "backend/app/services/async_backfill.py": {'lines': 362, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
     "backend/app/services/bias/constants.py": {'lines': 81, 'max_func': 0, 'max_cc': 0},
@@ -927,7 +929,18 @@ BASELINE: dict[str, dict[str, int]] = {
     # DEFAULT crontab 常量与理由 / `_JOB_TEMPLATES` 条目 / `REST_DAY_JOB_NAMES` 条目）。
     # 两项合计 1509→1563+24=1587 行；max_func / max_cc 未变（全部是常量与模板条目，
     # 无新增分支逻辑）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1587, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-24 #4035 新增个股估值 job 调度条目（env 常量 + 默认 cron + _JOB_TEMPLATES 一项）：
+    # lines 1587→1602，max_func/max_cc 未变，真实功能增长非放宽阈值。
+    # 2026-12-27 rebase 合并两侧接线：#4066 `fund_history_holdings` 月度补缺 job
+    # （env 开关 + cron + 模板一项 + REST_DAY_JOB_NAMES 一项，壳内无新函数）与经理评分
+    # 批量预取（manager_score_prefetch，华泰系统 Key 月度滚动：+2 ENV 常量 + 2 行默认
+    # cron 常量 + _JOB_TEMPLATES 条目 + REST_DAY 名单条目与理由注释，全部是调度接线、
+    # 无新增分支）；业务逻辑全在新模块 manager_score_prefetch.py /
+    # sync/jobs/manager_score_prefetch_job.py。按 --report 实测回写：
+    # lines 1641，max_func/max_cc 未变（39/10）。
+    # 2026-12-27 #4150：新增 manager_report_hotset 的 env/cron 常量、_JOB_TEMPLATES
+    # 与 REST_DAY_JOB_NAMES 登记，纯注册类增长 1641→1658；max_func / max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1658, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -977,7 +990,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_holdings_detail.py": {'lines': 244, 'max_func': 83, 'max_cc': 20},
     "backend/app/services/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
-    "backend/app/services/fund_peer_rank.py": {'lines': 119, 'max_func': 42, 'max_cc': 14},
+    # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：同类分位指标新增
+    # `annual_return`（`_LOWER_IS_BETTER` 字典 1 个键），119→120；max_func / max_cc
+    # 未变。指标字典必须登记完整才出分位，非放宽阈值。
+    "backend/app/services/fund_peer_rank.py": {'lines': 120, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
@@ -985,9 +1001,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 基金详情页补「本页基金是不是经理代表作」（#1864）：`_managers_of`
     # 的 dict 拼装改列表推导、docstring 压两行，174→173（max_func / max_cc 未变）；
     # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
-    "backend/app/services/fund_profile.py": {'lines': 173, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-26 规模季报兜底：逻辑下沉 `fund_scale_fallback.resolve_scale`（37/12/4），
+    # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
+    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 72, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
-    "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
+    # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：`peer_percentiles_for`
+    # 的 metrics 元组新增 `annual_return`（1 行），359→360；max_func / max_cc 未变。
+    # 与 `fund_peer_rank._LOWER_IS_BETTER` 同批登记，非放宽阈值。
+    "backend/app/services/fund_risk_ranking.py": {'lines': 360, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
     # 调仓明细）连同 ADVISOR_SOURCE_KIND 常量整体搬到 fund_advisor_payload.
     # FundAdvisorPayloadMixin，FundService 改为继承；按 --report 实测 1060→788
@@ -1156,7 +1177,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
-    "backend/app/services/ledger/ledger_service.py": {'lines': 668, 'max_func': 119, 'max_cc': 23},
+    # 2026-12-24 编辑交易分红方式：列表行新增 dividend_mode / reinvest_nav /
+    # reinvest_shares 三个派生键 + position_id（判断能否再投）；批量回填一次查询
+    # （+4 行，无新函数/分支）。
+    "backend/app/services/ledger/ledger_service.py": {'lines': 666, 'max_func': 112, 'max_cc': 22},
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
@@ -1173,7 +1197,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 按 `--report` 实测回写，三个维度都只减不增。
     # 2026-12-23 转托管生命周期修订：转托管腿编辑入口拦截（一行调用，文案在
     # services/transfer_group_service.py），591→595；max_func / max_cc 未变。
-    "backend/app/services/ledger/ledger_write_service.py": {'lines': 595, 'max_func': 152, 'max_cc': 48},
+    # 2026-12-24 编辑交易分红方式：日期补丁的 try 内多一行 apply_edit 接线（+1 行，
+    # 错误仍复用 ValueError → 400 转换；max_func / max_cc 未变）。
+    "backend/app/services/ledger/ledger_write_service.py": {'lines': 596, 'max_func': 152, 'max_cc': 48},
     "backend/app/services/login_identifier.py": {'lines': 62, 'max_func': 38, 'max_cc': 10},
     # 2026-12-10 services 按域目录化试点（批次 6 第一步）：market_* / manager_* 八文件纯搬移，
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
@@ -1191,7 +1217,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-23 任职基金区间收益（feat/manager-funds-table）：查询下沉到
     # services/manager/manager_fund_returns.py，build_manager_profile 只留取数与拼装，
     # 按 `--report` 实测 375→373、max_func 104→101、max_cc 16→14（三项同时收紧）。
-    "backend/app/services/manager/manager_profile.py": {'lines': 373, 'max_func': 101, 'max_cc': 14},
+    "backend/app/services/manager/manager_profile.py": {'lines': 373, 'max_func': 100, 'max_cc': 14},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},
@@ -1328,7 +1354,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
-    "backend/app/services/position_display.py": {'lines': 257, 'max_func': 135, 'max_cc': 19},
+    # 2026-12-24 编辑交易分红方式：持仓抽屉行补 position_id（判断能否再投），
+    # 分红方式本身由 position_txn_read 批量回填，本文件只 +2 行。
+    "backend/app/services/position_display.py": {'lines': 259, 'max_func': 135, 'max_cc': 19},
     "backend/app/services/common/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
     "backend/app/services/common/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
     # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
@@ -1363,10 +1391,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
     "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
-    "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
+    # 2026-12-27 按 --report 收紧：217→214 / max_func 72→69（三 venue 手写循环改调
+    # `symbol_identity_candidates`），max_cc 未变。
+    "backend/app/services/price_depth.py": {'lines': 214, 'max_func': 69, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
-    "backend/app/services/pro_allocation.py": {'lines': 232, 'max_func': 94, 'max_cc': 13},
+    "backend/app/services/pro_allocation.py": {'lines': 183, 'max_func': 94, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
@@ -1375,7 +1405,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「我的交易记录」整块消失。查询复用 `symbol_scope.build_transaction_symbol_conditions`
     # （与持仓侧同一套归一判据），没有新增分支，故 max_cc 不变；行数增量是
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
-    "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
+    # 2026-12-25 #4060 经理码小写归一：职责下沉到 services/common/manager_symbol.py，
+    # 本文件反而收紧 289→288 / 134→132 / 29→27。
+    "backend/app/services/product_identity.py": {'lines': 288, 'max_func': 132, 'max_cc': 27},
     # 2026-12-23 84→88：MODULE_PHASES 增 `diagnosis`（phase 3）、AVAILABLE_MODULES 增
     # `diagnosis`（基金体检迁入付费框），module 注释两行。max_func / max_cc 未变。
     "backend/app/services/product_pro_status.py": {'lines': 88, 'max_func': 35, 'max_cc': 5},
@@ -1384,7 +1416,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
-    "backend/app/services/related_symbols.py": {'lines': 132, 'max_func': 57, 'max_cc': 7},
+    # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
+    # `services/channel_link_types.py`（走 NEW_FILE_LIMITS），本文件只做编排；
+    # 按 --report 实测收紧 132/57/7 → 76/22/6（基线向下收紧，非放宽）。
+    "backend/app/services/related_symbols.py": {'lines': 76, 'max_func': 22, 'max_cc': 6},
     # 2026-11-09 全周期复盘 +44 行（INCEPTION 哨兵 + first_investment_date 及口径注释），
     # 增长理由见 cash_flow_service.py 上方的本轮回写说明。
     # 2026-11-27 再 +11 行：`family_ledger_ids`（家庭级作用域的成员集合出口），
@@ -1443,7 +1478,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02：类现金明细改用 ORM 实体遍历（不再列 10 列元组），
     # 1522→1496（净减 26 行），同 PR 用 --report 收紧。
     "backend/app/services/summary_service.py": {'lines': 1496, 'max_func': 99, 'max_cc': 18},
-    "backend/app/services/common/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
+    # 2026-12-27 按 --report 收紧：130→124 / max_func 36→32（两处三 venue 集合改调
+    # `symbol_identity_candidates`），max_cc 未变。
+    "backend/app/services/common/symbol_scope.py": {'lines': 124, 'max_func': 32, 'max_cc': 4},
     "backend/app/services/sync/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/bulk_ops.py": {'lines': 302, 'max_func': 86, 'max_cc': 11},
     "backend/app/services/sync/company_resolver.py": {'lines': 457, 'max_func': 69, 'max_cc': 13},
@@ -1473,7 +1510,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_nav_job.py": {'lines': 190, 'max_func': 68, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_position_job.py": {'lines': 381, 'max_func': 73, 'max_cc': 12},
     "backend/app/services/sync/jobs/fund_rating_job.py": {'lines': 120, 'max_func': 40, 'max_cc': 11},
-    "backend/app/services/sync/jobs/fund_risk_metrics_job.py": {'lines': 293, 'max_func': 81, 'max_cc': 9},
+    # 2026-12-24 修 _upsert「一基金一行」契约：改为按基金删旧行再写新行，
+    # 比逐条查 existing 更短，293→287（max_func/max_cc 不变）。
+    "backend/app/services/sync/jobs/fund_risk_metrics_job.py": {'lines': 287, 'max_func': 81, 'max_cc': 9},
     "backend/app/services/sync/jobs/fund_scale_job.py": {'lines': 105, 'max_func': 34, 'max_cc': 8},
     "backend/app/services/sync/jobs/fund_style_job.py": {'lines': 278, 'max_func': 41, 'max_cc': 14},
     "backend/app/services/sync/jobs/fund_type_job.py": {'lines': 109, 'max_func': 34, 'max_cc': 13},
@@ -1534,13 +1573,24 @@ BASELINE: dict[str, dict[str, int]] = {
     #   接线——import 两条、`_register_scale_history_job` 新方法（下沉,因 `_register_jobs`
     #   已顶 120 行基线）、`SYMBOL_BACKFILL_JOBS` 一条（逐只 HTTP 必须限量）、
     #   `build_execution_plan` 一条（排 fund_scale 之后）。新方法只有一行赋值，无分支。
-    "backend/app/services/sync/orchestrator.py": {'lines': 947, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-24 #4035 新增 StockValuationSyncJob 注册（import + _register_etf_jobs 一行注册）
+    # 及 build_execution_plan 第二梯队一条（target_kind='stock' 吃 stock_targets）：
+    # lines 947→953，max_func/max_cc 未变（注册下沉到 _register_etf_jobs 避免 _register_jobs 变长）。
+    # 2026-12-27 rebase 合并两侧注册：#4066 `FundHistoryHoldingsJob` 注册（import + 独立
+    # `_register_history_holdings_job` 下沉保持 `_register_jobs` 120 行不涨 +
+    # SYMBOL_BACKFILL_JOBS + 执行计划一项）与经理评分批量预取注册（import +
+    # _register_etf_jobs 一行注册 + build_execution_plan 一条 + 注释）。按 --report 实测回写：
+    # lines 971，max_func/max_cc 未变（120/8）。
+    # 2026-12-27 #4150：_register_local_jobs 注册 manager_report_hotset job
+    # （纯本地动态表计算 + 系统 Key 受限预生成），971→974；max_func / max_cc 未变。
+    "backend/app/services/sync/orchestrator.py": {'lines': 974, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
     "backend/app/services/thermometer/constants.py": {'lines': 119, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
-    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 539, 'max_func': 81, 'max_cc': 22},
+    # 2026-12-24 #1502 已获授权、恢复默认开：删去不再用的 _TRUTHY_ON 与止血注释（539→538）
+    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 538, 'max_func': 81, 'max_cc': 22},
     "backend/app/services/thermometer/industry_crowding.py": {'lines': 1111, 'max_func': 105, 'max_cc': 19},
     # 2026-12-10 架构审计批次 H：_fetch_data 287 行 / cc32 拆为编排器 + 8 个 _fetch_*
     # 方法（单值 / 韭圈儿 / 行业恐贪 / 复合 / 乖离率 / 行业拥挤 / 赛道拥挤 / Wind 估值），
@@ -1579,7 +1629,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 同批按 --report 再回写 464→469：列表与详情各加一行
     # `apply_unified_names`（同一代码多写法收敛，判据在 services/txn_symbol_names.py），
     # 真实代码增长、非放宽阈值；max_func / max_cc 未变。
-    "backend/app/services/transaction_service.py": {'lines': 469, 'max_func': 71, 'max_cc': 12},
+    # 2026-12-24 编辑交易分红方式：编辑响应 / 列表 / 详情三处各多一行
+    # attach_row_fields（+4 行，batch 一次查询；max_func / max_cc 未变）。
+    "backend/app/services/transaction_service.py": {'lines': 473, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
@@ -1593,7 +1645,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
     # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
-    "backend/app/services/watchlist_service.py": {'lines': 1021, 'max_func': 124, 'max_cc': 28},
+    # 2026-12-25 #4060：经理 symbol 归一与查重下沉到 services/common/manager_symbol.py，
+    # 本文件行数收紧 1021→1018。
+    "backend/app/services/watchlist_service.py": {'lines': 1018, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。
@@ -1764,7 +1818,32 @@ BASELINE: dict[str, dict[str, int]] = {
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
     # 2026-12-23 P1：`fund_scale_history` 登记 market 域（3 行：键 + 注释）。
-    "backend/app/core/db_factory.py": {'lines': 1136, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-24 #4035 登记 stock_valuations 归 market 域（+1 行）。
+    # 2026-12-24 #4037 登记 manager_say_do_cache 归 market 域 → 1137→1141（+1 行表名 + 3 行理由：
+    # 为何不并进 manager_analysis_cache——那张表按本地数据指纹失效、本表按季报 TTL 失效）。
+    # 表域注册是新表唯一允许的存量文件增量，读写/编排/structure 逻辑全在新模块
+    # services/manager/manager_say_do.py（672 行 / max_func 65 / max_cc 18，走 NEW_FILE_LIMITS）；
+    # max_func/max_cc 未变（63/15）。
+    # 2026-12-25 #4082：DATA_DOMAIN_REGISTRY 登记 content_blob / blob_acl 两表
+    # （全局 SHA-256 内容池与私有读 ACL，均属 user 域）1141→1143，纯注册类增长；
+    # max_func / max_cc 未变。
+    # 2026-12-25 #4083：再登记 user_storage_configs / research_material 两表（均属
+    # user 域，BYO 授权与研究档案主记录）1143→1146（+2 表名 + 1 行理由注释）；
+    # 纯注册类增长，max_func / max_cc 未变。
+    # 2026-12-25 #4084：DATA_DOMAIN_REGISTRY 登记 research_snapshot 表
+    # （append-only 认知快照、零存储状态列，属 user 域）1146→1147，纯注册类增长；
+    # max_func / max_cc 未变。
+    # 2026-12-27 rebase 合并两侧登记：#4144 登记 user_ima_target_kb 表（用户自选 IMA
+    # 目标知识库，属 user 域）与经理评分批量预取登记 manager_score_fetch_state /
+    # provider_daily_usage（均 market 域，公开市场数据无 user_id；读写逻辑全在新模块
+    # services/manager/manager_score_prefetch.py 与 services/etf_connectors/usage_ledger.py）。
+    # 纯注册类增长，按 --report 实测回写：lines 1152，max_func / max_cc 未变（63/15）。
+    # 2026-12-27 #4148：DATA_DOMAIN_REGISTRY 登记 manager_narrative_cache 表
+    # （判断层叙事缓存，无 user/family 字段，与 manager_analysis_cache 同属 market 域）
+    # 1152→1155，纯注册类增长；max_func / max_cc 未变。
+    # 2026-12-27 #4150：登记 manager_report_hotset（market）与 manager_report_task（user）
+    # 两张新表，纯注册类增长 1155→1158；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1158, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1786,8 +1865,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
-    "backend/app/core/message_specs.py": {'lines': 284, 'max_func': 15, 'max_cc': 6},
-    "backend/app/core/notification_categories.py": {'lines': 82, 'max_func': 6, 'max_cc': 3},
+    # 2026-12-27 #4150：新增 MANAGER_REPORT_READY 与 _manager_report_path 落地页，
+    # 284→300（+16），纯契约登记；max_func / max_cc 未变。
+    "backend/app/core/message_specs.py": {'lines': 300, 'max_func': 15, 'max_cc': 6},
+    # 2026-12-27 #4150：新增 MANAGER_REPORT_READY source_type 并归入 REPORT 大类，
+    # 82→85（+3），纯枚举登记；max_func / max_cc 未变。
+    "backend/app/core/notification_categories.py": {'lines': 85, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。
     "backend/app/core/relative_time.py": {'lines': 253, 'max_func': 63, 'max_cc': 19},
@@ -1804,6 +1887,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func / max_cc 未动（新函数都短于既有最长函数）。
     # 2026-12-16 511→520（真实增长、非放宽阈值）：退市可转债 404xxx 归一特例
     # （搜特退债 404002 保留裸码 + CN_A/bond），derive_security_type 同步认 bond。
+    # 2026-12-27 读侧候选身份枚举从 `symbol_utils.py` 拆出（`symbol_identity_candidates`）：
+    # 原文件冻结在 538 行不动，候选枚举单列模块并首次登记基线（65 行 / max_func 29 / max_cc 9）。
+    "backend/app/core/symbol_candidates.py": {'lines': 65, 'max_func': 29, 'max_cc': 9},
     # 2026-12-21 520→538（#1864）：`strip_exchange_prefix` 认 `OF.` / `OF` 前缀
     # （场外基金唯一剥离入口，此前只有三处各自 startswith('OF.') 而它不认）。
     # max_func 82 / max_cc 23 未动（--report 实测）。

@@ -255,6 +255,26 @@ def _clean_navs(points: Iterable[Tuple[date, Optional[float]]]) -> List[Tuple[da
     return out
 
 
+def drawdown_series(points: Sequence[Tuple[date, Optional[float]]]) -> List[Tuple[date, float]]:
+    """回撤**曲线**（`[(date, 回撤比例)]`，回撤为 0 或负），供报告页画面积图。
+
+    与 :func:`drawdown_stat` 同一套清洗与「复权净值优先」口径——两条路径各算一遍必然
+    出现「曲线最低点 ≠ 标注的最大回撤」这种读者一眼就能发现的矛盾，故这里只暴露序列，
+    极值与日期仍由 `drawdown_stat` 给。
+
+    峰值用**运行最高**（不是全局最高）：回撤的定义是「距此前高点的距离」，
+    用全局最高会把前半段画成一片空白。
+    """
+    clean = _clean_navs(points)
+    out: List[Tuple[date, float]] = []
+    peak = 0.0
+    for d, nav in clean:
+        if nav > peak:
+            peak = nav
+        out.append((d, (nav / peak - 1.0) if peak > 0 else 0.0))
+    return out
+
+
 def _max_dd_scan(clean: Sequence[Tuple[date, float]]) -> Tuple[float, Optional[date], Optional[date], float]:
     """扫描最大回撤，返回 `(max_dd, peak_date, trough_date, peak_nav)`。"""
     peak_nav = 0.0

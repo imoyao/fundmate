@@ -14,9 +14,13 @@ import { isDetailAssetType, parseProductRef } from "@/utils/productIdentity";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import ProductDetailSections from "./components/ProductDetailSections.vue";
 import ProductWatchToggle from "./components/ProductWatchToggle.vue";
+import CompareToggle from "@/components/CompareToggle/index.vue";
+import { COMPARE_KINDS, type CompareKind } from "@/composables/compareBasket";
 import ProductAlertButton from "./components/ProductAlertButton.vue";
+import ProductAskButton from "./components/ProductAskButton.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
+import { recordRecentProduct } from "./components/recentProducts";
 
 /**
  * 产品详情页骨架（#1964 · 设计 §4 / §8）。
@@ -69,6 +73,12 @@ const headerSubtitle = computed(() =>
   product.value ? assetTypeLabel(product.value.asset_type) : ""
 );
 
+/** 产品品类 → 对比篮子品类；不在第一期三品类内的标的（如股票）不渲染对比入口 */
+const compareKind = computed<CompareKind | null>(() => {
+  const t = product.value?.asset_type;
+  return COMPARE_KINDS.find(k => k === t) ?? null;
+});
+
 /** 实时估值只对场内品类有意义（场外基金走净值；指数无行情源；基金经理无行情）。
  *  ETF 自 #1974 起与股票同属场内，故一并放行。 */
 const showRealtime = computed(() =>
@@ -108,6 +118,11 @@ async function loadProduct() {
       asset_type: ref.assetType
     });
     product.value = data;
+    recordRecentProduct({
+      symbol: data.symbol,
+      assetType: data.asset_type,
+      name: data.display_name
+    });
   } catch (e) {
     // #3857：区分「确实未收录」（404）与「网络/服务异常」（其余）。后者不能
     // 说成「暂未被收录」——那会把一次网络抖动误导成产品下架。
@@ -136,8 +151,16 @@ watch(productRef, loadProduct, { immediate: true });
 
 <template>
   <div class="product-detail" :style="{ backgroundColor: 'var(--bg-page)' }">
-    <PageHeaderBar :title="headerTitle" :subtitle="headerSubtitle">
+    <PageHeaderBar
+      :title="headerTitle"
+      :subtitle="headerSubtitle"
+      scroll-on-overflow
+    >
       <template #action>
+        <!-- 「问这个」（2026-12-25 移到页头右上角）：指向页头标题这个标的本身，
+             不再贴在经理卡的「基金公司」旁被误读成问公司；所有品类统一入口，
+             带上下文直接作答（auto=1 + fast）。 -->
+        <ProductAskButton v-if="product" :product="product" />
         <!-- 自选状态的唯一落点（2026-11-26 用户实测：识别卡里那行「已关注」既不能点
              取消、也不说分组标签 ⇒ 改成页头可操作控件）。未登录时 in_watchlist 为
              null，控件自身不渲染。 -->
@@ -160,6 +183,13 @@ watch(productRef, loadProduct, { immediate: true });
           :market="product.market"
           :asset-type="product.asset_type"
           :venue="product.venue"
+        />
+        <!-- 对比篮子入口（#1969）：与自选 toggle 同级并列，两者互不写入 -->
+        <CompareToggle
+          v-if="product && compareKind"
+          :kind="compareKind"
+          :symbol="product.symbol"
+          :name="product.display_name"
         />
         <!-- 页内导航（2026-11 形态变更）：从「顶部胶囊 + 右侧 rail」收到**页头右上角下拉**。
              理由见 components/PageTocMenu 头注释：组合详情页六区块的胶囊会挤成两行，
@@ -214,7 +244,7 @@ watch(productRef, loadProduct, { immediate: true });
           <!-- 正文区块栈：识别卡 → 持仓 → 走势 → 交易 → 各品类区块 → 关联标的 → 外链。
                顺序、门控条件与逐块理由见 components/ProductDetailSections.vue；
                本组件保持多根，因此这些卡仍是 .product-detail__main 的直接子节点。 -->
-          <ProductDetailSections :product="product">
+          <ProductDetailSections :product="product" @changed="loadProduct">
             <template #sections><slot name="sections" /></template>
           </ProductDetailSections>
         </div>

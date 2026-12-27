@@ -20,6 +20,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { PageNavItem } from "@/composables/usePageNav";
+import { useTocMenuOpen } from "./useTocMenuOpen";
 
 const props = defineProps<{
   items: PageNavItem[];
@@ -30,9 +31,18 @@ const emit = defineEmits<{
   (e: "navigate", id: string): void;
 }>();
 
-const open = ref(false);
 const root = ref<HTMLElement>();
 const trigger = ref<HTMLButtonElement>();
+/** 悬浮态（判定见下方 evaluate）；悬停展开只在这一状态启用 */
+const floating = ref(false);
+/** 开合状态机：悬停临时展开 / 点击固定（见 useTocMenuOpen） */
+const {
+  open,
+  toggle,
+  close: closePanel,
+  onPointerEnter,
+  onPointerLeave
+} = useTocMenuOpen(floating);
 
 /** 按钮上显示的「当前在哪」；还没算出来时退回第一项 */
 const currentLabel = computed(() => {
@@ -40,13 +50,9 @@ const currentLabel = computed(() => {
   return hit?.label ?? props.items[0]?.label ?? "目录";
 });
 
-function toggle() {
-  open.value = !open.value;
-}
-
 function close(returnFocus = false) {
   if (!open.value) return;
-  open.value = false;
+  closePanel();
   if (returnFocus) trigger.value?.focus();
 }
 
@@ -66,11 +72,13 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") close(true);
 }
 
-// 锚点集合变化（品类切换 / 区块降级卸载）时，面板里的旧项已失效，直接收起
-watch(
-  () => props.items,
-  () => close()
+// 锚点集合变化（品类切换 / 区块降级卸载）时面板里的旧项已失效，直接收起。
+// 按**内容**比较而不是数组引用：容器内任意 DOM 变更都会触发 usePageNav 重扫，
+// 旧写法（watch props.items）会把「面板自身渲染引起的重扫」也当成集合变化。
+const itemsKey = computed(() =>
+  props.items.map(item => `${item.id}\u0000${item.label}`).join("\u0001")
 );
+watch(itemsKey, () => close());
 
 /**
  * 页头被吸顶工具栏「吃掉」之后，按钮转为**视口右上角悬浮**。
@@ -99,7 +107,6 @@ watch(
  * 改为监听滚动、每帧重量一次：判据是「页头顶沿是否越过滚动区上沿」，
  * 连续且与裁剪方向一致，不存在「只在穿越时判一次」的窗口。
  */
-const floating = ref(false);
 /**
  * 悬浮态顶边。
  *
@@ -168,6 +175,8 @@ onBeforeUnmount(() => {
     class="toc-menu"
     :class="{ 'is-floating': floating }"
     :style="floating ? { '--toc-float-top': floatTop } : undefined"
+    @pointerenter="onPointerEnter"
+    @pointerleave="onPointerLeave"
   >
     <button
       ref="trigger"
@@ -249,10 +258,31 @@ onBeforeUnmount(() => {
   );
   z-index: 60;
 
-  /* 脱离页头后下方是正文，透明底会与内容糊在一起 ⇒ 给实底 + 浮起阴影 */
+  /* 脱离页头后下方是正文：收起态缩成右缘 32px 圆标，尽量少遮正文；
+     透明底会与内容糊在一起，给实底 + 浮起阴影。悬停/点击再展开完整面板 */
   .toc-menu__btn {
+    position: relative;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     background: var(--bg-card);
+    border-radius: 50%;
     box-shadow: var(--shadow-float);
+  }
+
+  /* 标签只做视觉隐藏（保留可访问名与 e2e 读的 .toc-menu__label 文本） */
+  .toc-menu__label,
+  .toc-menu__chev {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 0;
+    clip-path: inset(50%);
   }
 }
 

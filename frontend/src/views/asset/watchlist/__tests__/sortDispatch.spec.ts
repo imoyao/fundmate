@@ -30,6 +30,13 @@ import { ref } from "vue";
 
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
+// useWatchlistTable 现在还接对比篮子（compareBasket → useSyncedPreference → userPreference → http → supabase）；
+// node 测试环境缺 VITE_SUPABASE_*，mock 掉云端读写即可（与 useSyncedPreference.spec.ts 同款）。
+vi.mock("@/api/userPreference", () => ({
+  getUserPreference: vi.fn(async () => ({ data: null })),
+  putUserPreference: vi.fn(async () => ({ data: {} }))
+}));
+
 import { watchlistColumnDefs } from "../columnDefs";
 import type { SortMetric } from "../sortMetric";
 import { useWatchlistTable } from "../composables/useWatchlistTable";

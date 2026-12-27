@@ -122,6 +122,8 @@ ENV_ADVISOR_NAV_ENABLED = 'SCHEDULER_ADVISOR_NAV_ENABLED'
 ENV_ADVISOR_NAV_CRON = 'SCHEDULER_ADVISOR_NAV_CRON'
 ENV_FUND_HOLDING_ENABLED = 'SCHEDULER_FUND_HOLDING_ENABLED'
 ENV_FUND_HOLDING_CRON = 'SCHEDULER_FUND_HOLDING_CRON'
+ENV_FUND_HISTORY_HOLDINGS_ENABLED = 'SCHEDULER_FUND_HISTORY_HOLDINGS_ENABLED'
+ENV_FUND_HISTORY_HOLDINGS_CRON = 'SCHEDULER_FUND_HISTORY_HOLDINGS_CRON'
 ENV_FUND_STYLE_ENABLED = 'SCHEDULER_FUND_STYLE_ENABLED'
 ENV_FUND_STYLE_CRON = 'SCHEDULER_FUND_STYLE_CRON'
 ENV_INDUSTRY_PBROE_ENABLED = 'SCHEDULER_INDUSTRY_PBROE_ENABLED'
@@ -129,6 +131,9 @@ ENV_INDUSTRY_PBROE_CRON = 'SCHEDULER_INDUSTRY_PBROE_CRON'
 # --- #1934：以下四个 job 早已注册进编排器与全量执行计划，却从未进本机每日调度 ---
 ENV_INDEX_VALUATION_ENABLED = 'SCHEDULER_INDEX_VALUATION_ENABLED'
 ENV_INDEX_VALUATION_CRON = 'SCHEDULER_INDEX_VALUATION_CRON'
+# #4035：个股估值快照（Wind 股票域，active 持仓 ∪ 自选 A 股）
+ENV_STOCK_VALUATION_ENABLED = 'SCHEDULER_STOCK_VALUATION_ENABLED'
+ENV_STOCK_VALUATION_CRON = 'SCHEDULER_STOCK_VALUATION_CRON'
 ENV_CONVERTIBLE_BOND_ENABLED = 'SCHEDULER_CONVERTIBLE_BOND_ENABLED'
 ENV_CONVERTIBLE_BOND_CRON = 'SCHEDULER_CONVERTIBLE_BOND_CRON'
 ENV_MARKET_ASSET_DAILY_ENABLED = 'SCHEDULER_MARKET_ASSET_DAILY_ENABLED'
@@ -207,6 +212,12 @@ ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
 ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
 ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
 ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
+# 2026-12-27 经理评分批量预取（华泰系统 Key，月度滚动；每日 ≤300 次，整把 Key 500/日共享台账）
+ENV_MANAGER_SCORE_PREFETCH_ENABLED = 'SCHEDULER_MANAGER_SCORE_PREFETCH_ENABLED'
+ENV_MANAGER_SCORE_PREFETCH_CRON = 'SCHEDULER_MANAGER_SCORE_PREFETCH_CRON'
+# 2026-12-27 经理深度报告热集周重算 + 离线预生成（#4150）
+ENV_MANAGER_REPORT_HOTSET_ENABLED = 'SCHEDULER_MANAGER_REPORT_HOTSET_ENABLED'
+ENV_MANAGER_REPORT_HOTSET_CRON = 'SCHEDULER_MANAGER_REPORT_HOTSET_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -301,6 +312,11 @@ DEFAULT_ADVISOR_NAV_CRON = '30 22 * * *'
 # ⚠️ 星期必须写 `mon` 而不是数字：APScheduler 的 `day_of_week` 是 **0 = 周一**，
 # 与 crontab 的 0 = 周日**相反**——实测写 `* * 1` 排出来的是周二。
 DEFAULT_FUND_HOLDING_CRON = '0 23 * * mon'
+# #4066 后续：历史季报持仓 / 行业配置「只补缺期」低频任务，**每月 1 日 03:00**。
+# 新季度的最新一期已由每周 fund_position 自动滚入；本 job 只补目标池里缺历史期次的基金
+# （先查库判定缺期，无缺期零外部请求；只写两张明细表、不写 funds.equity_position）。
+# 月度触发日撞周末/节假日需照跑（否则要等 2 个月），故登记 REST_DAY_JOB_NAMES。
+DEFAULT_FUND_HISTORY_HOLDINGS_CRON = '0 3 1 * *'
 # 基金风格箱（#2478）：**每月一次，不进每日**。
 # 上游（韭圈儿 get-style-history）按月更新：月末点 + 当月最新点，日变更量为 0，
 # 每日跑纯属浪费（同 fund_position 的季报逻辑，只是频率换成月）。
@@ -327,6 +343,7 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 # 18:20 指数估值：中证官方收盘后约 1 小时下发，排在 index_daily(18:00) 之后
 # 拉当日日线，再取同日估值，避免拿到「昨日日线 + 今日估值」的错配口径。
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
+DEFAULT_STOCK_VALUATION_CRON = '45 18 * * mon-fri'  # Wind 问句较慢（23 只约 53s），收盘后工作日跑
 # ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
 DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
 DEFAULT_INDEX_EARNING_FORECAST_CRON = '0 18 * * sun'  # 周频，预测值不天天变
@@ -360,6 +377,11 @@ DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
 # 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
 # 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
 DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
+# 2026-12-27 经理评分批量预取：每日 02:10（错峰、与交易日无关），每人刷新间隔 30 天
+# （月度滚动），单日最多 300 次调用、受 500/日整把 Key 配额台账约束（交互预留 100）。
+DEFAULT_MANAGER_SCORE_PREFETCH_CRON = '10 2 * * *'
+# #4150 经理深度报告热集：每周日 03:00 重算动态表并离线预生成叙事缓存（预算受限）
+DEFAULT_MANAGER_REPORT_HOTSET_CRON = '0 3 * * 0'
 # #1941：季频规模史（`fund_scale_history`）季度回填。**东财 F10 `gmbd` 一次请求给全史**，
 # 但仍是逐只（持仓∪自选实测 ~240 只 ⇒ ≈2–4 分钟），故按目标池限量、不每日跑
 # （季报数据一年只变 4 次）。取季度窗口最末（`50 2 2 1,4,7,10 *` 之后 `55`）：
@@ -588,6 +610,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '基金持仓明细 + 行业配置（季报口径，每周一次；#870 / #1983）',
     ),
     (
+        # #4066 后续：历史持仓 / 行业配置只补缺期（月度 1 日 03:00）。
+        # target_kind=('fund','etf') 与 fund_position 同目标池；先查库判定缺期再请求，
+        # 补齐后常态零外部请求；只写明细表、不写 funds.equity_position（旧期不覆盖最新标量）。
+        'fund_history_holdings',
+        ENV_FUND_HISTORY_HOLDINGS_ENABLED,
+        ENV_FUND_HISTORY_HOLDINGS_CRON,
+        DEFAULT_FUND_HISTORY_HOLDINGS_CRON,
+        ('fund', 'etf'),
+        '基金历史持仓 / 行业配置只补缺期（月度低频；只写明细、不写标量；#4066）',
+    ),
+    (
         # 基金风格箱（#2478）。target_kind=('fund', 'etf') 同 fund_position：
         # 目标池 = 场外基金裸码 + 场内 ETF 裸码（ETF 也有风格箱，510300 实测
         # 大盘成长 45.6 / 大盘价值 18.0，宽基映射有效）。**月度 cron**，见
@@ -642,6 +675,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_VALUATION_CRON,
         None,
         '指数估值 PE / 股息率（中证官方；历史分位本期仍不提供；#1397）',
+    ),
+    # 个股估值（#4035）：target_kind='stock' —— 目标池由 resolve_targets() 现取
+    # （active 持仓 ∪ 自选 A 股），job 内再过滤只留 A 股股票并转 Wind 代码；
+    # Wind 股票域按需取 PE/PB + 近 5 年分位，落 stock_valuations 供自选 stock 品类视图读。
+    (
+        'stock_valuation',
+        ENV_STOCK_VALUATION_ENABLED,
+        ENV_STOCK_VALUATION_CRON,
+        DEFAULT_STOCK_VALUATION_CRON,
+        'stock',
+        '个股估值 PE/PB + 近 5 年分位（Wind 股票域，用户触达范围；#4035）',
     ),
     # 2026-12-18 ETF 数据连接器：系统 Key 抓公开市场数据，目标池 job 自策展限量。
     (
@@ -826,6 +870,26 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_BLACKHORSE_CANDIDATE_CRON,
         None,
         '黑马经理候选池季度预计算（fundfof 任期年化 + 规模门槛，探市只读缓存；#3718）',
+    ),
+    (
+        # 2026-12-27 经理评分批量预取：target_kind=None（候选由 job 自扫 managers 按
+        # 到期/规模排序，不吃持仓∪自选池）；华泰系统 Key、每日限额 300 次（月末滚动）。
+        'manager_score_prefetch',
+        ENV_MANAGER_SCORE_PREFETCH_ENABLED,
+        ENV_MANAGER_SCORE_PREFETCH_CRON,
+        DEFAULT_MANAGER_SCORE_PREFETCH_CRON,
+        None,
+        '经理评分月度预取（华泰，系统 Key，每日≤300 次渐进填库；2026-12-27）',
+    ),
+    (
+        # #4150 经理深度报告热集：target_kind=None（动态查询规模/产品数/任职年限 +
+        # 数据完备度 + 站内行为，不按收益率排序）；系统 Key 预算受限、不扣用户配额。
+        'manager_report_hotset',
+        ENV_MANAGER_REPORT_HOTSET_ENABLED,
+        ENV_MANAGER_REPORT_HOTSET_CRON,
+        DEFAULT_MANAGER_REPORT_HOTSET_CRON,
+        None,
+        '经理报告热集周重算与离线预生成（动态表，系统 Key 预算受限；#4150）',
     ),
     (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
@@ -1103,6 +1167,9 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 若整日跳过，数据要 stale 一整个季度。该 job 幂等（按 (fund_code, report_date)
         # 覆盖式写），休市日空跑只是几次 F10 请求。
         'fund_scale_history',
+        # #4066：历史持仓补缺（月度 1 日）——撞周末/节假日跳过要等 2 个月；无缺期时
+        # 只做一次查库（零外部请求），休市照跑无成本。
+        'fund_history_holdings',
         # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
         # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
         # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，
@@ -1120,6 +1187,10 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         'index_catalog',
         # 万得系指数档案同月度 1 日，触发日撞周末需照跑（否则要等 2 个月）。
         'index_wind_profile',
+        # 经理评分月度预取（2026-12-27）：与交易日无关；休市日跳过会少 1/3 机会。
+        'manager_score_prefetch',
+        # #4150：周度触发日撞周末时跳过会整周漏掉热集重算，本周幂等覆盖、休市照跑。
+        'manager_report_hotset',
     }
 )
 

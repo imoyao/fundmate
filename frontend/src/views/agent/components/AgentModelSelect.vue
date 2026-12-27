@@ -207,7 +207,7 @@ function goSettings(): void {
   cursor: pointer;
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   transition:
     background-color 0.15s ease,
     color 0.15s ease;

@@ -37,6 +37,38 @@ export function getPositionsGroupedByAccount() {
   });
 }
 
+/** 银行理财结清入参（#3407）：金额为元，gain 可为负（破净产品） */
+export interface BankWealthSettleInput {
+  settle_date: string;
+  /** 回收本金（元）；缺省取当前市值 */
+  principal?: number;
+  /** 收益（元，可为负）；缺省 0 */
+  gain?: number;
+}
+
+/** 银行理财结清结果（后端回显差额供用户核对） */
+export interface BankWealthSettleResult {
+  settled_amount: number;
+  gain_amount: number;
+  market_value_before: number | null;
+  diff_amount: number | null;
+  transaction_ids: number[];
+  position_id: number;
+  ownership_status: string;
+}
+
+/** 银行理财结清（POST /api/positions/<id>/settle/，本金与收益分两条流水） */
+export function settleBankWealthPosition(
+  id: number,
+  data: BankWealthSettleInput
+) {
+  return http.request<ApiResponse<BankWealthSettleResult>>(
+    "post",
+    `${BASE_URL}${id}/settle/`,
+    { data }
+  );
+}
+
 /** 新增一条持仓记录 */
 export function createPosition(data: PositionCreate) {
   // 兜底默认值

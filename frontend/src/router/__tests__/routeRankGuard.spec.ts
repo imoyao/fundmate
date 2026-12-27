@@ -34,6 +34,7 @@ import watch from "../modules/watch";
 import record from "../modules/record";
 import agent from "../modules/agent";
 import product from "../modules/product";
+import compare from "../modules/compare";
 import errorRoutes from "../modules/error";
 import remaining from "../modules/remaining";
 
@@ -60,6 +61,7 @@ const topLevelRoutes: RouteNode[] = [
   ...asArray(watch),
   ...asArray(record),
   ...asArray(agent),
+  ...asArray(compare),
   ...asArray(product),
   ...asArray(errorRoutes),
   ...asArray(remaining)
@@ -181,7 +183,7 @@ describe("路由 rank 守卫（#2152）", () => {
   it("侧边栏结构：五个财务动作顶级 + 探市（2026-12-16 接入）", () => {
     const order = filterTree(ascending(topLevelRoutes.map(cloneRoute)))
       .map(labelOf)
-      .filter(t => t !== "产品详情" && !t.startsWith("("));
+      .filter(t => t !== "产品详情" && t !== "产品对比" && !t.startsWith("("));
 
     // 顶级 = 财务动作：看结果 / 管配置 / 挑标的 / 记事实 / 问助手。
     // 比 2026-10-29 那版（4 个）多出「自选」：它装的是**还没买的候选池**，

@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getFundProfile = vi.fn();
+const getFundPerformance = vi.fn();
 const getStockProfile = vi.fn();
 const fetchIndexReturns = vi.fn();
 
 vi.mock("@/api/products", () => ({
   getFundProfile: (...args: unknown[]) => getFundProfile(...args),
+  getFundPerformance: (...args: unknown[]) => getFundPerformance(...args),
   getStockProfile: (...args: unknown[]) => getStockProfile(...args),
   fetchIndexReturns: (...args: unknown[]) => fetchIndexReturns(...args)
 }));
 
 const {
   fetchFundProfile,
+  fetchFundPerformance,
   fetchStockProfile,
   fetchIndexReturnsCached,
   resetProductProfileCaches
@@ -21,8 +24,17 @@ describe("productProfileCache：hero 锚点与下方区块共用同一次请求�
   beforeEach(() => {
     resetProductProfileCaches();
     getFundProfile.mockReset();
+    getFundPerformance.mockReset();
     getStockProfile.mockReset();
     fetchIndexReturns.mockReset();
+  });
+
+  it("业绩与风险：业绩卡与五维诊断共用一次请求", async () => {
+    getFundPerformance.mockResolvedValue({ data: { applicable: true } });
+    const a = await fetchFundPerformance("023887");
+    const b = await fetchFundPerformance("023887");
+    expect(a).toBe(b);
+    expect(getFundPerformance).toHaveBeenCalledTimes(1);
   });
 
   it("基金资料：第二次调用命中缓存，不再发请求", async () => {

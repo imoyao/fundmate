@@ -28,16 +28,15 @@ const emit = defineEmits<{
     <!-- 待处理：核心操作常显（本表操作即页面主题，不做 hover 隐藏） -->
     <template v-if="row.status === 'pending'">
       <el-button
-        link
         size="small"
-        class="btn-cover-danger"
+        type="danger"
+        plain
         :loading="coverLoading"
         @click="emit('cover', row)"
       >
         归因覆盖
       </el-button>
       <el-button
-        link
         size="small"
         :loading="ignoreLoading"
         @click="emit('ignore', row)"
@@ -61,23 +60,19 @@ const emit = defineEmits<{
 /* ===== 操作列 ===== */
 .row-actions {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-2);
   align-items: center;
   justify-content: center;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .row-actions__readonly {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
   white-space: nowrap;
-}
-
-/* 归因覆盖按钮：危险语义（覆盖 = 删除渠道原记录），危险色走
-   --color-danger（design.md「危险按钮」幽灵态） */
-.btn-cover-danger {
-  --el-button-text-color: var(--color-danger);
-  --el-button-hover-text-color: var(--color-danger);
-  --el-button-hover-bg-color: var(--color-danger-20);
 }
 </style>
 

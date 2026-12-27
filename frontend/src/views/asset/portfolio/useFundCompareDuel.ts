@@ -13,7 +13,6 @@ import { computed, type Ref } from "vue";
 import {
   COMPARE_METRIC_ROWS,
   comparableValue,
-  countWins,
   describeDirection,
   formatCompareMetric,
   formatComparePercentile,
@@ -65,13 +64,6 @@ export const METRIC_GROUPS: MetricGroup[] = [
 ];
 
 export function useFundCompareDuel(data: Ref<FundCompareData | null>) {
-  /** 所有可判指标（XIRR 不参与：它是个人持有收益，不是基金本身好坏） */
-  const judgedKeys = COMPARE_METRIC_ROWS.map(row => row.key);
-
-  const wins = computed(() =>
-    data.value ? countWins(data.value, judgedKeys) : { a: 0, b: 0, close: 0 }
-  );
-
   const basisTone = computed(() =>
     data.value?.comparison_basis === "percentile"
       ? "fund-compare__basis--percentile"
@@ -150,7 +142,6 @@ export function useFundCompareDuel(data: Ref<FundCompareData | null>) {
 
   return {
     METRIC_GROUPS,
-    wins,
     basisTone,
     caveatList,
     cellValue,

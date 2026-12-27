@@ -5,7 +5,7 @@
  * 识别卡（`ProductIdentityCard.vue`）只放**事实项**，其中「代码」一项对**组合 / 经理**两类
  * 没有意义 —— 它们的 `symbol` 是**内部编码**，不是用户能拿去用的代码：
  *
- * - 经理：`MGR_98CE0328FFF1`（基金经理编码，见 `services/product_identity.py`）
+ * - 经理：`MGR_98ce0328fff1`（基金经理编码，见 `services/product_identity.py`）
  * - 投顾组合：平台原生码（如 `ZH000001`；其裸码与市场码无关，同一处注释有记）
  *
  * 设计《产品详情页设计》§2.6 写得很明确：**「代码展示：渲染后端返回的 `symbol` 原样，

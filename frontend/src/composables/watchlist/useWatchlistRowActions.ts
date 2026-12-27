@@ -117,7 +117,7 @@ export function useWatchlistRowActions(
   const removeScope = ref<"all" | "current">("all");
   const removeDialogVisible = ref(false);
 
-  /** 点击移除：记录待移除项并弹确认框；虚拟持仓行直接跳过 */
+  /** 点击移除：记录待移除项并弹确认框；无自选记录的虚拟持仓行直接跳过 */
   function confirmRemove(row: WatchlistItem) {
     if (row.id == null) return;
     removingItem.value = row;
@@ -129,8 +129,10 @@ export function useWatchlistRowActions(
     removeDialogVisible.value = true;
   }
 
-  /** 执行移除：从当前分组移除（仅自定义分组）或彻底删除自选。
-   * @returns 是否已写库（持仓资产被闸门拦下、请求失败时均为 false） */
+  /** 执行移除：从当前分组移除（仅自定义分组）或彻底删除自选记录。
+   * #3855 解耦后，删除自选记录只动 watchlist 表，与 positions 表的持仓物理隔离，
+   * 不再因派生 status=HOLDING 拦截；持仓仍在「持仓」分组照常显示。
+   * @returns 是否已写库（无自选 id / 请求失败时均为 false） */
   async function executeRemove(): Promise<boolean> {
     const item = removingItem.value;
     if (!item || item.id == null) return false;
@@ -139,14 +141,6 @@ export function useWatchlistRowActions(
         await removeItemFromGroup(item.id, activeCustomGroupId.value);
         ElMessage.success("已从当前分组移除");
       } else {
-        // 防御性闸门：持仓资产禁止彻底删除（持仓即自选 #1458，删除无意义）。
-        // 正常路径已被两层 UI 挡住——系统分组视图操作列按钮禁用、自定义分组视图
-        // 弹窗「从所有分组移除并删除」单选禁用；这里兜底防止状态残留或未来复用
-        // 本函数的新入口绕过两层 UI 直接删。
-        if (item.status === "HOLDING") {
-          ElMessage.warning("持仓资产无法从自选彻底删除，请先处理持仓");
-          return false;
-        }
         await deleteWatchlistItem(item.id);
         ElMessage.success("已移除自选");
       }
@@ -167,32 +161,22 @@ export function useWatchlistRowActions(
     selectedItems.value = selection;
   }
 
-  /** 批量移除。
-   * @returns 是否已写库（全被闸门拦下 / 用户取消时 false） */
+  /** 批量移除（#3855 解耦后：删自选记录不动画，仅过滤无自选 id 的虚拟持仓行）。
+   * @returns 是否已写库（无可删行 / 用户取消时 false） */
   async function batchDelete(): Promise<boolean> {
     if (selectedItems.value.length === 0) return false;
-    // 持仓资产不可彻底删除（持仓即自选 #1458，删除无意义）：与单行移除按钮、
-    // executeRemove 的闸门保持一致——批量删除同样跳过持仓行并明示数量，
-    // 否则「单行拦得住、批量拦不住」，语义分裂（虚拟持仓行 id=null 本就不可删，一并过滤）。
+    // 虚拟持仓行（id=null）没有自选记录可删，过滤后仅对真实自选行发起请求；
+    // 有自选 id 的持仓标的照常可移除自选（持仓不受影响），与单行 remove 语义一致。
     const deletable = selectedItems.value.filter(
-      (item): item is WatchlistItem & { id: number } =>
-        item.id != null && item.status !== "HOLDING"
+      (item): item is WatchlistItem & { id: number } => item.id != null
     );
-    const holdingCount = selectedItems.value.length - deletable.length;
     if (deletable.length === 0) {
-      ElMessage.warning(
-        selectedItems.value.some(item => item.status === "HOLDING")
-          ? "选中的均为持仓资产，无法从自选彻底删除，请先处理持仓"
-          : "选中的自选资产缺少主键，无法删除，请刷新后重试"
-      );
+      ElMessage.warning("选中的资产缺少自选记录，无法移除，请刷新后重试");
       return false;
     }
     try {
       await ElMessageBox.confirm(
-        holdingCount > 0
-          ? `确定要移除选中的 ${deletable.length} 个自选资产吗？` +
-              `（持仓资产 ${holdingCount} 个不可删除，将跳过）`
-          : `确定要移除选中的 ${deletable.length} 个自选资产吗？`,
+        `确定要移除选中的 ${deletable.length} 个自选资产吗？`,
         "批量移除",
         { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
       );

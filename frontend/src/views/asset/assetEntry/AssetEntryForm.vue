@@ -18,17 +18,24 @@
  */
 import type { LedgerListItem } from "@/api/ledger";
 import { errorMessageOf } from "@/utils/errorMessage";
-import { reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import type { FormInstance, FormRules } from "element-plus";
 
 import { createAsset } from "@/api/assets";
+import { getPositionsGroupedByAccount } from "@/api/positions";
 import { ALLOCATION_OPTIONS } from "@/constants";
 import CardBlock from "@/components/CardBlock/index.vue";
+import SoftBanner from "@/components/SoftBanner/index.vue";
 
 import AssetCategoryFields from "./AssetCategoryFields.vue";
-import { buildAssetPayload, createEmptyForm } from "./assetEntryModel";
+import {
+  BANK_WEALTH_DUPLICATE_HINT,
+  buildAssetPayload,
+  createEmptyForm,
+  shouldWarnBankWealthDuplicate
+} from "./assetEntryModel";
 
 const props = defineProps<{
   ledgers: LedgerListItem[];
@@ -42,6 +49,26 @@ const emit = defineEmits<{ (e: "create-ledger"): void }>();
 
 const formRef = ref<FormInstance>();
 const submitting = ref(false);
+const hasBankWealthPosition = ref(false);
+
+const bankWealthWarn = computed(() =>
+  shouldWarnBankWealthDuplicate(
+    form.major_category,
+    form.minor_category,
+    hasBankWealthPosition.value
+  )
+);
+
+onMounted(async () => {
+  try {
+    const res = await getPositionsGroupedByAccount();
+    const rows = Object.values(res.data || {}).flat();
+    hasBankWealthPosition.value = rows.some(p => p.type === "bank_wealth");
+  } catch {
+    // 只是防重提示：取不到持仓时不阻断正常录入
+    hasBankWealthPosition.value = false;
+  }
+});
 
 const form = reactive({
   ...createEmptyForm(),
@@ -134,6 +161,16 @@ function handleReset() {
         v-model:minor-category="form.minor_category"
       />
 
+      <SoftBanner
+        v-if="bankWealthWarn"
+        class="bank-wealth-dup-hint"
+        variant="warning"
+        icon="ep:warning-filled"
+        dense
+      >
+        {{ BANK_WEALTH_DUPLICATE_HINT }}
+      </SoftBanner>
+
       <el-form-item label="金额" prop="amount">
         <el-input-number
           v-model="form.amount"
@@ -213,6 +250,10 @@ function handleReset() {
 <style scoped>
 /* 表单项纵向节奏：24px（--space-standard，4px 基数），此前 32px 偏松 */
 .entry-form :deep(.el-form-item) {
+  margin-bottom: var(--space-standard);
+}
+
+.bank-wealth-dup-hint {
   margin-bottom: var(--space-standard);
 }
 

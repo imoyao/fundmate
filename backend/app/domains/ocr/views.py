@@ -25,7 +25,7 @@ from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.ledgers.models import Ledger
 from app.domains.ocr.schemas import OCRParseTextRequest, OCRRecognizeRequest
-from app.services.ai_recognizer import guards, image_dedup
+from app.services.ai_recognizer import guards, image_dedup, llm_user_scope
 from app.services.ai_recognizer.registry import get_recognizer
 from app.services.importer import holding_candidates
 from app.services.importer.candidates import apply_row_display_fields, txn_candidates_to_records
@@ -133,19 +133,19 @@ def ocr_recognize():
         raise SBException(code=1001, message='图片 base64 无效', status_code=400)
 
     recognizer = get_recognizer(payload.scenario)
-    # 防护闸：限流 / 连续失败熔断 / 全站 token 预算——全部在真实调用之前，
-    # 恶意刷接口在此被拦截，不产生 token 费用与服务器开销（见 ai_recognizer.guards）
-    guards.assert_available(user_id)
-    # 先消费配额再识别：识别失败会返还（refund_usage），防恶意刷取免费额度
-    usage = guards.consume_usage(user_id, feature=recognizer.feature)
-    try:
-        items = recognizer.recognize_image(image_bytes)
-    except SBException:
-        # 识别失败（服务不可用/超时等）返还本次配额，避免测试期一次失败即白耗额度
-        guards.refund_usage(user_id, feature=recognizer.feature)
-        guards.record_failure(user_id)
-        raise
-    guards.record_success(user_id)
+    # 统一作用域：解析选择 → 防护闸（限流/熔断/token 预算）→ 绑定上游。
+    # 图片档能力不匹配时 fail-loud；BYOK 不烧系统 token 预算。
+    with llm_user_scope.user_llm_scope(user_id, require_image=True):
+        # 先消费配额再识别：识别失败会返还（refund_usage），防恶意刷取免费额度
+        usage = guards.consume_usage(user_id, feature=recognizer.feature)
+        try:
+            items = recognizer.recognize_image(image_bytes)
+        except SBException:
+            # 识别失败（服务不可用/超时等）返还本次配额，避免测试期一次失败即白耗额度
+            guards.refund_usage(user_id, feature=recognizer.feature)
+            guards.record_failure(user_id)
+            raise
+        guards.record_success(user_id)
     duplicate_hint = image_dedup.check_and_record(user_id, image_bytes)
     logger.info('AI 图片识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     if recognizer.key == 'txn_import':
@@ -165,16 +165,16 @@ def ocr_parse_text():
     user_id = _current_user_id()
     payload = parse_body(OCRParseTextRequest)
     recognizer = get_recognizer(payload.scenario)
-    # 防护闸同上（限流 / 熔断 / token 预算），在真实调用之前拦截
-    guards.assert_available(user_id)
-    usage = guards.consume_usage(user_id, feature=recognizer.feature)
-    try:
-        items = recognizer.recognize_text(payload.text)
-    except SBException:
-        guards.refund_usage(user_id, feature=recognizer.feature)
-        guards.record_failure(user_id)
-        raise
-    guards.record_success(user_id)
+    # 统一作用域：纯文本档允许 BYOK 覆盖缺省档路由，BYOK 不烧系统 token 预算
+    with llm_user_scope.user_llm_scope(user_id, allow_text=True):
+        usage = guards.consume_usage(user_id, feature=recognizer.feature)
+        try:
+            items = recognizer.recognize_text(payload.text)
+        except SBException:
+            guards.refund_usage(user_id, feature=recognizer.feature)
+            guards.record_failure(user_id)
+            raise
+        guards.record_success(user_id)
     duplicate_hint = image_dedup.check_and_record_text(user_id, payload.text)
     logger.info('AI 文本识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     ledger_id = request.args.get('ledger_id', type=int)

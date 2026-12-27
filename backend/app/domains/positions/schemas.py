@@ -62,6 +62,7 @@ class PositionCreate(BaseModel):
     trade_date: Optional[date] = Field(None, description='交易日期')
     allocation: Optional[str] = Field(None, description='配置目标')
     notes: Optional[str] = Field(None, description='备注')
+    plan_id: Optional[int] = Field(None, description='来源定投计划 ID（#2138，仅买入）')
     fee: Optional[float] = Field(0.0, description='手续费')
     # #2137 费用拆分（元）：四类齐全才落拆分列，缺类显式传 0；全不传 = 未拆分
     # （存量语义，聚合 fee 为权威）。与 Transaction 的拆分不变量同口径。
@@ -92,6 +93,14 @@ class PositionCreate(BaseModel):
         '两条内容相同但意图独立的记账（如同日同基金同金额两笔买入）拥有不同键，互不误杀。',
     )
     model_config = ConfigDict(extra='allow')
+
+
+class BankWealthSettleRequest(BaseModel):
+    """银行理财结清入参（#3407）。金额为元；`gain` 可为负（破净产品真实存在）。"""
+
+    settle_date: date = Field(..., description='结清日 YYYY-MM-DD')
+    principal: Optional[float] = Field(None, description='回收本金（元）；缺省取当前市值')
+    gain: float = Field(0, description='收益（元，可为负）')
 
 
 class ConversionFeeOverride(BaseModel):

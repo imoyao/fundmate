@@ -30,6 +30,10 @@
       :series="item.trend"
       :color="color"
       :metric-label="metricKindLabel"
+      :ratio="coverRatio"
+      :cover-mark="coverMark"
+      :reason="item.add_reason || ''"
+      :no-trend-text="noTrendText"
       :entity-label="entityLabel"
       :state-label="stateLabel"
       :state-style="stateChipStyle"
@@ -44,7 +48,7 @@
       <RoadCardHead
         :title="item.display_name"
         :symbol="item.symbol"
-        :venue="venueLabel"
+        :show-code="showCode"
         :asset-type="assetTypeLabel"
         :favorite-days="favoriteDays"
         :favorite-at="item.favorite_at"
@@ -82,6 +86,7 @@
       @start-edit="emit('start-edit', item)"
       @pin="emit('pin', item)"
       @remove="emit('remove', item)"
+      @open-archive="emit('open-archive', item)"
     />
   </article>
 </template>
@@ -99,18 +104,21 @@ import RoadCardEditor from "./RoadCardEditor.vue";
 import { assetTypeLabel as assetTypeLabelFromEnum } from "@/composables/useEnumLabels";
 import { cardMetrics } from "../helpers";
 import {
+  coverMarkOf,
+  coverRatioOf,
   emptyMetricsText,
   entityColorOf,
   entityLabelOf,
   favoriteDaysOf,
   isReviewDue as isReviewDueOn,
   metricKindLabelOf,
+  noTrendTextOf,
   normalizeAssetType,
   pickTags,
   reviewTextOf,
+  showCodeOf,
   stateChipStyleOf,
-  stateLabelOf,
-  venueLabelOf
+  stateLabelOf
 } from "./roadCardModel";
 
 const props = defineProps<{
@@ -138,12 +146,18 @@ const emit = defineEmits<{
   ): void;
   (e: "pin", item: RoadItem): void;
   (e: "remove", item: RoadItem): void;
+  (e: "open-archive", item: RoadItem): void;
 }>();
 
 const color = computed(() => entityColorOf(props.item.entity));
 const entityLabel = computed(() => entityLabelOf(props.item.entity));
 const stateLabel = computed(() => stateLabelOf(props.item.holdingState));
-const venueLabel = computed(() => venueLabelOf(props.item.venue));
+const coverRatio = computed(() => coverRatioOf(props.item.entity));
+const coverMark = computed(() =>
+  coverMarkOf(props.item.display_name, props.item.entity)
+);
+const noTrendText = computed(() => noTrendTextOf(props.item.entity));
+const showCode = computed(() => showCodeOf(props.item.entity));
 
 /**
  * 资产类别中文标签。`normalizeAssetType` 先挡掉空值与 `manager`（域特有实体，
@@ -176,44 +190,35 @@ function onCardClick() {
 </script>
 
 <style scoped>
+/* 小红书式信息流：封面主导，卡片不再套硬边框与外壳阴影 */
 .road-card {
-  overflow: hidden;
+  overflow: visible;
   cursor: default;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-raised);
-  transition:
-    transform 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 0.22s ease;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
-/* 暗色下卡片表面与页面底（#242120 vs #1a1816）仅 8 个色阶，加一道
-   `--border-default`（暗色 8% 白）描边让卡片边界可辨，避免「糊成一片」。 */
-:root.dark .road-card {
-  border-color: var(--border-default);
-}
-
-/* Hover 态：轻微上浮 + 品牌描边（--brand-400 软强调，非涨跌语义） */
-.road-card:hover {
-  border-color: var(--brand-400);
+/* Hover 态：只抬封面，不改卡片外壳 */
+.road-card:hover :deep(.road-cover) {
   box-shadow: var(--shadow-float);
-  transform: translateY(-3px);
+  transform: translateY(-2px);
 }
 
-/* 选中态 */
-.road-card.is-selected {
-  background: var(--brand-100);
-  border-color: var(--brand-700);
+/* 选中 / 编辑 / 示例态的描边落在封面上，保持信息流语言 */
+.road-card.is-selected :deep(.road-cover) {
+  outline: 2px solid var(--brand-700);
+  outline-offset: 2px;
 }
 
-.road-card.is-demo {
-  border-style: dashed;
+.road-card.is-demo :deep(.road-cover) {
+  outline: 1px dashed var(--brand-400);
+  outline-offset: 2px;
 }
 
-.road-card.is-editing {
-  border-color: var(--brand-400);
+.road-card.is-editing :deep(.road-cover) {
+  outline: 1px solid var(--brand-400);
+  outline-offset: 2px;
 }
 
 /* 编辑入口的显示条件：`.road-edit-entry` 在 `RoadCardCover` 内，祖先选择器
@@ -228,7 +233,7 @@ function onCardClick() {
 
 /* ── 正文 ── */
 .road-body {
-  padding: 14px 16px 12px;
+  padding: 10px 2px 4px;
 }
 
 .road-note {

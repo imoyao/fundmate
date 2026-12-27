@@ -12,6 +12,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import SectionHeader from "@/components/SectionHeader/index.vue";
 import {
   getQiangungunStockBond,
   type QiangungunStockBondData
@@ -22,6 +23,10 @@ defineOptions({ name: "ExploreStockBondPanel" });
 const loading = ref(false);
 const data = ref<QiangungunStockBondData | null>(null);
 const failed = ref(false);
+
+const INFO_TEXT =
+  "中欧财富周度股债性价比投资分（高=相对更值得配股票），并非估值温度或涨跌预测；" +
+  "档位与建议以上游口径为准，周度更新，不构成投资建议。";
 
 const FOOT_NOTE =
   "数据来源：中欧财富（qiangungun，仅供参考，非官方合作）。股债性价比分越高代表" +
@@ -68,16 +73,21 @@ onMounted(fetchData);
 
 <template>
   <section class="sb-panel">
-    <div class="sb-panel__head">
-      <h2 class="sb-panel__title">股债性价比</h2>
-      <span
-        v-if="dateText"
-        class="sb-panel__date"
-        :class="{ 'sb-panel__date--stale': data?.stale }"
-      >
-        {{ dateText }} 更新<span v-if="data?.stale"> · 数据可能已陈旧</span>
-      </span>
-    </div>
+    <SectionHeader
+      title="股债性价比"
+      :info="INFO_TEXT"
+      info-label="股债性价比口径说明"
+    >
+      <template #action>
+        <span
+          v-if="dateText"
+          class="sb-panel__date"
+          :class="{ 'sb-panel__date--stale': data?.stale }"
+        >
+          {{ dateText }} 更新<span v-if="data?.stale"> · 数据可能已陈旧</span>
+        </span>
+      </template>
+    </SectionHeader>
 
     <CardBlock v-if="loading" class="sb-panel__state"
       >正在读取股债性价比打分…</CardBlock
@@ -88,19 +98,19 @@ onMounted(fetchData);
     </CardBlock>
 
     <CardBlock v-else class="sb-card">
-      <div class="sb-card__main">
-        <div class="sb-card__score">{{ scoreText }}</div>
-        <div class="sb-card__meta">
-          <span class="sb-card__level">{{ adviceText }}</span>
-          <span v-if="trendText" class="sb-card__trend">{{ trendText }}</span>
-        </div>
+      <div class="sb-card__head">
+        <span class="sb-card__label">当前投资分</span>
+        <span v-if="trendText" class="sb-card__trend">{{ trendText }}</span>
       </div>
-      <p v-if="data?.signal_guide" class="sb-card__signal">
-        {{ data.signal_guide }}
-      </p>
-      <p v-if="data?.strategy" class="sb-card__strategy">
-        综合策略：{{ data.strategy }}
-      </p>
+      <div class="sb-card__value">{{ scoreText }}</div>
+      <span class="sb-card__advice">{{ adviceText }}</span>
+      <div v-if="data?.signal_guide" class="sb-card__detail">
+        <span class="sb-card__detail-label">信号提示</span
+        >{{ data.signal_guide }}
+      </div>
+      <div v-if="data?.strategy" class="sb-card__detail">
+        <span class="sb-card__detail-label">综合策略</span>{{ data.strategy }}
+      </div>
     </CardBlock>
 
     <p class="sb-panel__foot">{{ FOOT_NOTE }}</p>
@@ -108,16 +118,11 @@ onMounted(fetchData);
 </template>
 
 <style lang="scss" scoped>
-.sb-panel__head {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  margin-bottom: 12px;
-}
-
-.sb-panel__title {
-  font-size: var(--text-title);
-  font-weight: 600;
+/* 深度档内嵌区块：外层 ExploreDetailPanel 已有统一 max-width / padding，
+   这里只保留区块下边距（与同档 MetricDetailTable / IndustryPbroeScatter 的 24px 一致），
+   避免与本档其它区块贴死。 */
+.sb-panel {
+  margin-bottom: 24px;
 }
 
 .sb-panel__date {
@@ -134,44 +139,52 @@ onMounted(fetchData);
   color: var(--text-secondary);
 }
 
-.sb-card {
-  padding: 16px 18px;
-}
-
-.sb-card__main {
+/* 卡片内边距交还 CardBlock（--space-standard 24px），与全站卡片基线一致，
+   不再手写 16px 18px 的临时值；布局向相邻「本周值得投」看齐：
+   标签行 + 分数 + 档位文案 + 规整字段行。 */
+.sb-card__head {
   display: flex;
-  gap: 16px;
+  gap: 6px;
   align-items: baseline;
+  justify-content: space-between;
 }
 
-.sb-card__score {
-  font-size: var(--text-num-hero, 24px);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.sb-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+.sb-card__label {
   font-size: var(--text-small);
-}
-
-.sb-card__level {
   color: var(--text-primary);
 }
 
 .sb-card__trend {
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
-.sb-card__signal,
-.sb-card__strategy {
+.sb-card__value {
+  margin-top: 6px;
+  font-size: var(--text-num-strong, 18px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.sb-card__advice {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.sb-card__detail {
   margin-top: 10px;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-secondary);
+}
+
+.sb-card__detail-label {
+  margin-right: 6px;
+  color: var(--text-tertiary-ink);
 }
 
 .sb-panel__foot {

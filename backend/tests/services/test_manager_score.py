@@ -263,6 +263,76 @@ def test_fetch_ttfund_ambiguous_company_raises_empty():
     with pytest.raises(sources.ManagerScoreSourceError) as ei:
         sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=lambda uid, f: raw)
     assert ei.value.kind == 'empty'
+    assert '所属公司与本地不一致' in str(ei.value)
+
+
+def test_fetch_ttfund_accepts_unique_candidate_without_company():
+    """已离任经理：companyname=null / profile.company=''，但候选仅 1 位 ⇒ 无同名可歧义，放行。"""
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '30197570', 'name': '周珊珊', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [{'code': '30197570', 'name': '周珊珊', 'companyname': None}]
+    raw['data']['manager_profile']['manager_id'] = '30197570'
+    raw['data']['manager_profile']['manager_name'] = '周珊珊'
+    raw['data']['manager_profile']['company'] = ''
+    raw['data']['manager_profile']['is_present'] = '0'
+
+    payload = sources.fetch_ttfund('4', name='周珊珊', company='交银施罗德基金', invoke=lambda uid, f: raw)
+    assert payload['manager_id'] == '30197570'
+    assert payload['manager_name'] == '周珊珊'
+
+
+def test_fetch_ttfund_multiple_candidates_without_company_raises_accurate_message():
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '999', 'name': '张坤', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [
+        {'code': '999', 'name': '张坤', 'companyname': None},
+        {'code': '30189744', 'name': '张坤', 'companyname': None},
+    ]
+    raw['data']['manager_profile']['company'] = ''
+
+    with pytest.raises(sources.ManagerScoreSourceError) as ei:
+        sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=lambda uid, f: raw)
+    assert ei.value.kind == 'empty'
+    assert '2 位同名基金经理' in str(ei.value)
+    assert '未返回所属公司' in str(ei.value)
+
+
+def test_fetch_ttfund_candidate_company_matches_full_name():
+    """候选公司给全称时也要匹配本地简称（与解析结果同一口径）。"""
+    calls = []
+    raw_wrong_company = _ttfund_raw()
+    raw_wrong_company['data']['resolution_selected'] = {'code': '999', 'name': '张坤', 'companyname': '其他基金'}
+    raw_wrong_company['data']['disambiguation_candidates'] = [
+        {'code': '999', 'name': '张坤', 'companyname': '其他基金'},
+        {'code': '30189744', 'name': '张坤', 'companyname': '易方达基金管理有限公司'},
+    ]
+    raw_right = _ttfund_raw()
+
+    def fake_call(user_id, fields):
+        calls.append(fields)
+        return raw_wrong_company if 'manager_id' not in fields else raw_right
+
+    payload = sources.fetch_ttfund('4', name='张坤', company='易方达基金', invoke=fake_call)
+    assert payload['manager_id'] == '30189744'
+    assert calls[-1] == {'manager_id': '30189744'}
+
+
+def test_fetch_ttfund_explicit_manager_id_skips_company_gate():
+    raw = _ttfund_raw()
+    raw['data']['resolution_selected'] = {'code': '30197570', 'name': '周珊珊', 'companyname': None}
+    raw['data']['disambiguation_candidates'] = [{'code': '30197570', 'name': '周珊珊', 'companyname': None}]
+    raw['data']['manager_profile']['company'] = ''
+    calls = []
+
+    def fake_call(user_id, fields):
+        calls.append(fields)
+        return raw
+
+    payload = sources.fetch_ttfund(
+        '4', name='周珊珊', company='交银施罗德基金', manager_id='30197570', invoke=fake_call
+    )
+    assert payload['manager_id'] == '30197570'
+    assert calls == [{'manager_id': '30197570'}]
 
 
 # ── 3. 门控 / 持久化 / 历史 ──
@@ -387,15 +457,17 @@ def test_failure_is_reused_until_ttl(monkeypatch, db):
     assert len(calls) == 1
 
 
-def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
+def test_history_one_row_per_as_of_and_appends_on_as_of_change(monkeypatch, db):
+    """历史口径（2026-12-27）：同 ``(mgr_code, provider, as_of)`` 只留一条；as_of 变了才追加。"""
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
     _inline_background(monkeypatch)
-    state = {'percent': 99.0}
+    state = {'percent': 99.0, 'as_of': '2026-12-18'}
 
     def fake_htbr(user_id, *, personal_code, invoke=None):
         payload = sources.normalize_htbr(_htbr_data())
         payload['dimensions'][0]['percent'] = state['percent']
+        payload['as_of'] = state['as_of']
         payload['personal_code'] = personal_code
         return payload
 
@@ -403,17 +475,58 @@ def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
 
     score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
     score.build_manager_score(db, HTBR_CODE, user_id=1)  # 读到后台写好的快照
-    # 强制刷新但内容未变 → 不追加历史
+    # 强制刷新但内容未变 → 不重复记历史
     score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
     assert db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').count() == 1
 
-    # 内容变化 → 追加历史并更新当前快照
+    # 同 as_of 改值：更新该 as_of 的唯一历史行（修正数据点，不新增同一时点）
     state['percent'] = 88.0
     got = score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
     assert got['sources'][0]['payload']['dimensions'][0]['percent'] == 88.0
-    assert db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').count() == 2
+    rows = db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').all()
+    assert len(rows) == 1
+    assert rows[0].payload_json['dimensions'][0]['percent'] == 88.0
     row = db.query(ManagerScore).filter_by(mgr_code=HTBR_CODE, provider='htbr').first()
     assert row.payload_json['dimensions'][0]['percent'] == 88.0
+
+    # as_of 变了（即使数值不变）→ 追加一行历史
+    state['as_of'] = '2026-12-25'
+    score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
+    rows = db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').all()
+    assert sorted(r.as_of for r in rows) == ['2026-12-18', '2026-12-25']
+
+
+def test_snapshot_visible_without_user_connection(monkeypatch, db):
+    """批量预取系统 Key 落库后：未连接用户也能直接读快照（零上游调用）。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, set())
+    score._persist(db, HTBR_CODE, 'htbr', sources.normalize_htbr(_htbr_data()))
+
+    def boom(*a, **k):
+        raise AssertionError('有快照时不得打上游')
+
+    _patch_fetches(monkeypatch, htbr=boom)
+    data = score.build_manager_score(db, HTBR_CODE, user_id=1)
+    htbr = data['sources'][0]
+    assert htbr['status'] == 'ok'
+    assert htbr['connected'] is False
+    assert htbr['payload']['dimensions'][0]['label'] == '综合评分'
+
+
+def test_refresh_without_connection_returns_cached_with_hint(monkeypatch, db):
+    """未连接但库里有快照时点刷新：展示上次结果并提示连接后可刷新，不发上游请求。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, set())
+    score._persist(db, HTBR_CODE, 'htbr', sources.normalize_htbr(_htbr_data()))
+
+    def boom(*a, **k):
+        raise AssertionError('未连接用户点刷新不得打上游')
+
+    _patch_fetches(monkeypatch, htbr=boom)
+    data = score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
+    htbr = data['sources'][0]
+    assert htbr['status'] == 'ok'
+    assert '连接后可刷新' in htbr['message']
 
 
 def test_fetch_failure_keeps_old_snapshot_and_never_overwrites(monkeypatch, db):

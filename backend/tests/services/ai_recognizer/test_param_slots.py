@@ -59,8 +59,15 @@ def test_manager_and_opaque_pass_through():
 def test_missing_message_points_at_resolve_target():
     assert 'resolve_target' in ps.missing_message('fund_code')
     assert 'fund_code' in ps.missing_message('fund_code')
+    # #3831：组合代码参数缺参时也要给出 resolve_target(kind="advisor") 的下一步
+    assert 'resolve_target' in ps.missing_message('code')
+    assert 'kind="advisor"' in ps.missing_message('code')
     # 非标的参数保持朴素文案（别把 resolve_target 当成万能解释）
     assert 'resolve_target' not in ps.missing_message('family_id')
+
+
+def test_advisor_is_resolvable_kind():
+    assert ps.KIND_ADVISOR in ps.RESOLVABLE_KINDS
 
 
 def test_non_dict_params_are_left_alone():

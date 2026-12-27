@@ -64,23 +64,33 @@ from app.domains.ocr.views import ocr_bp  # noqa: E402
 from app.domains.performance.views import bp as performance_bp  # noqa: E402
 from app.domains.portfolios.views import portfolios_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
+from app.domains.positions.settle_views import bp as positions_settle_bp  # noqa: E402
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
 from app.domains.products.bond_profile_views import bp as products_bond_profile_bp  # noqa: E402
+from app.domains.products.compare_views import compare_bp  # noqa: E402
 from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
 from app.domains.products.fund_diagnosis_views import fund_diagnosis_bp  # noqa: E402
 from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
 from app.domains.products.index_signals_views import index_signals_bp  # noqa: E402
 from app.domains.products.manager_compare_views import manager_compare_bp  # noqa: E402
+from app.domains.products.manager_narrative_views import manager_narrative_bp  # noqa: E402
+from app.domains.products.manager_report_html_views import manager_report_html_bp  # noqa: E402
+from app.domains.products.manager_report_task_views import manager_report_task_bp  # noqa: E402
+from app.domains.products.manager_report_views import manager_report_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
 from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
 from app.domains.recurring.views import recurring_bp  # noqa: E402
+from app.domains.research.ima_views import ima_bp  # noqa: E402
+from app.domains.research.views import research_bp  # noqa: E402
 from app.domains.search.views import bp as search_bp  # noqa: E402
 from app.domains.securities.views import bp as securities_bp  # noqa: E402
+from app.domains.stocks.models import StockValuation  # noqa: F401, E402  # 个股估值快照（#4035）随 init_db 建表
 from app.domains.stocks.views import bp as stocks_bp  # noqa: E402
+from app.domains.storage.views import storage_bp  # noqa: E402
 from app.domains.strategy.allocation.views import allocation_bp  # noqa: E402
 from app.domains.strategy.engine.views import strategy_engine_bp  # noqa: E402
 from app.domains.summary.views import bp as summary_bp  # noqa: E402
@@ -99,6 +109,10 @@ from app.domains.watchlist.import_views import watchlist_import_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
 from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
+from app.models.content_blob import BlobAcl, ContentBlob  # noqa: F401, E402  # 全局内容池与私有读 ACL 随 init_db 建表
+from app.models.manager_narrative_cache import ManagerNarrativeCache  # noqa: F401, E402  # 叙事缓存随 init_db 建表
+from app.models.manager_report_hotset import ManagerReportHotset  # noqa: F401, E402  # 热集动态表随 init_db 建表
+from app.models.manager_report_task import ManagerReportTask  # noqa: F401, E402  # 异步报告任务随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
 from app.models.mcp_flow_preview_task import McpFlowPreviewTask  # noqa: F401, E402  # 异步流水预览任务随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
@@ -106,8 +120,14 @@ from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAut
 from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
 from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
 from app.models.mcp_sync_task import McpSyncTask  # noqa: F401, E402  # 异步同步任务随 init_db 建表
+from app.models.research_material import ResearchMaterial  # noqa: F401, E402  # 研究档案素材主记录随 init_db 建表
+from app.models.research_snapshot import ResearchSnapshot  # noqa: F401, E402  # 认知快照 append-only 随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
+from app.models.user_ima_target_kb import (  # noqa: F401, E402  # 用户自选 IMA 目标库（#4144）随 init_db 建表
+    UserImaTargetKb,
+)
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
+from app.models.user_storage_config import UserStorageConfig  # noqa: F401, E402  # BYO 存储授权随 init_db 建表
 from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402
 from app.services.mcp.provider_catalog import seed_provider_catalog  # noqa: E402
 
@@ -167,6 +187,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(positions_bp)
     # #3127「按流水重算份额」：单独蓝图，避免把手动重算入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_recompute_bp)
+    app.register_blueprint(positions_settle_bp)
     # 2026-12-04 转托管：同样单独蓝图，不把手动入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_transfer_bp)
     app.register_blueprint(products_bp)
@@ -175,6 +196,11 @@ def create_app() -> APIFlask:
     app.register_blueprint(fund_checkup_bp)
     app.register_blueprint(fund_diagnosis_bp)
     app.register_blueprint(manager_compare_bp)
+    app.register_blueprint(manager_report_bp)
+    app.register_blueprint(manager_narrative_bp)
+    app.register_blueprint(manager_report_task_bp)
+    app.register_blueprint(manager_report_html_bp)
+    app.register_blueprint(compare_bp)
     # #1944 指数衍生信号 / ETF 跟踪偏离：同样单独蓝图（views.py 顶在基线）
     app.register_blueprint(index_signals_bp)
     app.register_blueprint(auth_bp)
@@ -201,6 +227,9 @@ def create_app() -> APIFlask:
     # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓无自选行也能读写
     app.register_blueprint(asset_metadata_bp)
     app.register_blueprint(ocr_bp)
+    app.register_blueprint(storage_bp)
+    app.register_blueprint(research_bp)
+    app.register_blueprint(ima_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)
     app.register_blueprint(importers_guess_bp)

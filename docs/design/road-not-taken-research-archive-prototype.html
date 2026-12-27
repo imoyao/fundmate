@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>未竟之蹊 · 标的复盘档案原型</title>
+<style>
+:root{
+  --brand-700:#e34f38; --brand-ink:#b8361f; --brand-100:#fff5f3; --brand-400:#fabdb0;
+  --brand-strong:#c63d28;
+  --page:#fdfbf7; --page-glass:rgb(253 251 247 / .95); --card:#ffffff;
+  --border:#e5ddd4; --border-soft:#f0e8df;
+  --ink:#2b2622; --ink-2:#5c534c; --ink-3:#6b625b;
+  --rise-ink:#c0341f; --rise:#e34f38; --fall-ink:#1f6b43; --fall:#7bc49a;
+  --amber-ink:#8a5a12; --amber-bg:#fdf4e3; --amber-bd:#f2d9a8;
+  --ai-ink:#3d5a80; --ai-bg:#eef3f9; --ai-bd:#cfe0f0;
+  --radius:14px; --radius-sm:10px; --shadow:0 2px 12px rgb(43 38 34 / .05);
+  --font-sans:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  --font-serif:"Songti SC","Noto Serif CJK SC",Georgia,serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.75 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--brand-ink);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--brand-700);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+
+.prototype-bar{background:#2b2622;color:#f6efe8;padding:8px 20px;font-size:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.prototype-bar strong{color:#ffd9c9;font-weight:600}
+.prototype-bar code{background:rgb(255 255 255/.1);padding:1px 6px;border-radius:4px;font-size:11px}
+.proto-notes{width:100%;border-top:1px solid rgb(255 255 255/.14);padding-top:6px;color:#d8cfc7}
+.proto-notes summary{cursor:pointer;color:#ffd9c9;font-weight:600}
+.proto-notes p{margin:6px 0 0;line-height:1.6}
+.shell{max-width:1180px;margin:0 auto;padding:0 24px 72px}
+
+/* ── 顶部诗句：与页面同底色，不做独立卡片，避免「贴一块」的分裂感 ── */
+.road-hero{padding:34px 0 18px;text-align:center;background:var(--page)}
+.poem-mark{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--brand-100);color:var(--brand-700);font:600 20px/1 var(--font-serif);margin-bottom:10px}
+.poem-text{margin:0;font:italic 14px/2.05 var(--font-serif);color:var(--ink-2);letter-spacing:.02em}
+.poem-source{margin:6px 0 0;font-size:12px;color:var(--ink-3)}
+
+/* ── 吸顶条：标题 + 副标题 + 按钮 + 筛选，与诗句同底色连续过渡 ── */
+.sticky-bar{position:sticky;top:0;z-index:20;background:var(--page);padding:10px 0 12px;transition:box-shadow .2s,background .2s}
+.sticky-bar.is-stuck{background:var(--page-glass);backdrop-filter:blur(10px);box-shadow:0 1px 0 var(--border-soft),0 6px 18px rgb(43 38 34 / .06)}
+.bar-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.title-block{min-width:0}
+.page-title{font:600 24px/1.3 var(--font-serif);margin:0;letter-spacing:.04em;color:var(--ink)}
+.page-subtitle{margin:4px 0 0;font-size:12px;color:var(--ink-2);line-height:1.55}
+.sticky-bar.is-stuck .page-title{font-size:19px}
+.sticky-bar.is-stuck .page-subtitle{display:none}
+.bar-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 15px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:13px;font-weight:600;transition:.15s;text-decoration:none}
+.btn:hover{border-color:var(--brand-400);text-decoration:none}
+.btn--primary{background:var(--brand-strong);border-color:var(--brand-strong);color:#fff}
+.btn--primary:hover{background:#ad3320;border-color:#ad3320}
+.btn--ghost{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-ink)}
+.btn--ghost:hover{background:#ffe9e4}
+.bar-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.filter-group{display:flex;align-items:center;gap:8px;min-width:0}
+.filter-label{font-size:12px;color:var(--ink-3);white-space:nowrap}
+.filter-sep{width:1px;height:18px;background:var(--border)}
+.pill-scroll{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;scrollbar-width:none;padding:1px 0}
+.pill-scroll::-webkit-scrollbar{display:none}
+.pill{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 13px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink-2);font-size:13px;white-space:nowrap;transition:.15s}
+.pill:hover{border-color:var(--brand-400)}
+.pill[aria-pressed="true"]{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-ink);font-weight:600}
+.pill .cnt{font-size:11px;color:var(--ink-3)}
+.pill[aria-pressed="true"] .cnt{color:var(--brand-ink)}
+
+/* ── 信息流瀑布流：封面主导、比例错落、无卡片外壳（最短列优先） ── */
+.masonry{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 16px;align-items:start;margin-top:10px}
+.masonry-col{display:flex;flex-direction:column;gap:22px;min-width:0}
+@media (max-width:1023px){.masonry{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:639px){.masonry{grid-template-columns:1fr}.shell{padding:0 12px 56px}.road-hero{padding:24px 0 12px}.poem-text{font-size:13px}}
+.road-card{background:none;box-shadow:none;border-radius:0;overflow:visible}
+.card-cover{position:relative;display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:var(--cover-ratio,4/3);padding:13px 14px;border-radius:var(--radius);overflow:hidden;background:linear-gradient(155deg,#fff5f1 0%,#fde6df 55%,#f7d8cf 100%);transition:transform .18s,box-shadow .18s}
+.road-card:hover .card-cover{transform:translateY(-2px);box-shadow:0 10px 26px rgb(43 38 34 / .11)}
+.card-cover--green{background:linear-gradient(155deg,#f3faf6 0%,#e6f4ec 55%,#d7ecdf 100%)}
+.card-cover--sand{background:linear-gradient(155deg,#fdf8ec 0%,#f9eed6 55%,#f3e2c1 100%)}
+.card-cover--slate{background:linear-gradient(155deg,#f4f6f9 0%,#e7ecf3 55%,#dbe3ee 100%)}
+.cover-top{display:flex;align-items:center;justify-content:space-between;gap:6px;position:relative;z-index:2}
+.cover-mark{position:absolute;right:12px;bottom:36px;font:600 104px/1 var(--font-serif);color:rgb(255 255 255/.38);letter-spacing:-.06em;pointer-events:none;user-select:none;z-index:1}
+.cover-caption{position:absolute;left:14px;bottom:42px;font-size:11px;color:var(--ink-2);background:rgb(255 255 255/.72);padding:2px 8px;border-radius:999px;z-index:2}
+.spark{position:absolute;inset:38px 0 0;width:100%;height:calc(100% - 38px);display:block;z-index:0}
+.cover-reason{position:relative;z-index:2;align-self:flex-start;max-width:100%;padding:2px 9px;border-radius:999px;background:rgb(255 255 255/.78);color:var(--ink-2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;background:#f4efe9;color:var(--ink-2)}
+.chip--brand{background:var(--brand-100);color:var(--brand-ink)}
+.chip--amber{background:var(--amber-bg);color:var(--amber-ink)}
+.chip--cover{background:rgb(255 255 255/.84);color:var(--ink-2)}
+.card-body{padding:9px 2px 0}
+/* Product Display 口径：名称一行 + 「# 编码 + 复制」一行；经理/组合 showCode=false */
+.product-name{font-size:14.5px;font-weight:600;line-height:1.45;margin:0 0 3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.product-code-row{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.product-code{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.copy-code-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--ink-3);font-size:12px}
+.copy-code-btn:hover{background:var(--brand-100);color:var(--brand-ink)}
+.card-note{margin:0 0 8px;color:var(--ink-2);font-size:12.5px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.research-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink-3)}
+.link-btn{display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--brand-ink);font-size:12px;font-weight:600;white-space:nowrap}
+.link-btn:hover{background:var(--brand-100);text-decoration:none}
+
+/* ── 档案页 ── */
+.crumb{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;margin:18px 0 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink-2);font-size:13px}
+.crumb:hover{border-color:var(--brand-400);text-decoration:none}
+.archive-head{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px 26px;box-shadow:var(--shadow);margin-bottom:18px}
+.head-eyebrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.archive-head h2{font:600 28px/1.35 var(--font-serif);margin:0 0 12px}
+.current-box{background:var(--brand-100);border:1px solid var(--brand-400);border-radius:var(--radius-sm);padding:12px 14px;margin:0 0 16px}
+.current-label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--brand-ink);font-weight:600;margin-bottom:4px}
+.current-text{margin:0;font-size:15px;color:var(--ink);line-height:1.7}
+.head-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.year-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px}
+
+/* 时间线 */
+.timeline{display:grid;grid-template-columns:1fr;gap:0}
+.year-group{position:relative;padding-left:32px;margin:0 0 10px;border-left:1px solid var(--border)}
+.year-group::before{content:"";position:absolute;left:-6px;top:8px;width:11px;height:11px;border-radius:50%;background:var(--brand-700);border:3px solid var(--page)}
+.year-label{font:600 18px/1.5 var(--font-serif);margin:0 0 12px;color:var(--ink);display:flex;align-items:center;gap:10px}
+.year-label span{font:500 12px/1 var(--font-sans);color:var(--ink-3)}
+.entry{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin:0 0 14px;box-shadow:var(--shadow)}
+.entry--snapshot{border-left:3px solid var(--brand-700)}
+.entry--material{border-left:3px solid #7a8ca3}
+.entry--compare{border-left:3px solid var(--amber-ink)}
+.entry-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--ink-3)}
+.entry-head .date{font-weight:600;color:var(--ink-2)}
+.entry h3{font:600 17px/1.5 var(--font-sans);margin:0 0 8px}
+.entry p{margin:0 0 10px;color:var(--ink-2)}
+.entry p:last-child{margin-bottom:0}
+.direction{display:inline-flex;align-items:center;min-height:22px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:600}
+.dir-bull{background:#fdece8;color:var(--rise-ink)}
+.dir-watch{background:var(--amber-bg);color:var(--amber-ink)}
+.dir-avoid{background:#e9f5ee;color:var(--fall-ink)}
+.dir-open{background:#f1ece6;color:var(--ink-2)}
+.evidence{background:var(--page);border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;color:var(--ink-2);margin:8px 0}
+.evidence--ai{background:var(--ai-bg);border-color:var(--ai-bd)}
+.evidence--note{background:var(--brand-100);border-color:var(--brand-400)}
+.evidence b{font-weight:600}
+.ai-flag{display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:6px;background:var(--ai-bg);color:var(--ai-ink);font-size:11px;font-weight:600;margin-left:6px}
+.refs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ref-tag{font-size:12px;color:var(--brand-ink);background:var(--brand-100);padding:2px 9px;border-radius:999px}
+details{border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:8px 12px;background:var(--page);margin:8px 0}
+summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-2);min-height:32px;display:flex;align-items:center}
+details .body{font-size:13px;color:var(--ink-2);padding-top:8px;border-top:1px solid var(--border-soft);margin-top:6px}
+.source-meta{font-size:12px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+@media (max-width:639px){.compare-grid{grid-template-columns:1fr}}
+.compare-col{border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:12px;background:var(--page)}
+.compare-col h4{margin:0 0 6px;font-size:13px;color:var(--ink-3)}
+.compare-col p{margin:0;font-size:13px;color:var(--ink-2)}
+.diff-line{margin-top:10px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--amber-bg);border:1px solid var(--amber-bd);color:var(--amber-ink);font-size:13px}
+@media (min-width:1024px){.entry{max-width:920px}}
+
+/* ── 右侧抽屉（写作型任务：记复盘 / 增加线索） ── */
+.backdrop{position:fixed;inset:0;background:rgb(43 38 34 / .42);display:none;z-index:30}
+.backdrop.open{display:flex;justify-content:flex-end}
+.drawer{display:flex;flex-direction:column;width:min(540px,100vw);height:100vh;background:var(--card);border-left:1px solid var(--border);box-shadow:-12px 0 40px rgb(43 38 34 / .16);animation:drawer-in .2s ease-out}
+@keyframes drawer-in{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+.drawer-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 24px 14px;border-bottom:1px solid var(--border-soft)}
+.drawer-head h3{margin:0;font:600 20px/1.4 var(--font-serif)}
+.drawer-head p{margin:4px 0 0;font-size:12px;color:var(--ink-3)}
+.drawer-scroll{flex:1;overflow-y:auto;padding:18px 24px 12px}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:14px 24px;border-top:1px solid var(--border-soft);background:var(--card)}
+.icon-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--ink-2);font-size:18px;line-height:1;flex:none}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+.field input,.field textarea{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);min-height:40px}
+.field textarea{min-height:96px;resize:vertical;line-height:1.7}
+.field .hint{font-size:12px;color:var(--ink-3);margin-top:4px}
+.label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.label-row label{margin:0}
+.counter{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.dropzone{border:1.5px dashed var(--brand-400);border-radius:var(--radius);background:var(--brand-100);padding:16px;text-align:center;margin-bottom:14px}
+.dropzone b{display:block;color:var(--brand-ink);font-size:14px}
+.dropzone span{display:block;font-size:12px;color:var(--ink-3);margin-top:4px}
+.dropzone input[type=file]{margin-top:10px;font-size:12px;max-width:100%}
+.auto-detected{font-size:12px;color:var(--brand-ink);background:var(--brand-100);border-radius:var(--radius-sm);padding:8px 11px;margin-bottom:10px}
+.manual-type{border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:6px 10px;margin-bottom:14px;background:var(--page)}
+.manual-type summary{cursor:pointer;font-size:12px;color:var(--ink-3);min-height:30px;display:flex;align-items:center}
+.type-pills{display:flex;flex-wrap:wrap;gap:6px;padding-top:6px}
+.type-pill{min-height:30px;padding:0 11px;border:1px solid var(--border);border-radius:999px;background:var(--card);font-size:12px;color:var(--ink-2)}
+.type-pill[aria-pressed="true"]{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-ink);font-weight:600}
+.dir-pills{display:flex;flex-wrap:wrap;gap:8px}
+.dir-pill{min-height:38px;padding:0 16px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink-2);font-size:13px;font-weight:600}
+.dir-pill[data-dir="bull"][aria-pressed="true"]{background:#fdece8;border-color:var(--rise);color:var(--rise-ink)}
+.dir-pill[data-dir="watch"][aria-pressed="true"]{background:var(--amber-bg);border-color:var(--amber-bd);color:var(--amber-ink)}
+.dir-pill[data-dir="avoid"][aria-pressed="true"]{background:#e9f5ee;border-color:var(--fall);color:var(--fall-ink)}
+.dir-pill[data-dir="open"][aria-pressed="true"]{background:#f1ece6;border-color:var(--border);color:var(--ink-2)}
+.ref-picker{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ref-chip{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);font-size:12px;color:var(--ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ref-chip[aria-pressed="true"]{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-ink)}
+.check-row{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:6px}
+.check-row input{margin-top:4px}
+.plain-hint{font-size:12px;color:var(--ink-3);margin:0 0 14px}
+.form-error{background:var(--brand-100);border:1px solid var(--brand-400);border-radius:var(--radius-sm);padding:10px 12px;color:var(--brand-ink);font-size:13px;margin-bottom:12px;display:none}
+.form-error.show{display:block}
+.empty{padding:36px;text-align:center;color:var(--ink-3);border:1px dashed var(--border);border-radius:var(--radius);grid-column:1/-1}
+/* ── 人话化两态可见性 / 原件存放 / 断链占位卡 ── */
+.opt-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.opt-pill{min-height:34px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink-2);font-size:12px}
+.opt-pill[aria-pressed="true"]{background:var(--brand-100);border-color:var(--brand-400);color:var(--brand-ink);font-weight:600}
+.store-panel{border:1px solid var(--border-soft);border-radius:var(--radius-sm);background:var(--page);padding:10px 12px;margin:6px 0 12px;font-size:12px;color:var(--ink-2)}
+.store-panel[hidden]{display:none}
+.store-panel .field{margin-bottom:10px}
+.store-panel .field:last-child{margin-bottom:0}
+.vis-hint{font-size:12px;color:var(--ink-3);margin:4px 0 12px}
+.store-status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:12px;color:var(--ink-3)}
+.store-badge{display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border-radius:999px;background:var(--brand-100);color:var(--brand-ink);font-size:11px;font-weight:600}
+.original-slot{font-size:12px;color:var(--ink-3);margin:8px 0}
+.broken-original{display:flex;align-items:center;gap:8px;border:1px dashed var(--brand-400);border-radius:var(--radius-sm);background:var(--brand-100);color:var(--brand-ink);padding:9px 12px;font-size:12px;margin:8px 0}
+.pin-btn{border:0;background:transparent;color:var(--brand-ink);font-size:12px;font-weight:600;padding:2px 6px;border-radius:6px}
+.pin-btn:hover{background:var(--brand-100)}
+.footnote{margin-top:26px;padding-top:14px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--ink-3);line-height:1.8}
+</style>
+</head>
+<body>
+<div class="prototype-bar">
+  <span><strong>交互原型</strong> · 未竟之蹊 / 标的复盘档案（#4069 · 设计稿 §9.11 v1.0）</span>
+  <span>演示条目为<strong>虚构样例</strong>，仅用于走查信息层级与交互；非真实账本或研究结论 <code>2026-12-25</code></span>
+  <details class="proto-notes">
+    <summary>原型说明（只给评审看，不进线上界面）</summary>
+    <p><b>摘要模型来源</b>：有 BYOK 时默认用你自己的模型，不烧系统试用额度；未配置才使用系统保守试用额度（ENV 控制），调用失败显性报错、不静默回落。</p>
+    <p><b>类型识别路由</b>：按文件头 magic bytes + 扩展名判定——PDF→pdfplumber、Word(.docx)/Markdown/纯文本→标准库解析、图片→视觉档 OCR、URL→公网校验 + html.parser；反爬或内网地址显式回执并转手工粘贴。</p>
+    <p><b>存储边界</b>：全局 SHA-256 单一 blob 池 + 私有/公有两态视图；「私有」如实表述为「仅自己可见的隔离」，数据在我方 bucket 时技术上可读，不承诺密码学不可见；BYO 只写用户自有 bucket，单目标，撤销授权/删库为预期断链。</p>
+  </details>
+</div>
+
+<div class="shell">
+  <!-- 卡片流视图 -->
+  <section id="view-cards" aria-label="特别关注卡片流">
+    <header class="road-hero">
+      <span class="poem-mark" aria-hidden="true">❝</span>
+      <p class="poem-text">也许多少年后在某个地方，我会轻声叹息将往事回顾，<br />
+        一片树林里分出两条路，而我选择了人迹更少的一条，<br />
+        从此决定了我一生的道路。</p>
+      <p class="poem-source">—— 罗伯特·弗罗斯特《未选择的路》</p>
+    </header>
+    <div class="sticky-bar" id="sticky-bar">
+      <div class="bar-top">
+        <div class="title-block">
+          <h1 class="page-title">未竟之蹊</h1>
+          <p class="page-subtitle">这里只留你真正在意的那几条路。慢一点回看，才看得清当初为什么出发。</p>
+        </div>
+        <div class="bar-actions">
+          <button class="btn btn--primary" id="btn-add-snapshot" type="button">＋ 记一次复盘</button>
+          <button class="btn btn--ghost" id="btn-add-material" type="button">＋ 增加线索</button>
+        </div>
+      </div>
+      <div class="bar-filters">
+        <div class="filter-group"><span class="filter-label">类型</span><div class="pill-scroll" id="entity-tabs" role="group" aria-label="标的类型筛选"></div></div>
+        <span class="filter-sep" aria-hidden="true"></span>
+        <div class="filter-group"><span class="filter-label">状态</span><div class="pill-scroll" id="status-tabs" role="group" aria-label="关注状态筛选"></div></div>
+      </div>
+    </div>
+    <div class="masonry" id="cards"></div>
+  </section>
+
+  <!-- 档案视图 -->
+  <section id="view-archive" aria-label="标的复盘档案" hidden>
+    <a href="#view-cards" class="crumb" id="back-btn">← 返回未竟之蹊</a>
+    <div class="archive-head">
+      <div class="head-eyebrow">
+        <span class="chip chip--brand" id="arch-type">基金经理</span>
+        <span class="chip" id="arch-state">观察中</span>
+        <span class="chip chip--amber" id="arch-count">4 条复盘与线索</span>
+      </div>
+      <h2 id="arch-title">张坤</h2>
+      <div class="current-box">
+        <div class="current-label">
+          <span>现行一句话结论</span>
+          <span class="chip chip--brand" id="current-source">置顶于 2023-06 · 快照</span>
+        </div>
+        <p class="current-text" id="current-text"></p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn--primary" id="btn-add-snapshot-2" type="button">＋ 记一次复盘</button>
+        <button class="btn btn--ghost" id="btn-add-material-2" type="button">＋ 增加线索</button>
+        <button class="btn" id="btn-compare" type="button">对比两次复盘</button>
+        <a class="btn" href="/manager/MGR_5cce9e0ed351/report" target="_blank" rel="noopener noreferrer" onclick="event.preventDefault();alert('原型示意：将新标签页打开 /manager/MGR_5cce9e0ed351/report')">经理研究报告 ↗</a>
+        <a class="btn" href="/fund/110011" target="_blank" rel="noopener noreferrer" onclick="event.preventDefault();alert('原型示意：将新标签页打开 /fund/110011')">详情页 ↗</a>
+        <button class="btn" id="btn-toggle-byo" type="button">模拟取消自己的存储授权</button>
+      </div>
+      <div class="store-status" id="archive-store-status"></div>
+    </div>
+    <div class="year-bar" id="year-tabs" role="group" aria-label="按年份筛选时间线"></div>
+    <div class="timeline" id="timeline"></div>
+    <p class="footnote">时间线按日期倒序，写过的复盘不会被覆盖；「现行一句话结论」默认显示最新一次，也可以自己指定置顶哪一条，只改显示位置，不改历史。AI 只帮你整理线索，不会替你写复盘。移出特别关注后，这张卡不再出现在卡片流里，但写过的复盘和线索都保留，仍可从历史复盘档案回看；标的退市或下架也一样，只标「已停止跟踪」。如果你用「我的私有存储」放原件，取消授权后原件会暂时看不见，记录、摘要和复盘都还在，重新授权后自动恢复。</p>
+  </section>
+</div>
+
+<!-- 增加线索抽屉：一次入口，自动识别来源；AI 摘要 + 我的备注 -->
+<div class="backdrop" id="modal-material" role="dialog" aria-modal="true" aria-labelledby="mm-title">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div><h3 id="mm-title">增加线索</h3><p>把文章、文件或网页放进来，系统自动认出来源并整理摘要。</p></div>
+      <button class="icon-btn" type="button" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="drawer-scroll">
+    <div class="dropzone">
+      <b>拖入文件 / 选择文件，或直接粘贴链接与文字</b>
+      <span>支持 PDF · Word · Markdown · 纯文本 · 网页链接 · 截图</span>
+      <input id="m-file" type="file" accept=".pdf,.doc,.docx,.md,.markdown,.txt,.html,.htm,image/*">
+    </div>
+    <div class="auto-detected" id="m-auto-detected">已自动识别来源，一般不用自己选；识别不对时可以手动指定。</div>
+    <details class="manual-type">
+      <summary>识别不对？手动指定来源</summary>
+      <div class="type-pills" id="m-type-pills" role="group" aria-label="手动指定来源"></div>
+    </details>
+    <div class="field" id="m-url-wrap" hidden>
+      <label for="m-url">原文链接</label>
+      <input id="m-url" type="url" placeholder="https://mp.weixin.qq.com/s/... 或公开网页链接">
+      <div class="hint">填公网链接即可。若站点限制自动访问，会保留链接并请你把正文粘进来。填 <code>mp.weixin</code> 可演示这种回执。</div>
+    </div>
+    <div class="field" id="m-text-wrap" hidden>
+      <label for="m-text">粘贴正文</label>
+      <textarea id="m-text" placeholder="可以直接粘贴 Markdown、纯文本或网页正文"></textarea>
+    </div>
+    <div class="field">
+      <label>谁可以看这条线索</label>
+      <div class="opt-pills" id="m-visibility" role="group" aria-label="谁可以看这条线索"></div>
+      <div class="vis-hint" id="m-vis-hint"></div>
+    </div>
+    <div class="field">
+      <label>原件放在哪</label>
+      <div class="opt-pills" id="m-backend" role="group" aria-label="原件放在哪"></div>
+      <div class="store-panel" id="m-byo-config" hidden>
+        <b>连接到我的私有存储</b>
+        <div class="field"><label for="m-byo-endpoint">存储地址（https）</label><input id="m-byo-endpoint" type="url" placeholder="https://&lt;ACCOUNT_ID&gt;.r2.cloudflarestorage.com"></div>
+        <div class="field"><label for="m-byo-bucket">存储空间名称</label><input id="m-byo-bucket" type="text" placeholder="只填你准备给 fundmate 用的这一个"></div>
+        <button class="btn btn--ghost" id="m-byo-connect" type="button">连接我的私有存储</button>
+        <div class="vis-hint" id="m-byo-status">原件只写进你自己的存储，我们不另存副本；取消授权后原件会看不见，但记录、摘要和复盘都还在。</div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="m-title">标题</label>
+      <input id="m-title" type="text" placeholder="会自动带出，也可以自己改">
+    </div>
+    <div class="field">
+      <label>AI 摘要 <span class="ai-flag">自动生成 · 待核对</span></label>
+      <div class="evidence evidence--ai" id="m-ai-preview">解析完成后，系统会提炼这份材料讲了什么、数据口径有没有写清，并标出原文位置方便你对照。摘要只是帮你读材料，<b>不会替你写复盘</b>。</div>
+    </div>
+    <div class="field">
+      <label for="m-note">我的备注（选填）</label>
+      <textarea id="m-note" style="min-height:64px" placeholder="一两句话：为什么记下这条线索、它和我哪次复盘有关"></textarea>
+    </div>
+    <div class="form-error" id="m-error" role="alert"></div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" id="m-submit" type="button">保存线索</button>
+    </div>
+  </div>
+</div>
+
+<!-- 记一次复盘抽屉：写作型任务，只由用户自己写 -->
+<div class="backdrop" id="modal-snapshot" role="dialog" aria-modal="true" aria-labelledby="ms-title">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div><h3 id="ms-title">记一次复盘</h3><p>记下这一刻你怎么看，以及当时为什么这么想。写过的不会覆盖。</p></div>
+      <button class="icon-btn" type="button" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="drawer-scroll">
+    <div class="field">
+      <label for="s-date">复盘日期</label>
+      <input id="s-date" type="date" value="2026-12-25">
+    </div>
+    <div class="field">
+      <div class="label-row"><label>当时的方向</label></div>
+      <div class="dir-pills" id="s-dir" role="group" aria-label="当时的方向"></div>
+    </div>
+    <div class="field">
+      <div class="label-row"><label for="s-title">一句话结论</label><span class="counter" id="s-title-count">0 / 60</span></div>
+      <input id="s-title" type="text" maxlength="60" placeholder="例如：规模与风格漂移叠加，先维持观察">
+      <div class="hint">用一句话写清当时怎么看，最多 60 字；这句会显示在档案最上面。</div>
+    </div>
+    <div class="field">
+      <div class="label-row"><label for="s-body">当时的依据</label><span class="counter" id="s-body-count">0 / 2000</span></div>
+      <textarea id="s-body" maxlength="2000" placeholder="写清当时看到了什么、哪条线索让你这样判断、哪些前提后来可能变"></textarea>
+      <div class="hint">这里只写你自己想说的话。文章、文件、网页请先在「增加线索」里保存，再在下面关联到这里。</div>
+    </div>
+    <div class="field" id="s-refs-wrap">
+      <label>关联当时参考的线索（选填）</label>
+      <div class="ref-picker" id="s-refs" role="group" aria-label="关联当时参考的线索"></div>
+    </div>
+    <label class="check-row"><input id="s-current" type="checkbox" checked><span>把这句放在档案最上面，作为现在的看法</span></label>
+    <p class="plain-hint">只改哪一条显示在最上面，不会改动或覆盖任何写过的复盘。</p>
+    <div class="form-error" id="s-error" role="alert"></div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" id="s-submit" type="button">保存这次复盘</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+// 竖版封面走势：viewBox 按封面真实宽高比重算，不把横图硬拉长；
+// vector-effect="non-scaling-stroke" 保证线宽不随拉伸变形。
+const spark = (pts, color, ratio) => {
+  const [rw, rh] = (ratio || "4/3").split("/").map(Number);
+  const H = Math.round(280 * rh / rw);
+  const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+  const top = 22, bottom = H - 16;
+  const d = pts.map((v,i) => `${i ? "L" : "M"}${(i/(pts.length-1)*280).toFixed(1)},${(bottom-(v-min)/span*(bottom-top)).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 280 ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d} L280,${H} L0,${H} Z" fill="${color}" opacity=".10"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+};
+// 封面字标：真实页面直接由 display_name 首字派生，零新增字段；非中英字符退回类型字标
+const TYPE_MARK = {经理:"人",基金:"基",股票:"股",可转债:"债",指数:"指",投顾组合:"组"};
+const coverMark = c => {
+  const ch = (c.name || "").trim().charAt(0);
+  return /[\u4e00-\u9fa5A-Za-z]/.test(ch) ? ch : (TYPE_MARK[c.type] || "记");
+};
+
+const CARDS = [
+  { id:"zhangkun", name:"张坤", sym:"MGR_98ce0328fff1", type:"经理", state:"观察中", reason:"跟踪经理生涯", note:"风格从消费集中转向更分散的蓝筹，回撤控制与规模约束是后续观察重点。", records:4, latest:"2025-09", ratio:"3/4", cover:"", demo:[] },
+  { id:"110011", name:"易方达蓝筹精选混合", sym:"110011", type:"基金", state:"观察中", reason:"长期跟踪消费赛道", note:"消费复苏节奏低于预期，暂不加仓；等中报披露后再决定是否补仓。", records:2, latest:"2025-08", ratio:"1/1", cover:"card-cover--sand", demo:[4.8,5.1,4.9,4.2,4.5,4.0,3.7,4.1,3.9,3.5,3.8,3.6] },
+  { id:"003095", name:"中欧医疗健康混合A", sym:"003095", type:"基金", state:"持仓中", reason:"长坡厚雪", note:"估值进入历史低位，定投摊薄成本，但短期政策扰动仍大。", records:3, latest:"2026-03", ratio:"4/5", cover:"card-cover--green", demo:[3.2,3.6,3.4,3.9,3.5,3.1,3.3,3.8,4.0,3.7,4.2,4.4] },
+  { id:"163406", name:"兴全合润混合", sym:"163406", type:"基金", state:"持仓中", reason:"长期绩优代表", note:"作为同类对照的锚，重点看规模上行后超额是否还能延续。", records:1, latest:"2026-02", ratio:"4/3", cover:"card-cover--sand", demo:[4.0,4.3,4.1,4.6,4.5,4.8,4.6,5.0,5.2,4.9,5.3,5.5] },
+  { id:"600519", name:"贵州茅台", sym:"SH.600519", type:"股票", state:"已清仓", reason:"核心资产", note:"估值回到合理区间但消费不及预期，先清仓观察，等旺季动销数据。", records:1, latest:"2024-11", ratio:"4/3", cover:"card-cover--green", demo:[7,6.8,6.4,6.6,6.1,5.8,5.4,5.6,5.2,5.0,5.3,5.1] },
+  { id:"113044", name:"大秦转债", sym:"SH.113044", type:"可转债", state:"观察中", reason:"条款博弈样本", note:"强赎触发线临近，跟踪下修与转股溢价率，不按股票逻辑看。", records:0, latest:"—", ratio:"1/1", cover:"card-cover--slate", demo:[112,114,113,116,118,117,120,119,122,121,123,124] },
+  { id:"000300", name:"沪深300", sym:"SH.000300", type:"指数", state:"观察中", reason:"宽基底仓的锚", note:"不看个股时用来校准整体仓位，先看估值分位再谈加仓。", records:0, latest:"—", ratio:"1/1", cover:"card-cover--slate", demo:[4.2,4.4,4.3,4.5,4.1,4.2,4.6,4.5,4.7,4.4,4.6,4.8] },
+  { id:"zhangkun-2", name:"易方达中小盘迁移观察", sym:"MGR_5cce9e0ed351", type:"经理", state:"持仓中", reason:"风格迁移对照", note:"同期把两位经理并排跟踪，对比不同年份的结论如何修正。", records:2, latest:"2026-01", ratio:"5/4", cover:"card-cover--sand", demo:[] },
+  { id:"advisor-longwin", name:"长赢指数投资计划", sym:"", type:"投顾组合", state:"持仓中", reason:"跟投组合的对照样本", note:"看的是策略与调仓纪律，不拿单只基金的净值曲线来比。", records:2, latest:"2026-01", ratio:"3/4", cover:"card-cover--sand", demo:[] }
+];
+const DIR = { bull:["看好","dir-bull"], watch:["观察","dir-watch"], avoid:["回避","dir-avoid"], open:["未定","dir-open"] };
+const FEED_TYPES = ["自动识别","URL 链接","PDF","Word","Markdown","纯文本","截图"];
+const DETECT_LABEL = {
+  "自动识别":"拖入文件或粘贴链接后会自动认出来源；一般不用手动选。",
+  "URL 链接":"已识别为网页链接，会读取正文并整理摘要。",
+  "PDF":"已识别为 PDF 文件，会提取文字并整理摘要。",
+  "Word":"已识别为 Word 文档，会提取文字并整理摘要。",
+  "Markdown":"已识别为 Markdown 文本，保留标题层级并整理摘要。",
+  "纯文本":"已识别为纯文本，会直接整理摘要。",
+  "截图":"已识别为图片，会识别图中文字并整理摘要；来源标「截图（无原文链接）」。"
+};
+
+const VISIBILITY_HINT = {
+  private:"这条线索和你写的备注只给你自己看，别人看不到。",
+  public:"这条线索大家都能看到；你写过的复盘仍然只属于你自己。"
+};
+const STORAGE_HINT = {
+  default:"文件由我们保管，同一份文件只存一次，不会重复占空间。",
+  byo:"文件只写进你自己的存储，我们不另存副本；取消授权后原件会看不见，但记录、摘要和复盘都还在，重新授权后自动恢复。"
+};
+const BROKEN_ORIGINAL_HINT = "原件不可见，重新授权后可恢复";
+const state = { entity:"全部", status:"", year:"全部", currentId:"zhangkun", pinnedId:null, entries:[], dir:"watch", refIds:[], feedType:"自动识别", visibility:"private", storageBackend:"default", byoConnected:true };
+function seedEntries(){
+  state.entries = [
+    { id:"e1", date:"2025-09-18", kind:"snapshot", dir:"watch", title:"从「长期优质资产」改成「观察规模与风格约束」", body:"管理规模上行后，选股自由度被压缩；行业集中度较 2021 年明显下降。不是否定能力，而是原先依赖的假设变了。", refs:["M2"], pinned:true },
+    { id:"e2", date:"2025-08-06", kind:"material", site:"某券商研究所公众号", title:"《消费蓝筹的定价锚还能成立吗》", published:"2025-08-06", url:"https://mp.weixin.qq.com/s/demo-2025-08", aiSummary:"AI 摘要：规模扩张后组合更偏大盘蓝筹与现金流稳定资产；文末注明数据截至 2025Q2、未区分份额类别。含 3 处可回跳原文的引用锚点。", note:"我的备注：与 2023 年「集中消费」的判断形成对照，是这次改判的主要外部输入。", body:"文章比较了 2019–2021 与 2022–2025 两阶段前十大集中度变化，认为规模扩张后组合更偏大盘蓝筹和现金流稳定的资产，超额来源从「深度研究定价偏差」转向「长期持有 + 低换手」。文末注明数据截至 2025Q2、未区分份额类别。", fetchStatus:"抓取成功", sourceType:"URL", visibility:"public", storageBackend:"default" },
+    { id:"e3", date:"2025-03-12", kind:"compare", title:"2023 vs 2025：同一位经理，两次判断差在哪", leftDate:"2023-06-20", leftText:"看好：消费护城河仍在，回撤视为长期资金的入场窗口。", rightDate:"2025-09-18", rightText:"观察：规模与风格约束改变，原假设不再自动成立，需重新验证。", diff:"差异不在「经理变好或变坏」，而在规模前提、行业估值分位与自己的资金期限三者都变了。" },
+    { id:"e4", date:"2024-11-28", kind:"snapshot", dir:"open", title:"先不下新结论，等三季报与年度访谈", body:"这一段净值反弹主要来自大盘价值风格回归，不能据此判定选股能力回来。先记为「未定」，等更多披露。", refs:[] },
+    { id:"e5", date:"2023-06-20", kind:"snapshot", dir:"bull", title:"消费护城河仍在，回撤是长期资金的入场窗口", body:"当时依据：持仓集中在高 ROE 消费龙头，换手率低，且自己资金期限足够长。愿意承受 30% 级别回撤。", refs:["M1"] },
+    { id:"e6", date:"2023-04-14", kind:"material", site:"公开访谈整理（PDF 线索）", title:"《一次关于长期持有与集中度的访谈》", published:"2023-04-14", url:null, aiSummary:"AI 摘要：自述「陪伴优秀企业成长」，持股周期以年计、不预测短期风格切换；原文未给统计截止日与份额类别，标记「口径不可比」。", note:"我的备注：当时最打动我的一句是把波动看作价格而非风险。", body:"访谈中反复强调持股周期以年计、不预测短期风格切换，并解释了为何在消费下行期仍维持较高仓位。原文未给出统计截止日与份额类别，后续不做逐条数据核验，只作为当时框架自述的证据。", fetchStatus:"PDF 抽取成功", sourceType:"PDF", visibility:"private", storageBackend:"byo" }
+  ];
+}
+
+function renderTabs(){
+  const entities = ["全部","经理","基金","投顾组合","股票","可转债","指数"];
+  const statuses = ["观察中","持仓中","已清仓"];
+  const isAll = state.entity === "全部" && !state.status;
+  document.getElementById("entity-tabs").innerHTML = entities.map(t =>
+    `<button class="pill" type="button" data-entity="${esc(t)}" aria-pressed="${t==="全部"?isAll:state.entity===t}" title="${t==="全部"?"清除全部筛选":"按类型筛选"}">${esc(t)}</button>`).join("");
+  document.getElementById("status-tabs").innerHTML = statuses.map(t =>
+    `<button class="pill" type="button" data-status="${esc(t)}" aria-pressed="${state.status===t}" title="再点一次取消状态筛选">${esc(t)}<span class="cnt">${CARDS.filter(c=>c.state===t).length}</span></button>`).join("");
+  document.querySelectorAll("[data-entity]").forEach(b=>b.onclick=()=>{
+    state.entity = b.dataset.entity;
+    if(state.entity === "全部") state.status = ""; // 「全部」= 清除全部筛选
+    renderTabs();renderCards();
+  });
+  document.querySelectorAll("[data-status]").forEach(b=>b.onclick=()=>{
+    state.status = state.status === b.dataset.status ? "" : b.dataset.status;
+    renderTabs();renderCards();
+  });
+}
+
+function cardHtml(c){
+  const showCode = !["经理","投顾组合"].includes(c.type);
+  const hasTrend = (c.demo || []).length >= 2;
+  const up = hasTrend && c.demo[c.demo.length-1] >= c.demo[0];
+  const lineColor = up ? "#e34f38" : "#1f6b43"; // 涨红跌绿
+  const noTrend = (c.type === "经理" || c.type === "投顾组合") ? "无价格曲线 · 看人而非看线" : "走势积累中";
+  return `
+  <article class="road-card">
+    <div class="card-cover ${c.cover||""}" style="--cover-ratio:${c.ratio||"4/3"}">
+      <div class="cover-top"><span class="chip chip--cover">${esc(c.type)}</span><span class="chip chip--cover">${esc(c.state)}</span></div>
+      ${hasTrend ? spark(c.demo, lineColor, c.ratio) : `<span class="cover-caption">${noTrend}</span>`}
+      <span class="cover-mark" aria-hidden="true">${esc(coverMark(c))}</span>
+      <span class="cover-reason">${esc(c.reason)}</span>
+    </div>
+    <div class="card-body">
+      <div class="product-cell">
+        <div class="product-name" title="${esc(c.name)}">${esc(c.name)}</div>
+        ${showCode ? `<div class="product-code-row"><span class="product-code"># ${esc(c.sym)}</span><button class="copy-code-btn" type="button" title="复制编码" aria-label="复制 ${esc(c.sym)}" data-copy="${esc(c.sym)}">⧉</button></div>` : ""}
+      </div>
+      <p class="card-note">${esc(c.note)}</p>
+      <div class="research-strip">
+        <span>${c.records ? `${c.records} 条复盘与线索 · 最近 ${esc(c.latest)}` : "还没有复盘与线索"}</span>
+        <button class="link-btn" type="button" data-open="${esc(c.id)}">${c.records ? "复盘档案 →" : "开始复盘 →"}</button>
+      </div>
+    </div>
+  </article>`;}
+
+function renderCards(){
+  const list = CARDS.filter(c => (state.entity==="全部"||c.type===state.entity) && (!state.status||c.state===state.status));
+  const el = document.getElementById("cards");
+  const cols = window.innerWidth >= 1024 ? 3 : window.innerWidth >= 640 ? 2 : 1;
+  if(!list.length){el.innerHTML = `<div class="empty">当前筛选下没有标的</div>`;return;}
+  // 小红书式最短列优先分配：按封面实际宽高比估算高度，保证错落节奏
+  const buckets = Array.from({length:cols},()=>({h:0,html:""}));
+  const colWidth = cols === 3 ? 360 : cols === 2 ? 460 : 680;
+  list.forEach(c=>{
+    const [rw,rh] = (c.ratio||"4/3").split("/").map(Number);
+    const est = Math.round(colWidth * rh / rw) + 96 + Math.min(32, c.note.length / 2);
+    let k = 0; for(let i=1;i<cols;i++) if(buckets[i].h < buckets[k].h) k = i;
+    buckets[k].h += est; buckets[k].html += cardHtml(c);
+  });
+  el.innerHTML = buckets.map(b=>`<div class="masonry-col">${b.html}</div>`).join("");
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openArchive(b.dataset.open));
+  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>{
+    const code = b.dataset.copy;
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).catch(()=>{});
+    b.textContent = "✓"; setTimeout(()=>{b.textContent = "⧉";}, 1800);
+  });
+}
+
+function currentSnapshot(){
+  if(state.pinnedId){
+    const p = state.entries.find(e=>e.kind==="snapshot"&&e.id===state.pinnedId);
+    if(p) return p;
+  }
+  return state.entries.filter(e=>e.kind==="snapshot").sort((a,b)=>b.date.localeCompare(a.date))[0];
+}
+function isCurrentSnapshot(e){
+  const cur = currentSnapshot();
+  return Boolean(cur && cur.id === e.id);
+}
+function renderArchive(){
+  const c = CARDS.find(x=>x.id===state.currentId) || CARDS[0];
+  document.getElementById("arch-type").textContent = c.type;
+  document.getElementById("arch-state").textContent = c.state;
+  document.getElementById("arch-title").textContent = c.name;
+  document.getElementById("arch-count").textContent = `${state.entries.length} 条复盘与线索`;
+  const cur = currentSnapshot();
+  document.getElementById("current-text").textContent = cur ? cur.title : "暂无结论快照";
+  document.getElementById("current-source").textContent = cur && state.pinnedId === cur.id
+    ? `我指定的 · ${cur.date}` : `最新一次 · ${cur ? cur.date : "—"}`;
+  const years = ["全部", ...new Set(state.entries.map(e=>e.date.slice(0,4)))].sort((a,b)=>a==="全部"?-1:b==="全部"?1:b.localeCompare(a));
+  document.getElementById("year-tabs").innerHTML = years.map(y =>
+    `<button class="pill" type="button" data-year="${esc(y)}" aria-pressed="${state.year===y}">${y==="全部"?"全部年份":y+" 年"}</button>`).join("");
+  document.querySelectorAll("[data-year]").forEach(b=>b.onclick=()=>{state.year=b.dataset.year;renderArchive();});
+  const filtered = state.entries.filter(e=>state.year==="全部"||e.date.startsWith(state.year)).sort((a,b)=>b.date.localeCompare(a.date));
+  const groups = {};
+  filtered.forEach(e=>{const y=e.date.slice(0,4);(groups[y]??=[]).push(e);});
+  document.getElementById("timeline").innerHTML = Object.keys(groups).sort((a,b)=>b.localeCompare(a)).map(y => `
+    <div class="year-group">
+      <h3 class="year-label">${y} 年 <span>${groups[y].length} 条记录</span></h3>
+      ${groups[y].map(e=>entryHtml(e)).join("")}
+    </div>`).join("") || `<div class="empty">该年份还没有复盘或线索</div>`;
+  document.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=>{
+    state.pinnedId = b.dataset.pin; renderArchive();
+  });
+  renderStoreStatus();
+}
+function originalSlot(e){
+  const backend = e.storageBackend || "default";
+  const vis = e.visibility || "private";
+  if(backend === "byo" && !state.byoConnected) return `<div class="broken-original" role="status">${esc(BROKEN_ORIGINAL_HINT)}</div>`;
+  const where = backend === "byo"
+    ? "放在你自己的存储里，只有你自己能看"
+    : `${vis === "public" ? "所有人可见" : "只有你自己能看"}，由系统保管`;
+  return `<div class="original-slot">原件：${esc(where)}</div>`;
+}
+function renderStoreStatus(){
+  const broken = state.entries.some(e => e.kind === "material" && e.storageBackend === "byo" && !state.byoConnected);
+  document.getElementById("archive-store-status").innerHTML = `
+    <span class="store-badge">${state.byoConnected ? "我的私有存储：已连接" : "我的私有存储：已取消授权"}</span>
+    <span>${broken ? "取消授权只影响原件位置；记录、AI 摘要、备注和写过的复盘都还在，重新授权后原件自动恢复。" : "原件放在哪由你选的存储方式和当前授权状态决定，记录本身一直保留。"}</span>`;
+  document.getElementById("btn-toggle-byo").textContent = state.byoConnected ? "模拟取消自己的存储授权" : "模拟重新授权恢复";
+}
+function entryHtml(e){
+  const label = {snapshot:"我的复盘",material:"线索",compare:"对比"}[e.kind];
+  const cls = {snapshot:"entry--snapshot",material:"entry--material",compare:"entry--compare"}[e.kind];
+  let head = `<div class="entry-head"><span class="date">${esc(e.date)}</span><span class="chip">${label}</span>`;
+  if(e.kind==="snapshot"){
+    const [d,dc]=DIR[e.dir]||DIR.open;
+    head += `<span class="direction ${dc}">${d}</span>`;
+    if(isCurrentSnapshot(e)) head += `<span class="chip chip--brand">显示在档案最上面</span>`;
+    else head += `<button class="pin-btn" type="button" data-pin="${esc(e.id)}">放到最上面</button>`;
+  }
+  head += `</div>`;
+  if(e.kind==="snapshot") return `<article class="entry ${cls}">${head}<h3>${esc(e.title)}</h3><p>${esc(e.body)}</p>
+    ${e.refs?.length?`<div class="refs">${e.refs.map(r=>{
+      const m = state.entries.find(x=>x.id===r);
+      return `<span class="ref-tag">当时参考：${esc(m ? m.title : r)}</span>`;
+    }).join("")}</div>`:""}</article>`;
+  if(e.kind==="material") return `<article class="entry ${cls}">${head}<h3>${esc(e.title)}</h3>
+    <div class="source-meta"><span>来源：${esc(e.site)}</span>${e.published?`<span>发布：${esc(e.published)}</span>`:""}${e.sourceType?`<span>形态：${esc(e.sourceType)}</span>`:""}${e.url?`<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" onclick="event.preventDefault();alert('原型示意：新标签页打开 '+this.href)">原文链接 ↗</a>`:`<span>无原文链接</span>`}</div>
+    ${originalSlot(e)}
+    ${e.aiSummary?`<div class="evidence evidence--ai"><b>AI 摘要</b><span class="ai-flag">自动生成 · 待核对</span><br>${esc(e.aiSummary)}</div>`:""}
+    ${e.note?`<div class="evidence evidence--note"><b>我的备注：</b>${esc(e.note)}</div>`:""}
+    <details><summary>展开抽取正文（${esc(e.fetchStatus || "手工粘贴")}）</summary><div class="body">${esc(e.body)}</div></details></article>`;
+  return `<article class="entry ${cls}">${head}<h3>${esc(e.title)}</h3>
+    <div class="compare-grid"><div class="compare-col"><h4>${esc(e.leftDate)}</h4><p>${esc(e.leftText)}</p></div><div class="compare-col"><h4>${esc(e.rightDate)}</h4><p>${esc(e.rightText)}</p></div></div>
+    <p class="diff-line">${esc(e.diff)}</p></article>`;
+}
+function show(id){document.getElementById("view-cards").hidden = id!=="cards";document.getElementById("view-archive").hidden = id!=="archive";window.scrollTo({top:0});}
+function openArchive(id){state.currentId=id;state.year="全部";renderArchive();show("archive");}
+document.getElementById("back-btn").onclick = e => {e.preventDefault();show("cards");};
+window.addEventListener("resize",()=>{if(!document.getElementById("view-cards").hidden) renderCards();});
+const stickyBar = document.getElementById("sticky-bar");
+const hero = document.querySelector(".road-hero");
+if("IntersectionObserver" in window){
+  new IntersectionObserver(([entry])=>{stickyBar.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < 0);},{threshold:0}).observe(hero);
+}
+
+// 弹层通用
+function openModal(id){document.getElementById(id).classList.add("open");}
+function closeModals(){document.querySelectorAll(".backdrop").forEach(m=>m.classList.remove("open"));}
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=closeModals);
+document.querySelectorAll(".backdrop").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)closeModals();}));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModals();});
+function openMaterialModal(){document.getElementById("m-error").classList.remove("show");openModal("modal-material");}
+document.getElementById("btn-add-material").onclick=openMaterialModal;
+document.getElementById("btn-add-material-2").onclick=openMaterialModal;
+function renderSnapshotForm(){
+  document.getElementById("s-dir").innerHTML = Object.entries(DIR).map(([k,[label]]) =>
+    `<button class="dir-pill" type="button" data-dir="${k}" aria-pressed="${state.dir===k}">${label}</button>`).join("");
+  document.querySelectorAll("[data-dir]").forEach(b=>b.onclick=()=>{state.dir=b.dataset.dir;renderSnapshotForm();});
+  const materials = state.entries.filter(e=>e.kind==="material");
+  document.getElementById("s-refs-wrap").hidden = !materials.length;
+  document.getElementById("s-refs").innerHTML = materials.map(m =>
+    `<button class="ref-chip" type="button" data-ref="${esc(m.id)}" aria-pressed="${state.refIds.includes(m.id)}" title="${esc(m.title)}">${esc(m.title)}</button>`).join("");
+  document.querySelectorAll("[data-ref]").forEach(b=>b.onclick=()=>{
+    const id=b.dataset.ref;
+    state.refIds = state.refIds.includes(id) ? state.refIds.filter(x=>x!==id) : [...state.refIds,id];
+    renderSnapshotForm();
+  });
+  syncCounters();
+}
+function syncCounters(){
+  const t=document.getElementById("s-title"), b=document.getElementById("s-body");
+  document.getElementById("s-title-count").textContent = `${t.value.length} / 60`;
+  document.getElementById("s-body-count").textContent = `${b.value.length} / 2000`;
+}
+document.getElementById("s-title").addEventListener("input",syncCounters);
+document.getElementById("s-body").addEventListener("input",syncCounters);
+function openSnapshotModal(){
+  document.getElementById("s-error").classList.remove("show");
+  state.dir="watch";state.refIds=[];
+  document.getElementById("s-title").value="";
+  document.getElementById("s-body").value="";
+  document.getElementById("s-current").checked=true;
+  renderSnapshotForm();
+  openModal("modal-snapshot");
+}
+document.getElementById("btn-add-snapshot").onclick=openSnapshotModal;
+document.getElementById("btn-add-snapshot-2").onclick=openSnapshotModal;
+document.getElementById("btn-compare").onclick=()=>{
+  const snaps=state.entries.filter(e=>e.kind==="snapshot").sort((a,b)=>a.date.localeCompare(b.date));
+  if(snaps.length<2){alert("至少需要两次复盘才能对比");return;}
+  const a=snaps[0],b=snaps[snaps.length-1];
+  state.entries.push({id:"e"+Date.now(),date:"2026-12-25",kind:"compare",title:`${a.date.slice(0,4)} vs ${b.date.slice(0,4)}：两次判断并排`,
+    leftDate:a.date,leftText:a.title,rightDate:b.date,rightText:b.title,diff:"原型示意：并排展示两条快照，差异由人工撰写，不做自动判定。"});
+  renderArchive();
+};
+
+function renderFeedTypes(){
+  document.getElementById("m-type-pills").innerHTML = FEED_TYPES.filter(t=>t!=="自动识别").map(t =>
+    `<button class="type-pill" type="button" data-feed="${esc(t)}" aria-pressed="${state.feedType===t}">${esc(t)}</button>`).join("");
+  document.querySelectorAll("[data-feed]").forEach(b=>b.onclick=()=>{state.feedType=b.dataset.feed;syncFeedForm();});
+  document.getElementById("m-auto-detected").textContent = DETECT_LABEL[state.feedType] || DETECT_LABEL["自动识别"];
+  document.getElementById("m-url-wrap").hidden = state.feedType!=="URL 链接";
+  document.getElementById("m-text-wrap").hidden = !(state.feedType==="Markdown"||state.feedType==="纯文本");
+}
+function showFeedError(msg){ const err=document.getElementById("m-error"); err.textContent=msg; err.classList.add("show"); }
+function renderFeedOptions(){
+  document.getElementById("m-visibility").innerHTML = ["private","public"].map(v =>
+    `<button class="opt-pill" type="button" data-vis="${v}" aria-pressed="${state.visibility===v}">${v==="private"?"只有我自己":"所有人可见"}</button>`).join("");
+  document.querySelectorAll("[data-vis]").forEach(b=>b.onclick=()=>{
+    const v=b.dataset.vis;
+    if(v==="public" && state.storageBackend==="byo"){
+      state.storageBackend="default";
+      showFeedError("放在「我的私有存储」里的原件只能自己看；已自动切回「系统」。");
+    }
+    state.visibility=v;renderFeedOptions();
+  });
+  document.getElementById("m-vis-hint").textContent = VISIBILITY_HINT[state.visibility];
+  document.getElementById("m-backend").innerHTML = ["default","byo"].map(b =>
+    `<button class="opt-pill" type="button" data-storage="${b}" aria-pressed="${state.storageBackend===b}">${b==="default"?"系统":"我的私有存储"}</button>`).join("");
+  document.querySelectorAll("[data-storage]").forEach(b=>b.onclick=()=>{
+    state.storageBackend=b.dataset.storage;
+    if(state.storageBackend==="byo" && state.visibility!=="private"){
+      state.visibility="private";
+      showFeedError("放在「我的私有存储」里的原件只能自己看；已自动切为「只有我自己」。");
+    }
+    renderFeedOptions();
+  });
+  document.getElementById("m-byo-config").hidden = state.storageBackend!=="byo";
+  document.getElementById("m-byo-status").textContent = state.byoConnected
+    ? STORAGE_HINT.byo
+    : "还没连接自己的存储；连接后原件只写进你自己的空间，我们不另存副本。";
+  document.getElementById("m-byo-connect").textContent = state.byoConnected ? "重新连接 / 更新授权" : "连接我的私有存储";
+}
+document.getElementById("m-byo-connect").onclick = () => {
+  const ep=document.getElementById("m-byo-endpoint").value.trim();
+  const bucket=document.getElementById("m-byo-bucket").value.trim();
+  if(!/^https:\/\//i.test(ep) || !bucket){showFeedError("请先填写存储地址和空间名称。");return;}
+  state.byoConnected=true;
+  document.getElementById("m-error").classList.remove("show");
+  renderFeedOptions();renderStoreStatus();renderArchive();
+};
+document.getElementById("btn-toggle-byo").onclick = () => {
+  state.byoConnected=!state.byoConnected;
+  renderStoreStatus();renderArchive();
+};
+function syncFeedForm(){renderFeedTypes();renderFeedOptions();}
+document.getElementById("m-file").onchange = e => {
+  const f = e.target.files?.[0]; if(!f) return;
+  const name = f.name.toLowerCase();
+  let t = "自动识别";
+  if(/\.pdf$/.test(name)) t="PDF";
+  else if(/\.(docx?)$/.test(name)) t="Word";
+  else if(/\.(md|markdown)$/.test(name)) t="Markdown";
+  else if(/\.(txt)$/.test(name)) t="纯文本";
+  else if(/^image\//.test(f.type)) t="截图";
+  state.feedType=t;renderFeedTypes();
+  if(!document.getElementById("m-title").value) document.getElementById("m-title").value = f.name.replace(/\.[^.]+$/,"");
+  document.getElementById("m-ai-preview").textContent = `已识别为「${t}」。保存后会提炼这份材料讲了什么、口径有没有写清，并标出原文位置方便对照；不会替你写复盘。`;
+};
+document.getElementById("m-submit").onclick = () => {
+  const err=document.getElementById("m-error"); err.classList.remove("show");
+  const url=document.getElementById("m-url").value.trim();
+  const text=document.getElementById("m-text").value.trim();
+  const title=document.getElementById("m-title").value.trim() || (state.feedType==="URL 链接"?url:"未命名线索");
+  const note=document.getElementById("m-note").value.trim();
+  if(state.storageBackend==="byo" && state.visibility!=="private"){showFeedError("放在「我的私有存储」里的原件只能自己看。");return;}
+  if(state.storageBackend==="byo" && !state.byoConnected){showFeedError("还没连接自己的存储，请先连接或改用「系统」。");return;}
+  if(state.feedType==="URL 链接" && !/^https?:\/\//i.test(url)){err.textContent="请填写以 http:// 或 https:// 开头的网页链接。";err.classList.add("show");return;}
+  if((state.feedType==="Markdown"||state.feedType==="纯文本") && !text){err.textContent="请把正文粘贴进来。";err.classList.add("show");return;}
+  const blocked = state.feedType==="URL 链接" && /mp\.weixin|localhost|127\.0\.0\.1|192\.168\./i.test(url);
+  if(blocked){
+    err.innerHTML = `<b>暂时读不到这个网页</b>：站点限制自动访问或地址不可达，正文没有抓下来。链接已为你保留，请切换到「Markdown」把正文粘贴进来。`;
+    err.classList.add("show");
+    state.feedType="Markdown";renderFeedTypes();
+    return;
+  }
+  const ai = `AI 摘要（原型示意）：围绕「${title}」提炼主旨与关键口径；原文中未写明统计截止日或份额类别的部分标为「口径不可比」，附引用锚点可回看原文。`;
+  state.entries.push({id:"e"+Date.now(),date:"2026-12-25",kind:"material",
+    site:state.feedType==="URL 链接"?new URL(url).host:(state.feedType==="截图"?"截图（无原文链接）":state.feedType+" 线索"),
+    title,published:state.feedType==="URL 链接"?"2026-12-25":null,url:state.feedType==="URL 链接"?url:null,
+    aiSummary:ai,note,body:text||ai,fetchStatus:"解析成功",sourceType:state.feedType,
+    visibility:state.visibility,storageBackend:state.storageBackend});
+  closeModals();renderArchive();
+};
+document.getElementById("s-submit").onclick = () => {
+  const err=document.getElementById("s-error"); err.classList.remove("show");
+  const date=document.getElementById("s-date").value||"2026-12-25";
+  const title=document.getElementById("s-title").value.trim();
+  const body=document.getElementById("s-body").value.trim();
+  if(!title||!body){err.textContent="一句话结论和当时的依据都要填。";err.classList.add("show");return;}
+  if(title.length>60||body.length>2000){err.textContent="一句话结论最多 60 字，当时的依据最多 2000 字。";err.classList.add("show");return;}
+  const id="e"+Date.now();
+  state.entries.push({id,date,kind:"snapshot",dir:state.dir,title,body,refs:[...state.refIds]});
+  state.pinnedId = document.getElementById("s-current").checked ? id : null;
+  state.year="全部";closeModals();renderArchive();
+};
+
+if(location.hash === "#broken") state.byoConnected = false; // 预览直达断链态：...prototype.html#broken
+seedEntries();
+state.pinnedId = state.entries.find(e=>e.pinned)?.id || null;
+renderTabs();renderCards();renderArchive();renderFeedTypes();renderFeedOptions();renderStoreStatus();
+</script>
+</body>
+</html>

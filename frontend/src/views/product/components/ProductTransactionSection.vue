@@ -5,7 +5,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import BasisTip from "@/components/BasisTip/index.vue";
-import TransactionTable from "@/components/TransactionTable/index.vue";
+import TransactionTableWithActions from "@/components/TransactionTable/WithActions.vue";
 import { getTransactions, type TransactionRecord } from "@/api/transactions";
 import TransactionCountLine from "./transactionSection/TransactionCountLine.vue";
 import TransactionMoreControls from "./transactionSection/TransactionMoreControls.vue";
@@ -83,6 +83,9 @@ const props = defineProps<{
   assetType: string;
 }>();
 
+/** 编辑 / 删除可能改变 has_history：通知详情页重新解析产品门控 */
+const emit = defineEmits<{ changed: [] }>();
+
 const router = useRouter();
 
 const renderable = computed(() =>
@@ -144,6 +147,11 @@ async function loadTransactions(perPage: number) {
   } finally {
     loading.value = false;
   }
+}
+
+/** 编辑 / 删除后重拉本区块：保持当前折叠 / 展开态，不把用户已展开的行收回去 */
+function reloadTransactions() {
+  return loadTransactions(expanded.value ? EXPAND_SIZE : PREVIEW_SIZE);
 }
 
 // 挂载时只取折叠态所需的量（非可交易品类不请求）。
@@ -248,12 +256,16 @@ function goAllTransactions() {
       <!-- 表格本体走全站统一的 TransactionTable（#2104 验收「同一组件」：
            此前详情页 / 账本 Tab / 持仓抽屉三套表格，字段与口径全不一致）。
            本容器只负责渐进披露（折叠 10 条 → 就地展开 → 出口）与文案。 -->
-      <TransactionTable
+      <TransactionTableWithActions
         :rows="visibleRows"
+        :reload="reloadTransactions"
+        :asset-type="assetType"
+        :symbol="symbol"
         mode="compact"
         show-account
         table-id="transaction-detail-table"
         :max-height="expanded && needToggleBtn ? TABLE_MAX_HEIGHT : undefined"
+        @changed="emit('changed')"
       >
         <!-- #2171 P2 扩展列：TransactionTable 是公共组件（#2104 统一），不带这两列；
              经其 #extra-columns slot 注入。字段口径归本容器（交易时间线重放）。
@@ -284,7 +296,7 @@ function goAllTransactions() {
             </template>
           </el-table-column>
         </template>
-      </TransactionTable>
+      </TransactionTableWithActions>
 
       <!-- 两列的口径收进一枚问号（#1864）：公式（A = B + C）常驻页面属于解释性文字，
            用户看数字时并不需要它；「买入为什么是 —」也是「悬停才需要」的信息。 -->
