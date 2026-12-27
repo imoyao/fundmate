@@ -99,59 +99,7 @@
   text-wrap: balance;
 }
 
-.rpt__kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-5);
-}
-
-.rpt__rules {
-  padding: 0;
-  margin: 0 0 var(--space-4);
-  list-style: none;
-}
-
-.rpt__rules li {
-  display: grid;
-  grid-template-columns: 6.5em 1fr;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.rpt__rule-label {
-  font-size: var(--text-small);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.rpt__rule-obs {
-  font-family: var(--font-number);
-  font-size: var(--text-small);
-  color: var(--text-secondary);
-}
-
-.rpt__rule-crit {
-  grid-column: 2;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.rpt__rules li.is-pass .rpt__rule-obs {
-  color: var(--color-rise-ink);
-}
-
-.rpt__rules li.is-miss .rpt__rule-obs {
-  color: var(--color-fall-ink);
-}
-
-.rpt__rules li.is-na .rpt__rule-obs {
-  color: var(--text-tertiary-ink);
-}
-
-.rpt__cap,
-.rpt__note {
+.rpt__cap {
   margin: var(--space-3) 0 0;
   font-size: var(--text-label);
   line-height: 1.7;
@@ -210,7 +158,6 @@
 }
 
 @include bp.below("lg") {
-  .rpt__kpis,
   .rpt__quad {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

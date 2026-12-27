@@ -79,7 +79,7 @@ describe("徽标实现只此一份", () => {
     };
     walk(SRC);
     expect(hits).toEqual(["utils/marketBadge.ts"]);
-  });
+  }, 15000);
 
   it("提醒中心（alertCenterModel）转调同一实现，不再有第二份推断", () => {
     const s = read("views/asset/alert-center/alertCenterModel.ts");

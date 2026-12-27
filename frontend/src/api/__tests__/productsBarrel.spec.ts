@@ -54,7 +54,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（37 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（38 个，字典序；+ #4148 经理判断层生成 1；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
   "fetchEtfTracking",
   "fetchIndexCatalog",
@@ -68,6 +68,7 @@ const ALL_FUNCTIONS = [
   "fetchProInsight",
   "fetchProRisk",
   "fetchProStatus",
+  "generateManagerNarrative",
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
@@ -128,7 +129,11 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
   ["managerDeep", managerDeep, ["getManagerDeepAnalysis", "getManagerSayDo"]],
-  ["managerReport", managerReport, ["getManagerSeries"]],
+  [
+    "managerReport",
+    managerReport,
+    ["generateManagerNarrative", "getManagerSeries"]
+  ],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -175,7 +180,22 @@ const call = (
     ? ["get", url]
     : ["get", url, config === undefined ? { params } : { params, ...config }];
 
+/** POST body 必须放在第三参数的 `data` 字段（#4148 经理判断层生成） */
+const postCall = (url: string, data: unknown): unknown[] => [
+  "post",
+  url,
+  { data }
+];
+
 const ENDPOINTS: EndpointCase[] = [
+  {
+    name: "generateManagerNarrative",
+    args: [{ mgr_code: "M001", audience: "public" }],
+    expected: postCall("/api/products/manager-narrative/", {
+      mgr_code: "M001",
+      audience: "public"
+    })
+  },
   {
     name: "resolveProduct",
     args: [{ symbol: SYMBOL }],
@@ -390,13 +410,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 37 个函数", () => {
+  it("运行时导出恰好是契约里的 38 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十六个子域各自只认领本域函数，合计仍是 37 个", () => {
+  it("十六个子域各自只认领本域函数，合计仍是 38 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

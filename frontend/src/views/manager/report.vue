@@ -17,7 +17,8 @@
 
   - 结论/归因/象限/回撤/复核：`manager-deep-analysis`（有指纹缓存，付费门禁）；
   - 图表序列：`manager-series`（不缓存，纯派生）；
-  - 两个端点并发取、分别降级：序列挂了不影响结论，结论挂了也没有图可看。
+  - 判断层叙事：`manager-narrative`（经机器质检，QC 不过只渲染事实层）；
+  - 三个端点并发取、分别降级：叙事与序列挂了都不影响结论，结论挂了也没有图可看。
 
   ## 不做的事
 
@@ -71,49 +72,15 @@
       <section id="verdict" class="rpt__sec">
         <p class="rpt__tag">01 · 结论</p>
         <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
-        <div class="rpt__kpis">
-          <MetricCard
-            title="任职以来"
-            :value="pctPoint(navTotal)"
-            unit="%"
-            :caption="`${series?.points?.nav ?? 0} 个净值点`"
-            featured
-          />
-          <MetricCard
-            title="同期基准"
-            :value="pctPoint(benchTotal)"
-            unit="%"
-            :caption="
-              series?.benchmark?.label || series?.benchmark?.code || '—'
-            "
-          />
-          <MetricCard
-            title="年化 α"
-            :value="fmt(report.attribution.alpha_annual, 2)"
-            unit="%"
-            :caption="alphaCaption"
-          />
-          <MetricCard
-            title="最大回撤"
-            :value="fmt(report.drawdown.max_drawdown, 2)"
-            unit="%"
-            :caption="drawdownCaption"
-          />
-        </div>
-        <ul class="rpt__rules">
-          <li
-            v-for="rule in report.conclusion.rules"
-            :key="rule.key"
-            :class="ruleClass(rule)"
-          >
-            <span class="rpt__rule-label">{{ rule.label }}</span>
-            <span class="rpt__rule-obs">{{
-              rule.observed || rule.reason || "—"
-            }}</span>
-            <span class="rpt__rule-crit">{{ rule.criterion }}</span>
-          </li>
-        </ul>
-        <p class="rpt__note">{{ report.conclusion.coverage_note }}</p>
+        <ManagerVerdictFacts
+          :report="report"
+          :series="series"
+          :nav-total="navTotal"
+          :bench-total="benchTotal"
+          :drawdown-caption="drawdownCaption"
+          :alpha-caption="alphaCaption"
+        />
+        <ManagerNarrativeBlock :narrative="narrative" :label="narrativeLabel" />
       </section>
 
       <section id="return" class="rpt__sec">
@@ -135,6 +102,11 @@
             会造出一段凭空走平的曲线。
           </p>
         </CardBlock>
+        <ManagerNarrativeBlock
+          :narrative="narrative"
+          section-id="return"
+          :label="narrativeLabel"
+        />
       </section>
 
       <section id="drawdown" class="rpt__sec">
@@ -151,6 +123,11 @@
             {{ drawdownCaption }} · {{ report.drawdown.basis }}
           </p>
         </CardBlock>
+        <ManagerNarrativeBlock
+          :narrative="narrative"
+          section-id="drawdown"
+          :label="narrativeLabel"
+        />
       </section>
 
       <section id="timing" class="rpt__sec">
@@ -197,6 +174,11 @@
             </tbody>
           </table>
         </CardBlock>
+        <ManagerNarrativeBlock
+          :narrative="narrative"
+          section-id="timing"
+          :label="narrativeLabel"
+        />
       </section>
 
       <section id="source" class="rpt__sec">
@@ -268,9 +250,19 @@
             而胜率仍可能很低。{{ report.quadrants.basis }}
           </p>
         </CardBlock>
+        <ManagerNarrativeBlock
+          :narrative="narrative"
+          section-id="source"
+          :label="narrativeLabel"
+        />
       </section>
 
-      <ReportTail :report="report" :series="series" />
+      <ReportTail
+        :report="report"
+        :series="series"
+        :narrative="narrative"
+        :narrative-label="narrativeLabel"
+      />
     </template>
   </div>
 </template>
@@ -279,11 +271,12 @@
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
-import MetricCard from "@/components/MetricCard/index.vue";
 import {
+  generateManagerNarrative,
   getManagerDeepAnalysis,
   getManagerSeries,
   type ManagerDeepAnalysisResult,
+  type ManagerNarrativePayload,
   type ManagerSeriesResult
 } from "@/api/products";
 import {
@@ -291,13 +284,12 @@ import {
   isUsageLimitExceeded,
   type ProPanelFailure
 } from "@/views/product/components/proEntitlement";
+import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
 import ReportChart from "./components/ReportChart.vue";
 import ReportTail from "./components/ReportTail.vue";
 import {
   excessColor,
   fmt,
-  pctPoint,
-  ruleClass,
   useManagerReportPresentation
 } from "./composables/useManagerReport";
 
@@ -308,6 +300,8 @@ const mgrCode = computed(() => String(route.params.mgrCode || ""));
 
 const report = ref<ManagerDeepAnalysisResult | null>(null);
 const series = ref<ManagerSeriesResult | null>(null);
+const narrative = ref<ManagerNarrativePayload | null>(null);
+const narrativeLabel = ref("AI 解释 · 待核对");
 const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
 const quotaExceeded = ref(false);
@@ -348,9 +342,10 @@ async function load() {
   quotaExceeded.value = false;
   const code = mgrCode.value;
 
-  const [deep, seq] = await Promise.allSettled([
+  const [deep, seq, nar] = await Promise.allSettled([
     getManagerDeepAnalysis({ mgr_code: code }),
-    getManagerSeries({ mgr_code: code })
+    getManagerSeries({ mgr_code: code }),
+    generateManagerNarrative({ mgr_code: code, audience: "public" })
   ]);
 
   if (deep.status === "fulfilled") {
@@ -360,8 +355,14 @@ async function load() {
     failure.value = classifyProPanelFailure(deep.reason);
     quotaExceeded.value = isUsageLimitExceeded(deep.reason);
   }
-  // 序列独立降级：结论拿到了就先读结论，图晚点没有也不该整页空白
+  // 序列与叙事各自独立降级：结论拿到了就先读结论，叙事 QC 不过只渲染事实层
   series.value = seq.status === "fulfilled" ? seq.value.data : null;
+  narrative.value =
+    nar.status === "fulfilled" && nar.value.data.status === "ok"
+      ? nar.value.data.narrative
+      : null;
+  narrativeLabel.value =
+    nar.status === "fulfilled" ? nar.value.data.label : "AI 解释 · 待核对";
   loading.value = false;
 }
 

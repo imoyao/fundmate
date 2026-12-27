@@ -72,3 +72,77 @@ export function getManagerSeries(params: { mgr_code: string; legs?: string }) {
     }
   );
 }
+
+/** LM 判断层输出（契约 v1，#4148）：不产数字、不产 HTML，每个判断挂 fact_refs */
+export interface ManagerNarrativeBlock {
+  text: string;
+  fact_refs: string[];
+}
+
+export interface ManagerNarrativeSection extends ManagerNarrativeBlock {
+  id: "verdict" | "return" | "drawdown" | "timing" | "source" | "review";
+}
+
+export interface ManagerNarrativePayload {
+  contract_version: string;
+  prompt_version: string;
+  mgr_code: string;
+  legs: string;
+  fact_fingerprint: string;
+  summary: ManagerNarrativeBlock;
+  sections?: ManagerNarrativeSection[];
+  positioning?: Array<{
+    key: string;
+    label: string;
+    fit_for: string;
+    not_fit_for: string;
+    fact_refs: string[];
+  }>;
+  falsifiable_conditions?: Array<{
+    key: string;
+    condition: string;
+    invalidates: string;
+    fact_refs: string[];
+  }>;
+  representative_products?: {
+    by_direction: Array<{
+      direction: string;
+      primary: { fund_code: string; reason: string; fact_refs: string[] };
+      backup?: { fund_code: string; reason: string; fact_refs: string[] };
+    }>;
+    excluded: Array<{ fund_code: string; reason: string; fact_refs: string[] }>;
+  } | null;
+  highlights?: ManagerNarrativeBlock[];
+  caveats?: string[];
+}
+
+export interface ManagerNarrativeResult {
+  status: "ok" | "degraded";
+  cached: boolean;
+  contract_version: string;
+  prompt_version: string;
+  fact_fingerprint: string;
+  mgr_code: string;
+  legs: string;
+  audience: "public" | "private";
+  label: string;
+  narrative: ManagerNarrativePayload | null;
+  qc_violations?: string[];
+}
+
+/**
+ * 生成或命中判断层叙事。QC 不过返回 `status='degraded'`，报告页据此只渲染事实层。
+ * 与事实层同档付费门禁，独立 feature 配额，不挤占 OCR / 研究摘要。
+ */
+export function generateManagerNarrative(data: {
+  mgr_code: string;
+  legs?: string;
+  audience?: "public" | "private";
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerNarrativeResult>>(
+    "post",
+    "/api/products/manager-narrative/",
+    { data }
+  );
+}

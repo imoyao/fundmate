@@ -1834,7 +1834,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # provider_daily_usage（均 market 域，公开市场数据无 user_id；读写逻辑全在新模块
     # services/manager/manager_score_prefetch.py 与 services/etf_connectors/usage_ledger.py）。
     # 纯注册类增长，按 --report 实测回写：lines 1152，max_func / max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1152, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-27 #4148：DATA_DOMAIN_REGISTRY 登记 manager_narrative_cache 表
+    # （判断层叙事缓存，无 user/family 字段，与 manager_analysis_cache 同属 market 域）
+    # 1152→1155，纯注册类增长；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1155, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

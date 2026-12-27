@@ -519,6 +519,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理深度分析派生结果缓存（2026-12-23 付费功能 S3）：由公开行情+持仓算出的标量，
     # 无家庭字段，与 managers 同域同读者；只存结论不存原始序列（data-strategy §5）。
     'manager_analysis_cache': DOMAIN_MARKET,
+    # 经理深度报告 LM 判断层叙事缓存（#4148）：按 (mgr_code, legs, fact_fingerprint,
+    # prompt_version) 共享，无家庭字段，与事实缓存同域同读者、但缓存键独立。
+    'manager_narrative_cache': DOMAIN_MARKET,
     # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：上游公开季报对账明细的窄结构投影
     # （摘句 + 枚举标签 + 报告期，不含原文全文），无家庭字段，与 managers 同域同读者。
     # 不并进 manager_analysis_cache：那张表按「本地数据指纹」失效，本表按季报 TTL 失效。
