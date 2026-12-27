@@ -117,6 +117,8 @@ class TestLoadConfig:
             'blackhorse_candidate',
             # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
             'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -155,6 +157,7 @@ class TestLoadConfig:
         assert crons['orphan_backfill'] == ds.DEFAULT_ORPHAN_BACKFILL_CRON
         assert crons['strategy_signal'] == ds.DEFAULT_SIGNAL_ALERT_CRON
         assert crons['manager_score_prefetch'] == ds.DEFAULT_MANAGER_SCORE_PREFETCH_CRON
+        assert crons['manager_report_hotset'] == ds.DEFAULT_MANAGER_REPORT_HOTSET_CRON
         assert crons['asset_snapshot'] == ds.DEFAULT_ASSET_SNAPSHOT_CRON
         # 顺序即依赖（#1104）：现价回写读的是净值 job 刚落库的 daily_worth、
         # 以及场内日线 job 刚落库的 price_history.close，早于两者会写到旧口径。
@@ -291,6 +294,8 @@ class TestLoadConfig:
             'blackhorse_candidate',
             # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
             'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             'asset_snapshot',
         ]
 
@@ -367,6 +372,8 @@ class TestLoadConfig:
             'blackhorse_candidate',
             # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤300 次，排快照之前）
             'manager_score_prefetch',
+            # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
+            'manager_report_hotset',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -409,6 +416,8 @@ class TestLoadConfig:
             'fund_valuation_reconcile',
             # 2026-12-27 经理评分预取：候选由 job 自扫 managers（到期/规模排序），不吃目标池
             'manager_score_prefetch',
+            # #4150 热集候选由动态表自扫，不吃目标池
+            'manager_report_hotset',
         ):
             spec = next(s for s in cfg.jobs if s.job_name == name)
             assert spec.target_kind is None, f'{name} 的 target_kind 应为 None'
@@ -625,6 +634,8 @@ class TestCatchUpTargets:
                 'index_wind_profile',
                 # 2026-12-27 经理评分月度预取：与交易日无关；休市日跳过会少 1/3 机会
                 'manager_score_prefetch',
+                # #4150 周度热集重算：撞周末跳过会整周漏掉
+                'manager_report_hotset',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True

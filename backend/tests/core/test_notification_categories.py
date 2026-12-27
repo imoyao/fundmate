@@ -113,6 +113,19 @@ def test_每个契约都有落地页与动作文案():
         assert spec.path(_dummy_key(source_type)) is not None, f'{source_type.value} 构造不出落地页'
 
 
+def test_报告就绪通知指向真实报告页():
+    """#4150 异步报告就绪：落地页必须是 /manager/<mgrCode>/report，无键拒发。"""
+    from app.core import message_specs
+
+    spec = message_specs.MESSAGE_SPECS[NotificationSourceType.MANAGER_REPORT_READY]
+    assert spec.category is NotificationCategory.REPORT
+    assert (
+        message_specs.action_path(NotificationSourceType.MANAGER_REPORT_READY.value, 'MGR_4202A53A90FB')
+        == '/manager/MGR_4202A53A90FB/report'
+    )
+    assert message_specs.action_path(NotificationSourceType.MANAGER_REPORT_READY.value, '') is None
+
+
 def test_待办类不允许一键已读():
     """待办的终态是「处理完」：它的 source_type 必须从全部已读里排除（notifications-ia.md §4）。"""
     from app.core import message_specs

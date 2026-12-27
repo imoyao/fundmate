@@ -938,7 +938,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 无新增分支）；业务逻辑全在新模块 manager_score_prefetch.py /
     # sync/jobs/manager_score_prefetch_job.py。按 --report 实测回写：
     # lines 1641，max_func/max_cc 未变（39/10）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1641, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-27 #4150：新增 manager_report_hotset 的 env/cron 常量、_JOB_TEMPLATES
+    # 与 REST_DAY_JOB_NAMES 登记，纯注册类增长 1641→1658；max_func / max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1658, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1579,7 +1581,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # SYMBOL_BACKFILL_JOBS + 执行计划一项）与经理评分批量预取注册（import +
     # _register_etf_jobs 一行注册 + build_execution_plan 一条 + 注释）。按 --report 实测回写：
     # lines 971，max_func/max_cc 未变（120/8）。
-    "backend/app/services/sync/orchestrator.py": {'lines': 971, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-27 #4150：_register_local_jobs 注册 manager_report_hotset job
+    # （纯本地动态表计算 + 系统 Key 受限预生成），971→974；max_func / max_cc 未变。
+    "backend/app/services/sync/orchestrator.py": {'lines': 974, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1837,7 +1841,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-27 #4148：DATA_DOMAIN_REGISTRY 登记 manager_narrative_cache 表
     # （判断层叙事缓存，无 user/family 字段，与 manager_analysis_cache 同属 market 域）
     # 1152→1155，纯注册类增长；max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1155, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-27 #4150：登记 manager_report_hotset（market）与 manager_report_task（user）
+    # 两张新表，纯注册类增长 1155→1158；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1158, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1859,8 +1865,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
-    "backend/app/core/message_specs.py": {'lines': 284, 'max_func': 15, 'max_cc': 6},
-    "backend/app/core/notification_categories.py": {'lines': 82, 'max_func': 6, 'max_cc': 3},
+    # 2026-12-27 #4150：新增 MANAGER_REPORT_READY 与 _manager_report_path 落地页，
+    # 284→300（+16），纯契约登记；max_func / max_cc 未变。
+    "backend/app/core/message_specs.py": {'lines': 300, 'max_func': 15, 'max_cc': 6},
+    # 2026-12-27 #4150：新增 MANAGER_REPORT_READY source_type 并归入 REPORT 大类，
+    # 82→85（+3），纯枚举登记；max_func / max_cc 未变。
+    "backend/app/core/notification_categories.py": {'lines': 85, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。
     "backend/app/core/relative_time.py": {'lines': 253, 'max_func': 63, 'max_cc': 19},
