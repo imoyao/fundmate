@@ -1,8 +1,11 @@
 <!--
   RoadMaterialDrawer · 增加线索（#4069 / #4083）
 
-  一次入口，自动识别来源；「谁可以看」与「原件放在哪」都是人话选项，
-  上线不展示任何评审说明或技术字段。AI 摘要只整理这条材料，不替用户写复盘。
+  对齐原型 `docs/design/road-not-taken-research-archive-prototype.html` 与 design.md：
+  - 记到标签钉死不换行，搜索选择器列出标的与类型；
+  - 一次入口，文件 / 网页链接 / 粘贴正文三种输入都直接可见；
+  - 自动识别来源 + 手动指定胶囊；可选从 IMA 目标库导入资料；
+  - 「谁可以看」「原件放在哪」人话两态；AI 摘要只整理材料，不替用户写复盘。
 -->
 <template>
   <AppDrawer
@@ -14,65 +17,24 @@
       <div class="mat-head">
         <h3>增加线索</h3>
         <p>把文章、文件或网页放进来，系统自动认出来源并整理摘要。</p>
-        <div v-if="subjectOptions.length" class="mat-subject">
-          <span>记到</span>
-          <el-select
-            :model-value="subjectKey"
-            size="small"
-            @update:model-value="emit('update:subjectKey', String($event))"
-          >
-            <el-option
-              v-for="o in subjectOptions"
-              :key="o.key"
-              :label="o.label"
-              :value="o.key"
-            />
-          </el-select>
-        </div>
+        <RoadSubjectSelect
+          v-if="subjectOptions.length"
+          :model-value="subjectKey"
+          :options="subjectOptions"
+          @update:model-value="emit('update:subjectKey', $event)"
+        />
       </div>
     </template>
 
-    <div class="mat-body">
-      <div
-        class="mat-drop"
-        :class="{ 'is-over': dragging }"
-        @dragover.prevent="dragging = true"
-        @dragleave.prevent="dragging = false"
-        @drop.prevent="onDrop"
-      >
-        <b>拖入文件 / 选择文件，或直接粘贴链接与文字</b>
-        <span>支持 PDF · Word · Markdown · 纯文本 · 网页链接 · 截图</span>
-        <input
-          ref="fileInputRef"
-          type="file"
-          accept=".pdf,.doc,.docx,.md,.markdown,.txt,.html,.htm,image/*"
-          @change="onFileChange"
-        />
-        <span v-if="pickedFile" class="mat-picked"
-          >已选：{{ pickedFile.name }}</span
-        >
-      </div>
+    <div class="mat-body" @paste="onPaste">
+      <!-- 一次入口：文件 / 链接 / 正文三个通路都直接可见 -->
+      <RoadMaterialDrop
+        :picked-name="pickedFile?.name || ''"
+        @file="acceptFile"
+        @clear="clearFile"
+      />
 
-      <p class="mat-detect">
-        {{ DETECT_HINT[sourceType] || DETECT_HINT.auto }}
-      </p>
-      <details class="mat-manual">
-        <summary>识别不对？手动指定来源</summary>
-        <div class="mat-pills">
-          <button
-            v-for="t in SOURCE_TYPES"
-            :key="t"
-            type="button"
-            class="mat-pill"
-            :class="{ 'is-active': manualType === t }"
-            @click="manualType = manualType === t ? null : t"
-          >
-            {{ t }}
-          </button>
-        </div>
-      </details>
-
-      <div v-if="sourceType === 'URL 链接'" class="mat-field">
+      <div class="mat-field">
         <label for="mat-url">原文链接</label>
         <input
           id="mat-url"
@@ -85,7 +47,7 @@
         </p>
       </div>
 
-      <div v-if="needsText" class="mat-field">
+      <div class="mat-field">
         <label for="mat-text">粘贴正文</label>
         <textarea
           id="mat-text"
@@ -94,6 +56,34 @@
           placeholder="可以直接粘贴 Markdown、纯文本或网页正文"
         />
       </div>
+
+      <p class="mat-detect">
+        {{ DETECT_HINT[sourceType] || DETECT_HINT.auto }}
+      </p>
+      <details class="mat-manual">
+        <summary>识别不对？手动指定来源</summary>
+        <div class="mat-pills" role="group" aria-label="手动指定来源">
+          <button
+            v-for="t in SOURCE_TYPES"
+            :key="t"
+            type="button"
+            class="mat-pill"
+            :class="{ 'is-active': manualType === t }"
+            :aria-pressed="manualType === t"
+            @click="manualType = manualType === t ? null : t"
+          >
+            {{ t }}
+          </button>
+        </div>
+      </details>
+
+      <RoadImaPicker
+        :open="modelValue"
+        :subject-key="subjectKey"
+        :visibility="visibility"
+        :storage-backend="storageBackend"
+        @imported="onImaImported"
+      />
 
       <RoadMaterialScope
         v-model:visibility="visibility"
@@ -135,30 +125,34 @@
 
     <template #footer>
       <div class="mat-foot">
-        <el-button @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">
-          保存线索
-        </el-button>
+        <button
+          type="button"
+          class="mat-btn"
+          @click="emit('update:modelValue', false)"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="mat-btn mat-btn--primary"
+          :disabled="saving"
+          @click="submit"
+        >
+          {{ saving ? "保存中…" : "保存线索" }}
+        </button>
       </div>
     </template>
   </AppDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
+import RoadSubjectSelect, { type SubjectOption } from "./RoadSubjectSelect.vue";
+import RoadImaPicker from "./RoadImaPicker.vue";
+import RoadMaterialDrop from "./RoadMaterialDrop.vue";
 import RoadMaterialScope from "./RoadMaterialScope.vue";
-import {
-  createResearchMaterial,
-  getByoStorage,
-  type ByoStorageStatus
-} from "@/api/research";
-import {
-  DETECT_HINT,
-  SOURCE_TYPES,
-  detectSourceType,
-  validateMaterial
-} from "../researchForms";
+import { DETECT_HINT, SOURCE_TYPES } from "../researchForms";
+import { useRoadMaterialForm } from "../composables/useRoadMaterialForm";
 
 defineOptions({ name: "RoadMaterialDrawer" });
 
@@ -166,7 +160,7 @@ const props = defineProps<{
   modelValue: boolean;
   subjectKey: string;
   subjectName: string;
-  subjectOptions: { key: string; label: string }[];
+  subjectOptions: SubjectOption[];
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
@@ -174,108 +168,30 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
-const pickedFile = ref<File | null>(null);
-const fileInputRef = ref<HTMLInputElement | null>(null);
-const dragging = ref(false);
-const url = ref("");
-const text = ref("");
-const title = ref("");
-const note = ref("");
-const manualType = ref<string | null>(null);
-const visibility = ref<"private" | "public">("private");
-const storageBackend = ref<"default" | "byo">("default");
-const byoStatus = ref<ByoStorageStatus | null>(null);
-const error = ref("");
-const saving = ref(false);
-
-const sourceType = computed(() =>
-  detectSourceType(pickedFile.value, url.value, manualType.value)
-);
-const needsText = computed(
-  () =>
-    sourceType.value === "Markdown" ||
-    sourceType.value === "纯文本" ||
-    sourceType.value === "URL 链接"
-);
-
-watch(
-  () => props.modelValue,
-  open => {
-    if (!open) return;
-    pickedFile.value = null;
-    if (fileInputRef.value) fileInputRef.value.value = "";
-    url.value = "";
-    text.value = "";
-    title.value = "";
-    note.value = "";
-    manualType.value = null;
-    visibility.value = "private";
-    storageBackend.value = "default";
-    error.value = "";
-    void getByoStorage()
-      .then(res => {
-        byoStatus.value = res.data;
-      })
-      .catch(() => {
-        byoStatus.value = null;
-      });
-  }
-);
-
-function onFileChange(e: Event) {
-  pickedFile.value = (e.target as HTMLInputElement).files?.[0] || null;
-  if (pickedFile.value && !title.value) {
-    title.value = pickedFile.value.name.replace(/\.[^.]+$/, "");
-  }
-}
-function onDrop(e: DragEvent) {
-  dragging.value = false;
-  pickedFile.value = e.dataTransfer?.files?.[0] || null;
-  if (pickedFile.value && !title.value) {
-    title.value = pickedFile.value.name.replace(/\.[^.]+$/, "");
-  }
-}
-async function submit() {
-  error.value = "";
-  const msg = validateMaterial({
-    subjectKey: props.subjectKey,
-    file: pickedFile.value,
-    url: url.value,
-    text: text.value,
-    title: title.value,
-    visibility: visibility.value,
-    storageBackend: storageBackend.value,
-    byoConnected: Boolean(byoStatus.value?.configured),
-    sourceType: sourceType.value
-  });
-  if (msg) {
-    error.value = msg;
-    return;
-  }
-  const finalTitle =
-    title.value || (sourceType.value === "URL 链接" ? url.value : "未命名线索");
-  saving.value = true;
-  try {
-    await createResearchMaterial({
-      subjectKey: props.subjectKey,
-      title: finalTitle,
-      visibility: visibility.value,
-      storageBackend: storageBackend.value,
-      sourceType: sourceType.value,
-      url: sourceType.value === "URL 链接" ? url.value : null,
-      site: sourceType.value === "URL 链接" ? new URL(url.value).host : null,
-      content: text.value,
-      note: note.value,
-      file: pickedFile.value
-    });
-    emit("saved");
-    emit("update:modelValue", false);
-  } catch {
-    error.value = "线索没能保存，请稍后再试。";
-  } finally {
-    saving.value = false;
-  }
-}
+const {
+  pickedFile,
+  url,
+  text,
+  title,
+  note,
+  manualType,
+  visibility,
+  storageBackend,
+  byoStatus,
+  error,
+  saving,
+  sourceType,
+  acceptFile,
+  clearFile,
+  onPaste,
+  onImaImported,
+  submit
+} = useRoadMaterialForm({
+  isOpen: () => props.modelValue,
+  subjectKey: () => props.subjectKey,
+  onSaved: () => emit("saved"),
+  onClose: () => emit("update:modelValue", false)
+});
 </script>
 
 <style scoped>
@@ -283,15 +199,6 @@ async function submit() {
   margin: 0 0 var(--space-1);
   font-size: var(--text-title);
   font-weight: 600;
-}
-
-.mat-subject {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-secondary);
 }
 
 .mat-head p,
@@ -304,46 +211,70 @@ async function submit() {
   color: var(--text-tertiary-ink);
 }
 
+.mat-head .subject-select {
+  margin-top: var(--space-2);
+}
+
 .mat-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-.mat-drop {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  text-align: center;
+.mat-detect {
+  padding: var(--space-2) var(--space-3);
+  color: var(--brand-ink);
   background: var(--brand-100);
-  border: 1.5px dashed var(--brand-400);
   border-radius: var(--radius-sm);
 }
 
-.mat-drop.is-over {
-  border-color: var(--brand-700);
-}
-
-.mat-drop b {
-  font-size: var(--text-small);
-  color: var(--brand-ink);
-}
-
-.mat-drop input {
-  max-width: 100%;
-  margin: var(--space-1) auto 0;
-  font-size: var(--text-label);
-}
-
-.mat-picked {
-  color: var(--text-secondary);
+.mat-manual {
+  padding: 6px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
 }
 
 .mat-manual summary {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
   font-size: var(--text-label);
-  color: var(--brand-ink);
+  color: var(--text-secondary);
   cursor: pointer;
+}
+
+.mat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.mat-pill {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.mat-pill:hover {
+  border-color: var(--brand-400);
+}
+
+.mat-pill.is-active {
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: var(--brand-100);
+  border-color: var(--brand-400);
 }
 
 .mat-field {
@@ -360,29 +291,39 @@ async function submit() {
 .mat-field input,
 .mat-field textarea {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 8px 11px;
   font-size: var(--text-small);
+  line-height: 1.7;
   color: var(--text-primary);
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
 }
 
+.mat-field textarea {
+  resize: vertical;
+}
+
 .mat-flag {
+  padding: 1px 8px;
   margin-left: var(--space-2);
   font-size: var(--text-label);
   font-weight: 400;
   color: var(--text-tertiary-ink);
+  background: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
 .mat-explain {
-  padding: var(--space-2);
-  background: var(--bg-soft);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
 }
 
 .mat-error {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin: 0;
   font-size: var(--text-label);
   color: var(--brand-ink);
@@ -395,5 +336,37 @@ async function submit() {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+.mat-btn {
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-button);
+}
+
+.mat-btn:hover {
+  border-color: var(--brand-400);
+}
+
+.mat-btn--primary {
+  color: var(--text-inverse, #fff);
+  background: var(--brand-solid, var(--brand-800));
+  border-color: var(--brand-solid, var(--brand-800));
+}
+
+.mat-btn--primary:hover {
+  background: var(--brand-900, var(--brand-800));
+  border-color: var(--brand-900, var(--brand-800));
+}
+
+.mat-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 </style>

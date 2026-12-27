@@ -376,6 +376,10 @@ export interface ManagerHoldingRow {
    * 只有上一期是**全量披露**时才会给 `new`。
    */
   delta_key: "add" | "reduce" | "hold" | "new" | null;
+  /** 申万一级行业代码（裸六位，如 801780）；无映射为 null（港股等） */
+  industry_code: string | null;
+  /** 申万一级行业名；无映射为 null */
+  industry_name: string | null;
 }
 
 /**

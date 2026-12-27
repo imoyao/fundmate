@@ -4,7 +4,11 @@ import { RouterLink } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import { stockDetailRoute } from "@/utils/stockRoute";
+import { useIndustryCrowding } from "@/composables/useIndustryCrowding";
+import IndustryCrowdingTag from "./IndustryCrowdingTag.vue";
+import type { CrowdingCell } from "./marketContextModel";
 import type { FundHoldingsDetailResult } from "@/api/products";
 
 /**
@@ -90,11 +94,20 @@ const visibleTotalRatio = computed(() => {
  * 「不做补零」），故这里只做补前缀，不猜品类。
  */
 const stockHref = stockDetailRoute;
+
+const INFO_TEXT =
+  "行业为持仓个股的申万一级归属（港股等未覆盖显示「—」）；拥挤度为行业拥挤度分位（0-100，越高越拥挤），按申万代码与行业对齐。";
+
+const { index: crowdingIndex, date: crowdingDate } = useIndustryCrowding();
+
+function crowdingOf(code: string | null): CrowdingCell | undefined {
+  return code ? crowdingIndex.value.get(code) : undefined;
+}
 </script>
 
 <template>
   <CardBlock class="holding-section">
-    <SectionHeader title="持仓明细" />
+    <SectionHeader title="持仓明细" :info="INFO_TEXT" />
 
     <p v-if="!allRows.length" class="section-footnote">暂无持仓明细数据</p>
 
@@ -134,6 +147,8 @@ const stockHref = stockDetailRoute;
               >
                 产品
               </th>
+              <th scope="col" class="holding-section__industry">行业</th>
+              <th scope="col" class="detail-table__num">拥挤度</th>
               <th scope="col" class="detail-table__num">占净值比</th>
               <th scope="col" class="detail-table__num">持股数(万股)</th>
               <th scope="col" class="detail-table__num">市值(万元)</th>
@@ -158,6 +173,11 @@ const stockHref = stockDetailRoute;
                     :name="r.stock_name || ''"
                     :symbol="r.stock_code"
                   />
+                  <IconifyIconOffline
+                    icon="ep:arrow-right"
+                    class="holding-section__product-arrow"
+                    aria-hidden="true"
+                  />
                 </RouterLink>
                 <ProductDisplay
                   v-else
@@ -165,6 +185,12 @@ const stockHref = stockDetailRoute;
                   :name="r.stock_name || ''"
                   :symbol="r.stock_code"
                 />
+              </td>
+              <td class="holding-section__industry">
+                {{ r.industry_name || "—" }}
+              </td>
+              <td class="detail-table__num">
+                <IndustryCrowdingTag :cell="crowdingOf(r.industry_code)" />
               </td>
               <td class="detail-table__num">
                 {{ r.ratio != null ? r.ratio.toFixed(2) + "%" : "—" }}
@@ -181,7 +207,7 @@ const stockHref = stockDetailRoute;
           </tbody>
           <tfoot v-if="visibleTotalRatio != null">
             <tr>
-              <th scope="row" colspan="2" class="detail-table__product">
+              <th scope="row" colspan="4" class="detail-table__product">
                 所示合计
               </th>
               <td class="detail-table__num">
@@ -217,6 +243,7 @@ const stockHref = stockDetailRoute;
         <template v-if="holdings?.report_date">
           · 截至 {{ holdings.report_date }}</template
         >
+        · 行业拥挤度更新：{{ crowdingDate || "暂无" }}
       </p>
     </template>
   </CardBlock>
@@ -280,15 +307,53 @@ const stockHref = stockDetailRoute;
   min-width: 150px;
 }
 
-/* 可跳转行的链接壳：去下划线、继承文字色，hover 提亮名称到品牌文字级 */
+.holding-section__industry {
+  min-width: 64px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* 可跳转行的链接壳：去下划线、继承文字色，箭头 + hover 提亮名称到品牌文字级。
+   ProductDisplay 紧凑态自带 cursor: default，放在链接里须覆盖回 pointer，
+   否则悬停看不到可点暗示。 */
 .holding-section__product-link {
-  display: block;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
   color: inherit;
   text-decoration: none;
+  cursor: pointer;
 
   &:hover :deep(.product-name) {
     color: var(--brand-ink);
   }
+
+  &:hover .holding-section__product-arrow {
+    color: var(--brand-ink);
+    transform: translateX(1px);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm, 4px);
+  }
+
+  :deep(.product-cell) {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+  }
+}
+
+.holding-section__product-arrow {
+  flex: none;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  transition:
+    color 150ms ease,
+    transform 150ms ease;
 }
 
 .holding-section__more {

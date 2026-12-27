@@ -124,13 +124,22 @@ function pickStorage(value: "default" | "byo") {
 }
 
 .scope-pill {
-  min-height: 30px;
-  padding: 0 12px;
-  font-size: var(--text-label);
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: var(--text-small);
   color: var(--text-secondary);
+  white-space: nowrap;
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.scope-pill:hover {
+  border-color: var(--brand-400);
 }
 
 .scope-pill.is-active {

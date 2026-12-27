@@ -81,6 +81,8 @@ defineEmits<{
 /* ── 底部互动行 ── */
 .road-footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: center;
   justify-content: space-between;
   padding: 8px 2px 0;
@@ -88,9 +90,11 @@ defineEmits<{
 
 .road-footer__left {
   display: inline-flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 4px 10px;
   align-items: center;
+  min-width: 0;
 }
 
 .road-review {
@@ -111,6 +115,7 @@ defineEmits<{
 
 .road-ops {
   display: inline-flex;
+  flex: none;
   gap: 4px;
 }
 
@@ -119,12 +124,14 @@ defineEmits<{
    无描边的裸文字形状读不出「按钮」，被反馈「不像胶囊、和其他页面不统一」。 */
 .road-op {
   display: inline-flex;
+  flex: none;
   gap: 4px;
   align-items: center;
   height: 28px;
   padding: 0 10px;
   font-size: var(--text-label);
   color: var(--text-secondary);
+  white-space: nowrap;
   background-color: transparent;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);

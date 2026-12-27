@@ -274,6 +274,10 @@ export interface FundHoldingRow {
   shares: number | null;
   /** 持仓市值(万元) */
   market_value: number | null;
+  /** 申万一级行业代码（裸六位，如 801780）；无映射为 null（港股等） */
+  industry_code: string | null;
+  /** 申万一级行业名；无映射为 null */
+  industry_name: string | null;
 }
 
 export interface FundHoldingsDetailResult {

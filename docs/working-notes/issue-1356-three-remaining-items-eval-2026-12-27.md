@@ -114,8 +114,8 @@
 
 **① 产品页页内解读（端点 + 服务 + 区块）**
 - 后端只读服务 `backend/app/services/product_narrative.py`：`build_page_facts` 按四类逐块投影本页客观事实，`_safe_fact` 逐块降级（缺口如实暴露、不补 0），`run_page_narrative` 复用 `narrative_runner.run_narrative` + `fallback_replies.ensure_narrative` + `safety.filter_output` + `narrative_blocks.parse_narrative_blocks`（【结论】/【明细】/【风险提示】三小节）。新增 `_PAGE_L1_TRUTH` 在通用 L1 铁律上钉死「只依据本页 facts、禁预测/禁因果归因/禁买卖方向」。`NARRATIVE_LABEL = 'AI 生成 · 待核对'`、`CALIBER_VERSION = 1`。
-- 独立蓝图 `backend/app/domains/products/narrative_views.py`（`POST /api/products/narrative/`），在 `llm_user_scope.user_llm_scope(..., allow_text=True)` 内执行，与账本精灵共用大模型额度（BYOK 优先、未配置走系统试用、BYOK 失败 fail-loud）；`schemas.py` 追加 `ProductNarrativeRequest`（`extra='forbid'`、`asset_type` 限四类）；`main.py` 注册蓝图；`docs/spec/api.md` 自动段在合并最新 `dev`（含 #4148 / #4150）后重生成到 **412** 条。
-- 前端 `frontend/src/api/products/narrative.ts` + `api/products.ts` barrel（契约网 `productsBarrel.spec.ts` 合并后 41 个函数 / 17 个子域）；`ProductNarrativeSection.vue`（按需「生成解读 / 重新解读」、展示 `label`/`as_of`/三小节块、「继续追问 →」跳 Agent）；`ProductDetailSections.vue` 对四类渲染并挂锚点 `id="nav-narrative"`；`useProductPageNav.ts` 登记「页内解读」。
+- 独立蓝图 `backend/app/domains/products/narrative_views.py`（`POST /api/products/narrative/`），在 `llm_user_scope.user_llm_scope(..., allow_text=True)` 内执行，与账本精灵共用大模型额度（BYOK 优先、未配置走系统试用、BYOK 失败 fail-loud）；`schemas.py` 追加 `ProductNarrativeRequest`（`extra='forbid'`、`asset_type` 限四类）；`main.py` 注册蓝图；`docs/spec/api.md` 自动段在合并最新 `dev`（含 #4148 / #4150 / #4154 / #4158）后重生成到 **413** 条。
+- 前端 `frontend/src/api/products/narrative.ts` + `api/products.ts` barrel（契约网 `productsBarrel.spec.ts` 合并后 42 个函数 / 17 个子域）；`ProductNarrativeSection.vue`（按需「生成解读 / 重新解读」、展示 `label`/`as_of`/三小节块、「继续追问 →」跳 Agent）；`ProductDetailSections.vue` 对四类渲染并挂锚点 `id="nav-narrative"`；`useProductPageNav.ts` 登记「页内解读」。
 - 单测 `backend/tests/services/test_product_narrative.py`（10 passed），覆盖逐块降级、品类分流、L1 铁律、三小节解析、schema 校验。
 
 **② 重仓股当日表现事实卡（口径 A）**
@@ -129,8 +129,8 @@
 - **个股→概念板块映射**：§3 真机探针全源不成立（东财 push2 封禁、同花顺越合规边界、Wind/akshare 无概念字段、库内仅行业表）。按用户「做不了先记下来」保留数据源阻塞记录，待后续确定合规概念数据源再议。
 
 ### 6.3 验证收口
-- 后端：ruff check / format、pytest（10 passed）、`create_app()` 路由、`guard_layer_direction`、`guard_service_size`、`guard_error_envelope`、`guard_pro_endpoint_registry`、`check_api_conventions`（合并后 412 路由）全绿。
-- 前端：ESLint、stylelint、`tsc --noEmit` + `vue-tsc --noEmit`、vitest（产品域/样式相关 78 passed；合并后 `productsBarrel.spec.ts` 41 passed）、8 项前端守卫全绿。
-- 合并最新 `dev`（先 `b7bbfd481` 含 #4148，后 `a293a3225` 含 #4150）后解决机械冲突：`backend/app/main.py` 同时保留 `manager_narrative_bp` / `manager_report_task_bp` / `product_narrative_bp` 注册；`frontend/src/api/__tests__/productsBarrel.spec.ts` 取并集 41 个函数 / 17 个子域（含 `generateManagerNarrative`、`createManagerReportTask`、`getManagerReportTask` 与 `generateProductNarrative`）；`docs/spec/api.md` 重生成到 412 条。
+- 后端：ruff check / format、pytest（`test_product_narrative.py` + `test_fund_holdings_detail.py` 共 30 passed）、`create_app()` 路由、`guard_layer_direction`、`guard_service_size`、`guard_error_envelope`、`guard_pro_endpoint_registry`、`check_api_conventions`（合并后 413 路由）全绿。
+- 前端：ESLint、stylelint、`tsc --noEmit` + `vue-tsc --noEmit`、vitest（产品域/样式相关 78 passed；合并后 `productsBarrel.spec.ts` 43 passed）、8 项前端守卫全绿。
+- 合并最新 `dev`（`b7bbfd481` #4148 → `a293a3225` #4150 → `f87bef650` #4154/#4158）后解决机械冲突：`backend/app/main.py` 同时保留 `manager_narrative_bp` / `manager_report_task_bp` / `manager_report_html_bp` / `product_narrative_bp` 注册；`frontend/src/api/__tests__/productsBarrel.spec.ts` 取并集 42 个函数 / 17 个子域（含 `generateManagerNarrative`、`createManagerReportTask`、`getManagerReportTask`、`fetchManagerReportHtml` 与 `generateProductNarrative`）；`docs/spec/api.md` 重生成到 413 条。
 - 分支已推送并开 PR **#4153** 到 `dev`（base=`dev`，功能分支 PR 唯一合法 base）。
 - #1356 未关卡：③概念板块仍数据源阻塞，待后续确定合规概念数据源。

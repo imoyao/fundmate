@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.holding_industry import attach_sw1_industry
 from app.services.penetration import BASIS_FULL
 
 #: 「持平」带宽（占净值比百分点）。低于它的变化落在披露精度噪声里：
@@ -107,7 +108,7 @@ def _delta(cur_ratio: Optional[float], prev: Optional[Dict[str, Any]]) -> Dict[s
 
 
 def build_holding_rows(db: Session, fund_code: str, holdings: List[Any]) -> List[Dict[str, Any]]:
-    """把 ORM 持仓行装配成出参，并补 ``shares`` / ``ratio_delta`` / ``delta_key``。
+    """把 ORM 持仓行装配成出参，并补 ``shares`` / ``ratio_delta`` / ``delta_key`` / 申万一级行业。
 
     Args:
         db: market 域会话。
@@ -147,7 +148,7 @@ def build_holding_rows(db: Session, fund_code: str, holdings: List[Any]) -> List
                 **delta,
             }
         )
-    return out
+    return attach_sw1_industry(db, out)
 
 
 __all__ = ['RATIO_BAND', 'build_holding_rows']

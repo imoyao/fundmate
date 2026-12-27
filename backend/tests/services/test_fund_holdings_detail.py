@@ -53,7 +53,17 @@ class _Holding:
         self.market_value = market_value
 
 
-def _fake_db(fund, alloc_rows=None, holding_rows=None):
+class _Map:
+    """``security_industry_maps`` 行（sw1）。"""
+
+    def __init__(self, symbol, industry_code, industry_name):
+        self.symbol = symbol
+        self.industry_code = industry_code
+        self.industry_name = industry_name
+        self.effective_date = None
+
+
+def _fake_db(fund, alloc_rows=None, holding_rows=None, industry_rows=None):
     """mock db。
 
     ⚠️ `order_by(...desc())` 必须**真排序**：`_load_latest_holdings` 与本模块的
@@ -73,15 +83,22 @@ def _fake_db(fund, alloc_rows=None, holding_rows=None):
     hold_q.filter.return_value.order_by.return_value.all.side_effect = lambda: sorted(
         holding_rows or [], key=lambda r: r.report_period, reverse=True
     )
+    map_q = MagicMock()
+    map_q.filter.return_value.all.return_value = [
+        (r.symbol, r.industry_code, r.industry_name, r.effective_date) for r in (industry_rows or [])
+    ]
 
-    def _query(model):
-        name = getattr(model, '__name__', '')
+    def _query(*args):
+        first = args[0]
+        name = getattr(first, '__name__', '')
         if name == 'Fund':
             return fund_q
         if name == 'FundIndustryAlloc':
             return alloc_q
         if name == 'FundHolding':
             return hold_q
+        if any(getattr(a, 'key', '') == 'industry_code' for a in args):
+            return map_q
         return MagicMock()
 
     db.query.side_effect = _query
@@ -306,6 +323,21 @@ def test_eastmoney_source_code_is_mapped():
     assert data_source_label('eastmoney') == '东方财富'
     # 反向：未知码原样返回（证明上一条不是因为「什么都返回东方财富」而绿）
     assert data_source_label('akshare_zzz_unknown') == 'akshare_zzz_unknown'
+
+
+def test_holding_rows_carry_sw1_industry_and_none_when_unmapped():
+    """逐股补申万一级行业；无映射（港股等）置 None，不猜。"""
+    rows = [
+        _Holding('2026Q2', 'full', '600000', '浦发银行', 3.0, 1),
+        _Holding('2026Q2', 'full', '00700', '腾讯控股', 2.0, 2),
+    ]
+    maps = [_Map('600000', '801780', '银行')]
+    data = build_fund_holdings_detail(_fake_db(_Fund(), holding_rows=rows, industry_rows=maps), '110020')
+    out = data['holdings']['rows']
+    assert out[0]['industry_code'] == '801780'
+    assert out[0]['industry_name'] == '银行'
+    assert out[1]['industry_code'] is None
+    assert out[1]['industry_name'] is None
 
 
 def test_as_of_falls_back_to_industry_report_date():

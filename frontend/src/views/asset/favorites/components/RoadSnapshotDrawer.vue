@@ -1,7 +1,8 @@
 <!--
   RoadSnapshotDrawer · 记一次复盘（#4069 / #4084）
 
-  写作型任务：日期、方向四胶囊、60 字结论、2000 字当时依据、关联线索、设为现行。
+  对齐原型 `docs/design/road-not-taken-research-archive-prototype.html` 与 design.md：
+  写作型任务——日期、方向四胶囊、60 字结论、2000 字当时依据、关联线索、设为现行。
   只由用户自己写，append-only；AI 只整理线索，不替用户下结论。
 -->
 <template>
@@ -14,21 +15,12 @@
       <div class="snap-head">
         <h3>记一次复盘</h3>
         <p>记下这一刻你怎么看，以及当时为什么这么想。写过的不会覆盖。</p>
-        <div v-if="subjectOptions.length" class="snap-subject">
-          <span>记到</span>
-          <el-select
-            :model-value="subjectKey"
-            size="small"
-            @update:model-value="emit('update:subjectKey', String($event))"
-          >
-            <el-option
-              v-for="o in subjectOptions"
-              :key="o.key"
-              :label="o.label"
-              :value="o.key"
-            />
-          </el-select>
-        </div>
+        <RoadSubjectSelect
+          v-if="subjectOptions.length"
+          :model-value="subjectKey"
+          :options="subjectOptions"
+          @update:model-value="emit('update:subjectKey', $event)"
+        />
       </div>
     </template>
 
@@ -40,13 +32,13 @@
 
       <div class="snap-field">
         <label>当时的方向</label>
-        <div class="snap-pills">
+        <div class="snap-pills" role="group" aria-label="当时的方向">
           <button
             v-for="opt in DIRECTION_OPTIONS"
             :key="opt.key"
             type="button"
             class="snap-pill"
-            :class="{ 'is-active': direction === opt.key }"
+            :class="['snap-pill--' + opt.key]"
             :aria-pressed="direction === opt.key"
             @click="direction = opt.key"
           >
@@ -75,11 +67,11 @@
 
       <div class="snap-field">
         <div class="snap-row">
-          <label for="snap-body">当时的依据</label>
+          <label for="snap-body-text">当时的依据</label>
           <span class="snap-count">{{ body.length }} / {{ BODY_MAX }}</span>
         </div>
         <textarea
-          id="snap-body"
+          id="snap-body-text"
           v-model="body"
           rows="7"
           :maxlength="BODY_MAX"
@@ -92,12 +84,16 @@
 
       <div v-if="materials.length" class="snap-field">
         <label>关联当时参考的线索（选填）</label>
-        <div class="snap-pills">
+        <div
+          class="snap-pills snap-pills--refs"
+          role="group"
+          aria-label="关联当时参考的线索"
+        >
           <button
             v-for="m in materials"
             :key="m.id"
             type="button"
-            class="snap-pill"
+            class="snap-pill snap-pill--ref"
             :class="{ 'is-active': refIds.includes(m.id) }"
             :aria-pressed="refIds.includes(m.id)"
             :title="m.title"
@@ -121,29 +117,32 @@
 
     <template #footer>
       <div class="snap-foot">
-        <el-button @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">
-          保存这次复盘
-        </el-button>
+        <button
+          type="button"
+          class="snap-btn"
+          @click="emit('update:modelValue', false)"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="snap-btn snap-btn--primary"
+          :disabled="saving"
+          @click="submit"
+        >
+          {{ saving ? "保存中…" : "保存这次复盘" }}
+        </button>
       </div>
     </template>
   </AppDrawer>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
-import {
-  createResearchSnapshot,
-  type ResearchMaterialItem
-} from "@/api/research";
-import {
-  BODY_MAX,
-  DIRECTION_OPTIONS,
-  TITLE_MAX,
-  validateSnapshot,
-  type DirectionKey
-} from "../researchForms";
+import RoadSubjectSelect, { type SubjectOption } from "./RoadSubjectSelect.vue";
+import { type ResearchMaterialItem } from "@/api/research";
+import { BODY_MAX, DIRECTION_OPTIONS, TITLE_MAX } from "../researchForms";
+import { useRoadSnapshotForm } from "../composables/useRoadSnapshotForm";
 
 defineOptions({ name: "RoadSnapshotDrawer" });
 
@@ -151,7 +150,7 @@ const props = defineProps<{
   modelValue: boolean;
   subjectKey: string;
   subjectName: string;
-  subjectOptions: { key: string; label: string }[];
+  subjectOptions: SubjectOption[];
   materials: ResearchMaterialItem[];
 }>();
 const emit = defineEmits<{
@@ -160,66 +159,23 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
-const today = () => new Date().toLocaleDateString("sv-SE");
-const occurredAt = ref(today());
-const direction = ref<DirectionKey>("watch");
-const title = ref("");
-const body = ref("");
-const refIds = ref<number[]>([]);
-const isCurrent = ref(true);
-const error = ref("");
-const saving = ref(false);
-
-watch(
-  () => props.modelValue,
-  open => {
-    if (!open) return;
-    occurredAt.value = today();
-    direction.value = "watch";
-    title.value = "";
-    body.value = "";
-    refIds.value = [];
-    isCurrent.value = true;
-    error.value = "";
-  }
-);
-
-function toggleRef(id: number) {
-  refIds.value = refIds.value.includes(id)
-    ? refIds.value.filter(x => x !== id)
-    : [...refIds.value, id];
-}
-
-async function submit() {
-  error.value = "";
-  const msg = validateSnapshot({
-    subjectKey: props.subjectKey,
-    title: title.value,
-    body: body.value
-  });
-  if (msg) {
-    error.value = msg;
-    return;
-  }
-  saving.value = true;
-  try {
-    await createResearchSnapshot({
-      subjectKey: props.subjectKey,
-      title: title.value.trim(),
-      body: body.value.trim(),
-      occurredAt: occurredAt.value,
-      direction: direction.value,
-      linkedMaterialIds: refIds.value,
-      isCurrent: isCurrent.value
-    });
-    emit("saved");
-    emit("update:modelValue", false);
-  } catch {
-    error.value = "这次复盘没能保存，请稍后再试。";
-  } finally {
-    saving.value = false;
-  }
-}
+const {
+  occurredAt,
+  direction,
+  title,
+  body,
+  refIds,
+  isCurrent,
+  error,
+  saving,
+  toggleRef,
+  submit
+} = useRoadSnapshotForm({
+  isOpen: () => props.modelValue,
+  subjectKey: () => props.subjectKey,
+  onSaved: () => emit("saved"),
+  onClose: () => emit("update:modelValue", false)
+});
 </script>
 
 <style scoped>
@@ -229,21 +185,16 @@ async function submit() {
   font-weight: 600;
 }
 
-.snap-subject {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
 .snap-head p,
 .snap-hint {
   margin: 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
+}
+
+.snap-head .subject-select {
+  margin-top: var(--space-2);
 }
 
 .snap-body {
@@ -271,42 +222,93 @@ async function submit() {
 
 .snap-count {
   font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
 }
 
 .snap-field input,
 .snap-field textarea {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 8px 11px;
   font-size: var(--text-small);
+  line-height: 1.7;
   color: var(--text-primary);
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
 }
 
 .snap-field textarea {
-  line-height: 1.7;
   resize: vertical;
 }
 
 .snap-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 8px;
 }
 
 .snap-pill {
-  min-height: 32px;
-  padding: 0 13px;
-  font-size: var(--text-label);
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: var(--text-small);
+  font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
-.snap-pill.is-active {
+.snap-pill:hover {
+  border-color: var(--brand-400);
+}
+
+.snap-pill--bull.is-active {
+  color: var(--color-rise-ink, var(--brand-ink));
+  background: var(--brand-100);
+  border-color: var(--brand-400);
+}
+
+.snap-pill--watch.is-active {
+  color: var(--color-warning-ink);
+  background: var(--color-warning-10);
+  border-color: var(--color-warning-30);
+}
+
+.snap-pill--avoid.is-active {
+  color: var(--color-fall-ink);
+  background: var(--color-success-20);
+  border-color: var(--color-fall);
+}
+
+.snap-pill--open.is-active {
+  color: var(--text-primary);
+  background: var(--bg-soft);
+  border-color: var(--border-default);
+}
+
+.snap-pills--refs {
+  gap: 6px;
+}
+
+.snap-pill--ref {
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.snap-pill--ref.is-active {
   font-weight: 600;
   color: var(--brand-ink);
   background: var(--brand-100);
@@ -318,10 +320,11 @@ async function submit() {
   gap: var(--space-2);
   align-items: center;
   font-size: var(--text-small);
+  cursor: pointer;
 }
 
 .snap-error {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin: 0;
   font-size: var(--text-label);
   color: var(--brand-ink);
@@ -334,5 +337,37 @@ async function submit() {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+.snap-btn {
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-button);
+}
+
+.snap-btn:hover {
+  border-color: var(--brand-400);
+}
+
+.snap-btn--primary {
+  color: var(--text-inverse, #fff);
+  background: var(--brand-solid, var(--brand-800));
+  border-color: var(--brand-solid, var(--brand-800));
+}
+
+.snap-btn--primary:hover {
+  background: var(--brand-900, var(--brand-800));
+  border-color: var(--brand-900, var(--brand-800));
+}
+
+.snap-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 </style>

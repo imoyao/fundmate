@@ -106,14 +106,17 @@ export function createResearchMaterial(payload: CreateMaterialPayload) {
   if (payload.url) form.append("url", payload.url);
   if (payload.site) form.append("site", payload.site);
 
-  const fallbackName = payload.url ? "网页链接.txt" : "线索正文.txt";
-  const file =
-    payload.file ||
-    new File([payload.content || payload.url || ""], fallbackName, {
-      type: payload.mime || "text/plain"
-    });
-  form.append("file", file, file.name);
-  form.append("mime", payload.mime || file.type || "text/plain");
+  // 只有真实文件才走 multipart file 分支；URL / 粘贴正文不伪造 File，
+  // 否则后端 `has_file` 恒真，永远走不到 `_from_url` 抓取公网正文 / `_from_text` 分流。
+  if (payload.file) {
+    form.append("file", payload.file, payload.file.name);
+    form.append(
+      "mime",
+      payload.mime || payload.file.type || "application/octet-stream"
+    );
+  } else {
+    form.append("mime", payload.mime || "text/plain");
+  }
 
   return http.request<ApiResponse<ResearchMaterialItem>>(
     "post",
@@ -172,5 +175,92 @@ export function configureByoStorage(payload: {
     "post",
     "/api/storage/byo/",
     { data: payload }
+  );
+}
+
+/** IMA 账号级静态凭证连接（按 user_id 隔离，明文不入日志） */
+export function connectIma(clientId: string, apiKey: string) {
+  return http.request<ApiResponse<ImaConnectionStatus>>(
+    "post",
+    "/api/research/ima/connection/",
+    { data: { client_id: clientId, api_key: apiKey } }
+  );
+}
+
+export interface ImaConnectionStatus {
+  connected: boolean;
+  target_knowledge_base_id: string;
+  target_knowledge_base_name: string;
+  allowed_knowledge_base_ids: string[];
+  default_knowledge_base_id: string | null;
+  scope_notice: string;
+  authority_notice: string;
+}
+
+export interface ImaKnowledgeBase {
+  knowledge_base_id: string;
+  name: string;
+  selected?: boolean;
+}
+
+export interface ImaKnowledgeItem {
+  knowledge_base_id: string;
+  media_id: string;
+  title: string;
+  media_type: number | null;
+}
+
+/** 列举 IMA 账号下可选目标库（仅元数据，不读正文） */
+export function fetchImaKnowledgeBases() {
+  return http.request<ApiResponse<ImaKnowledgeBase[]>>(
+    "get",
+    "/api/research/ima/knowledge-bases/"
+  );
+}
+
+/** 用户自选 / 更换目标知识库 */
+export function saveImaTargetKb(knowledgeBaseId: string) {
+  return http.request<ApiResponse<ImaConnectionStatus>>(
+    "put",
+    "/api/research/ima/target/",
+    { data: { knowledge_base_id: knowledgeBaseId } }
+  );
+}
+
+/** 列举用户目标库内的资料（按服务端白名单 fail-closed） */
+export function fetchImaKnowledge(knowledgeBaseId?: string) {
+  return http.request<ApiResponse<ImaKnowledgeItem[]>>(
+    "get",
+    "/api/research/ima/knowledge/",
+    {
+      params: knowledgeBaseId
+        ? { knowledge_base_id: knowledgeBaseId }
+        : undefined
+    }
+  );
+}
+
+/** 从 IMA 目标库取原文落 research_material（权威副本在我方库内） */
+export function importImaMaterial(payload: {
+  mediaId: string;
+  knowledgeBaseId: string;
+  subjectKey: string;
+  title?: string;
+  visibility: "private" | "public";
+  storageBackend: "default" | "byo";
+}) {
+  return http.request<ApiResponse<ResearchMaterialItem>>(
+    "post",
+    "/api/research/ima/import/",
+    {
+      data: {
+        media_id: payload.mediaId,
+        knowledge_base_id: payload.knowledgeBaseId,
+        subject_key: payload.subjectKey,
+        title: payload.title || "",
+        visibility: payload.visibility,
+        storage_backend: payload.storageBackend
+      }
+    }
   );
 }
