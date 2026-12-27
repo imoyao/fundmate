@@ -469,18 +469,19 @@ def render_manager_report_html(
     )
 
 
-def build_manager_report_html_document(
+def build_manager_report_html_parts(
     user_db: Any,
     market_db: Any,
     family_id: int,
     mgr_code: str,
     legs: str = 'default',
     audience: str = 'public',
-) -> Optional[str]:
-    """按与在线页同一口径取齐三份数据并渲染单文件 HTML；经理不存在返回 ``None``。
+) -> Optional[Dict[str, Any]]:
+    """取齐事实 / 序列 / 叙事三份数据并渲染单文件 HTML；经理不存在返回 ``None``。
 
+    #4168 快照留档需复用同一次取数的三份载荷，避免重复扣额或口径漂移。
     两域会话由调用方掌管、不 join：认定档与首次分析配额在 user 域，事实缓存、
-    序列与叙事缓存在 market 域。命中缓存的导出 0 扣额，不会因反复导出重复扣费。
+    序列与叙事缓存在 market 域。命中缓存的导出 0 扣额。
     """
     if audience != manager_narrative.AUDIENCE_PUBLIC:
         raise ValueError('私人决策卡尚未开放，请稍后再试')
@@ -497,7 +498,21 @@ def build_manager_report_html_document(
         else None
     )
     narrative = manager_narrative.strip_for_audience(cached.payload_json, audience) if cached else None
-    return render_manager_report_html(fact, series, narrative, audience=audience)
+    html_text = render_manager_report_html(fact, series, narrative, audience=audience)
+    return {'html': html_text, 'fact': fact, 'series': series, 'narrative': narrative}
+
+
+def build_manager_report_html_document(
+    user_db: Any,
+    market_db: Any,
+    family_id: int,
+    mgr_code: str,
+    legs: str = 'default',
+    audience: str = 'public',
+) -> Optional[str]:
+    """兼容 #4154 的纯 HTML 入口；内部复用 :func:`build_manager_report_html_parts`。"""
+    parts = build_manager_report_html_parts(user_db, market_db, family_id, mgr_code, legs=legs, audience=audience)
+    return None if parts is None else parts['html']
 
 
 __all__ = [
@@ -505,5 +520,6 @@ __all__ = [
     'PARTS',
     'TOC',
     'build_manager_report_html_document',
+    'build_manager_report_html_parts',
     'render_manager_report_html',
 ]

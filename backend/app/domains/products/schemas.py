@@ -264,6 +264,36 @@ class ManagerReportHtmlQuery(BaseModel):
     inline: bool = Field(False, description='True=浏览器内预览/打印，False=附件下载')
 
 
+class ManagerReportSnapshotQuery(BaseModel):
+    """`GET /api/products/manager-report-snapshots/` 的历史查询参数（#4168）。"""
+
+    mgr_code: Optional[str] = Field(None, max_length=30, description='经理编码')
+    legs: Optional[str] = Field(None, max_length=32, description='因子腿预设 key')
+    audience: Optional[str] = Field(None, max_length=16, description='public / private')
+    prompt_version: Optional[str] = Field(None, max_length=16, description='判断层提示词版本')
+
+
+class ManagerReportSnapshotHtmlQuery(BaseModel):
+    """`GET /api/products/manager-report-snapshots/<id>/html/` 的回看参数（#4168）。"""
+
+    inline: bool = Field(False, description='True=浏览器内预览/打印，False=附件下载')
+
+
+class ManagerReportCompareQuery(BaseModel):
+    """`GET /api/products/manager-report-snapshots/compare/` 的双版本对照参数（#4168）。"""
+
+    left_id: int = Field(..., gt=0, description='左侧快照 id')
+    right_id: int = Field(..., gt=0, description='右侧快照 id')
+
+
+class ManagerReportArchiveImaRequest(BaseModel):
+    """`POST /api/products/manager-report-snapshots/<id>/archive-ima/` 的显式归档入参（#4168）。"""
+
+    model_config = ConfigDict(extra='forbid')
+
+    sync_opt_in: bool = Field(False, description='必须显式勾选才允许向用户自选 IMA 目标库写入')
+
+
 class ManagerDecisionCardAccessRequest(BaseModel):
     """`POST /api/products/manager-decision-card/access/` 的申请入参（#4157）。"""
 

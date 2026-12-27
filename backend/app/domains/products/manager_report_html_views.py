@@ -21,7 +21,8 @@ from app.core.validation import parse_query
 from app.domains.products.schemas import ManagerReportHtmlQuery
 from app.services.entitlements_flask import require_pro_feature
 from app.services.manager import manager_decision_card_access, manager_narrative
-from app.services.manager.manager_report_html import build_manager_report_html_document
+from app.services.manager.manager_report_html import build_manager_report_html_parts
+from app.services.manager.manager_report_snapshot import save_snapshot
 
 manager_report_html_bp = APIBlueprint('manager_report_html', __name__, url_prefix='/api/products')
 
@@ -42,7 +43,7 @@ def manager_report_html_view():
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as market_db:
         if query.audience == manager_narrative.AUDIENCE_PRIVATE:
             manager_decision_card_access.require_private_access(user_db, int(user.id))
-        html_text = build_manager_report_html_document(
+        parts = build_manager_report_html_parts(
             user_db,
             market_db,
             get_family_id(),
@@ -50,8 +51,22 @@ def manager_report_html_view():
             legs=query.legs,
             audience=query.audience,
         )
-    if html_text is None:
-        abort(404, f'基金经理不存在：{query.mgr_code}')
+        if parts is None:
+            abort(404, f'基金经理不存在：{query.mgr_code}')
+        html_text = parts['html']
+        # 交付即幂等留档（#4168）：同内容哈希复用既有行，历史版本可回看与对比
+        save_snapshot(
+            user_db,
+            user_id=int(user.id),
+            family_id=get_family_id(),
+            mgr_code=parts['fact'].get('mgr_code') or query.mgr_code,
+            legs=query.legs,
+            audience=query.audience,
+            fact=parts['fact'],
+            series=parts['series'],
+            narrative=parts['narrative'],
+            html_bytes=len(html_text.encode('utf-8')),
+        )
 
     safe_code = re.sub(r'[^A-Za-z0-9_-]', '', query.mgr_code) or 'report'
     disposition = 'inline' if query.inline else f'attachment; filename="manager-report-{safe_code}.html"'
