@@ -190,5 +190,8 @@ describe("ECharts 按需注册对账（#2453）", () => {
 
   it("renderer 至少注册一个（没有 renderer 图一张都画不出来）", () => {
     expect(registeredExports().has("CanvasRenderer")).toBe(true);
+    // 报告页打印态显式指定 SVG renderer（#4066 验收 3），漏注册会运行时抛
+    // 「Renderer 'svg' is not imported」——与「静默不画」同属漏登记。
+    expect(registeredExports().has("SVGRenderer")).toBe(true);
   });
 });
