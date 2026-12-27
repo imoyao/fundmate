@@ -226,6 +226,19 @@ class ManagerDeepAnalysisRequest(BaseModel):
     )
 
 
+class ManagerNarrativeRequest(BaseModel):
+    """`POST /api/products/manager-narrative/` 的入参（判断层真实生成，#4148）。
+
+    与 `manager-deep-analysis` 同档付费门禁；`audience` 不进生成缓存键，只影响
+    渲染裁剪（契约 §2/§6）。私人决策卡数据库授权落地前只放行 `public`。
+    """
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+    refresh: bool = Field(False, description='是否忽略叙事缓存重新生成（不重算事实层、不重复扣事实额度）')
+
+
 class ManagerSayDoRequest(BaseModel):
     """`GET /api/products/manager-say-do/` 的查询参数（P2 说与做一致性，#4037）。
 

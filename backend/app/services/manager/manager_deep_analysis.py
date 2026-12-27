@@ -675,6 +675,7 @@ def build_manager_deep_analysis(
     if not refresh and existing is not None:
         payload = dict(existing.payload_json)
         payload['cached'] = True
+        payload['fact_fingerprint'] = fingerprint
         payload['computed_at'] = existing.computed_at.isoformat() if existing.computed_at else None
         return payload
 
@@ -686,6 +687,8 @@ def build_manager_deep_analysis(
     is_representative = bool(candidate and candidate.get('fund_code') == inputs.subject_fund_code)
     payload = _assemble(db, manager, inputs, is_representative, tier_override)
     payload['cached'] = False
+    # 判断层缓存键要用本次事实指纹（契约 §2）：旧缓存行可能没有该字段，统一在出口回显。
+    payload['fact_fingerprint'] = fingerprint
 
     # 同指纹重算（`refresh=True` 的路径）必须**更新**既有行，不能 add。
     # 直接 `db.add` 会撞 `uq_manager_analysis_cache_key`，然后被 except 兜底成
@@ -716,6 +719,7 @@ def build_manager_deep_analysis(
         if cached is not None:
             payload = dict(cached.payload_json)
             payload['cached'] = True
+            payload['fact_fingerprint'] = fingerprint
             return payload
         raise
 
