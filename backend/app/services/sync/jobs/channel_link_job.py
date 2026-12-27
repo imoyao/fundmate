@@ -20,8 +20,7 @@ ETF 的「跟踪标的」在免 cookie 数据源里**不存在**（2026-09-11 �
 4. 白名单**退役**：母指数不再靠关键词特判，改由匹配器统一产出（覆盖面反而更大）。
 
 ── 残留缺口（记在 #1419）──
-跨境/商品 ETF 的跟踪标的不在 `index_catalog` 内（名录只收境内指数），匹配不上保持 `—`；
-「ETF↔联接」另有约 26% 因命名不含指数名或跨市场无法自动配对。
+跨境/商品 ETF 的跟踪标的不在 `index_catalog` 内（名录只收境内指数），匹配不上保持 `—`；另约 26% ETF↔联接因命名或跨市场无法配对。
 
 写入策略：**覆盖式重建**（只删 `source='auto'` 的行，保护人工维护的关联）。
 """
@@ -40,8 +39,9 @@ from app.services.sync.name_match import ChannelNameMatcher, pick_manager
 _FEEDER_NAME_PATTERN = '%联接%'
 
 
-def _digits(value) -> str:
-    return ''.join(ch for ch in str(value or '') if ch.isdigit())
+def _code(value) -> str:
+    """代码归一：保留全部 ASCII 字母数字（`H30182` / `NDX` / `SPX` / `FTSE` 不可剥字母）。"""
+    return ''.join(ch for ch in str(value or '') if ch.isascii() and ch.isalnum()).upper()
 
 
 def _dedup_hits(candidates: Sequence[Tuple[str, str]], manager: Optional[str]) -> Optional[Tuple[str, str]]:
@@ -88,12 +88,12 @@ class ChannelLinkSyncJob(SyncJob):
         """
         names: Dict[str, str] = {}
         for item in self.adapter.fetch_etf_list():  # 东财简称（兜底）
-            code, name = _digits(item.get('code')), (item.get('name') or '').strip()
+            code, name = _code(item.get('code')), (item.get('name') or '').strip()
             if code and name:
                 names[code] = name
         # 同花顺全称覆盖同名 code —— 这是覆盖率提升的关键（见 name_match docstring）
         for item in self.adapter.fetch_etf_list_ths():
-            code, name = _digits(item.get('code')), (item.get('name') or '').strip()
+            code, name = _code(item.get('code')), (item.get('name') or '').strip()
             if code and name:
                 names[code] = name
         return names
@@ -170,7 +170,7 @@ class ChannelLinkSyncJob(SyncJob):
                     'link_type': 'etf_feeder',
                     'from_symbol': etf_code,
                     'from_name': etf_name,
-                    'to_symbol': _digits(fund_code),
+                    'to_symbol': _code(fund_code),
                     'to_name': fund_name,
                     'match_type': 'feeder_core_manager',
                     'source': 'auto',
@@ -186,8 +186,8 @@ class ChannelLinkSyncJob(SyncJob):
     def _validate_data(self, raw_data: List[dict]) -> List[dict]:
         out = []
         for r in raw_data:
-            from_code = _digits(r.get('from_symbol'))
-            to_code = _digits(r.get('to_symbol'))
+            from_code = _code(r.get('from_symbol'))
+            to_code = _code(r.get('to_symbol'))
             if not from_code or not to_code:
                 continue
             out.append(dict(r, from_symbol=from_code, to_symbol=to_code))

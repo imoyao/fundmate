@@ -99,6 +99,28 @@ def side_rules(asset_type: Optional[str]) -> Tuple[Tuple[str, str], ...]:
     return tuple(rules) if rules else legacy
 
 
+#: 指数 / 场内 symbol 的命名空间前缀（`CSI930950` / `CNI000001` / `SH000906` …）
+_LINK_PREFIXES = ('CSI', 'CNI', 'SH', 'SZ', 'BJ', 'HK')
+
+
+def code_variants(symbol: str) -> set:
+    """入参 symbol → 可能落库的代码形态集合（原样 / 去命名空间前缀 / 裸数字）。
+
+    为什么不能只用 `bare_code`：`index_catalog` 有 896 个**含字母**的指数代码
+    （`H30182` / `NDX` / `SPX` / `FTSE`）——旧实现把字母剥掉（`H30182`→`30182`）或
+    整型丢弃（`NDX`→空），既错配又让含字母的指数永远查不到关联。
+    """
+    s = (symbol or '').strip().upper()
+    out = {s} if s else set()
+    for prefix in _LINK_PREFIXES:
+        if s.startswith(prefix) and len(s) > len(prefix):
+            out.add(s[len(prefix) :])
+    bare = bare_code(s)
+    if bare:
+        out.add(bare)
+    return out
+
+
 def _stock_side_matches(stored: str, symbol: str) -> bool:
     """股票端存完整 symbol（`SH600519`）；入参带前缀精确比，裸码按去前缀后比。"""
     s = (symbol or '').strip().upper()
@@ -115,17 +137,18 @@ def row_matches(row, symbol: str, asset_type: Optional[str]) -> Optional[Tuple[s
 
     side 指**本标的**在关系里的那一端（`'from'` / `'to'`）。
     """
-    at = (asset_type or '').strip().lower()
-    bare = bare_code(symbol)
+    variants = code_variants(symbol)
+    if not variants:
+        return None
     for link_type, side in side_rules(asset_type):
         if row.link_type != link_type:
             continue
         from_type = LINK_TYPE_SIDES[link_type][0]
         if side == 'from':
-            hit = _stock_side_matches(row.from_symbol, symbol) if from_type == 'stock' else row.from_symbol == bare
+            hit = _stock_side_matches(row.from_symbol, symbol) if from_type == 'stock' else row.from_symbol in variants
             role = from_type
         else:
-            hit = row.to_symbol == bare
+            hit = row.to_symbol in variants
             role = LINK_TYPE_SIDES[link_type][1]
         if hit:
             return link_type, side, role
@@ -167,19 +190,19 @@ def candidate_rows(db, symbol: str, asset_type: Optional[str]):
     from app.domains.funds.models import ChannelLink
 
     code = bare_code(symbol)
+    variants = sorted(code_variants(symbol))
     rules = side_rules(asset_type)
-    if not code or not rules:
+    if not variants or not rules:
         return []
     allowed = sorted({link_type for link_type, _side in rules})
-    upper = (symbol or '').strip().upper()
-    from_conds = [ChannelLink.from_symbol == code, ChannelLink.from_symbol == upper]
-    if any(LINK_TYPE_SIDES[lt][0] == 'stock' for lt in allowed):
+    from_conds = [ChannelLink.from_symbol.in_(variants)]
+    if code and any(LINK_TYPE_SIDES[lt][0] == 'stock' for lt in allowed):
         from_conds.append(ChannelLink.from_symbol.like(f'%{code}'))
     return (
         db.query(ChannelLink)
         .filter(
             ChannelLink.link_type.in_(allowed),
-            or_(ChannelLink.to_symbol == code, *from_conds),
+            or_(ChannelLink.to_symbol.in_(variants), *from_conds),
         )
         .order_by(ChannelLink.id)
         .all()
@@ -229,7 +252,7 @@ def fetch_rows_for_symbols(db, symbols: Iterable[str], bare_codes: Iterable[str]
 
     from app.domains.funds.models import ChannelLink
 
-    keys = sorted({k for k in (*symbols, *bare_codes) if k})
+    keys = sorted({k for s in symbols for k in code_variants(s)} | {k for k in bare_codes if k})
     if not keys:
         return []
     return db.query(ChannelLink).filter(or_(ChannelLink.from_symbol.in_(keys), ChannelLink.to_symbol.in_(keys))).all()
