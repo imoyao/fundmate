@@ -117,6 +117,24 @@ def test_parse_year_range_rejects_reversed_range():
         m.parse_year_range(2025, 2023, current_year=2026)
 
 
+def test_relative_sqlite_urls_anchor_to_backend_and_absolute_untouched(monkeypatch):
+    """仓库根下还有旧 invest.db：相对 URL 必须锚到 backend/invest.db，绝对 URL/Turso 不动。"""
+    monkeypatch.setenv('DEV_DATABASE_URL', 'sqlite:///./invest.db')
+    monkeypatch.setenv('DATABASE_URL', 'sqlite:///./invest.db')
+    monkeypatch.setenv('STAGING_DATABASE_URL', 'turso://example/db')
+    m._anchor_sqlite_urls()
+
+    anchored = os.environ['DEV_DATABASE_URL']
+    assert anchored.startswith('sqlite:///')
+    assert os.path.normpath(anchored[len('sqlite:///') :]) == str(m._BACKEND / 'invest.db')
+    assert os.environ['DATABASE_URL'] == anchored
+    assert os.environ['STAGING_DATABASE_URL'] == 'turso://example/db'
+
+    # 幂等：已是绝对 URL 时再跑不变
+    m._anchor_sqlite_urls()
+    assert os.environ['DEV_DATABASE_URL'] == anchored
+
+
 # ── 目标池 ──────────────────────────────────────────────────────────────────
 
 

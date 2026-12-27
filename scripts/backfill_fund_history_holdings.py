@@ -27,16 +27,21 @@ F10 `HYPZ?year=` 的 `QuarterInfos` 可含多期），只有新披露的最新�
 写库前按 `(fund_code, report_period)` 检查两张表是否已有行：**已有期次默认跳过**
 （幂等、不重复、不残留）；需要重写该期时显式加 `--overwrite`（先删该期旧行再写新行）。
 
-## 用法
+## 用法（必须用后端虚拟环境；系统 Python 没有 loguru/sqlalchemy 等依赖）
 
-    python scripts/backfill_fund_history_holdings.py                          # dry-run：只打印目标池与年份
-    python scripts/backfill_fund_history_holdings.py --apply
-    python scripts/backfill_fund_history_holdings.py --codes 008261 --from-year 2023 --to-year 2025 --apply
+    cd backend
+    pdm run python ../scripts/backfill_fund_history_holdings.py                # dry-run：只打印目标池与年份
+    pdm run python ../scripts/backfill_fund_history_holdings.py --apply
+    pdm run python ../scripts/backfill_fund_history_holdings.py --codes 008261 --from-year 2022 --to-year 2026 --apply
 
-退出码：0 = 完成（含无目标池 / 无新期次）；1 = 参数错误。
+也可从仓库根用 venv 解释器 `backend\\.venv\\Scripts\\python.exe scripts\\backfill_fund_history_holdings.py`；
+脚本会把相对 SQLite URL（`sqlite:///./invest.db`）锚定到 `backend/invest.db`，不会连到仓库根下遗留旧库。
+
+退出码：0 = 完成（含无目标池 / 无新期次）；1 = 参数错误；2 = 缺少运行依赖（解释器不对）。
 """
 
 import argparse
+import os
 import pathlib
 import sys
 import time
@@ -66,6 +71,22 @@ def _load_env() -> None:
         if candidate.exists():
             load_dotenv(candidate)
             return
+
+
+def _anchor_sqlite_urls() -> None:
+    """把相对 SQLite URL 锚定到 ``backend/`` 目录。
+
+    为什么：仓库根下还躺着一个旧 ``invest.db``（1.5MB，非业务库），而 ``backend/.env``
+    写的是 ``sqlite:///./invest.db``（相对 cwd）。直接从仓库根跑脚本会连到这个空壳库，
+    表现为「目标池为空 / 表不存在」，很难看出是 cwd 问题。把相对值改成指向
+    ``backend/invest.db`` 的**绝对 URL**，则从根或从 backend 运行都命中同一个库。
+    绝对 URL / Turso 连接串原样不动。
+    """
+    for key in ('DEV_DATABASE_URL', 'DATABASE_URL', 'STAGING_DATABASE_URL'):
+        url = os.getenv(key, '').strip()
+        if url.startswith('sqlite:///./'):
+            rel = url[len('sqlite:///./') :]
+            os.environ[key] = f'sqlite:///{(_BACKEND / rel).as_posix()}'
 
 
 def parse_year_range(from_year, to_year, current_year=None) -> tuple[int, int]:
@@ -352,7 +373,15 @@ def main(argv=None) -> int:
         return 1
 
     _load_env()
-    from app.core.database import get_db
+    _anchor_sqlite_urls()
+    try:
+        from app.core.database import get_db
+    except ModuleNotFoundError as e:
+        print(
+            f'缺少依赖 {e.name}：请用后端虚拟环境运行——'
+            'cd backend && pdm run python ../scripts/backfill_fund_history_holdings.py'
+        )
+        return 2
 
     with get_db() as db:
         codes = resolve_target_codes(db, args.codes, args.limit)
