@@ -42,6 +42,7 @@ from app.services.ai_recognizer import guards, llm
 from app.services.manager import (
     manager_deep_analysis,
     manager_deep_quota,
+    manager_decision_card_access,
     manager_narrative,
     manager_narrative_generate,
 )
@@ -166,7 +167,15 @@ def _reap_stale(user_id: Optional[int] = None) -> int:
     return int(reaped or 0)
 
 
-def _create(user_id: int, family_id: int, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str) -> int:
+def _create(
+    user_id: int,
+    family_id: int,
+    mgr_code: str,
+    legs: str,
+    fact_fingerprint: str,
+    prompt_version: str,
+    audience: str = manager_narrative.AUDIENCE_PUBLIC,
+) -> int:
     with db_f.user_session_factory()() as db:
         task = ManagerReportTask(
             user_id=user_id,
@@ -175,7 +184,7 @@ def _create(user_id: int, family_id: int, mgr_code: str, legs: str, fact_fingerp
             legs=legs,
             fact_fingerprint=fact_fingerprint,
             prompt_version=prompt_version,
-            audience=manager_narrative.AUDIENCE_PUBLIC,
+            audience=audience,
             status=STATUS_FACTS_READY,
         )
         db.add(task)
@@ -188,14 +197,20 @@ def _create(user_id: int, family_id: int, mgr_code: str, legs: str, fact_fingerp
 
 
 def _start_or_reuse(
-    user_id: int, family_id: int, mgr_code: str, legs: str, fact_fingerprint: str, prompt_version: str
+    user_id: int,
+    family_id: int,
+    mgr_code: str,
+    legs: str,
+    fact_fingerprint: str,
+    prompt_version: str,
+    audience: str = manager_narrative.AUDIENCE_PUBLIC,
 ) -> Tuple[Dict[str, Any], bool]:
     _reap_stale(user_id)
     running = _active_for(user_id, mgr_code, legs, fact_fingerprint, prompt_version)
     if running is not None:
         return running, True
     try:
-        task_id = _create(user_id, family_id, mgr_code, legs, fact_fingerprint, prompt_version)
+        task_id = _create(user_id, family_id, mgr_code, legs, fact_fingerprint, prompt_version, audience)
     except IntegrityError:
         existing = _active_for(user_id, mgr_code, legs, fact_fingerprint, prompt_version)
         if existing is None:
@@ -215,6 +230,7 @@ def _create_ready(
     fact_fingerprint: str,
     prompt_version: str,
     result: Dict[str, Any],
+    audience: str = manager_narrative.AUDIENCE_PUBLIC,
 ) -> int:
     """热集 / 缓存命中时直接落 ready 任务行，用户点开零等待、无需起线程。"""
     with db_f.user_session_factory()() as db:
@@ -225,7 +241,7 @@ def _create_ready(
             legs=legs,
             fact_fingerprint=fact_fingerprint,
             prompt_version=prompt_version,
-            audience=manager_narrative.AUDIENCE_PUBLIC,
+            audience=audience,
             status=STATUS_READY,
             result_json=result,
             started_at=_now(),
@@ -355,9 +371,11 @@ def enqueue(
     spawn_fn: Optional[Callable[[int], None]] = None,
 ) -> Dict[str, Any]:
     """建/复用异步报告任务；请求级只做本地事实计算，不做任何跨网络调用。"""
-    if audience != manager_narrative.AUDIENCE_PUBLIC:
-        raise _bad('私人决策卡尚未开放，请稍后再试', status_code=403)
+    if audience not in manager_narrative.AUDIENCES:
+        raise _bad(f'未知渲染档位：{audience}', status_code=400)
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as market_db:
+        if audience == manager_narrative.AUDIENCE_PRIVATE:
+            manager_decision_card_access.require_private_access(user_db, user_id)
         override = get_cap_tier_override(user_db, family_id, mgr_code)
         fact_bundle = manager_deep_analysis.build_manager_deep_analysis(
             market_db,
@@ -381,16 +399,16 @@ def enqueue(
                 'fact_fingerprint': fingerprint,
                 'mgr_code': mgr_code,
                 'legs': legs,
-                'audience': manager_narrative.AUDIENCE_PUBLIC,
+                'audience': audience,
                 'label': manager_narrative_generate.NARRATIVE_LABEL,
                 'status': 'ok',
-                'narrative': manager_narrative.strip_for_audience(
-                    cached.payload_json, manager_narrative.AUDIENCE_PUBLIC
-                ),
+                'narrative': manager_narrative.strip_for_audience(cached.payload_json, audience),
             }
-            task_id = _create_ready(user_id, family_id, mgr_code, legs, fingerprint, prompt_version, ready_result)
+            task_id = _create_ready(
+                user_id, family_id, mgr_code, legs, fingerprint, prompt_version, ready_result, audience
+            )
             return {**_task_result(_load(task_id)), 'reused': False}
-        task, reused = _start_or_reuse(user_id, family_id, mgr_code, legs, fingerprint, prompt_version)
+        task, reused = _start_or_reuse(user_id, family_id, mgr_code, legs, fingerprint, prompt_version, audience)
     if not reused:
         (spawn_fn or _spawn)(task['id'])
     return {**_task_result(task), 'reused': reused}
@@ -459,7 +477,10 @@ def _execute(task: Dict[str, Any], call_llm_fn: Optional[Callable] = None) -> Op
     legs = task['legs']
     fingerprint = task['fact_fingerprint']
     prompt_version = task['prompt_version']
+    audience = task.get('audience') or manager_narrative.AUDIENCE_PUBLIC
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as market_db:
+        if audience == manager_narrative.AUDIENCE_PRIVATE:
+            manager_decision_card_access.require_private_access(user_db, task['user_id'])
         cached = manager_narrative_generate.get_cached_narrative(market_db, mgr_code, legs, fingerprint, prompt_version)
         if cached is not None:
             payload = cached.payload_json
@@ -476,10 +497,10 @@ def _execute(task: Dict[str, Any], call_llm_fn: Optional[Callable] = None) -> Op
         'fact_fingerprint': fingerprint,
         'mgr_code': mgr_code,
         'legs': legs,
-        'audience': manager_narrative.AUDIENCE_PUBLIC,
+        'audience': audience,
         'label': manager_narrative_generate.NARRATIVE_LABEL,
         'status': 'ok',
-        'narrative': manager_narrative.strip_for_audience(payload, manager_narrative.AUDIENCE_PUBLIC),
+        'narrative': manager_narrative.strip_for_audience(payload, audience),
     }
 
 

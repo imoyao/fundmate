@@ -572,6 +572,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
     'manager_report_task': DOMAIN_USER,  # 异步报告生成任务（#4150；含 user_id/family_id）
+    'manager_decision_card_access': DOMAIN_USER,  # 私人决策卡授权（#4157；与付费等级解耦）
+    'manager_decision_card_audit': DOMAIN_USER,  # 私人决策卡审核留痕（#4157；append-only）
     'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
