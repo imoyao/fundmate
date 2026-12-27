@@ -383,6 +383,37 @@ def test_row_carries_code_name_ratio_and_market_value():
     assert isinstance(row['market_value'], float)
 
 
+def test_rows_carry_sw1_industry_and_none_when_unmapped():
+    """逐股补申万一级行业（sw1）；无映射置 None，不猜。"""
+    from app.domains.securities.models import SecurityIndustryMap
+
+    cid = _seed_company()
+    _seed_manager('mh020', '行业映射经理', cid)
+    _seed_fund('6A0020', '行业映射基金')
+    _link('mh020', '6A0020', is_classic=True)
+    _seed_holding('6A0020', '600010', '映射股', 6.0, 1)
+    _seed_holding('6A0020', '00700', '港股股', 4.0, 2)
+
+    with closing(market_session_factory()()) as db:
+        db.add(
+            SecurityIndustryMap(
+                symbol='600010',
+                scheme='sw1',
+                industry_code='801780',
+                industry_name='银行',
+                source='test',
+            )
+        )
+        db.commit()
+        data = build_manager_holdings(db, 'mh020')
+
+    rows = {r['stock_code']: r for r in data['rows']}
+    assert rows['600010']['industry_code'] == '801780'
+    assert rows['600010']['industry_name'] == '银行'
+    assert rows['00700']['industry_code'] is None
+    assert rows['00700']['industry_name'] is None
+
+
 def test_total_ratio_is_sum_of_returned_rows():
     """合计占比 = 返回各行之和，给用户一个集中度锚点。"""
     cid = _seed_company()

@@ -37,6 +37,15 @@ export interface MarketContextRow {
   stale: boolean;
 }
 
+/** 单个行业的拥挤度展示单元（表内「拥挤度」列与市场背景卡共用） */
+export interface CrowdingCell {
+  pct: number | null;
+  /** 当前展示的分位口径：综合拥挤度 / 成交额占比分位 / 拥挤度 */
+  basis: string;
+  colorClass: string;
+  stale: boolean;
+}
+
 function asCrowdingRecord(data: unknown): CrowdingRecord {
   if (!data || typeof data !== "object") return {};
   return data as CrowdingRecord;
@@ -55,25 +64,42 @@ export function pickCrowding(item?: CrowdingItemLike): {
   return { value: null, basis: "拥挤度" };
 }
 
+/** 按裸六位申万码建拥挤度索引；同一码取第一条，对齐纪律同市场背景卡 */
+export function buildCrowdingIndex(
+  items: CrowdingItemLike[]
+): Map<string, CrowdingCell> {
+  const index = new Map<string, CrowdingCell>();
+  for (const item of items) {
+    const code = item.item_code;
+    if (!code || index.has(code)) continue;
+    const picked = pickCrowding(item);
+    index.set(code, {
+      pct: picked.value,
+      basis: picked.basis,
+      colorClass: crowdingColorClass(picked.value),
+      stale: Boolean(item.stale)
+    });
+  }
+  return index;
+}
+
 /** 按代码匹配生成展示行；没匹配到拥挤度时保留行业行、数值为 null（诚实空态） */
 export function buildMarketContextRows(
   profile: IndustryProfile | null,
   items: CrowdingItemLike[]
 ): MarketContextRow[] {
   if (!profile) return [];
+  const index = buildCrowdingIndex(items);
   return profile.industries.map(industry => {
-    const matched = items.find(
-      item => item.item_code === industry.industry_code
-    );
-    const picked = pickCrowding(matched);
+    const cell = index.get(industry.industry_code);
     return {
       industry_code: industry.industry_code,
       industry_name: industry.industry_name,
       share_pct: industry.share_pct,
-      crowding_pct: picked.value,
-      crowdingBasis: picked.basis,
-      crowdingClass: crowdingColorClass(picked.value),
-      stale: Boolean(matched?.stale)
+      crowding_pct: cell?.pct ?? null,
+      crowdingBasis: cell?.basis ?? "拥挤度",
+      crowdingClass: cell?.colorClass ?? "",
+      stale: Boolean(cell?.stale)
     };
   });
 }
