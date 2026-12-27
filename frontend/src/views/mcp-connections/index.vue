@@ -159,8 +159,12 @@ function reloadLedgers(): void {
   void loadLedgers(true);
 }
 
-function onConnectStatic(payload: { provider: string; apiKey: string }): void {
-  void connectStatic(payload.provider, payload.apiKey);
+function onConnectStatic(payload: {
+  provider: string;
+  apiKey: string;
+  clientId?: string;
+}): void {
+  void connectStatic(payload.provider, payload.apiKey, payload.clientId);
 }
 
 /** 扫码登录弹窗：一张卡同一时刻只开一个会话，关闭 / 卸载停表在弹窗内收口 */

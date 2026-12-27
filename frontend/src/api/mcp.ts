@@ -74,6 +74,8 @@ export function listMcpProviders() {
 export function connectMcpStaticToken(data: {
   provider: string;
   api_key: string;
+  /** IMA 账号级静态凭证需要 Client ID + API Key 双字段 */
+  client_id?: string;
 }) {
   return http.request<
     McpEnvelope<{ provider: string; auth_type: "static_token" }>
@@ -106,6 +108,8 @@ export type McpVerifyResult = {
   /** 连接器校验会带回上游账户快照 / 脱敏账号摘要；MCP 服务不返回 */
   account?: Record<string, unknown>;
   account_summary?: Record<string, unknown>;
+  /** IMA 不是 MCP 协议服务：校验返回白名单库资料数而非上游工具数 */
+  kind?: "ima_knowledge";
 };
 
 /** 校验连接：向上游握手并拉工具清单（过期 / 失效在这一步暴露成明确文案） */

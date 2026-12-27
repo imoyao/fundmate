@@ -9,7 +9,7 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
     payload = resp.get_json()
     assert payload['message'] == 'ok'
     providers = payload['data']
-    # 四家 ETF 数据连接卡（2026-12-18）追加在 wind 之后
+    # 四家 ETF 数据连接卡（2026-12-18）与 IMA（#4139）追加在 wind 之后
     assert [item['provider'] for item in providers] == [
         'tzzb',
         'qieman',
@@ -19,6 +19,7 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
         'efund',
         'etfirst',
         'fsfund',
+        'ima',
     ]
 
     qieman = providers[1]
@@ -39,10 +40,17 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
     assert any(action['tool_name'] == 'get_index_fundamentals' for action in wind['actions'])
 
     # ETF 数据四家：与万得同为 static_token，走用户自己的 Key
-    etf_cards = {item['provider']: item for item in providers[4:]}
+    etf_cards = {item['provider']: item for item in providers[4:-1]}
     assert set(etf_cards) == {'htbr', 'efund', 'etfirst', 'fsfund'}
     for card in etf_cards.values():
         assert card['auth_types'] == ['static_token']
         assert card['preferred_auth_type'] == 'static_token'
         assert card['supports_sync'] is False
         assert {group['group'] for group in card['capabilities']} == {'ETF与指数数据'}
+
+    # IMA（#4139）：接入既有连接页，static_token 单通道、无对账同步入口
+    ima = providers[-1]
+    assert ima['auth_types'] == ['static_token']
+    assert ima['preferred_auth_type'] == 'static_token'
+    assert ima['supports_sync'] is False
+    assert '账号级' in ima['description']

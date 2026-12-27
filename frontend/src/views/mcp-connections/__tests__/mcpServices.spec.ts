@@ -179,6 +179,15 @@ describe("MCP_SERVICES 登记（前后端同步的契约）", () => {
     expect(tzzb?.authType).toBe("oauth2");
     expect(tzzb?.staticFallback).toBeUndefined();
   });
+
+  it("IMA 走既有静态凭据卡，明示账号级范围且无同步入口（#4139）", () => {
+    const ima = MCP_SERVICES.find(item => item.provider === "ima");
+    expect(ima?.authType).toBe("static_token");
+    expect(ima?.staticFallback).toBeUndefined();
+    expect(ima?.supportsSync).toBeUndefined();
+    expect(ima?.connectHint).toContain("账号级");
+    expect(ima?.connectHint).toContain("白名单");
+  });
 });
 
 describe("syncSupported（#3304 同步入口按服务开关）", () => {
@@ -188,6 +197,10 @@ describe("syncSupported（#3304 同步入口按服务开关）", () => {
 
   it("qieman 未接入：不出「同步数据」入口，不猜", () => {
     expect(syncSupported("qieman")).toBe(false);
+  });
+
+  it("IMA 未接入对账流，不出「去对账」入口", () => {
+    expect(syncSupported("ima")).toBe(false);
   });
 
   it("未登记 provider 返回 false", () => {
