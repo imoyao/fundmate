@@ -35,8 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.symbol_utils import bare_code
-from app.services.channel_link_types import build_link_dicts, candidate_rows, select_rows
+from app.services.channel_link_types import build_link_dicts, candidate_rows, code_variants, select_rows
 from app.services.stock_fund_links import ensure_stock_fund_links
 
 # 裸代码最大长度：ETF / 联接基金 6 位，指数可能带后缀（如 931637 / H30178），留余量到 10
@@ -55,8 +54,7 @@ def build_related_symbols(db: Session, symbol: str, asset_type: Optional[str] = 
         ``{'links': [...], 'groups': [...]}``；**无关联时 links 为空列表**（前端降级 ``—``）。
         每个 link 形状：``{code, name, link_type, label, peer_role}``。
     """
-    code = bare_code(symbol)
-    if not code or len(code) > MAX_BARE_CODE_LEN:
+    if not any(len(v) <= MAX_BARE_CODE_LEN for v in code_variants(symbol)):
         return {'links': [], 'groups': []}
     at = (asset_type or '').strip().lower()
     if at == 'stock':

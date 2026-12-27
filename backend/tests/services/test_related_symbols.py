@@ -272,6 +272,21 @@ def test_asset_type_isolates_same_bare_code_across_categories():
     assert stock_view['links'] == []
 
 
+def test_alphanumeric_index_codes_are_matchable():
+    """含字母的指数代码（H30182 / NDX）可按命名空间形态（CSIH30182）命中，不再被裸码剥丢。"""
+    _seed_links(
+        ('index_otc', 'H30182', FEEDER, '计算机', '测试计算机指数A'),
+        ('index_etf', 'NDX', ETF_B, '纳斯达克100', '纳指ETF'),
+    )
+    with closing(market_session_factory()()) as db:
+        h_view = build_related_symbols(db, 'CSIH30182', asset_type='index')
+        ndx_etf_view = build_related_symbols(db, f'SZ{ETF_B}', asset_type='etf')
+
+    assert h_view['links'][0]['code'] == FEEDER
+    assert ndx_etf_view['links'][0]['code'] == 'NDX'
+    assert ndx_etf_view['links'][0]['peer_role'] == 'index'
+
+
 def test_legacy_without_asset_type_only_returns_old_two_types():
     _seed_links(
         ('index_etf', IDX, ETF_A, '测试指数', '测试ETF'),

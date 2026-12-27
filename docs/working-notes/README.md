@@ -120,7 +120,7 @@
 | [mvp-launch-blockers-2026-08-18](./mvp-launch-blockers-2026-08-18.md) | 94 | ◐ | 用户定义的 MVP 红线：探市页可用、温度计页可用、注册功能可用，并且要能从「本机 localhost」走到「部署上 |
 | [qieman-strategy-catalog-2026-09-13](./qieman-strategy-catalog-2026-09-13.md) | 179 | ◐ | 此前系统只建档 2 只且慢组合（scripts/seed_advisors.py 里手写的 SEED 列表）， |
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
-| [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（9432 组）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车 |
+| [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（10261 组→14064 对）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车；含字母指数代码保留与 code_variants 匹配 |
 
 ## 产品详情页（2 张）
 

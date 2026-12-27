@@ -1407,8 +1407,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
     # `services/channel_link_types.py`（走 NEW_FILE_LIMITS），本文件只做编排；
-    # 按 --report 实测收紧 132/57/7 → 78/23/6（基线向下收紧，非放宽）。
-    "backend/app/services/related_symbols.py": {'lines': 78, 'max_func': 23, 'max_cc': 6},
+    # 按 --report 实测收紧 132/57/7 → 76/22/6（基线向下收紧，非放宽）。
+    "backend/app/services/related_symbols.py": {'lines': 76, 'max_func': 22, 'max_cc': 6},
     # 2026-11-09 全周期复盘 +44 行（INCEPTION 哨兵 + first_investment_date 及口径注释），
     # 增长理由见 cash_flow_service.py 上方的本轮回写说明。
     # 2026-11-27 再 +11 行：`family_ledger_ids`（家庭级作用域的成员集合出口），

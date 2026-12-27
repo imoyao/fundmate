@@ -22,6 +22,8 @@ INDEXES = [
     ('931775', '房地产'),
     ('931069', '中金300'),
     ('931160', '通信设备'),
+    ('H30182', '计算机'),
+    ('NDX', '纳斯达克100'),
 ]
 
 
@@ -139,6 +141,23 @@ def test_channel_link_job_writes_extra_layers_and_preserves_manual(db):
     share = {(r.from_symbol, r.to_symbol) for r in db.query(ChannelLink).filter_by(link_type='share_class')}
     assert share == {('880301', '880302')}
     assert db.query(ChannelLink).filter_by(source='manual').count() == 1
+
+
+def test_job_preserves_alphanumeric_index_codes(db):
+    """含字母的指数代码（H30182 / NDX）不得被 _validate_data 剥字母或丢弃（旧实现 101 条）。"""
+    _seed_index_catalog(db)
+    db.add_all(
+        [
+            Fund(fund_code='880410', name='易方达纳斯达克100指数A'),
+            Fund(fund_code='880411', name='天弘中证计算机指数A'),
+        ]
+    )
+    db.commit()
+
+    ChannelLinkSyncJob(_FakeAdapter(), db).run()
+    rows = {r.to_symbol: r.from_symbol for r in db.query(ChannelLink).filter_by(link_type='index_otc').all()}
+    assert rows.get('880410') == 'NDX'
+    assert rows.get('880411') == 'H30182'
 
 
 def test_build_extra_links_merges_both_layers(db):
