@@ -36,8 +36,13 @@ from app.core.auth import get_family_id, require_roles
 from app.core.database import get_db
 from app.core.validation import parse_body
 from app.domains.families.models import FamilyMember
-from app.domains.families.schemas import FamilyMemberCreate, FamilyMemberUpdate
+from app.domains.families.schemas import (
+    FamilyMemberCreate,
+    FamilyMemberInvite,
+    FamilyMemberUpdate,
+)
 from app.domains.users.models import ROLE_ADMIN
+from app.services.family_invite_service import enrich_members_with_account, invite_member
 from app.services.family_member_service import (
     FamilyMemberError,
     create_member,
@@ -72,7 +77,7 @@ def list_member_profiles():
     对全角色开放：viewer 也要能看见账户归属是谁，否则账户列表里会出现无名账户。
     """
     with get_db() as db:
-        data = list_members(db, get_family_id())
+        data = enrich_members_with_account(db, get_family_id(), list_members(db, get_family_id()))
         return jsonify({'data': data, 'message': 'ok'})
 
 
@@ -87,6 +92,19 @@ def create_member_profile():
         except FamilyMemberError as e:
             return _member_error(e)
         return jsonify({'data': result, 'message': 'ok'})
+
+
+@member_bp.post('/invite/')
+@require_roles(ROLE_ADMIN)
+def invite_member_profile():
+    """按邮箱邀请成员（#2599）：预建未认领账号 + 成员档案并绑定。"""
+    data = parse_body(FamilyMemberInvite)
+    with get_db() as db:
+        try:
+            result = invite_member(db, get_family_id(), email=data.email, name=data.name, role=data.role)
+        except FamilyMemberError as e:
+            return _member_error(e)
+        return jsonify({'data': result, 'message': 'ok'}), 201
 
 
 @member_bp.patch('/<int:member_id>/')

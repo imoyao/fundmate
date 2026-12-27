@@ -16,13 +16,26 @@ export interface MemberForm {
   role: string;
   /** 启用状态：停用是软删，「编辑」里可恢复启用（#1173） */
   is_active: boolean;
+  /** 邀请邮箱（#2599，选填）：填了则预建账号，等对方首次登录认领 */
+  email?: string;
 }
 
 export const EMPTY_MEMBER_FORM: MemberForm = {
   name: "",
   role: "other",
-  is_active: true
+  is_active: true,
+  email: ""
 };
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** 邀请邮箱校验：空串 = 不邀请（通过）；非空则必须是基本合法邮箱 */
+export function validateMemberEmail(email?: string): string {
+  const cleaned = (email || "").trim();
+  if (!cleaned) return "";
+  if (!EMAIL_RE.test(cleaned)) return "请输入有效的邮箱地址";
+  return "";
+}
 
 /** 称谓长度上限（与后端模型列宽一致） */
 export const MEMBER_NAME_MAX = 50;

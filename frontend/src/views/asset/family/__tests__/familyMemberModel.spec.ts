@@ -15,6 +15,7 @@ import {
   deactivateEffectHint,
   memberOptions,
   ownerMemberText,
+  validateMemberEmail,
   validateMemberForm
 } from "../familyMemberModel";
 import type { FamilyMemberProfile } from "@/api/family";
@@ -62,6 +63,14 @@ describe("成员表单校验（#1173）", () => {
 
   it("新表单默认启用（停用是软删，可恢复）", () => {
     expect(EMPTY_MEMBER_FORM.is_active).toBe(true);
+  });
+
+  it("邀请邮箱：留空通过，非法邮箱被拒（#2599）", () => {
+    expect(validateMemberEmail("")).toBe("");
+    expect(validateMemberEmail("   ")).toBe("");
+    expect(validateMemberEmail("wife@example.com")).toBe("");
+    expect(validateMemberEmail("not-an-email")).toContain("有效");
+    expect(validateMemberEmail("a@b")).toContain("有效");
   });
 });
 
