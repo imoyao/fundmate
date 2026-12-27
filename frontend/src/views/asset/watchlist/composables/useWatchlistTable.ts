@@ -246,10 +246,6 @@ export function useWatchlistTable(options: TableRenderOptions) {
     setHoveredRowKey: (key: string | number | null) => {
       hoveredRowKey.value = key;
     },
-    // 是否处于自定义分组视图：操作列「移除」按钮据此区分语义——
-    // 自定义分组内移除 = 从当前分组移除（持仓资产也允许）；
-    // 系统分组/全部视图内移除 = 彻底删除自选（持仓资产禁用 + 提示）。
-    currentIsCustom: groups.currentIsCustom.value,
     actions: {
       togglePin: data.handleTogglePin,
       toggleFavorite: data.handleToggleFavorite,
@@ -263,6 +259,10 @@ export function useWatchlistTable(options: TableRenderOptions) {
         const res = compareBasket.toggle(kind, row.symbol);
         if (res.action === "limit") {
           ElMessage.warning(`最多对比 ${res.limit} 个，先移除一个再添加`);
+        } else if (res.action === "added") {
+          // §10.1：Dock / 槽位优先显示产品名，缺失回退 symbol；
+          // 自选行入口必须写名字，否则篮子只认得编码（详情页 CompareToggle 同理）。
+          compareBasket.rememberName(kind, row.symbol, row.display_name || "");
         }
       },
       // 「问这个」（#1764）：带行上下文跳账本精灵页；query 由 router 编码，

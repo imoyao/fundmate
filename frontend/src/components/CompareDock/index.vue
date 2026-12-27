@@ -4,24 +4,44 @@
   仅当「当前品类桶」≥1 时出现；显示带分类色点的 chips（优先展示篮子里的名称，
   缺失回退 symbol）+「开始对比（N）」+「清空」+「收起」。
   N=1 时按钮写「再选 1 个」并禁用；达上限时提示先移除。
-  「收起」后缩成一枚「对比篮（N）」胶囊（点击展开）；收起态只存本机 localStorage
-  （纯 UI 状态，不写云端偏好），清空 / 打开对比行为不变。
+
+  **默认收起**（owner 拍板）：加入对比后只显示一枚「对比篮（N）」胶囊，
+  不摊开、不倒计时、不自动销毁——系统只呈现状态并把「要不要看 / 要比 / 要清」
+  全交给用户，避免定时自动收起「自作主张」把正在操作的东西收走。
+  胶囊入场 300ms ease-out 淡入；展开 / 收起用 250ms ease-in-out 过渡，
+  让「收起」这个动作本身可见（design.md Motion）。收起态只存本机 localStorage
+  （纯 UI 状态，不写云端偏好），显式展开写 "0"、收起写 "1"。
   色点取 --cat-01..08 令牌，与对比页槽位 / 走势图同一序列。
 -->
 <template>
-  <template v-if="symbols.length">
+  <Transition name="compare-dock-fold" mode="out-in">
     <button
-      v-if="collapsed"
+      v-if="symbols.length && collapsed"
+      key="pill"
       type="button"
       class="compare-dock__pill"
       :aria-label="`展开对比栏（${symbols.length}）`"
       :aria-expanded="false"
       @click="setCollapsed(false)"
     >
-      <IconifyIconOffline icon="ep:fold" />
-      对比篮（{{ symbols.length }}）
+      <IconifyIconOffline icon="ep:fold" class="compare-dock__pill-icon" />
+      <span>对比篮（{{ symbols.length }}）</span>
+      <span class="compare-dock__pill-dots" aria-hidden="true">
+        <i
+          v-for="(symbol, index) in symbols.slice(0, 3)"
+          :key="symbol"
+          class="compare-dock__dot"
+          :style="{ backgroundColor: `var(${dotToken(index)})` }"
+        />
+      </span>
     </button>
-    <div v-else class="compare-dock" role="region" aria-label="对比栏">
+    <div
+      v-else-if="symbols.length"
+      key="expanded"
+      class="compare-dock"
+      role="region"
+      aria-label="对比栏"
+    >
       <span class="compare-dock__label">
         {{ COMPARE_KIND_LABELS[kind] }}对比
       </span>
@@ -56,8 +76,10 @@
           size="small"
           text
           class="compare-dock__collapse"
+          title="收起到对比篮"
           @click="setCollapsed(true)"
         >
+          <IconifyIconOffline icon="ep:fold" />
           收起
         </el-button>
         <el-button size="small" text @click="basket.clear(kind)"
@@ -77,7 +99,7 @@
         </el-button>
       </div>
     </div>
-  </template>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -106,12 +128,13 @@ const basket = useCompareBasket();
 const symbols = computed(() => basket.symbolsOf(props.kind));
 const limit = computed(() => COMPARE_LIMITS[props.kind]);
 
+/** 默认收起：仅显式展开过（"0"）才展开，其余一律收起 */
 function readCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(COLLAPSED_KEY) === "1";
+    return window.localStorage.getItem(COLLAPSED_KEY) !== "0";
   } catch {
-    // 无痕 / 禁用存储：退回展开态，不阻断浮栏
-    return false;
+    // 无痕 / 禁用存储：退回默认收起态，不阻断浮栏
+    return true;
   }
 }
 
@@ -120,8 +143,7 @@ const collapsed = ref(readCollapsed());
 function setCollapsed(next: boolean) {
   collapsed.value = next;
   try {
-    if (next) window.localStorage.setItem(COLLAPSED_KEY, "1");
-    else window.localStorage.removeItem(COLLAPSED_KEY);
+    window.localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   } catch {
     // 存不进去只影响下次是否记住，本页状态照常切换
   }
@@ -181,9 +203,11 @@ function openCompare() {
   border-radius: var(--radius-md);
 }
 
+/* 胶囊入场与展开/收起过渡：design.md Motion「卡片出现 300ms ease-out」+
+   「模态开关 250ms ease-in-out」，让收起动作本身可见、页面有生命感 */
 .compare-dock__pill {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-label);
@@ -191,10 +215,58 @@ function openCompare() {
   color: var(--text-primary);
   cursor: pointer;
   border-radius: var(--radius-pill);
+  transition:
+    transform 250ms ease-in-out,
+    color 150ms ease,
+    border-color 150ms ease;
+  animation: compare-dock-appear 300ms ease-out both;
 }
 
 .compare-dock__pill:hover {
   color: var(--brand-700);
+  border-color: var(--brand-400);
+  transform: translateY(-2px);
+}
+
+.compare-dock-fold-enter-active,
+.compare-dock-fold-leave-active {
+  transition:
+    opacity 250ms ease-in-out,
+    transform 250ms ease-in-out;
+}
+
+.compare-dock-fold-enter-from,
+.compare-dock-fold-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+}
+
+@keyframes compare-dock-appear {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.compare-dock__pill-icon,
+.compare-dock__collapse :deep(svg) {
+  transition: transform 250ms ease-in-out;
+}
+
+.compare-dock__pill:hover .compare-dock__pill-icon,
+.compare-dock__collapse:hover :deep(svg) {
+  transform: translateY(2px);
+}
+
+.compare-dock__pill-dots {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
 }
 
 .compare-dock__label {
@@ -262,5 +334,23 @@ function openCompare() {
   flex: none;
   gap: var(--space-1);
   align-items: center;
+}
+
+.compare-dock__collapse {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+
+/* 尊重系统减弱动效设置（design.md Motion） */
+@media (prefers-reduced-motion: reduce) {
+  .compare-dock__pill,
+  .compare-dock-fold-enter-active,
+  .compare-dock-fold-leave-active,
+  .compare-dock__pill-icon,
+  .compare-dock__collapse :deep(svg) {
+    transition: none;
+    animation: none;
+  }
 }
 </style>

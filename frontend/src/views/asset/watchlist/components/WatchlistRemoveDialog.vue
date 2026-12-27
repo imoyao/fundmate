@@ -31,17 +31,13 @@ const itemName = computed(
   () => props.removingItem?.display_name || props.removingItem?.symbol || ""
 );
 
-/** 持仓资产：彻底删除被产品语义禁止（持仓即自选，删了仍会回来），仅允许从分组移除 */
-const holding = computed(() => props.removingItem?.status === "HOLDING");
-
 /**
  * 确认按钮文案（#3861）：随所选范围动态，把「到底删什么」写进按钮本身，
- * 不用泛化的「确定」。持仓资产只能从分组移除，不出现「彻底删除」。
+ * 不用泛化的「确定」。#3855 解耦后删除自选记录不动持仓，持仓标的同样可彻底移除自选。
  */
-const confirmText = computed(() => {
-  if (holding.value) return "从分组移除";
-  return props.removeScope === "all" ? "移除并彻底删除" : "从当前分组移除";
-});
+const confirmText = computed(() =>
+  props.removeScope === "all" ? "移除并彻底删除" : "从当前分组移除"
+);
 </script>
 
 <template>
@@ -64,22 +60,17 @@ const confirmText = computed(() => {
       class="mt-4"
     >
       <el-radio-group v-model="scope">
-        <!-- 持仓资产禁用「彻底删除」：仅能从分组摘除，见执行端 useWatchlistData 防御闸门 -->
-        <el-radio value="all" :disabled="holding"
-          >从所有分组移除并删除</el-radio
-        >
+        <el-radio value="all">从所有分组移除并删除</el-radio>
         <el-radio value="current" :disabled="!currentIsCustom"
           >仅从当前分组移除</el-radio
         >
       </el-radio-group>
-      <p v-if="holding && scope !== 'all'" class="remove-scope-hint">
-        持仓资产不可从自选彻底删除，只能从分组移除
-      </p>
     </div>
     <!-- 「从所有分组移除并删除」的二次确认警示：破坏性后果必须在点「确定」前可见。
-         范围单选被隐藏（该自选不属于任何自定义分组）时 scope 恒为 all，同样要提示。 -->
+         范围单选被隐藏（该自选不属于任何自定义分组）时 scope 恒为 all，同样要提示。
+         #3855 解耦后删除自选记录不动持仓，标签与备注仍挂在自选记录上。 -->
     <p v-if="scope === 'all'" class="remove-scope-warn">
-      将从所有分组移除并<b>彻底删除</b>该自选记录（含标签与备注，不可恢复）
+      将从所有分组移除并<b>彻底删除</b>该自选记录（含标签与备注，不可恢复；持仓不受影响）
     </p>
     <template #footer>
       <el-button size="large" @click="dialogVisible = false">取消</el-button>
@@ -98,13 +89,5 @@ const confirmText = computed(() => {
   font-size: var(--text-label);
   line-height: 1.5;
   color: var(--color-danger-ink);
-}
-
-/* 持仓禁删的能力边界说明：不是错误态，用中性弱化文字与上方警示区分。 */
-.remove-scope-hint {
-  margin: 8px 0 0;
-  font-size: var(--text-label);
-  line-height: 1.5;
-  color: var(--text-tertiary-ink);
 }
 </style>
