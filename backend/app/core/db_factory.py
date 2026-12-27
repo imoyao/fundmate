@@ -551,6 +551,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'families': DOMAIN_USER,
     'users': DOMAIN_USER,
     'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
+    'user_ima_target_kb': DOMAIN_USER,  # 用户自选 IMA 目标知识库（#4144）：按 user_id 隔离
     'connector_login_sessions': DOMAIN_USER,  # 扫码登录临时会话（含 user_id + 加密设备私钥）
     'connector_trade_cache': DOMAIN_USER,  # 连接器上游交易详情缓存（含 user_id + 个人交易明细）
     'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier

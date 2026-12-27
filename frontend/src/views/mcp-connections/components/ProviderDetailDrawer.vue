@@ -87,6 +87,10 @@
         :ledgers="ledgers"
         :ledgers-loading="ledgersLoading"
         :ledgers-error="ledgersError"
+        :ima-target="imaTarget"
+        :ima-candidates="imaCandidates"
+        :ima-candidates-loading="imaCandidatesLoading"
+        :ima-candidates-error="imaCandidatesError"
         @verify="emit('verify', service.provider)"
         @reconcile="link => emit('reconcile', service.provider, link)"
         @disconnect="emit('disconnect', service.provider)"
@@ -94,6 +98,9 @@
         @bind="payload => emit('bind', service.provider, payload)"
         @load-accounts="emit('load-accounts', service.provider)"
         @load-ledgers="emit('load-ledgers')"
+        @load-ima-candidates="emit('load-ima-candidates')"
+        @save-ima-target="id => emit('save-ima-target', id)"
+        @clear-ima-target="emit('clear-ima-target')"
       />
     </div>
   </el-drawer>
@@ -107,6 +114,7 @@ import type {
   McpProviderAction,
   McpProviderLink
 } from "@/api/mcp";
+import type { ImaKnowledgeBase } from "@/api/mcp";
 import type { LedgerListItem } from "@/api/ledger";
 import type { McpBindPayload } from "../bindingTypes";
 import type { McpServiceView, McpVerifyState } from "../useMcpConnections";
@@ -134,6 +142,10 @@ const props = defineProps<{
   ledgers: LedgerListItem[];
   ledgersLoading: boolean;
   ledgersError: string;
+  imaTarget: { id: string; name: string } | null;
+  imaCandidates: ImaKnowledgeBase[] | null;
+  imaCandidatesLoading: boolean;
+  imaCandidatesError: string;
 }>();
 
 type Tab = "actions" | "connection";
@@ -149,6 +161,9 @@ const emit = defineEmits<{
   "load-ledgers": [];
   disconnect: [provider: string];
   unbind: [provider: string, group: string, upstreamAccountId: string];
+  "load-ima-candidates": [];
+  "save-ima-target": [knowledgeBaseId: string];
+  "clear-ima-target": [];
 }>();
 
 const tab = ref<Tab>("actions");

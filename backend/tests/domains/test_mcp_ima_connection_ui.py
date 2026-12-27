@@ -22,7 +22,7 @@ from app.services.research import ima_client
 def _ima_env(monkeypatch):
     monkeypatch.setenv('MCP_CREDENTIAL_KEY', Fernet.generate_key().decode('ascii'))
     monkeypatch.setenv('MCP_CREDENTIAL_KEY_VERSION', '1')
-    monkeypatch.setenv('IMA_ALLOWED_KNOWLEDGE_BASE_IDS', 'kb_allow_1')
+    monkeypatch.delenv('IMA_ALLOWED_KNOWLEDGE_BASE_IDS', raising=False)
     yield
 
 
@@ -34,7 +34,19 @@ class _FakeIma:
 
     def post(self, url, body, headers, timeout):
         self.calls.append({'url': url, 'body': dict(body), 'headers': dict(headers)})
-        if url.rsplit('/', 1)[-1] == 'get_knowledge_list':
+        path = url.rsplit('/', 1)[-1]
+        if path == 'get_addable_knowledge_base_list':
+            return {
+                'code': 0,
+                'data': {
+                    'addable_knowledge_base_list': [
+                        {'id': 'kb_allow_1', 'name': '多多贝'},
+                        {'id': 'kb_second', 'name': '备选库'},
+                    ],
+                    'is_end': True,
+                },
+            }
+        if path == 'get_knowledge_list':
             return {
                 'code': 0,
                 'data': {
@@ -117,33 +129,78 @@ def test_missing_client_id_rejected_and_other_provider_unchanged(client, db):
     assert ima_client.user_credentials.decrypt_payload(row.cipher_text, row.key_version)['token'] == 'wind-fake-token'
 
 
-def test_verify_via_mcp_endpoint_uses_whitelist_only(client, monkeypatch):
-    """验收 4：verify 走白名单库列举，不发 MCP tools/list；白名单空则 403 零 HTTP。"""
+def _connect_via_mcp(client, user_id=1):
+    return client.post(
+        '/api/mcp/connections/static/',
+        json={'provider': 'ima', 'client_id': 'c1', 'api_key': 'k1'},
+        headers=_headers(user_id),
+    )
+
+
+def test_verify_via_mcp_endpoint_lists_account_kbs_without_env_whitelist(client, monkeypatch):
+    """验收 4/6：verify 只列账号下可选库，不发 MCP tools/list，也不因未配 ENV 失败。"""
     fake = _FakeIma()
     monkeypatch.setattr(ima_client, '_default_post', fake.post)
-    assert (
-        client.post(
-            '/api/mcp/connections/static/',
-            json={'provider': 'ima', 'client_id': 'c1', 'api_key': 'k1'},
-            headers=_headers(1),
-        ).status_code
-        == 200
-    )
+    assert _connect_via_mcp(client).status_code == 200
 
     ok = client.post('/api/mcp/connections/ima/verify/', headers=_headers(1))
     assert ok.status_code == 200
     data = ok.get_json()['data']
     assert data['kind'] == 'ima_knowledge'
-    assert data['tool_count'] == 1
+    assert data['tool_count'] == 2
+    assert {tool['name'] for tool in data['tools']} == {'kb_allow_1', 'kb_second'}
+    assert data['target_knowledge_base_id'] == ''
     assert len(fake.calls) == 1
-    assert fake.calls[0]['url'].endswith('/openapi/wiki/v1/get_knowledge_list')
-    assert fake.calls[0]['body']['knowledge_base_id'] == 'kb_allow_1'
+    assert fake.calls[0]['url'].endswith('/openapi/wiki/v1/get_addable_knowledge_base_list')
+    assert all('get_knowledge_list' not in call['url'] for call in fake.calls)
 
-    monkeypatch.setenv('IMA_ALLOWED_KNOWLEDGE_BASE_IDS', '')
-    denied = client.post('/api/mcp/connections/ima/verify/', headers=_headers(1))
-    assert denied.status_code == 403
-    assert '白名单' in denied.get_json()['message']
-    assert len(fake.calls) == 1  # 未新增出域请求
+
+def test_select_and_change_target_from_connection_ui(client, db, monkeypatch):
+    """验收 2/3/6：在既有连接页选库 / 改选，服务端按 user_id 持久化，改选即刻生效。"""
+    fake = _FakeIma()
+    monkeypatch.setattr(ima_client, '_default_post', fake.post)
+    assert _connect_via_mcp(client).status_code == 200
+
+    candidates = client.get('/api/research/ima/knowledge-bases/', headers=_headers(1))
+    assert candidates.status_code == 200
+    assert [item['name'] for item in candidates.get_json()['data']] == ['多多贝', '备选库']
+
+    selected = client.put(
+        '/api/research/ima/target/',
+        json={'knowledge_base_id': 'kb_allow_1'},
+        headers=_headers(1),
+    )
+    assert selected.status_code == 200
+    assert selected.get_json()['data']['target_knowledge_base_id'] == 'kb_allow_1'
+    assert selected.get_json()['data']['target_knowledge_base_name'] == '多多贝'
+
+    verify = client.post('/api/mcp/connections/ima/verify/', headers=_headers(1)).get_json()['data']
+    assert verify['target_knowledge_base_id'] == 'kb_allow_1'
+    assert client.get('/api/research/ima/knowledge/', headers=_headers(1)).status_code == 200
+
+    changed = client.put(
+        '/api/research/ima/target/',
+        json={'knowledge_base_id': 'kb_second'},
+        headers=_headers(1),
+    )
+    assert changed.status_code == 200
+    assert changed.get_json()['data']['target_knowledge_base_id'] == 'kb_second'
+    assert (
+        client.get('/api/research/ima/knowledge/?knowledge_base_id=kb_allow_1', headers=_headers(1)).status_code == 403
+    )
+    assert client.get('/api/research/ima/knowledge/', headers=_headers(1)).status_code == 200
+    assert fake.calls[-1]['body']['knowledge_base_id'] == 'kb_second'
+
+    # 另一用户不共享目标库
+    if db.query(User).filter(User.id == 2).first() is None:
+        db.add(User(id=2, family_id=1, username='ima_ui_target_user_2'))
+    db.commit()
+    assert _connect_via_mcp(client, user_id=2).status_code == 200
+    assert (
+        client.get('/api/research/ima/connection/', headers=_headers(2)).get_json()['data']['target_knowledge_base_id']
+        == ''
+    )
+    assert client.get('/api/research/ima/knowledge/', headers=_headers(2)).status_code == 403
 
 
 def test_disconnect_via_mcp_endpoint_preserves_archive(client, db):

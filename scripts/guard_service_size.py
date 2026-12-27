@@ -1822,7 +1822,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-25 #4084：DATA_DOMAIN_REGISTRY 登记 research_snapshot 表
     # （append-only 认知快照、零存储状态列，属 user 域）1146→1147，纯注册类增长；
     # max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1147, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-27 #4144：DATA_DOMAIN_REGISTRY 登记 user_ima_target_kb 表
+    # （用户自选 IMA 目标知识库，属 user 域）1147→1148，纯注册类增长；
+    # max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1148, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
