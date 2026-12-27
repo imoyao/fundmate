@@ -1,19 +1,20 @@
 #!/usr/bin/env python
-"""回填 `fund_holdings` / `fund_industry_allocs` 的历史季报期次（#4066 后续）。
+"""手工回填 `fund_holdings` / `fund_industry_allocs` 的历史季报期次（#4066 后续）。
 
-## 为什么是脚本而不是 job
+## 与月度调度 job 的分工（#4066）
 
-历史补齐是一次性 / 季频运维动作：上游按**年份**返回多期（东财持仓 `date=YYYY` 返回该年各季度，
-F10 `HYPZ?year=` 的 `QuarterInfos` 可含多期），只有新披露的最新一期才需要日常 job
-（`fund_position`）。把它塞进调度等于每天对每个目标打「多年份 × 2 个端点」的外部请求。
-故先脚本（可审计、可重复跑、默认 dry-run），等消费面确认后再评估是否并入调度。
+- **日常补缺**：每月 1 日 03:00 的低频 job `fund_history_holdings` 会自动找出目标池里
+  缺历史期次的基金、只补缺失年份（补齐后常态零外部请求）；
+- **本脚本**：手工一次性 / 按需回填——显式指定 `--codes` 或年份范围（`--from-year` /
+  `--to-year`），适合首次批量补齐、或补池外基金。两者共用
+  `app.services.sync.fund_holdings_history` 的补缺规划与明细写入逻辑（单一口径）。
 
-## 为什么单独一个脚本、不改 `fund_position_job`
+## 为什么不改 `fund_position_job`
 
 1. `fund_position_job.py` 在 `scripts/guard_service_size.py` 的 BASELINE 里（只减不增）；
 2. 该 job 的 `_apply_equity_position` 会把派生标量 `funds.equity_position` 写成**最新一期**
-   的行业合计。历史回填按期写旧期，**绝不能让旧期覆盖最新期标量**——故本脚本只写两张明细表，
-   **不写 `funds.equity_position`**，也不调用 `_apply_*`。
+   的行业合计。历史回填按期写旧期，**绝不能让旧期覆盖最新期标量**——故本脚本（以及月度
+   补缺 job）只写两张明细表，**不写 `funds.equity_position`**。
 
 ## 目标池红线（`data-strategy.md` §4.3）
 
@@ -90,11 +91,7 @@ def _anchor_sqlite_urls() -> None:
 
 
 def parse_year_range(from_year, to_year, current_year=None) -> tuple[int, int]:
-    """解析 `--from-year` / `--to-year`：缺省 = `[当前年 - 2, 当前年]`。
-
-    `current_year` 可注入（单测钉住「当前年」而不依赖系统时钟）。
-    `from_year > to_year` 抛 `ValueError`（由 CLI 转成非零退出）。
-    """
+    """解析 `--from-year` / `--to-year`：缺省 = `[当前年 - 2, 当前年]`。"""
     this_year = date.today().year if current_year is None else int(current_year)
     start = this_year - DEFAULT_YEAR_SPAN if from_year is None else int(from_year)
     end = this_year if to_year is None else int(to_year)
@@ -107,16 +104,13 @@ def resolve_target_codes(db, codes_arg: str, limit: int = DEFAULT_LIMIT) -> list
     """目标池：`--codes` 显式指定，否则持仓 ∪ 自选（`resolve_targets()['fund']`）。
 
     空池返回 `[]`（调用方据此直接退出）——**绝不**退化为 `funds` 全表。
-    去重保序后按 `limit` 截断。
     """
     if codes_arg and codes_arg.strip():
         raw = [c.strip() for c in codes_arg.split(',') if c.strip()]
     else:
-        # 目标池复用同步编排器的「持仓 ∪ 自选」解析（不自己再写一份扫描——两份口径迟早分叉）
         from app.services.sync.orchestrator import DataSyncOrchestrator
 
         raw = list(DataSyncOrchestrator(db).resolve_targets().get('fund') or [])
-
     seen = set()
     codes = []
     for code in raw:
@@ -126,158 +120,35 @@ def resolve_target_codes(db, codes_arg: str, limit: int = DEFAULT_LIMIT) -> list
     return codes[:limit]
 
 
-def existing_periods(db, model, fund_code: str) -> set[str]:
-    """该基金在 `model` 表里**已有行**的报告期集合（按 `(fund_code, report_period)` 判）。"""
-    rows = db.query(model.report_period).filter(model.fund_code == fund_code).distinct().all()
-    return {p for (p,) in rows if p}
-
-
-def select_missing_periods(periods, existing, overwrite: bool = False) -> list[str]:
-    """待写报告期：默认只留 `existing` 之外的期次；`overwrite=True` 时全部返回（保序去重）。"""
-    ordered = list(dict.fromkeys(periods))
-    if overwrite:
-        return ordered
-    return [p for p in ordered if p not in existing]
-
-
-def _delete_period_rows(db, model, fund_code: str, period: str) -> None:
-    """删掉该基金该报告期在该明细表里的旧行（仅 `--overwrite` 路径调用）。"""
-    db.query(model).filter(model.fund_code == fund_code, model.report_period == period).delete(
-        synchronize_session=False
-    )
-
-
-def _write_holdings(db, fund_code, records, periods, overwrite: bool, source: str) -> int:
-    """把 `periods` 内的持仓期次写入 `fund_holdings`（不 commit），返回写入行数。"""
-    from app.domains.funds.models import FundHolding
-    from app.services.adapters.akshare_adapter.core import holding_basis_of
-
-    rows = 0
-    cleared: set[str] = set()
-    seen_keys: set[tuple] = set()
-    for rec in records:
-        period = rec['report_period']
-        if period not in periods:
-            continue
-        holdings = rec.get('holdings') or []
-        if not holdings:
-            continue
-        if overwrite and period not in cleared:
-            _delete_period_rows(db, FundHolding, fund_code, period)
-            cleared.add(period)
-        # 兜底：`holding_basis` 缺省由季度决定（Q2/Q4 full，Q1/Q3 top10）
-        basis = rec.get('holding_basis') or holding_basis_of(int(period[-1]))
-        report_date = rec.get('report_date')
-        for item in holdings:
-            key = (period, basis, item['stock_code'])
-            if key in seen_keys:
-                # 同键重复行（上游脏数据）只留首条，避免撞唯一约束
-                continue
-            seen_keys.add(key)
-            db.add(
-                FundHolding(
-                    fund_code=fund_code,
-                    report_period=period,
-                    report_date=report_date,
-                    holding_basis=basis,
-                    stock_code=item['stock_code'],
-                    stock_name=item.get('stock_name'),
-                    ratio=item.get('ratio'),
-                    shares=item.get('shares'),
-                    market_value=item.get('market_value'),
-                    rank=item.get('rank'),
-                    source=source,
-                )
-            )
-            rows += 1
-    return rows
-
-
-def _write_industry(db, fund_code, records, periods, overwrite: bool, source: str) -> int:
-    """把 `periods` 内的行业期次写入 `fund_industry_allocs`（不 commit），返回写入行数。"""
-    from app.domains.funds.models import FundIndustryAlloc
-
-    rows = 0
-    cleared: set[str] = set()
-    seen_keys: set[tuple] = set()
-    for rec in records:
-        period = rec['report_period']
-        if period not in periods:
-            continue
-        items = rec.get('items') or []
-        if not items:
-            continue
-        if overwrite and period not in cleared:
-            _delete_period_rows(db, FundIndustryAlloc, fund_code, period)
-            cleared.add(period)
-        report_date = rec.get('report_date')
-        for item in items:
-            key = (period, item['industry_code'])
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            db.add(
-                FundIndustryAlloc(
-                    fund_code=fund_code,
-                    report_period=period,
-                    report_date=report_date,
-                    industry_code=item['industry_code'],
-                    industry_name=item.get('industry_name'),
-                    scheme=item.get('scheme'),
-                    ratio=item.get('ratio'),
-                    source=source,
-                )
-            )
-            rows += 1
-    return rows
-
-
-def persist_history(db, fund_code, holdings_records, industry_records, overwrite: bool = False) -> dict:
-    """把一只基金的多期持仓 / 行业配置写入两张明细表（不 commit、**不碰 `funds` 标量**）。
-
-    返回本次**真正写入**的期次与行数::
-
-        {'holdings_periods': [...], 'holdings_rows': n,
-         'industry_periods': [...], 'industry_rows': n}
-
-    已存在且未 `overwrite` 的期次不进统计（跳过、不写）。
-    """
-    from app.domains.funds.models import FundHolding, FundIndustryAlloc
-    from app.services.sync.jobs.fund_position_job import HOLDING_SOURCE, INDUSTRY_SOURCE
-
-    holding_periods = select_missing_periods(
-        [r['report_period'] for r in holdings_records],
-        existing_periods(db, FundHolding, fund_code),
-        overwrite,
-    )
-    industry_periods = select_missing_periods(
-        [r['report_period'] for r in industry_records],
-        existing_periods(db, FundIndustryAlloc, fund_code),
-        overwrite,
-    )
-
-    holding_rows = _write_holdings(db, fund_code, holdings_records, set(holding_periods), overwrite, HOLDING_SOURCE)
-    industry_rows = _write_industry(db, fund_code, industry_records, set(industry_periods), overwrite, INDUSTRY_SOURCE)
-    return {
-        'holdings_periods': holding_periods,
-        'holdings_rows': holding_rows,
-        'industry_periods': industry_periods,
-        'industry_rows': industry_rows,
-    }
-
-
 def _fetch_holdings_history(fund_code: str, year: int):
-    """真实取数入口（延迟导入，单测可注入 stub 绕开）。"""
     from app.services.adapters.akshare_adapter.fund_history import fetch_fund_top_holdings_history
 
     return fetch_fund_top_holdings_history(fund_code, year)
 
 
 def _fetch_industry_history(fund_code: str, year: int):
-    """真实取数入口（延迟导入，单测可注入 stub 绕开）。"""
     from app.services.adapters.akshare_adapter.fund_history import fetch_fund_industry_allocation_history
 
     return fetch_fund_industry_allocation_history(fund_code, year)
+
+
+def existing_periods(db, model, fund_code):
+    """延迟导入服务层实现（避免脚本顶层 import app 触发依赖，保持缺依赖时仍可打印提示）。"""
+    from app.services.sync.fund_holdings_history import existing_periods as _impl
+
+    return _impl(db, model, fund_code)
+
+
+def select_missing_periods(periods, existing, overwrite: bool = False):
+    from app.services.sync.fund_holdings_history import select_missing_periods as _impl
+
+    return _impl(periods, existing, overwrite)
+
+
+def persist_history(db, fund_code, holdings_records, industry_records, overwrite: bool = False):
+    from app.services.sync.fund_holdings_history import persist_history as _impl
+
+    return _impl(db, fund_code, holdings_records, industry_records, overwrite)
 
 
 def backfill_codes(
@@ -291,14 +162,9 @@ def backfill_codes(
     fetch_industry=None,
     sleep_fn=None,
 ) -> dict:
-    """对给定基金逐只回填 `years` 内全部历史期次（写库 + 逐只 commit）。
-
-    `fetch_holdings` / `fetch_industry` 可注入（测试传 stub 避免联网）；缺省走真实适配器。
-    单只写库失败只记入 `failed` 并回滚该只，不中断整批。
-    """
+    """对给定基金逐只回填 `years` 内全部历史期次（写库 + 逐只 commit）。"""
     load_holdings = fetch_holdings or _fetch_holdings_history
     load_industry = fetch_industry or _fetch_industry_history
-    # 缺省在调用期取 `time.sleep`（不在函数定义期绑成默认参数），单测 patch `m.time.sleep` 才生效
     sleep_fn = sleep_fn or time.sleep
 
     from_year, to_year = years

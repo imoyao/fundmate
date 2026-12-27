@@ -931,7 +931,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 无新增分支逻辑）。
     # 2026-12-24 #4035 新增个股估值 job 调度条目（env 常量 + 默认 cron + _JOB_TEMPLATES 一项）：
     # lines 1587→1602，max_func/max_cc 未变，真实功能增长非放宽阈值。
-    "backend/app/services/daily_scheduler.py": {'lines': 1602, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-27 #4066 `fund_history_holdings` 月度补缺 job（env 开关 + cron + 模板一项 +
+    # REST_DAY_JOB_NAMES 一项，壳内无新函数）：lines 1602→1623，max_func/max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1623, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1563,7 +1565,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-24 #4035 新增 StockValuationSyncJob 注册（import + _register_etf_jobs 一行注册）
     # 及 build_execution_plan 第二梯队一条（target_kind='stock' 吃 stock_targets）：
     # lines 947→953，max_func/max_cc 未变（注册下沉到 _register_etf_jobs 避免 _register_jobs 变长）。
-    "backend/app/services/sync/orchestrator.py": {'lines': 953, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-27 #4066 `FundHistoryHoldingsJob` 注册（import + 独立 `_register_history_holdings_job`
+    # 下沉保持 `_register_jobs` 120 行不涨 + SYMBOL_BACKFILL_JOBS + 执行计划一项）：
+    # lines 953→966，max_func/max_cc 未变。
+    "backend/app/services/sync/orchestrator.py": {'lines': 966, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
