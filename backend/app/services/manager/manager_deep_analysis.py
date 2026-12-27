@@ -59,6 +59,7 @@ from app.services.manager.manager_cap_tier import (
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
 from app.services.manager.manager_correlation import build_correlation_block
+from app.services.manager.manager_funds_fact import build_manager_funds_fact
 from app.services.manager.manager_holdings_penetration import build_holdings_penetration
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
@@ -116,6 +117,9 @@ class AnalysisInputs:
     #: 因子腿预设 key（`manager_legs.PRESETS`）。**必须进指纹**：换腿等于换口径，
     #: 两套腿的指数截止日恰好相同就会撞指纹，页面就会拿上一次口径的结论冒充这一次。
     legs: str = manager_legs.DEFAULT_KEY
+    #: 经理在管 / 曾管基金事实块（#4157，代表作在线核对的唯一真相源）。**必须进指纹**：
+    #: 任期回填或卸任变动会改变在管集合，旧结论不能冒充新口径。
+    manager_funds: Optional[Dict[str, Any]] = None
 
 
 def _sha(payload: Any) -> str:
@@ -139,6 +143,7 @@ def build_fingerprint(inputs: AnalysisInputs) -> str:
             'tier_override': list(inputs.tier_override) if inputs.tier_override else None,
             'legs': inputs.legs,
             'legs_caliber': manager_legs.CALIBER_VERSION,
+            'manager_funds': inputs.manager_funds,
         }
     )
 
@@ -262,6 +267,7 @@ def _collect_inputs(
         marks=marks,
         tier_override=override_pair,
         legs=preset.key,
+        manager_funds=build_manager_funds_fact(db, manager),
     )
 
 
@@ -612,6 +618,8 @@ def _assemble(
         # 用户切过口径之后更需要这句（否则两个页面的 α 不同却看不出为什么）
         'legs': manager_legs.describe(preset),
         'legs_options': manager_legs.options(),
+        # 代表作在线核对真相源（#4157）：只列代码，不做二次计算
+        'manager_funds': inputs.manager_funds,
         'factor_codes': {
             'market': market_code,
             'small': small_code,

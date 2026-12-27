@@ -166,6 +166,13 @@ PDF 是静态分页媒介，hover / 点选图例 / 时间轴拖动 / 滑动提�
 
 > 实施纪律：门槛必须落在数据库层，前端隐藏不算权限控制。
 
+### 7.1 已落地口径（v1.6，#4157）
+
+- **独立授权表**：`manager_decision_card_access`（user 域、`user_id` 唯一）+ append-only 审核留痕 `manager_decision_card_audit`；`status ∈ {pending, approved, rejected, revoked}`、`basis ∈ {risk_assessment, professional_whitelist, high_weight_review, manual_review}`、`expires_at` 可空。无行、非 `approved`、过期一律 fail-closed 403；与 `users.role`（家庭角色）、付费等级完全解耦。
+- **审核流程**：用户自查/申请 `GET|POST /api/products/manager-decision-card/access/`；审核 `POST /api/products/manager-decision-card/review/`（`approve / reject / revoke`），审核人由 `MANAGER_DECISION_CARD_REVIEWER_USER_IDS` env 白名单指定，未配置即不可用；每次状态变更追加审计行。
+- **唯一放行出口**：`manager_decision_card_access.require_private_access` 接入叙事生成、异步任务（入队与 worker 执行二次校验）、单文件 HTML 导出三处；`strip_for_audience` 仍是渲染裁剪唯一出口。
+- **代表作在线核对**：事实层 `manager_deep_analysis` 下发 `manager_funds`（`active_codes` 取 F10 `manager_tenures` 的 `current` / `end_date IS NULL`，任期缺行视作未知不当在任；`known_codes` 取 `fund_managers` 历史关联；`classic_codes` 取 `is_classic`），并进 `fact_fingerprint`；判断层 QC 要求主推/备选 `fund_code` 必须命中 `active_codes`、排除项命中 `known_codes`，`prompt_version` bump 至 `lm-v2`。
+
 ---
 
 ## 8. 关联与未决
@@ -457,3 +464,4 @@ ECharts 采用 `renderer:'svg'` 时**同时支持交互（tooltip / 图例 / 缩
 | 2026-12-27 | v1.3 | **主线回归：LM 判断层真实生成与报告页接线（#4148，契约 §8.1）**：`POST /api/products/manager-narrative/` 接通提示词正文 / `user_llm_scope` / 独立 feature 配额 / 机器质检 / `manager_narrative_cache`（键与事实层缓存分离），事实层顶层回显 `fact_fingerprint`；QC 不过返回 `degraded` 并只渲染事实层；报告页六节渲染 LM 解释段与「AI 解释 · 待核对」徽章；私人决策卡授权未落库前 `audience='private'` 403，不越权展示代表作。异步任务/热集、单文件 HTML 交付、数据库授权与代表作事实核对留后续 |
 | 2026-12-27 | v1.4 | **异步任务状态机、热集离线预生成与站内就绪通知（#4150，设计稿 §5–§6）**：`manager_report_task` 复用 `McpSyncTask` 范式（独立可变状态表 + 部分唯一索引幂等 + `started_at` CAS + TTL 自愈），阶段 `facts_ready → enriching → drafting → qcing → ready / failed`；请求路径零跨网络调用，叙事缓存命中直接 `ready` 秒读；`MANAGER_REPORT_READY` 契约直达 `/manager/<mgrCode>/report`、`ready` 时按家庭幂等发一次；热集按稳定性代理 + 数据完备度 + 站内行为动态周算（不按收益排），系统 Key 预算受限离线预生成、不扣用户配额。单文件 HTML/PDF 与数据库授权/代表作事实核对留后续 |
 | 2026-12-27 | v1.5 | **单文件 HTML 交付渲染器与 `@media print` PDF 派生（#4154，设计稿 §4 / §9.4 / §9.5）**：服务端确定性渲染零外链单文件 HTML（内联 pinned ECharts SVG renderer、钉亮色品牌 CSS、事实/叙事数据与口径脚注），数字唯一真相源、公开态以 `strip_for_audience` 裁剪代表作、无叙事缓存时只渲染事实层；`GET /api/products/manager-report-html/` 复用事实层缓存与付费/配额口径，报告页增「导出单文件 HTML / 打印存 PDF」入口；同一 HTML 经 `@media print` 四件套与 `__preparePrint()` 派生静态定稿 PDF，不引入 html2canvas/jsPDF 或独立 PDF 引擎。数据库层授权与代表作 `manager_funds` 事实在线核对留后续 |
+| 2026-12-27 | v1.6 | **私人决策卡数据库授权与审核流程 + 代表作事实在线核对（§7.1 / #4157）**：`manager_decision_card_access` 与 append-only 审核留痕落 user 域、与付费等级解耦，env 审核人白名单 fail-closed；三处 `private` 出口统一接数据库判定；事实层下发 `manager_funds`（F10 在管 / 历史关联 / 代表作标记）并进指纹，QC 收紧为主推/备选须命中在管清单、排除项须命中已知关联，`prompt_version` 升至 `lm-v2`。主线四步全部收口 |

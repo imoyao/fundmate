@@ -7,8 +7,8 @@
 - 判断层走 `user_llm_scope(allow_text=True)`（BYOK 优先、失败 fail-loud），
   输出经 `manager_narrative.parse_narrative` 机器质检；**QC 不过不半渲染**，
   返回 `status='degraded'` 让报告页只显示确定性事实层。
-- `strip_for_audience` 是渲染裁剪唯一出口；私人决策卡数据库授权尚未落地
-  （设计稿 §7 / 第 4 步），本期只放行 `public`，`private` 显性拒绝。
+- `strip_for_audience` 是渲染裁剪唯一出口；`private` 由数据库层独立授权决定
+  （设计稿 §7 / #4157），与付费等级解耦，未授权显性拒绝。
 """
 
 from __future__ import annotations
@@ -21,7 +21,12 @@ from app.core.time_utils import today_shanghai
 from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.services.ai_recognizer import guards, llm, llm_user_scope
-from app.services.manager import manager_deep_quota, manager_narrative, manager_narrative_prompt
+from app.services.manager import (
+    manager_decision_card_access,
+    manager_deep_quota,
+    manager_narrative,
+    manager_narrative_prompt,
+)
 
 NARRATIVE_FEATURE = 'manager_narrative'
 NARRATIVE_DAILY_QUOTA = 10  # 与 guards._get_usage 预置行一致，不挤占 OCR / research_summary
@@ -122,8 +127,10 @@ def generate_narrative(
     call_llm_fn: Optional[Callable] = None,
 ) -> Dict[str, Any]:
     """生成（或命中缓存）判断层叙事；QC 不过降级回事实层，不半渲染。"""
-    if audience != manager_narrative.AUDIENCE_PUBLIC:
-        raise _bad('私人决策卡尚未开放，请稍后再试', status_code=403)
+    if audience not in manager_narrative.AUDIENCES:
+        raise _bad(f'未知渲染档位：{audience}', status_code=400)
+    if audience == manager_narrative.AUDIENCE_PRIVATE:
+        manager_decision_card_access.require_private_access(user_db, user_id)
 
     # 与 `manager-deep-analysis` 端点同一编排（同一 user 域认定档 → 同一事实指纹）
     fact_bundle = manager_deep_quota.build_with_quota(user_db, market_db, family_id, mgr_code, refresh=False, legs=legs)

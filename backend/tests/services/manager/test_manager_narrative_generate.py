@@ -37,6 +37,11 @@ BUNDLE = {
     'review_conditions': {
         'downgrade': {'signals': [{'key': 'underperform', 'criterion': '连续两季跑输基准 5%'}]},
     },
+    'manager_funds': {
+        'active_codes': ['005827', '008261'],
+        'known_codes': ['005827', '008261', '000001'],
+        'classic_codes': ['005827'],
+    },
     'fact_fingerprint': FINGERPRINT,
 }
 
@@ -216,17 +221,18 @@ def test_cache_key_isolated_from_fact_cache(wiring, monkeypatch):
     assert calls['facts'] == 1
 
     # 改 prompt_version 只失效叙事缓存，不重算事实层、不重复扣事实额度
-    monkeypatch.setattr(gen.manager_narrative, 'PROMPT_VERSION', 'lm-v2')
-    payload = _payload(prompt_version='lm-v2')
+    bumped_version = f'{manager_narrative.PROMPT_VERSION}-next'
+    monkeypatch.setattr(gen.manager_narrative, 'PROMPT_VERSION', bumped_version)
+    payload = _payload(prompt_version=bumped_version)
     again = _run(wiring, call=lambda content, sp: json.dumps(payload, ensure_ascii=False))
     assert again['status'] == 'ok' and again['cached'] is False
-    assert again['prompt_version'] == 'lm-v2'
+    assert again['prompt_version'] == bumped_version
     assert calls['facts'] == 2  # 每轮只读一次事实层，叙事缓存 miss 不触发额外重算
     assert _cache_count(wiring) == 2
 
     # 事实指纹变化也失效叙事缓存
     state['bundle']['fact_fingerprint'] = 'b' * 64
-    payload = _payload(fingerprint='b' * 64, prompt_version='lm-v2')
+    payload = _payload(fingerprint='b' * 64, prompt_version=bumped_version)
     newer = _run(wiring, call=lambda content, sp: json.dumps(payload, ensure_ascii=False))
     assert newer['status'] == 'ok' and newer['cached'] is False
     assert _cache_count(wiring) == 3

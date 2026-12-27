@@ -20,6 +20,7 @@ from app.core.exceptions import ErrorCode, SBException
 from app.core.validation import parse_query
 from app.domains.products.schemas import ManagerReportHtmlQuery
 from app.services.entitlements_flask import require_pro_feature
+from app.services.manager import manager_decision_card_access, manager_narrative
 from app.services.manager.manager_report_html import build_manager_report_html_document
 
 manager_report_html_bp = APIBlueprint('manager_report_html', __name__, url_prefix='/api/products')
@@ -33,10 +34,14 @@ def manager_report_html_view():
     user = getattr(g, 'current_user', None)
     if user is None:
         raise SBException(code=ErrorCode.UNAUTHORIZED.code, message='未授权，请先登录', status_code=401)
-    if query.audience != 'public':
-        raise SBException(code=ErrorCode.FORBIDDEN.code, message='私人决策卡尚未开放，请稍后再试', status_code=403)
+    if query.audience not in manager_narrative.AUDIENCES:
+        raise SBException(
+            code=ErrorCode.INVALID_PARAMS.value[0], message=f'未知渲染档位：{query.audience}', status_code=400
+        )
 
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as market_db:
+        if query.audience == manager_narrative.AUDIENCE_PRIVATE:
+            manager_decision_card_access.require_private_access(user_db, int(user.id))
         html_text = build_manager_report_html_document(
             user_db,
             market_db,

@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 CONTRACT_VERSION = 'v1'
-PROMPT_VERSION = 'lm-v1'
+PROMPT_VERSION = 'lm-v2'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -423,6 +423,21 @@ def _bundle_conclusion_tier(fact_bundle: Any) -> Optional[str]:
     return conclusion.get('tier')
 
 
+def _check_representative_fund_codes(fact_bundle: Any, chosen: List[str], excluded: List[str]) -> List[str]:
+    """代表作在线核对（#4157）：主推/备选必须在管、排除项必须在已知关联（任期未回填即空 ⇒ fail-closed）。"""
+    funds = fact_bundle.get('manager_funds') if isinstance(fact_bundle, dict) else None
+    active_codes = set(funds.get('active_codes') or []) if isinstance(funds, dict) else set()
+    known_codes = set(funds.get('known_codes') or []) if isinstance(funds, dict) else set()
+    violations: List[str] = []
+    unknown_active = sorted(set(chosen) - active_codes)
+    if unknown_active:
+        violations.append(f'代表作不在经理在管基金清单（manager_funds.active_codes）: {", ".join(unknown_active)}')
+    unknown_excluded = sorted(set(excluded) - known_codes)
+    if unknown_excluded:
+        violations.append(f'排除项不在经理关联基金清单（manager_funds.known_codes）: {", ".join(unknown_excluded)}')
+    return violations
+
+
 def _check_representative_products(model: NarrativePayload, fact_bundle: Any) -> List[str]:
     picks = model.representative_products
     if picks is None:
@@ -450,6 +465,7 @@ def _check_representative_products(model: NarrativePayload, fact_bundle: Any) ->
     overlap = sorted(set(chosen) & set(excluded_codes))
     if overlap:
         violations.append(f'fund_code 同时出现在主推与排除: {", ".join(overlap)}')
+    violations.extend(_check_representative_fund_codes(fact_bundle, chosen, excluded_codes))
     if _bundle_conclusion_tier(fact_bundle) == 'skip' and picks.by_direction:
         violations.append('conclusion.tier=skip 时不得给出倾向性代表作（自相矛盾）')
     return violations

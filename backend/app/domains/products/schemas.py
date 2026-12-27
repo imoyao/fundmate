@@ -230,12 +230,12 @@ class ManagerNarrativeRequest(BaseModel):
     """`POST /api/products/manager-narrative/` 的入参（判断层真实生成，#4148）。
 
     与 `manager-deep-analysis` 同档付费门禁；`audience` 不进生成缓存键，只影响
-    渲染裁剪（契约 §2/§6）。私人决策卡数据库授权落地前只放行 `public`。
+    渲染裁剪（契约 §2/§6）。`private` 由数据库层独立授权决定（#4157）。
     """
 
     mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
     legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
-    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者须数据库授权）')
     refresh: bool = Field(False, description='是否忽略叙事缓存重新生成（不重算事实层、不重复扣事实额度）')
 
 
@@ -244,7 +244,7 @@ class ManagerReportTaskRequest(BaseModel):
 
     mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码 mgr_code')
     legs: str = Field('default', max_length=32, description='因子腿预设 key，与事实层一致')
-    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者尚未开放）')
+    audience: str = Field('public', max_length=16, description='渲染档位：public / private（后者须数据库授权）')
 
 
 class ManagerReportTaskQuery(BaseModel):
@@ -260,8 +260,29 @@ class ManagerReportHtmlQuery(BaseModel):
 
     mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码')
     legs: str = Field('default', max_length=32, description='因子腿预设 key')
-    audience: str = Field('public', max_length=16, description='渲染口径；私人决策卡未开放')
+    audience: str = Field('public', max_length=16, description='渲染口径；private 须数据库层授权（#4157）')
     inline: bool = Field(False, description='True=浏览器内预览/打印，False=附件下载')
+
+
+class ManagerDecisionCardAccessRequest(BaseModel):
+    """`POST /api/products/manager-decision-card/access/` 的申请入参（#4157）。"""
+
+    basis: str = Field(
+        'manual_review',
+        max_length=40,
+        description='申请依据：risk_assessment / professional_whitelist / high_weight_review / manual_review',
+    )
+    note: Optional[str] = Field(None, max_length=500, description='申请说明')
+
+
+class ManagerDecisionCardReviewRequest(BaseModel):
+    """`POST /api/products/manager-decision-card/review/` 的审核入参（#4157）。"""
+
+    user_id: int = Field(..., gt=0, description='被审核用户 ID')
+    decision: str = Field(..., max_length=16, description='approve / reject / revoke')
+    basis: str = Field('manual_review', max_length=40, description='授予依据')
+    note: Optional[str] = Field(None, max_length=500, description='审核意见')
+    expires_at: Optional[dt.datetime] = Field(None, description='授权到期时间（ISO 8601，仅 approve 生效）')
 
 
 class ManagerSayDoRequest(BaseModel):

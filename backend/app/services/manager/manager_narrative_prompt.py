@@ -37,7 +37,7 @@ SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会
 - `sections`: 可选数组，每项 {{"id": "verdict|return|drawdown|timing|source|review", "text": ..., "fact_refs": [路径]}}，同 id 至多一条
 - `positioning`: 1~3 个方向，每项 {{"key": snake_case, "label": 展示名, "fit_for": 适配资金, "not_fit_for": 不适配资金, "fact_refs": [路径]}}
 - `falsifiable_conditions`: 至少 1 条，每项 {{"key": snake_case, "condition": 什么触发, "invalidates": 哪个判断作废/怎么办, "fact_refs": [路径]}}
-- `representative_products`: 选填，仅在事实支持时给；{{"by_direction": [{{"direction": positioning 的 key, "primary": {{"fund_code": "6位数字", "reason": ..., "fact_refs": [路径]}}, "backup"?: 同结构}}], "excluded": [{{"fund_code": "6位数字", "reason": ..., "fact_refs": [路径]}}]}}；每方向最多 1 主推 + 1 备选，方向数 ≤ 3，不得与 excluded 重复；`conclusion.tier == "skip"` 时不得给出
+- `representative_products`: 选填，仅在事实支持时给；{{"by_direction": [{{"direction": positioning 的 key, "primary": {{"fund_code": "6位数字", "reason": ..., "fact_refs": [路径]}}, "backup"?: 同结构}}], "excluded": [{{"fund_code": "6位数字", "reason": ..., "fact_refs": [路径]}}]}}；每方向最多 1 主推 + 1 备选，方向数 ≤ 3，不得与 excluded 重复；**主推/备选 fund_code 必须命中事实包 `manager_funds.active_codes`（F10 在管清单），excluded 必须命中 `manager_funds.known_codes`（在管或曾管清单）**，不得编造或复用其他经理的产品；清单为空时不给代表作；`conclusion.tier == "skip"` 时不得给出
 - `highlights`: 可选，每条 {{"text": ..., "fact_refs": [路径]}}
 - `chart_bindings`: 可选，每项 {{"section": 六节 id 之一, "chart": "nav|drawdown|rolling_excess|annual|quadrants"}}，同 section 至多一条
 - `caveats`: 可选字符串数组，写数据边界与降级说明，同样受禁用词约束
