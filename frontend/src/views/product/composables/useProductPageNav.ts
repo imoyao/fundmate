@@ -58,7 +58,9 @@ const NAV_LABELS: Record<string, string> = {
   "nav-external": "更多数据",
   "nav-pro": "高级洞察 Pro",
   // 策略信号（2026-12-18）：紧邻 Pro 区块的信息型区块，标题与 SectionHeader 逐字一致
-  "nav-signal": "策略信号"
+  "nav-signal": "策略信号",
+  // 页内解读（#1356）：按需生成的 AI 关联解读，标题与 SectionHeader 逐字一致
+  "nav-narrative": "页内解读"
 };
 
 /** 股票 / ETF 的区块标题是动态的，导航标签随之 */

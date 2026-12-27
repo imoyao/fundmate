@@ -4,7 +4,7 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是契约清单里的 37 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 42 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
  * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
  * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
@@ -30,6 +30,7 @@ import * as manager from "@/api/products/manager";
 import * as managerDeep from "@/api/products/managerDeep";
 import * as managerReport from "@/api/products/managerReport";
 import * as managerTenure from "@/api/products/managerTenure";
+import * as narrative from "@/api/products/narrative";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
 import * as stock from "@/api/products/stock";
@@ -54,7 +55,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（41 个，字典序；+ #4148 经理判断层生成 1、#4150 异步任务端点 2、#4154 单文件 HTML 导出 1；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（42 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
   "createManagerReportTask",
   "fetchEtfTracking",
@@ -71,6 +72,7 @@ const ALL_FUNCTIONS = [
   "fetchProRisk",
   "fetchProStatus",
   "generateManagerNarrative",
+  "generateProductNarrative",
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
@@ -144,6 +146,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ]
   ],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
+  ["narrative", narrative, ["generateProductNarrative"]],
   [
     "trend",
     trend,
@@ -433,6 +436,15 @@ const ENDPOINTS: EndpointCase[] = [
       symbols: ["021179", "017960"],
       range: "3Y"
     })
+  },
+  {
+    name: "generateProductNarrative",
+    args: [{ symbol: SYMBOL, asset_type: "fund" }],
+    expected: [
+      "post",
+      "/api/products/narrative/",
+      { data: { symbol: SYMBOL, asset_type: "fund" } }
+    ]
   }
 ];
 
@@ -441,13 +453,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 41 个函数", () => {
+  it("运行时导出恰好是契约里的 42 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十六个子域各自只认领本域函数，合计仍是 41 个", () => {
+  it("十七个子域各自只认领本域函数，合计仍是 42 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
