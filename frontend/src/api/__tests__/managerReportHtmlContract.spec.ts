@@ -1,0 +1,46 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * 单文件 HTML 交付与 PDF 派生接线契约（#4154，源码断言）。
+ *
+ * 钉住「一次设计、三处消费」的边界：导出走带鉴权头的 Blob，
+ * 打印由同一 HTML 的 `@media print` 与 `#autoprint` 派生，不引入位图截图库。
+ */
+const read = (path: string) =>
+  readFileSync(new URL(path, import.meta.url), "utf8");
+
+describe("单文件 HTML 导出接线", () => {
+  it("报告页挂导出栏，导出栏提供下载与打印两个入口", () => {
+    const report = read("../../views/manager/report.vue");
+    const bar = read(
+      "../../views/manager/components/ManagerReportExportBar.vue"
+    );
+    expect(report).toContain('<ManagerReportExportBar v-if="report"');
+    expect(bar).toContain("导出单文件 HTML");
+    expect(bar).toContain("打印 / 存 PDF");
+    expect(bar).toMatch(/@media print[\s\S]*?display:\s*none/);
+  });
+
+  it("导出经 blob 取回并交给浏览器下载 / 打印", () => {
+    const composable = read(
+      "../../views/manager/composables/useManagerReportExport.ts"
+    );
+    expect(composable).toContain("fetchManagerReportHtml({");
+    expect(composable).toContain(
+      "a.download = `manager-report-${mgrCode}.html`"
+    );
+    expect(composable).toContain('window.open(`${url}#autoprint`, "_blank")');
+  });
+
+  it("后端同一 HTML 同时具备内联 ECharts、打印样式与自动打印钩子", () => {
+    const assets = read(
+      "../../../../backend/app/services/manager/manager_report_html_assets.py"
+    );
+    expect(assets).toContain("renderer: 'svg'");
+    expect(assets).toContain("print-color-adjust:exact");
+    expect(assets).toContain("break-inside:avoid");
+    expect(assets).toContain("location.hash === '#autoprint'");
+    expect(assets).toContain("window.__preparePrint = preparePrint");
+  });
+});

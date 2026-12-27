@@ -192,3 +192,19 @@ export function getManagerReportTask(params: {
     { params }
   );
 }
+
+/**
+ * 取零外链单文件 HTML 交付物（#4154，设计稿 §4）。
+ * 携带鉴权头获取 Blob；同一文件经 `@media print` 派生 PDF 定稿。
+ */
+export function fetchManagerReportHtml(params: {
+  mgr_code: string;
+  legs?: string;
+  audience?: "public" | "private";
+  inline?: boolean;
+}) {
+  return http.request<Blob>("get", "/api/products/manager-report-html/", {
+    params,
+    responseType: "blob"
+  });
+}
