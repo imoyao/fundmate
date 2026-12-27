@@ -1,0 +1,139 @@
+# -*- coding: utf-8 -*-
+"""经理事实层 P0 维度扩展聚合（#4165）。
+
+把六个新维度块装配进深度分析事实包（`manager_deep_analysis._assemble`）：
+
+| 块 | 维度 | 数据源 | 本地可得性 |
+|---|---|---|---|
+| `holdings_detail` | ① 持仓明细与行业集中度 | `fund_holdings` + `fund_industry_allocs` | 可算 |
+| `scale_capacity` | ② 规模路径与容量 | `fund_scale_history` | 可算 |
+| `holder_structure` | ③ 持有人结构 | 无源表 | `unavailable`（null） |
+| `profit_fees` | ④ 财务利润与费用 | `fee_ratios` 费率快照 | 部分（利润 null） |
+| `peer_quantiles` | ⑤ 同类参照系分位 | `fund_risk_metrics` + `fund_scale_history` | 可算（样本门槛 20） |
+| `evidence_anchors` | ⑥ 季报原文证据锚点 | `manager_say_do_cache` | 有快照者可算 |
+
+## 为什么指纹要收这些 `marks`
+
+`manager_analysis_cache` 按输入指纹失效（见 `manager_deep_analysis.build_fingerprint`）。
+新维度读的是「另一批表」：持仓期次前进、规模出新一期、同类风险快照更新、季报快照刷新、
+费率同步——任一变化都必须让旧事实包失效，否则旧结论会冒充新口径。
+故 `collect_fact_marks` 把各源最新日期/快照时刻收进 `AnalysisInputs.marks`，
+并把 `FACT_CALIBER_VERSION` 单独进指纹（口径一改 bump 它，不必改 ALGO_VERSION）。
+
+## 缺失语义
+
+所有块统一 `coverage`：`available` / `partial` / `unavailable`；缺数据字段显式 `null`，
+同时给 `reason`，**不填 0、不估算、不臆造**（验收标准原文）。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.services.manager.manager_evidence_anchors import build_evidence_anchors
+from app.services.manager.manager_holder_financial import FEE_TYPES, build_holder_structure, build_profit_fees
+from app.services.manager.manager_holdings_detail import build_holdings_detail
+from app.services.manager.manager_peer_quantile import build_peer_quantiles
+from app.services.manager.manager_scale_capacity import build_scale_capacity
+
+#: 新维度口径版本（进指纹）。改任一维度的计算口径/字段语义时 bump。
+FACT_CALIBER_VERSION = 'v1'
+
+#: 事实包新增的顶层块名（顺序即文档表顺序）
+FACT_DIMENSION_KEYS = (
+    'holdings_detail',
+    'scale_capacity',
+    'holder_structure',
+    'profit_fees',
+    'peer_quantiles',
+    'evidence_anchors',
+)
+
+
+def _iso(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, 'isoformat') else str(value)[:10]
+
+
+def _period_mark(db: Session, model, fund_code: str) -> Optional[str]:
+    """持仓类表的「最新期次｜截止日」标记。"""
+    period, report_date = (
+        db.query(func.max(model.report_period), func.max(model.report_date)).filter(model.fund_code == fund_code).one()
+    )
+    if period is None and report_date is None:
+        return None
+    return f'{period or ""}|{_iso(report_date) or ""}'
+
+
+def _date_mark(db: Session, model, fund_code: str) -> Optional[str]:
+    """季频单日期表的「最新报告日」标记（`fund_scale_history`）。"""
+    value = db.query(func.max(model.report_date)).filter(model.fund_code == fund_code).scalar()
+    return _iso(value)
+
+
+def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[str]) -> Dict[str, Optional[str]]:
+    """把新维度各数据源的最新状态收成指纹原料（键名带源前缀，避免与指数/净值 marks 撞键）。"""
+    from app.domains.funds.models import (  # noqa: PLC0415
+        FeeRatio,
+        FundHolding,
+        FundIndustryAlloc,
+        FundRiskMetrics,
+        FundScaleHistory,
+        ManagerSayDoCache,
+    )
+
+    marks: Dict[str, Optional[str]] = {}
+    if subject_fund_code:
+        marks[f'holdings:{subject_fund_code}'] = _period_mark(db, FundHolding, subject_fund_code)
+        marks[f'industry:{subject_fund_code}'] = _period_mark(db, FundIndustryAlloc, subject_fund_code)
+        marks[f'scale:{subject_fund_code}'] = _date_mark(db, FundScaleHistory, subject_fund_code)
+        fee_max = (
+            db.query(func.max(FeeRatio.updated_at))
+            .filter(FeeRatio.fund_code == subject_fund_code, FeeRatio.fee_type.in_(FEE_TYPES))
+            .scalar()
+        )
+        marks[f'fees:{subject_fund_code}'] = _iso(fee_max)
+    risk_as_of, risk_count = (
+        db.query(func.max(FundRiskMetrics.as_of), func.count()).filter(FundRiskMetrics.basis == 'acc_nav').one()
+    )
+    marks['peer_risk'] = None if risk_as_of is None else f'{_iso(risk_as_of)}|n={risk_count}'
+    say_do = db.query(ManagerSayDoCache).filter(ManagerSayDoCache.mgr_code == mgr_code).first()
+    marks[f'saydo:{mgr_code}'] = _iso(say_do.fetched_at) if say_do is not None else None
+    return marks
+
+
+def build_fact_dimensions(
+    db: Session,
+    mgr_code: str,
+    subject_fund_code: Optional[str],
+    fact_bundle: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """组装六个新维度块。
+
+    `fact_bundle` 传当前已装配的事实包（`holdings` / `scale` / `scale_trend` 已算好），
+    维度①的基准偏离与维度②的容量信号**复用**这些块的结果，不重算第二份口径。
+    """
+    bundle = fact_bundle or {}
+    penetration = bundle.get('holdings')
+    scale_block = bundle.get('scale')
+    scale_trend = bundle.get('scale_trend')
+    return {
+        'holdings_detail': build_holdings_detail(db, subject_fund_code, penetration),
+        'scale_capacity': build_scale_capacity(db, subject_fund_code, scale_block, scale_trend),
+        'holder_structure': build_holder_structure(),
+        'profit_fees': build_profit_fees(db, subject_fund_code),
+        'peer_quantiles': build_peer_quantiles(db, subject_fund_code),
+        'evidence_anchors': build_evidence_anchors(db, mgr_code),
+    }
+
+
+__all__ = [
+    'FACT_CALIBER_VERSION',
+    'FACT_DIMENSION_KEYS',
+    'build_fact_dimensions',
+    'collect_fact_marks',
+]
