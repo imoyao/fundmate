@@ -295,6 +295,46 @@ def _invoke_ttfund(user_id: Any, fields: Dict[str, Any]) -> Any:
     return TtfundConnector().invoke_analysis(int(user_id), 'TTFUND_MANAGER_INFO', fields)
 
 
+def _company_match(got: Any, company: Optional[str]) -> bool:
+    """公司名匹配：本地存简称，上游可能给全称（``got.startswith(company)``）。
+
+    ``_company_matches`` 与 ``_pick_company_candidate`` 共用本函数，避免两处口径漂移
+    （旧版前者认再按后者只认 ``==``，候选给全称就会漏消歧）。
+    """
+    if not company:
+        return True
+    got_text = _text(got) or ''
+    if not got_text:
+        return False
+    return got_text == company or got_text.startswith(company)
+
+
+def _ttfund_company(raw: Any) -> str:
+    """解析结果里的公司名：``resolution_selected.companyname`` 优先，回落画像里的 ``company``。"""
+    data = _ttfund_data(raw)
+    if data is None:
+        return ''
+    selected = data.get('resolution_selected') if isinstance(data.get('resolution_selected'), dict) else {}
+    profile = data.get('manager_profile') if isinstance(data.get('manager_profile'), dict) else {}
+    return _text(selected.get('companyname')) or _text(profile.get('company')) or ''
+
+
+def _candidate_codes(raw: Any) -> List[str]:
+    """上游候选经理 code 去重列表（用于判断是否真的存在同名歧义）。"""
+    data = _ttfund_data(raw)
+    if data is None:
+        return []
+    candidates = data.get('disambiguation_candidates')
+    if not isinstance(candidates, list):
+        return []
+    codes: List[str] = []
+    for item in candidates:
+        code = _text(item.get('code')) if isinstance(item, dict) else ''
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
 def _pick_company_candidate(raw: Any, company: Optional[str]) -> Optional[str]:
     """从 ``disambiguation_candidates`` 找与本地公司简称匹配的 manager_id（不猜）。"""
     if not company:
@@ -308,21 +348,35 @@ def _pick_company_candidate(raw: Any, company: Optional[str]) -> Optional[str]:
     matched = [
         _text(c.get('code'))
         for c in candidates
-        if isinstance(c, dict) and _text(c.get('companyname')) == company and _text(c.get('code'))
+        if isinstance(c, dict) and _company_match(c.get('companyname'), company) and _text(c.get('code'))
     ]
     return matched[0] if len(matched) == 1 else None
 
 
 def _company_matches(raw: Any, company: Optional[str]) -> bool:
-    """解析结果的 companyname 是否与本地公司简称一致（无公司信息时不拦）。"""
+    """解析结果的公司是否与本地公司简称一致（本地无公司信息时不拦）。"""
     if not company:
         return True
     data = _ttfund_data(raw)
     if data is None:
         return False
-    selected = data.get('resolution_selected') if isinstance(data.get('resolution_selected'), dict) else {}
-    got = _text(selected.get('companyname')) or ''
-    return got == company or got.startswith(company)
+    return _company_match(_ttfund_company(raw), company)
+
+
+def _company_unconfirmed_reason(raw: Any) -> Optional[str]:
+    """公司不可确认时的准确文案；不存在同名歧义（如已离任、上游公司字段为空）返回 None 放行。
+
+    实测（2026-12-27）：经理已离任时天天基金返回 ``resolution_selected.companyname=null``、
+    ``manager_profile.company=""``、``is_present="0"``，候选仅 1 个。旧版在这里统一报
+    「存在同名基金经理」，既失实（无同名）又拦掉完整画像。
+    """
+    got = _ttfund_company(raw)
+    if got:
+        return '天天基金同名经理所属公司与本地不一致，无法确认'
+    codes = _candidate_codes(raw)
+    if len(codes) <= 1:
+        return None
+    return f'天天基金存在 {len(codes)} 位同名基金经理且未返回所属公司，无法确认'
 
 
 def fetch_ttfund(
@@ -344,16 +398,18 @@ def fetch_ttfund(
         raw = call(user_id, fields)
     except Exception as exc:  # noqa: BLE001
         raise ManagerScoreSourceError(f'天天基金画像获取失败：{type(exc).__name__}', kind='error') from exc
-    if not _company_matches(raw, company):
+    # 显式 manager_id 已锁定对象（缓存刷新 / 消歧后按 id 复取），不再用公司字段拦截
+    if not manager_id and not _company_matches(raw, company):
         alt_id = _pick_company_candidate(raw, company)
-        if not alt_id:
-            raise ManagerScoreSourceError('天天基金存在同名基金经理，无法按公司确认', kind='empty')
-        try:
-            raw = call(user_id, {'manager_id': alt_id})
-        except Exception as exc:  # noqa: BLE001
-            raise ManagerScoreSourceError(f'天天基金画像获取失败：{type(exc).__name__}', kind='error') from exc
-        if not _company_matches(raw, company):
-            raise ManagerScoreSourceError('天天基金存在同名基金经理，无法按公司确认', kind='empty')
+        if alt_id:
+            try:
+                raw = call(user_id, {'manager_id': alt_id})
+            except Exception as exc:  # noqa: BLE001
+                raise ManagerScoreSourceError(f'天天基金画像获取失败：{type(exc).__name__}', kind='error') from exc
+        else:
+            reason = _company_unconfirmed_reason(raw)
+            if reason:
+                raise ManagerScoreSourceError(reason, kind='empty')
     payload = normalize_ttfund(raw)
     if payload is None:
         raise ManagerScoreSourceError('天天基金未返回该经理的画像数据', kind='empty')
