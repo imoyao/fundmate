@@ -255,6 +255,15 @@ class ManagerReportTaskQuery(BaseModel):
     legs: Optional[str] = Field(None, max_length=32, description='因子腿预设 key（可选过滤）')
 
 
+class ManagerReportHtmlQuery(BaseModel):
+    """`GET /api/products/manager-report-html/` 的导出参数（#4154）。"""
+
+    mgr_code: str = Field(..., min_length=1, max_length=30, description='经理编码')
+    legs: str = Field('default', max_length=32, description='因子腿预设 key')
+    audience: str = Field('public', max_length=16, description='渲染口径；私人决策卡未开放')
+    inline: bool = Field(False, description='True=浏览器内预览/打印，False=附件下载')
+
+
 class ManagerSayDoRequest(BaseModel):
     """`GET /api/products/manager-say-do/` 的查询参数（P2 说与做一致性，#4037）。
 

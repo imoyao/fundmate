@@ -75,6 +75,7 @@ from app.domains.products.index_catalog_views import bp as products_index_catalo
 from app.domains.products.index_signals_views import index_signals_bp  # noqa: E402
 from app.domains.products.manager_compare_views import manager_compare_bp  # noqa: E402
 from app.domains.products.manager_narrative_views import manager_narrative_bp  # noqa: E402
+from app.domains.products.manager_report_html_views import manager_report_html_bp  # noqa: E402
 from app.domains.products.manager_report_task_views import manager_report_task_bp  # noqa: E402
 from app.domains.products.manager_report_views import manager_report_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
@@ -198,6 +199,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(manager_report_bp)
     app.register_blueprint(manager_narrative_bp)
     app.register_blueprint(manager_report_task_bp)
+    app.register_blueprint(manager_report_html_bp)
     app.register_blueprint(compare_bp)
     # #1944 指数衍生信号 / ETF 跟踪偏离：同样单独蓝图（views.py 顶在基线）
     app.register_blueprint(index_signals_bp)

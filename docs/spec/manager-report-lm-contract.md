@@ -163,6 +163,6 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 ### 8.2 仍属下一阶段
 
 - ~~热集离线预生成 / 异步任务状态机与站内就绪通知（设计稿 §5–§6）；~~ **已落地（#4150）**：`manager_report_task` 状态机 `facts_ready → enriching → drafting → qcing → ready / failed`（部分唯一索引幂等、`started_at` CAS、TTL 自愈、跨请求轮询）、`POST/GET /api/products/manager-report-tasks/`、`MANAGER_REPORT_READY` 站内就绪契约（直达 `/manager/<mgrCode>/report`）、`manager_report_hotset` 动态表与周度离线预生成 job（系统 Key 预算受限、不扣用户配额、QC 不过不落缓存）；缓存命中时任务直接 `ready` 秒读；
-- 单文件 HTML 渲染器与 `@media print` PDF 派生（归渲染层；报告页内已有打印态，尚无独立单文件交付）；
+- ~~单文件 HTML 渲染器与 `@media print` PDF 派生（归渲染层）；~~ **已落地（#4154）**：`GET /api/products/manager-report-html/` 与 `services/manager/manager_report_html.py` 确定性渲染零外链单文件（内联 pinned ECharts SVG renderer、品牌 CSS、事实/叙事 JSON 与口径脚注），公开态经 `strip_for_audience` 裁剪代表作、无叙事缓存时只渲染事实层；同一 HTML 经 `@media print` 四件套与 `__preparePrint()` 派生静态 PDF，报告页提供导出/打印入口；
 - 私人决策卡数据库层授权字段与审核流程（设计稿 §7，待产品拍板）；
 - 候选代表作的事实在线核对：`manager-deep-analysis` 目前不含「经理在管全部基金」列表，`representative_products` 的归属核验需生成输入侧补 `manager_funds` 事实后再收紧。
