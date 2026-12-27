@@ -43,6 +43,7 @@
       :narrative="narrative"
       section-id="review"
       :label="narrativeLabel"
+      :fund-names="report.fund_names"
     />
   </section>
 
@@ -50,8 +51,11 @@
     <h3 class="rpt__foot-title">数据来源与口径</h3>
     <ul>
       <li>
-        净值：<b>{{ series?.subject_fund }}</b>
-        累计净值（分红不造假跌），起点为任职窗口首日。
+        净值：<b
+          ><FundRef
+            :code="series?.subject_fund || report.subject.fund_code"
+            :name="report.subject.fund_name" /></b
+        >累计净值（分红不造假跌），起点为任职窗口首日。
       </li>
       <li>
         比较基准：<b>{{
@@ -62,8 +66,11 @@
         }}），当前对比方案为「{{ report.legs.label }}」。
       </li>
       <li>
-        风格参照：成长价值为 {{ report.legs.style_label }}，小盘为
-        {{ report.legs.size_label }}，股息漂移已校正（{{
+        风格参照：用「{{
+          report.legs.style_label
+        }}」判断偏成长还是偏价值，用「{{
+          report.legs.size_label
+        }}」判断偏大盘还是偏小盘；股息影响已校正（{{
           fmt(report.attribution.style_div_drift_annual, 2)
         }}%/年）。
       </li>
@@ -121,6 +128,7 @@ import type {
   ManagerSeriesResult
 } from "@/api/products";
 import { fmt } from "../composables/useManagerReport";
+import FundRef from "./FundRef.vue";
 import ManagerNarrativeBlock from "./ManagerNarrativeBlock.vue";
 import ReportGlossary from "./ReportGlossary.vue";
 

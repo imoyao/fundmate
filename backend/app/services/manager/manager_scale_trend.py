@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from sqlalchemy.orm import Session
 
 from app.services.manager.manager_attribution import factor_regression
-from app.services.manager.manager_scale import load_scale_history
+from app.services.manager.manager_scale import SCALE_HISTORY_MISSING_REASON, load_scale_history
 
 #: 滚动窗口：约 52 周的交易日数（与 `TRADING_DAYS_PER_YEAR` 同口径）
 ROLLING_ALPHA_DAYS = 252
@@ -85,7 +85,7 @@ def build_scale_trend(
     if not points:
         return {
             'available': False,
-            'reason': '规模与份额历史未采集（先跑 scripts/backfill_fund_scale_history.py）',
+            'reason': SCALE_HISTORY_MISSING_REASON,
         }
     asc = list(reversed(points))  # load_scale_history 降序 → 绘图需要升序
     alphas = rolling_alpha_series(fund_returns, legs, [p.report_date for p in asc])
@@ -116,7 +116,7 @@ def build_scale_trend(
         'available': True,
         'points': rows,
         'alpha_available': bool(alphas),
-        'reason': None if alphas else '因子腿不完整或窗口不足，滚动 α 未计算（规模与申赎照常展示）',
+        'reason': None if alphas else '风格参照数据不足或窗口太短，滚动 α 未计算（规模与申赎照常展示）',
         'basis': (
             '规模=季报期末净资产（亿元）；滚动 α=截至报告期最近 252 个交易日三因子回归年化截距；'
             '净流入=期间申购−赎回，分母为上期末总份额'

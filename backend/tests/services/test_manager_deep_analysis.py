@@ -199,7 +199,8 @@ class TestBlocks:
 
         payload = svc.build_manager_deep_analysis(db, MGR)
         assert payload['attribution']['available'] is False
-        assert '因子腿' in payload['attribution']['reason']
+        assert '风格参照' in payload['attribution']['reason']
+        assert '因子腿' not in payload['attribution']['reason']
         assert payload['quadrants']['available'] is False
         assert payload['drawdown']['available'] is True  # 回撤不需要指数腿
 

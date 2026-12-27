@@ -364,6 +364,8 @@ export interface ManagerDeepAnalysisResult {
   legs_options: ManagerLegOption[];
   /** 持仓穿透对照（#4041） */
   holdings: ManagerHoldingsBlock;
+  /** 报告里提到的基金代码 → 名称（展示「名称 + 编码」与内部链接用；旧缓存可能缺失） */
+  fund_names?: Record<string, string>;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */
   cached: boolean;

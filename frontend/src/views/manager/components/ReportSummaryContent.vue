@@ -50,7 +50,11 @@
         </p>
       </div>
     </div>
-    <ManagerNarrativeBlock :narrative="narrative" :label="narrativeLabel" />
+    <ManagerNarrativeBlock
+      :narrative="narrative"
+      :label="narrativeLabel"
+      :fund-names="report.fund_names"
+    />
   </div>
 </template>
 

@@ -88,6 +88,29 @@ def test_public_audience_strips_representative_products():
         manager_report_html.render_manager_report_html(_fact(), _series(), audience='unknown')
 
 
+def test_fund_mentions_show_name_code_and_new_tab_detail_link():
+    """设计稿 §9.6 / §9.8：报告里提到的基金要同时给出名称与编码，名称内链详情页新标签页打开。"""
+    fact = _fact()
+    fact['fund_names'] = {'005827': '测试基金', '008261': '备选基金'}
+    html_text = manager_report_html.render_manager_report_html(fact, _series())
+    expected = (
+        '<a href="https://duoduobei.com/fund/005827" target="_blank" rel="noopener noreferrer">测试基金</a>（005827）'
+    )
+    assert expected in html_text
+
+    private_html = manager_report_html.render_manager_report_html(fact, _series(), _payload(), audience='private')
+    assert expected in private_html
+    assert (
+        '<a href="https://duoduobei.com/fund/008261" target="_blank" rel="noopener noreferrer">备选基金</a>（008261）'
+    ) in private_html
+
+
+def test_style_reference_copy_is_plain_language():
+    html_text = manager_report_html.render_manager_report_html(_fact(), _series())
+    assert '大盘成长减大盘价值' not in html_text
+    assert '判断偏成长还是偏价值' in html_text
+
+
 def test_html_escaping_prevents_injection():
     fact = _fact()
     fact['name'] = '<script>alert(1)</script>'

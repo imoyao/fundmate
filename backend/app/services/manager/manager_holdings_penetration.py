@@ -115,7 +115,7 @@ def _quote_for(
 ) -> Dict[str, Any]:
     """个股与基准在**共同交易日**上的同期涨幅。不足 `MIN_QUOTE_POINTS` 即不可用。"""
     if not series:
-        return {'available': False, 'reason': '本地无该股日线（先跑回填脚本）'}
+        return {'available': False, 'reason': '暂未收录该股的历史行情，无法对照'}
     common = [(d, p) for d, p in series if d in bench_level]
     if len(common) < MIN_QUOTE_POINTS:
         return {
@@ -298,7 +298,7 @@ def build_holdings_penetration(
         'concentration_note': trend_note,
         'skipped_periods': skipped,
         'quote_coverage': {'covered': covered, 'total': len(items)},
-        'reason': None if covered else '本地无这些个股的日线，先跑 scripts/backfill_holdings_stock_prices.py',
+        'reason': None if covered else '暂未收录这些个股的历史行情，无法对照同期涨幅',
     }
 
 
