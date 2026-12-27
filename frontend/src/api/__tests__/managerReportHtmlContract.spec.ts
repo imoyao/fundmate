@@ -16,7 +16,8 @@ describe("单文件 HTML 导出接线", () => {
     const bar = read(
       "../../views/manager/components/ManagerReportExportBar.vue"
     );
-    expect(report).toContain('<ManagerReportExportBar v-if="report"');
+    expect(report).toContain("ManagerReportExportBar");
+    expect(report).toContain('v-if="report"');
     expect(bar).toContain("导出单文件 HTML");
     expect(bar).toContain("打印 / 存 PDF");
     expect(bar).toMatch(/@media print[\s\S]*?display:\s*none/);

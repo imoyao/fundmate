@@ -17,6 +17,13 @@
     >
       打印 / 存 PDF
     </button>
+    <button
+      type="button"
+      class="mrb__btn mrb__btn--ghost"
+      @click="emit('toggle-archive')"
+    >
+      历史版本 / 归档
+    </button>
     <span v-if="exportError" class="mrb__error">{{ exportError }}</span>
   </div>
 </template>
@@ -26,6 +33,7 @@ import { useManagerReportExport } from "../composables/useManagerReportExport";
 
 defineOptions({ name: "ManagerReportExportBar" });
 defineProps<{ mgrCode: string }>();
+const emit = defineEmits<{ (e: "toggle-archive"): void }>();
 
 const { exporting, exportError, downloadHtml, printPdf } =
   useManagerReportExport();

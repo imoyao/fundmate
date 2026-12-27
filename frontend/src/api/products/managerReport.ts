@@ -208,3 +208,143 @@ export function fetchManagerReportHtml(params: {
     responseType: "blob"
   });
 }
+
+/** 报告快照摘要（#4168）：只存轻量载荷与哈希，按需确定性重渲染 */
+export interface ManagerReportSnapshot {
+  id: number;
+  user_id: number;
+  family_id: number;
+  mgr_code: string;
+  legs: string;
+  audience: "public" | "private";
+  fact_fingerprint: string;
+  prompt_version: string;
+  contract_version: string;
+  model_source: string;
+  render_version: string;
+  content_hash: string;
+  summary: string;
+  key_numbers: Record<string, string | number | null>;
+  html_bytes: number;
+  created_at: string | null;
+  archived_media_id: string | null;
+  archived_kb_id: string | null;
+}
+
+export interface ManagerReportConditionChange {
+  key: string;
+  label: string;
+  previous: string | null;
+  current: string;
+  transition: string;
+}
+
+export interface ManagerReportNumberChange {
+  key: string;
+  label: string;
+  previous: string | number | null;
+  current: string | number | null;
+  delta: number | null;
+}
+
+export interface ManagerReportPreviousComparison {
+  first_generated: boolean;
+  previous: {
+    id: number;
+    created_at: string | null;
+    prompt_version: string;
+    fact_fingerprint: string;
+    summary: string;
+  } | null;
+  verdict_change: { changed: boolean; previous: string; current: string };
+  condition_changes: ManagerReportConditionChange[];
+  key_number_changes: ManagerReportNumberChange[];
+  notice?: string;
+}
+
+/** 历史快照列表（新→旧） */
+export function fetchManagerReportSnapshots(params: {
+  mgr_code?: string;
+  legs?: string;
+  audience?: string;
+  prompt_version?: string;
+}) {
+  return http.request<ApiResponse<ManagerReportSnapshot[]>>(
+    "get",
+    "/api/products/manager-report-snapshots/",
+    { params }
+  );
+}
+
+/** 多模型 / 多版本对照入口，按 prompt_version 分组 */
+export function fetchManagerReportVersions(params: {
+  mgr_code?: string;
+  legs?: string;
+  audience?: string;
+}) {
+  return http.request<
+    ApiResponse<{
+      versions: Record<string, ManagerReportSnapshot[]>;
+      total: number;
+    }>
+  >("get", "/api/products/manager-report-snapshots/versions/", { params });
+}
+
+/** 单份快照详情 + 与上期对比 */
+export function getManagerReportSnapshot(snapshotId: number) {
+  return http.request<
+    ApiResponse<{
+      snapshot: ManagerReportSnapshot;
+      previous_comparison: ManagerReportPreviousComparison;
+    }>
+  >("get", `/api/products/manager-report-snapshots/${snapshotId}/`);
+}
+
+/** 按需确定性重渲染历史快照为单文件 HTML */
+export function fetchManagerReportSnapshotHtml(
+  snapshotId: number,
+  inline = false
+) {
+  return http.request<Blob>(
+    "get",
+    `/api/products/manager-report-snapshots/${snapshotId}/html/`,
+    { params: { inline }, responseType: "blob" }
+  );
+}
+
+/** 两份快照并列对照（不同 prompt_version / 模型来源） */
+export function compareManagerReportSnapshots(leftId: number, rightId: number) {
+  return http.request<
+    ApiResponse<{
+      left: ManagerReportSnapshot;
+      right: ManagerReportSnapshot;
+      same_mgr: boolean;
+      same_prompt_version: boolean;
+      diff: ManagerReportPreviousComparison;
+    }>
+  >("get", "/api/products/manager-report-snapshots/compare/", {
+    params: { left_id: leftId, right_id: rightId }
+  });
+}
+
+/** 显式勾选后归档到用户自选 IMA 目标库，绝不自动推送 */
+export function archiveManagerReportSnapshotToIma(
+  snapshotId: number,
+  syncOptIn: boolean
+) {
+  return http.request<
+    ApiResponse<{
+      archived: boolean;
+      reused: boolean;
+      knowledge_base_id: string;
+      media_id: string;
+      file_name?: string;
+    }>
+  >(
+    "post",
+    `/api/products/manager-report-snapshots/${snapshotId}/archive-ima/`,
+    {
+      data: { sync_opt_in: syncOptIn }
+    }
+  );
+}

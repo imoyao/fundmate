@@ -67,8 +67,13 @@ def test_private_html_export_denied_without_db_grant_and_allowed_after(client, d
     monkeypatch.setenv(access.ENV_REVIEWER_IDS, str(reviewer.id))
     _grant(db)
     monkeypatch.setattr(
-        'app.domains.products.manager_report_html_views.build_manager_report_html_document',
-        lambda *a, **k: '<html>private</html>',
+        'app.domains.products.manager_report_html_views.build_manager_report_html_parts',
+        lambda *a, **k: {
+            'html': '<html>private</html>',
+            'fact': {'mgr_code': 'abcdef123456', 'fact_fingerprint': 'fp-test', 'conclusion': {'summary': '结论'}},
+            'series': {},
+            'narrative': None,
+        },
     )
 
     headers = {'X-User-Id': str(applicant.id)}
