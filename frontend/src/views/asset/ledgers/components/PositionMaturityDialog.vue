@@ -44,9 +44,19 @@
             maxlength="32"
             clearable
           />
-          <p class="dialog-hint">
-            理财登记编码，同一账户内唯一；改这里会连同该持仓的流水一起改。
-          </p>
+          <p class="dialog-hint">同一账户内唯一</p>
+        </div>
+      </el-form-item>
+      <el-form-item label="当前市值">
+        <div class="field-stack">
+          <el-input-number
+            v-model="draftMarketValue"
+            :controls="false"
+            :precision="2"
+            :min="0"
+            style="width: 100%"
+          />
+          <p class="dialog-hint">{{ valueFreshnessText(valueOverrideAt) }}</p>
         </div>
       </el-form-item>
     </el-form>
@@ -62,6 +72,9 @@
     <p class="dialog-hint">{{ maturityHint(assetType) }}</p>
 
     <template #footer>
+      <el-button v-if="canSettle" type="warning" plain @click="emit('settle')"
+        >登记结清</el-button
+      >
       <el-button @click="emit('update:visible', false)">取消</el-button>
       <el-button type="primary" :loading="loading" @click="submit"
         >保存</el-button
@@ -71,12 +84,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import {
+  bankWealthDueForSettle,
   canEditIdentity,
   maturityDialogTitle,
   maturityHint,
+  valueFreshnessText,
   type PositionEditPayload
 } from "./positionMaturity";
 
@@ -90,20 +105,44 @@ const props = withDefaults(
     assetType?: string | null;
     /** 当前值（`YYYY-MM-DD`），空 = 未设 */
     maturityDate?: string | null;
+    /** #3407：balance 品类当前人工市值（元）与上次更新时间 */
+    marketValueOverride?: number | null;
+    valueOverrideAt?: string | null;
+    ownershipStatus?: string | null;
     loading?: boolean;
   }>(),
-  { name: "", symbol: "", assetType: "", maturityDate: null, loading: false }
+  {
+    name: "",
+    symbol: "",
+    assetType: "",
+    maturityDate: null,
+    marketValueOverride: null,
+    valueOverrideAt: null,
+    ownershipStatus: null,
+    loading: false
+  }
 );
 
 const emit = defineEmits<{
   (e: "update:visible", value: boolean): void;
   /** 提交：空串归一成 null（= 清空），后端 `parse_maturity_date` 认这个语义 */
   (e: "submit", payload: PositionEditPayload): void;
+  /** 银行理财已到期：打开结清弹窗（#3407） */
+  (e: "settle"): void;
 }>();
 
 const value = ref<string>("");
 const draftName = ref<string>("");
 const draftSymbol = ref<string>("");
+const draftMarketValue = ref<number | undefined>(undefined);
+
+const canSettle = computed(() =>
+  bankWealthDueForSettle({
+    assetType: props.assetType,
+    maturityDate: value.value || null,
+    ownershipStatus: props.ownershipStatus
+  })
+);
 
 // 每次打开都从行上重置：直接复用上次的值会让「这条没设、那条设了」互相污染
 watch(
@@ -114,14 +153,21 @@ watch(
   { immediate: true }
 );
 
-// 名称/编码同理。分两个 watch 是有意的：合成一个的话，打开时任意 prop 变化都会把
+// 名称/编码/市值同理。分两个 watch 是有意的：合成一个的话，打开时任意 prop 变化都会把
 // 用户正在编辑的另一半冲掉。
 watch(
-  () => [props.visible, props.name, props.symbol] as const,
+  () =>
+    [
+      props.visible,
+      props.name,
+      props.symbol,
+      props.marketValueOverride
+    ] as const,
   ([visible]) => {
     if (!visible) return;
     draftName.value = props.name ?? "";
     draftSymbol.value = props.symbol ?? "";
+    draftMarketValue.value = props.marketValueOverride ?? undefined;
   },
   { immediate: true }
 );
@@ -135,8 +181,13 @@ function submit() {
       ElMessage.error("登记编码不能为空");
       return;
     }
+    if (draftMarketValue.value === undefined) {
+      ElMessage.error("请输入当前市值");
+      return;
+    }
     payload.symbol = symbol;
     payload.name = draftName.value.trim();
+    payload.market_value_override = draftMarketValue.value;
   }
   emit("submit", payload);
 }

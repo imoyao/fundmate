@@ -30,7 +30,7 @@
 流水快照一起改，否则成本与回款全部失联。
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import or_
@@ -66,6 +66,21 @@ def apply_position_edit(db: Any, pos: Any, data: dict) -> None:
         pos.allocation_source = resolve_allocation_source(explicit=True, allocation=data['allocation'], path='form')
     if 'current_price' in data:
         pos.current_price = Money.yuan_to_price_units(data['current_price'])
+    if 'market_value_override' in data:
+        # #3407 手动更新市值（元 → 分）：仅 balance 估值品类（银行理财/投顾组合）可改
+        if pos.valuation_mode != 'balance':
+            raise ValueError('仅按余额估值的持仓可手动更新市值')
+        raw_value = data['market_value_override']
+        if raw_value is None or raw_value == '':
+            raise ValueError('市值不能为空')
+        try:
+            cents = Money.yuan_to_cents(raw_value)
+        except (TypeError, ValueError):
+            raise ValueError('市值必须是数字') from None
+        if cents < 0:
+            raise ValueError('市值不能为负')
+        pos.market_value_override = cents
+        pos.value_override_at = datetime.now()
     if 'notes' in data:
         pos.notes = data['notes']
     if 'maturity_date' in data:

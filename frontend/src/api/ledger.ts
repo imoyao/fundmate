@@ -512,6 +512,9 @@ export interface LedgerPositionUpdateInput {
   /** 登记编码（#931）：仅银行理财可改；后端归一成大写去空白，且会连同该持仓的
    *  流水快照一起改（`symbol` 是持仓身份与流水匹配键，不是装饰文本） */
   symbol?: string;
+  /** 人工更新市值（元，#3407）：仅 balance 估值品类（银行理财/投顾组合）可改，
+   *  后端换算为分并刷新 value_override_at */
+  market_value_override?: number | null;
 }
 
 /** 交易编辑入参（PATCH /api/ledgers/<lid>/transactions/<tid>/，#1112）。

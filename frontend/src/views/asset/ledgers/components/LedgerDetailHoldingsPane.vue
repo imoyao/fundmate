@@ -251,9 +251,13 @@
       :symbol="maturityDialog.row?.symbol"
       :asset-type="maturityDialog.row?.asset_type"
       :maturity-date="maturityDialog.row?.maturity_date"
+      :market-value-override="maturityDialog.row?.market_value_override"
+      :value-override-at="maturityDialog.row?.value_override_at"
+      :ownership-status="maturityDialog.row?.ownership_status"
       :loading="maturityDialog.loading"
       @update:visible="maturityDialog.visible = $event"
       @submit="handleMaturitySubmit"
+      @settle="openBankWealthSettle"
     />
 
     <!-- 到期即引导结清（#931）：保存后由本组件判断要不要弹（判据在 positionMaturity） -->
@@ -323,6 +327,14 @@ function openMaturityDialog(row: LedgerHoldingRow) {
   maturityDialog.visible = true;
 }
 
+/** 银行理财「登记结清」：关掉信息弹窗，交给引导组件里的结清弹窗 */
+function openBankWealthSettle() {
+  const row = maturityDialog.row;
+  if (!row) return;
+  maturityDialog.visible = false;
+  settleGuide.value?.openBankWealth(row);
+}
+
 /** 结清引导（逆回购到期后的「现在回款吗」）不在本组件里判——判据与弹窗同住
  *  MaturitySettleGuide，这里只负责在保存成功后把这次的结果转给它。 */
 const settleGuide = ref<InstanceType<typeof MaturitySettleGuide> | null>(null);
@@ -340,7 +352,9 @@ async function handleMaturitySubmit(payload: PositionEditPayload) {
   maturityDialog.loading = true;
   try {
     await updateLedgerPosition(Number(p.ledgerId), row.id, payload);
-    ElMessage.success(payload.maturity_date ? "已保存" : "到期日已清空");
+    const clearedMaturity =
+      !payload.maturity_date && row.asset_type !== "bank_wealth";
+    ElMessage.success(clearedMaturity ? "到期日已清空" : "已保存");
     maturityDialog.visible = false;
     await Promise.all([p.loadSummary(), p.loadHoldings()]);
     // 到期日已过 + 仍有在途本金 ⇒ 引导结清（判据在组件内，含「已结清不弹」）
