@@ -81,6 +81,7 @@ from app.domains.reconciliation.freshness_views import bp as reconciliation_fres
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
 from app.domains.recurring.views import recurring_bp  # noqa: E402
+from app.domains.research.ima_views import ima_bp  # noqa: E402
 from app.domains.research.views import research_bp  # noqa: E402
 from app.domains.search.views import bp as search_bp  # noqa: E402
 from app.domains.securities.views import bp as securities_bp  # noqa: E402
@@ -216,6 +217,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(ocr_bp)
     app.register_blueprint(storage_bp)
     app.register_blueprint(research_bp)
+    app.register_blueprint(ima_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)
     app.register_blueprint(importers_guess_bp)
