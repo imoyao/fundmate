@@ -8,6 +8,7 @@ import pytest
 
 from app.core import db_factory as db_f
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
+from app.domains.funds.models import Manager
 from app.domains.notification.models import Notification
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.models.manager_report_task import STATUS_DRAFTING, STATUS_FAILED, STATUS_READY, ManagerReportTask
@@ -34,6 +35,14 @@ def no_spawn(monkeypatch):
     monkeypatch.setattr(manager_report_task, '_spawn', lambda task_id: None)
 
 
+@pytest.fixture
+def manager_row():
+    """就绪通知需要经理姓名（market 域 managers 表）。"""
+    with db_f.market_session_factory()() as market_db:
+        market_db.add(Manager(mgr_code=MGR_CODE, name='梁辰'))
+        market_db.commit()
+
+
 def _valid_raw() -> str:
     return json.dumps(_payload(), ensure_ascii=False)
 
@@ -49,7 +58,7 @@ def _notifications(db, family_id: int = LEGACY_OWNER):
     )
 
 
-def test_enqueue_idempotent_and_ready_notification(fake_facts, no_spawn, monkeypatch):
+def test_enqueue_idempotent_and_ready_notification(fake_facts, no_spawn, manager_row, monkeypatch):
     monkeypatch.setattr(manager_report_task, '_spawn', lambda task_id: None)
     first = manager_report_task.enqueue(user_id=LEGACY_OWNER, family_id=LEGACY_OWNER, mgr_code=MGR_CODE, legs='default')
     second = manager_report_task.enqueue(
@@ -74,10 +83,27 @@ def test_enqueue_idempotent_and_ready_notification(fake_facts, no_spawn, monkeyp
         rows = _notifications(db)
         assert len(rows) == 1
         assert rows[0].category == NotificationCategory.REPORT.value
+        # 消息盒必须一眼看出是哪位经理：名称进标题与正文，不是裸 MGR_ 编码
+        assert '梁辰' in rows[0].title
+        assert rows[0].body.startswith('梁辰')
+        assert rows[0].source_key == MGR_CODE
     # 重复 _run 不会重复发通知
     manager_report_task._run(first['task_id'], call_llm_fn=lambda *args, **kwargs: _valid_raw())
     with db_f.user_session_factory()() as db:
         assert len(_notifications(db)) == 1
+
+
+def test_ready_notification_refuses_missing_manager_name(fake_facts, no_spawn):
+    """名称查不到时不发「MGR_xxx 的研究报告」这种分不清人的通知。"""
+    created = manager_report_task.enqueue(
+        user_id=LEGACY_OWNER, family_id=LEGACY_OWNER, mgr_code=MGR_CODE, legs='default'
+    )
+    manager_report_task._run(created['task_id'], call_llm_fn=lambda *args, **kwargs: _valid_raw())
+    done = manager_report_task.get_task(created['task_id'], LEGACY_OWNER)
+    assert done['status'] == STATUS_READY
+    assert done['notified'] is False
+    with db_f.user_session_factory()() as db:
+        assert _notifications(db) == []
 
 
 def test_stale_task_reaped_and_new_task_allowed(fake_facts, no_spawn):
