@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **399** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **405** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -377,6 +377,12 @@ title: 核心 API 端点清单（api）
 | POST | `/api/recurring-plans/<int:plan_id>/pause/` | `pause_plan` |
 | POST | `/api/recurring-plans/<int:plan_id>/resume/` | `resume_plan` |
 | GET | `/api/research/archive/` | `get_archive` |
+| DELETE | `/api/research/ima/connection/` | `ima_disconnect` |
+| GET | `/api/research/ima/connection/` | `ima_connection_status` |
+| POST | `/api/research/ima/connection/` | `ima_connect` |
+| POST | `/api/research/ima/import/` | `ima_import_material` |
+| GET | `/api/research/ima/knowledge/` | `ima_list_knowledge` |
+| POST | `/api/research/ima/mirror/` | `ima_mirror_material` |
 | GET | `/api/research/materials/` | `list_materials` |
 | POST | `/api/research/materials/` | `create_material` |
 | GET | `/api/research/materials/<int:material_id>/` | `get_material` |
