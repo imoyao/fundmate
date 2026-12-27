@@ -100,7 +100,7 @@ const emit = defineEmits<{
   align-items: center;
   padding-right: var(--space-3);
   margin-right: var(--space-1);
-  border-right: 1px solid var(--border-light);
+  border-right: 1px solid var(--border-light); /* col-divider-allow #4167 工具条模式切换与页签组之间的短竖线，非栏间分割线 */
 }
 
 .rnb__seg {
