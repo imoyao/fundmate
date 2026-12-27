@@ -26,7 +26,7 @@
     回撤、胜率全部由后端算好，口径只有一份。
 -->
 <template>
-  <div ref="pageMain" class="rpt">
+  <div class="rpt">
     <header class="rpt__mast">
       <p class="rpt__eyebrow">基金经理研究报告</p>
       <h1 class="rpt__h1">{{ report?.name || series?.name || "—" }}</h1>
@@ -52,222 +52,244 @@
       <ManagerReportExportBar v-if="report" :mgr-code="report.mgr_code" />
     </header>
 
-    <ReportToc
+    <!-- 页内导航：<xl 顶部胶囊；xl+ 右侧 PageToc rail（站点统一形态 A，复用 usePageNav） -->
+    <PageNav
+      v-if="navItems.length > 1"
       :items="navItems"
       :active-id="navActiveId"
       @navigate="goToSection"
     />
 
-    <p v-if="loading" class="rpt__state">正在计算…</p>
-    <p v-else-if="failure === 'entitlement'" class="rpt__state">
-      深度报告需要开通「经理深度分析」。
-    </p>
-    <p v-else-if="quotaExceeded" class="rpt__state">
-      本月经理深度分析额度已用完，下月自动恢复。
-    </p>
-    <p v-else-if="failure === 'error'" class="rpt__state">
-      报告暂时取不到，稍后再试。
-    </p>
+    <div class="rpt__body">
+      <div ref="pageMain" class="rpt__main">
+        <p v-if="loading" class="rpt__state">正在计算…</p>
+        <p v-else-if="failure === 'entitlement'" class="rpt__state">
+          深度报告需要开通「经理深度分析」。
+        </p>
+        <p v-else-if="quotaExceeded" class="rpt__state">
+          本月经理深度分析额度已用完，下月自动恢复。
+        </p>
+        <p v-else-if="failure === 'error'" class="rpt__state">
+          报告暂时取不到，稍后再试。
+        </p>
 
-    <template v-else-if="report">
-      <p v-if="narrativePending" class="rpt__narrative-state">
-        {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
-      </p>
-      <section id="nav-verdict" class="rpt__sec">
-        <p class="rpt__tag">01 · 结论</p>
-        <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
-        <ManagerVerdictFacts
-          :report="report"
-          :series="series"
-          :nav-total="navTotal"
-          :bench-total="benchTotal"
-          :drawdown-caption="drawdownCaption"
-          :alpha-caption="alphaCaption"
-        />
-        <ManagerNarrativeBlock :narrative="narrative" :label="narrativeLabel" />
-      </section>
+        <template v-else-if="report">
+          <p v-if="narrativePending" class="rpt__narrative-state">
+            {{ MANAGER_REPORT_STAGE_LABEL[narrativeStage!] }}…
+          </p>
+          <section id="nav-verdict" class="rpt__sec">
+            <p class="rpt__tag">01 · 结论</p>
+            <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
+            <ManagerVerdictFacts
+              :report="report"
+              :series="series"
+              :nav-total="navTotal"
+              :bench-total="benchTotal"
+              :drawdown-caption="drawdownCaption"
+              :alpha-caption="alphaCaption"
+            />
+            <ManagerNarrativeBlock
+              :narrative="narrative"
+              :label="narrativeLabel"
+            />
+          </section>
 
-      <section id="nav-return" class="rpt__sec">
-        <p class="rpt__tag">02 · 收益</p>
-        <h2 class="rpt__h2">{{ returnHeading }}</h2>
-        <CardBlock>
-          <ReportChart
-            :categories="navCats"
-            :series="navSeries"
-            :height="320"
-            unit=""
-            :digits="2"
-          />
-          <p class="rpt__cap">
-            累计净值指数（起点 = 1），比较基准为
-            <b>{{
-              series?.benchmark?.label || series?.benchmark?.code || "—"
-            }}</b>。只算共同交易日，停牌日不补 0——补 0
-            会造出一段凭空走平的曲线。
-          </p>
-        </CardBlock>
-        <ManagerNarrativeBlock
-          :narrative="narrative"
-          section-id="return"
-          :label="narrativeLabel"
-        />
-      </section>
+          <section id="nav-return" class="rpt__sec">
+            <p class="rpt__tag">02 · 收益</p>
+            <h2 class="rpt__h2">{{ returnHeading }}</h2>
+            <CardBlock>
+              <ReportChart
+                :categories="navCats"
+                :series="navSeries"
+                :height="320"
+                unit=""
+                :digits="2"
+              />
+              <p class="rpt__cap">
+                累计净值指数（起点 = 1），比较基准为
+                <b>{{
+                  series?.benchmark?.label || series?.benchmark?.code || "—"
+                }}</b>。只算共同交易日，停牌日不补 0——补 0
+                会造出一段凭空走平的曲线。
+              </p>
+            </CardBlock>
+            <ManagerNarrativeBlock
+              :narrative="narrative"
+              section-id="return"
+              :label="narrativeLabel"
+            />
+          </section>
 
-      <section id="nav-drawdown" class="rpt__sec">
-        <p class="rpt__tag">03 · 回撤</p>
-        <h2 class="rpt__h2">{{ drawdownHeading }}</h2>
-        <CardBlock>
-          <ReportChart
-            :categories="ddCats"
-            :series="ddSeries"
-            :height="240"
-            inverted
-          />
-          <p class="rpt__cap">
-            {{ drawdownCaption }} · {{ report.drawdown.basis }}
-          </p>
-        </CardBlock>
-        <ManagerNarrativeBlock
-          :narrative="narrative"
-          section-id="drawdown"
-          :label="narrativeLabel"
-        />
-      </section>
+          <section id="nav-drawdown" class="rpt__sec">
+            <p class="rpt__tag">03 · 回撤</p>
+            <h2 class="rpt__h2">{{ drawdownHeading }}</h2>
+            <CardBlock>
+              <ReportChart
+                :categories="ddCats"
+                :series="ddSeries"
+                :height="240"
+                inverted
+              />
+              <p class="rpt__cap">
+                {{ drawdownCaption }} · {{ report.drawdown.basis }}
+              </p>
+            </CardBlock>
+            <ManagerNarrativeBlock
+              :narrative="narrative"
+              section-id="drawdown"
+              :label="narrativeLabel"
+            />
+          </section>
 
-      <section id="nav-timing" class="rpt__sec">
-        <p class="rpt__tag">04 · 超额什么时候出现</p>
-        <h2 class="rpt__h2">{{ timingHeading }}</h2>
-        <CardBlock>
-          <ReportChart
-            :categories="rollingCats"
-            :series="rollingSeries"
-            :height="220"
-            zero-line
-          />
-          <p class="rpt__cap">
-            滚动 252 个交易日的累计超额（复利后相减，不是日均 × 天数）。
-          </p>
-        </CardBlock>
-        <CardBlock class="rpt__gap">
-          <ReportChart
-            :categories="annualCats"
-            :series="annualSeries"
-            :height="240"
-          />
-          <table class="detail-table">
-            <thead>
-              <tr>
-                <th>年度</th>
-                <th class="detail-table__num">基金</th>
-                <th class="detail-table__num">基准</th>
-                <th class="detail-table__num">超额</th>
-                <th class="detail-table__num">交易日</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in series?.annual || []" :key="row.year">
-                <td>
-                  {{ row.year }}
-                  <span v-if="row.partial" class="rpt__flag">不完整年度</span>
-                </td>
-                <td class="detail-table__num">{{ fmt(row.fund, 2) }}%</td>
-                <td class="detail-table__num">{{ fmt(row.bench, 2) }}%</td>
-                <td class="detail-table__num">{{ fmt(row.excess, 2) }}%</td>
-                <td class="detail-table__num">{{ row.days }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </CardBlock>
-        <ManagerNarrativeBlock
-          :narrative="narrative"
-          section-id="timing"
-          :label="narrativeLabel"
-        />
-      </section>
+          <section id="nav-timing" class="rpt__sec">
+            <p class="rpt__tag">04 · 超额什么时候出现</p>
+            <h2 class="rpt__h2">{{ timingHeading }}</h2>
+            <CardBlock>
+              <ReportChart
+                :categories="rollingCats"
+                :series="rollingSeries"
+                :height="220"
+                zero-line
+              />
+              <p class="rpt__cap">
+                滚动 252 个交易日的累计超额（复利后相减，不是日均 × 天数）。
+              </p>
+            </CardBlock>
+            <CardBlock class="rpt__gap">
+              <ReportChart
+                :categories="annualCats"
+                :series="annualSeries"
+                :height="240"
+              />
+              <table class="detail-table">
+                <thead>
+                  <tr>
+                    <th>年度</th>
+                    <th class="detail-table__num">基金</th>
+                    <th class="detail-table__num">基准</th>
+                    <th class="detail-table__num">超额</th>
+                    <th class="detail-table__num">交易日</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in series?.annual || []" :key="row.year">
+                    <td>
+                      {{ row.year }}
+                      <span v-if="row.partial" class="rpt__flag"
+                        >不完整年度</span
+                      >
+                    </td>
+                    <td class="detail-table__num">{{ fmt(row.fund, 2) }}%</td>
+                    <td class="detail-table__num">{{ fmt(row.bench, 2) }}%</td>
+                    <td class="detail-table__num">{{ fmt(row.excess, 2) }}%</td>
+                    <td class="detail-table__num">{{ row.days }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </CardBlock>
+            <ManagerNarrativeBlock
+              :narrative="narrative"
+              section-id="timing"
+              :label="narrativeLabel"
+            />
+          </section>
 
-      <section id="nav-source" class="rpt__sec">
-        <p class="rpt__tag">05 · 超额从哪里来</p>
-        <h2 class="rpt__h2">{{ sourceHeading }}</h2>
-        <CardBlock>
-          <table class="detail-table">
-            <thead>
-              <tr>
-                <th>因子</th>
-                <th class="detail-table__num">暴露 β</th>
-                <th class="detail-table__num">t 值</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in betaRows" :key="row.key">
-                <td>{{ row.label }}</td>
-                <td class="detail-table__num">{{ fmt(row.beta, 2) }}</td>
-                <td class="detail-table__num">{{ fmt(row.t, 2) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="rpt__cap">
-            年化 α <b>{{ fmt(report.attribution.alpha_annual, 2) }}%</b>（t =
-            {{ fmt(report.attribution.alpha_t, 2) }}），R² =
-            {{ fmt(report.attribution.r2, 2) }}， 样本
-            {{ report.attribution.n ?? 0 }} 天{{
-              report.attribution.sample_short ? "（样本偏少）" : ""
-            }}。
-            {{ report.attribution.basis }}
-          </p>
-          <p v-if="report.attribution.shrinkage?.available" class="rpt__cap">
-            收缩区间（先验 σ =
-            {{ fmt(report.attribution.shrinkage.prior_sd_annual, 0) }}%）：
-            {{ fmt(report.attribution.shrinkage.low_annual, 2) }}% ~
-            {{ fmt(report.attribution.shrinkage.high_annual, 2) }}% ·
-            {{
-              report.attribution.shrinkage.interval_includes_zero
-                ? "区间跨 0，与运气无法区分"
-                : "区间不含 0"
-            }}
-            （仅敏感性检验，不参与结论判定）
-          </p>
-        </CardBlock>
-        <CardBlock class="rpt__gap">
-          <div class="rpt__quad">
-            <div
-              v-for="cell in report.quadrants.cells || []"
-              :key="cell.key"
-              class="rpt__quad-cell"
-            >
-              <span class="rpt__quad-label">{{ cell.label }}</span>
-              <span
-                class="rpt__quad-value"
-                :style="{ color: excessColor(cell.mean_excess) }"
+          <section id="nav-source" class="rpt__sec">
+            <p class="rpt__tag">05 · 超额从哪里来</p>
+            <h2 class="rpt__h2">{{ sourceHeading }}</h2>
+            <CardBlock>
+              <table class="detail-table">
+                <thead>
+                  <tr>
+                    <th>因子</th>
+                    <th class="detail-table__num">暴露 β</th>
+                    <th class="detail-table__num">t 值</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in betaRows" :key="row.key">
+                    <td>{{ row.label }}</td>
+                    <td class="detail-table__num">{{ fmt(row.beta, 2) }}</td>
+                    <td class="detail-table__num">{{ fmt(row.t, 2) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="rpt__cap">
+                年化 α <b>{{ fmt(report.attribution.alpha_annual, 2) }}%</b>（t
+                = {{ fmt(report.attribution.alpha_t, 2) }}），R² =
+                {{ fmt(report.attribution.r2, 2) }}， 样本
+                {{ report.attribution.n ?? 0 }} 天{{
+                  report.attribution.sample_short ? "（样本偏少）" : ""
+                }}。
+                {{ report.attribution.basis }}
+              </p>
+              <p
+                v-if="report.attribution.shrinkage?.available"
+                class="rpt__cap"
               >
-                {{ fmt(cell.mean_excess, 2, true) }}%
-              </span>
-              <span class="rpt__quad-meta">
-                {{ cell.months }} 个月 · 胜率
+                收缩区间（先验 σ =
+                {{ fmt(report.attribution.shrinkage.prior_sd_annual, 0) }}%）：
+                {{ fmt(report.attribution.shrinkage.low_annual, 2) }}% ~
+                {{ fmt(report.attribution.shrinkage.high_annual, 2) }}% ·
                 {{
-                  cell.win_rate == null ? "—" : `${Math.round(cell.win_rate)}%`
+                  report.attribution.shrinkage.interval_includes_zero
+                    ? "区间跨 0，与运气无法区分"
+                    : "区间不含 0"
                 }}
-              </span>
-            </div>
-          </div>
-          <p class="rpt__cap">
-            格子内是该风格象限下的月均超额。均值必须与胜率一起看：少数月份大赚会把均值拉正，
-            而胜率仍可能很低。{{ report.quadrants.basis }}
-          </p>
-        </CardBlock>
-        <ManagerNarrativeBlock
-          :narrative="narrative"
-          section-id="source"
-          :label="narrativeLabel"
-        />
-      </section>
+                （仅敏感性检验，不参与结论判定）
+              </p>
+            </CardBlock>
+            <CardBlock class="rpt__gap">
+              <div class="rpt__quad">
+                <div
+                  v-for="cell in report.quadrants.cells || []"
+                  :key="cell.key"
+                  class="rpt__quad-cell"
+                >
+                  <span class="rpt__quad-label">{{ cell.label }}</span>
+                  <span
+                    class="rpt__quad-value"
+                    :style="{ color: excessColor(cell.mean_excess) }"
+                  >
+                    {{ fmt(cell.mean_excess, 2, true) }}%
+                  </span>
+                  <span class="rpt__quad-meta">
+                    {{ cell.months }} 个月 · 胜率
+                    {{
+                      cell.win_rate == null
+                        ? "—"
+                        : `${Math.round(cell.win_rate)}%`
+                    }}
+                  </span>
+                </div>
+              </div>
+              <p class="rpt__cap">
+                格子内是该风格象限下的月均超额。均值必须与胜率一起看：少数月份大赚会把均值拉正，
+                而胜率仍可能很低。{{ report.quadrants.basis }}
+              </p>
+            </CardBlock>
+            <ManagerNarrativeBlock
+              :narrative="narrative"
+              section-id="source"
+              :label="narrativeLabel"
+            />
+          </section>
 
-      <ReportTail
-        :report="report"
-        :series="series"
-        :narrative="narrative"
-        :narrative-label="narrativeLabel"
+          <ReportTail
+            :report="report"
+            :series="series"
+            :narrative="narrative"
+            :narrative-label="narrativeLabel"
+          />
+        </template>
+      </div>
+      <PageToc
+        v-if="navItems.length > 1"
+        :items="navItems"
+        :active-id="navActiveId"
+        @navigate="goToSection"
       />
-    </template>
+    </div>
   </div>
 </template>
 
@@ -275,11 +297,12 @@
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
+import PageNav from "@/components/PageNav/index.vue";
+import PageToc from "@/components/PageToc/index.vue";
 import ManagerNarrativeBlock from "./components/ManagerNarrativeBlock.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportChart from "./components/ReportChart.vue";
 import ReportTail from "./components/ReportTail.vue";
-import ReportToc from "./components/ReportToc.vue";
 import { MANAGER_REPORT_STAGE_LABEL } from "./composables/useManagerReportTask";
 import { useManagerReportLoader } from "./composables/useManagerReportLoader";
 import { useManagerReportNav } from "./composables/useManagerReportNav";

@@ -6,6 +6,25 @@
   margin: 0 auto;
 }
 
+/* xl+ 给右侧 PageToc rail（160px + 20px 列间距）让位，报告正文保持 1120px 阅读宽 */
+@include bp.above("xl") {
+  .rpt {
+    max-width: 1300px;
+  }
+}
+
+/* 页内导航布局（components.md 形态 A）：<xl 单列（PageNav 胶囊在上方）；
+   xl+ 主列 + 右侧 160px PageToc rail。 */
+.rpt__body {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.rpt__main {
+  flex: 1;
+  min-width: 0;
+}
+
 .rpt__mast {
   display: grid;
   gap: var(--space-3);
@@ -153,6 +172,15 @@
     padding: 0;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .rpt__body {
+    display: block;
+  }
+
+  :deep(.page-nav),
+  :deep(.page-toc) {
+    display: none;
   }
 
   .rpt__mast,

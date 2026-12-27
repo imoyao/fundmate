@@ -2,18 +2,18 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * 经理报告页回归网（2026-12-27 用户实测两缺陷）。
+ * 经理报告页回归网（2026-12-27 用户实测两缺陷 + 目录语言对齐）。
  *
- * 1. 锚点跳转错误：原生 `<a href="#id">` 在 `.el-scrollbar__wrap` 滚动宿主下会被
- *    vue-router scrollBehavior 误当成一次导航（滚错 / 回顶），落点也不让出吸顶
- *    目录高度。修法是复用 `usePageNav` + `nav-*` 锚点，本测试钉住接线。
+ * 1. 锚点跳转错误：原生 `<a href="#id">` 在本仓 hash 路由下会把
+ *    `location.hash` 从 `#/manager/<code>/report` 改成 `#id`（冲掉路由），
+ *    且滚动宿主是 `.el-scrollbar__wrap`；修法是复用站点形态 A
+ *    （`PageNav` <xl 胶囊 + `PageToc` xl+ rail）与 `nav-*` 锚点，本测试钉住接线。
  * 2. 报告页一直等待：叙事与事实层同在一个 `Promise.allSettled` 里，冷启动 LLM
  *    实测 305s，页面一直停在「正在计算…」；前端轮询 30s 又提前放弃。
  */
 const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
 const reportSource = read("../report.vue");
-const tocSource = read("../components/ReportToc.vue");
 const navSource = read("../composables/useManagerReportNav.ts");
 const loaderSource = read("../composables/useManagerReportLoader.ts");
 const tailSource = read("../components/ReportTail.vue");
@@ -22,11 +22,12 @@ const backendTaskSource = read(
   "../../../../../backend/app/services/manager/manager_report_task.py"
 );
 
-describe("报告页章节目录（锚点修复）", () => {
-  it("报告页复用 ReportToc，不再手写原生 hash 锚点目录", () => {
-    expect(reportSource).toContain("<ReportToc");
+describe("报告页章节目录（站点形态 A：PageNav + PageToc）", () => {
+  it("复用通用 PageNav / PageToc，不再自绘目录样式", () => {
+    expect(reportSource).toContain("<PageNav");
+    expect(reportSource).toContain("<PageToc");
     expect(reportSource).not.toContain('<nav class="rpt__toc"');
-    expect(tocSource).toContain("@click.prevent=\"emit('navigate', item.id)\"");
+    expect(reportSource).not.toContain("ReportToc");
   });
 
   it("六个区块都以 nav-* 挂锚点（usePageNav 只扫该前缀），结论/复核分属两文件", () => {
@@ -52,10 +53,9 @@ describe("报告页章节目录（锚点修复）", () => {
     }
   });
 
-  it("跳转走 usePageNav 且让出自绘吸顶目录高度", () => {
+  it("跳转走 usePageNav，定位线交给通用 PageNav 高度计算", () => {
     expect(navSource).toContain("usePageNav(container");
-    expect(navSource).toContain("resolveLineOffset");
-    expect(navSource).toContain(".rpt__toc");
+    expect(navSource).not.toMatch(/resolveLineOffset\s*:/);
   });
 });
 
