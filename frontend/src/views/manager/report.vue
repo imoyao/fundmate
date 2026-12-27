@@ -90,6 +90,13 @@
               </p>
             </div>
           </div>
+          <p
+            v-else-if="narrativeStage === 'failed' && !narrative"
+            class="rpt__narrative-state"
+            role="status"
+          >
+            {{ narrativeError || MANAGER_REPORT_STAGE_LABEL.failed }}
+          </p>
           <section id="nav-verdict" class="rpt__sec">
             <p class="rpt__tag">01 · 结论</p>
             <h2 class="rpt__h2">{{ report.conclusion.summary }}</h2>
@@ -336,6 +343,7 @@ const {
   narrative,
   narrativeLabel,
   narrativeStage,
+  narrativeError,
   narrativePending,
   loading,
   failure,

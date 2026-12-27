@@ -83,6 +83,23 @@ describe("报告加载：事实层不被叙事阻塞，轮询覆盖后端 TTL", 
     expect(scss).toContain("prefers-reduced-motion: reduce");
   });
 
+  it("任务失败原因透传到页面：后端保留业务文案、前端读 error 并渲染", () => {
+    // 后端：SBException 分支保留原始 message，不吞成通用兜底
+    expect(backendTaskSource).toMatch(
+      /except SBException as exc:[\s\S]{0,300}error=exc\.message/
+    );
+    // 后端：请求路径配额预检，耗尽当场 429
+    expect(backendTaskSource).toContain("_require_quota");
+    // 前端：轮询结果带出 task.error，loader 暴露 narrativeError，页面渲染失败态
+    expect(taskSource).toContain(
+      'error: task.status === "failed" ? task.error : null'
+    );
+    expect(loaderSource).toContain("narrativeError");
+    expect(reportSource).toContain(
+      "narrativeError || MANAGER_REPORT_STAGE_LABEL.failed"
+    );
+  });
+
   it("前端轮询窗口与后端 RUNNING_TTL_SECONDS 同值（防止任务被提前收成 failed）", () => {
     const frontendTtl = Number(
       /REPORT_TASK_TTL_SECONDS = (\d+)/.exec(taskSource)?.[1]
