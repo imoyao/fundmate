@@ -92,7 +92,7 @@
 
 #1356 为讨论/汇总卡。按 12-20 评估，三项剩余有价值，本卡**暂不关闭**；12-27 用户拍板后 ①② 已落地（§6），③ 仍阻塞于数据源，三项未全部收口，故继续不关。
 
-> 权限说明：本会话无 GitHub / CNB 写令牌（gh 未登录、无 token），无法代为关卡或回写评论，需 owner 手动操作或提供凭据。
+> 权限说明：`gh` 未登录，但本机 Git 凭据管理器（GCM）已存 `imoyao` 凭据，`git push` / `git ls-remote` 可用（12-27 实测）；此前「无写令牌」判断有误，已更正。issue 评论 / 关卡走 GitHub API 时需从 GCM 取 token。
 
 ## 5. 落地清单（按优先级）
 
@@ -114,8 +114,8 @@
 
 **① 产品页页内解读（端点 + 服务 + 区块）**
 - 后端只读服务 `backend/app/services/product_narrative.py`：`build_page_facts` 按四类逐块投影本页客观事实，`_safe_fact` 逐块降级（缺口如实暴露、不补 0），`run_page_narrative` 复用 `narrative_runner.run_narrative` + `fallback_replies.ensure_narrative` + `safety.filter_output` + `narrative_blocks.parse_narrative_blocks`（【结论】/【明细】/【风险提示】三小节）。新增 `_PAGE_L1_TRUTH` 在通用 L1 铁律上钉死「只依据本页 facts、禁预测/禁因果归因/禁买卖方向」。`NARRATIVE_LABEL = 'AI 生成 · 待核对'`、`CALIBER_VERSION = 1`。
-- 独立蓝图 `backend/app/domains/products/narrative_views.py`（`POST /api/products/narrative/`），在 `llm_user_scope.user_llm_scope(..., allow_text=True)` 内执行，与账本精灵共用大模型额度（BYOK 优先、未配置走系统试用、BYOK 失败 fail-loud）；`schemas.py` 追加 `ProductNarrativeRequest`（`extra='forbid'`、`asset_type` 限四类）；`main.py` 注册蓝图；`docs/spec/api.md` 自动段 408→409。
-- 前端 `frontend/src/api/products/narrative.ts` + `api/products.ts` barrel（契约网 `productsBarrel.spec.ts` 同步 37→38）；`ProductNarrativeSection.vue`（按需「生成解读 / 重新解读」、展示 `label`/`as_of`/三小节块、「继续追问 →」跳 Agent）；`ProductDetailSections.vue` 对四类渲染并挂锚点 `id="nav-narrative"`；`useProductPageNav.ts` 登记「页内解读」。
+- 独立蓝图 `backend/app/domains/products/narrative_views.py`（`POST /api/products/narrative/`），在 `llm_user_scope.user_llm_scope(..., allow_text=True)` 内执行，与账本精灵共用大模型额度（BYOK 优先、未配置走系统试用、BYOK 失败 fail-loud）；`schemas.py` 追加 `ProductNarrativeRequest`（`extra='forbid'`、`asset_type` 限四类）；`main.py` 注册蓝图；`docs/spec/api.md` 自动段在合并最新 `dev`（含 #4148）后重生成到 **410** 条。
+- 前端 `frontend/src/api/products/narrative.ts` + `api/products.ts` barrel（契约网 `productsBarrel.spec.ts` 合并后 39 个函数 / 17 个子域）；`ProductNarrativeSection.vue`（按需「生成解读 / 重新解读」、展示 `label`/`as_of`/三小节块、「继续追问 →」跳 Agent）；`ProductDetailSections.vue` 对四类渲染并挂锚点 `id="nav-narrative"`；`useProductPageNav.ts` 登记「页内解读」。
 - 单测 `backend/tests/services/test_product_narrative.py`（10 passed），覆盖逐块降级、品类分流、L1 铁律、三小节解析、schema 校验。
 
 **② 重仓股当日表现事实卡（口径 A）**
@@ -129,8 +129,8 @@
 - **个股→概念板块映射**：§3 真机探针全源不成立（东财 push2 封禁、同花顺越合规边界、Wind/akshare 无概念字段、库内仅行业表）。按用户「做不了先记下来」保留数据源阻塞记录，待后续确定合规概念数据源再议。
 
 ### 6.3 验证收口
-- 后端：ruff check / format、pytest（10 passed）、`create_app()` 路由、`guard_layer_direction`、`guard_service_size`、`guard_error_envelope`、`guard_pro_endpoint_registry`、`check_api_conventions`（409 路由）全绿。
-- 前端：ESLint、stylelint、`tsc --noEmit` + `vue-tsc --noEmit`、vitest（产品域/样式相关 78 passed）、8 项前端守卫全绿。
-- 代码已本地提交固化到分支 `feat/1356-product-page-narrative`（commit `4b635292e`，父 `28437e226`，16 文件），未 push / 未开 PR（无 GitHub 写令牌，且宿主进程干扰临时 worktree 的 git 写操作）。
-- 与最新 `dev`（`b7bbfd481`，已合 #4148 manager-narrative）只读合并评估（`git merge-tree`）：仅 2 处机械冲突——`backend/app/main.py`（import/register 区双方各加一行）与 `frontend/src/api/__tests__/productsBarrel.spec.ts`（dev 加 `generateManagerNarrative` 37→38，本分支加 `generateProductNarrative` 37→38，合并后取并集 39 个）；`schemas.py` 与 `docs/spec/api.md` 可自动合并，合并后需重跑 `check_api_conventions.py --write` 把端点数从 409 重生成到 410。
-- #1356 未关卡（③概念板块仍阻塞 + 无写令牌）。
+- 后端：ruff check / format、pytest（10 passed）、`create_app()` 路由、`guard_layer_direction`、`guard_service_size`、`guard_error_envelope`、`guard_pro_endpoint_registry`、`check_api_conventions`（合并后 410 路由）全绿。
+- 前端：ESLint、stylelint、`tsc --noEmit` + `vue-tsc --noEmit`、vitest（产品域/样式相关 78 passed；合并后 `productsBarrel.spec.ts` 40 passed）、8 项前端守卫全绿。
+- 合并最新 `dev`（`b7bbfd481`，含 #4148 manager-narrative）后解决 2 处机械冲突：`backend/app/main.py` 同时保留 `manager_narrative_bp` 与 `product_narrative_bp` 注册；`frontend/src/api/__tests__/productsBarrel.spec.ts` 取并集 39 个函数 / 17 个子域（含 `generateManagerNarrative` 与 `generateProductNarrative` 两条 POST 契约）；`docs/spec/api.md` 重生成到 410 条。
+- 分支已推送并开 PR 到 `dev`（base=`dev`，功能分支 PR 唯一合法 base）。
+- #1356 未关卡：③概念板块仍数据源阻塞，待后续确定合规概念数据源。

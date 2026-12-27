@@ -151,10 +151,18 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 - `backend/tests/services/test_manager_narrative.py` 覆盖：合法样本通过；未知 `fact_ref` 判不过；编造数字判不过；禁用措辞判不过；缺可证伪条件判不过；方向/产品数量与互斥判不过；`conclusion.tier='skip'` + 代表作判不过；`prompt_version`/fingerprint/mgr_code 不一致判不过；未知字段判不过；`parse_narrative` 容忍围栏但不让 QC 不过的输出通过；`strip_for_audience` 公开态剔除代表作、私人态保留、未知 audience 抛错。
 - 现有 `docs/spec/index.md` 登记本文件；与 `manager-report-series.md` 的「不缓存/不扣额」口径一致（判断层是另一条缓存键，不污染事实缓存）。
 
-## 8. 暂不在本契约范围（下一阶段）
+## 8. 实施进度与不在本契约范围（下一阶段）
 
-- 真实生成入口与端点（如 `POST /api/products/manager-narrative/`）、提示词正文定稿与 `prompt_version` 落库；
-- 叙事缓存表 / 热集离线预生成 / 异步任务状态机（设计稿 §5）；
-- 单文件 HTML 渲染器与 `@media print`（归渲染层）；
+### 8.1 已落地（#4148，2026-12-27）
+
+- `POST /api/products/manager-narrative/`：真实生成入口，提示词正文见 `services/manager/manager_narrative_prompt.py`，`prompt_version` 与 `manager_narrative.PROMPT_VERSION` 单一绑定；事实层 `manager-deep-analysis` 顶层回显 `fact_fingerprint`。
+- 叙事缓存表 `manager_narrative_cache`：键 `(mgr_code, legs, fact_fingerprint, prompt_version)` 与事实层缓存彻底分离；只缓存 QC 通过的叙事，QC 不过返回 `status='degraded'`、报告页降级回事实层、不半渲染。
+- 独立 feature `manager_narrative` 每日配额（不挤占 OCR / `research_summary`），走 `user_llm_scope(allow_text=True)`：BYOK 优先、失败 fail-loud 并退款。
+- 报告页六节渲染 LM 解释段与「AI 解释 · 待核对」徽章；`strip_for_audience` 为唯一裁剪出口；私人决策卡数据库授权未落地前 `audience='private'` 403，不越权展示代表作。
+
+### 8.2 仍属下一阶段
+
+- 热集离线预生成 / 异步任务状态机与站内就绪通知（设计稿 §5–§6）；
+- 单文件 HTML 渲染器与 `@media print` PDF 派生（归渲染层；报告页内已有打印态，尚无独立单文件交付）；
 - 私人决策卡数据库层授权字段与审核流程（设计稿 §7，待产品拍板）；
 - 候选代表作的事实在线核对：`manager-deep-analysis` 目前不含「经理在管全部基金」列表，`representative_products` 的归属核验需生成输入侧补 `manager_funds` 事实后再收紧。

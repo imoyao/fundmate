@@ -74,6 +74,7 @@ from app.domains.products.fund_diagnosis_views import fund_diagnosis_bp  # noqa:
 from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
 from app.domains.products.index_signals_views import index_signals_bp  # noqa: E402
 from app.domains.products.manager_compare_views import manager_compare_bp  # noqa: E402
+from app.domains.products.manager_narrative_views import manager_narrative_bp  # noqa: E402
 from app.domains.products.manager_report_views import manager_report_bp  # noqa: E402
 from app.domains.products.narrative_views import product_narrative_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
@@ -108,6 +109,7 @@ from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
 from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
 from app.models.content_blob import BlobAcl, ContentBlob  # noqa: F401, E402  # 全局内容池与私有读 ACL 随 init_db 建表
+from app.models.manager_narrative_cache import ManagerNarrativeCache  # noqa: F401, E402  # 叙事缓存随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
 from app.models.mcp_flow_preview_task import McpFlowPreviewTask  # noqa: F401, E402  # 异步流水预览任务随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
@@ -192,6 +194,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(fund_diagnosis_bp)
     app.register_blueprint(manager_compare_bp)
     app.register_blueprint(manager_report_bp)
+    app.register_blueprint(manager_narrative_bp)
     app.register_blueprint(product_narrative_bp)
     app.register_blueprint(compare_bp)
     # #1944 指数衍生信号 / ETF 跟踪偏离：同样单独蓝图（views.py 顶在基线）

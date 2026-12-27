@@ -31,6 +31,11 @@
         </span>
       </li>
     </ul>
+    <ManagerNarrativeBlock
+      :narrative="narrative"
+      section-id="review"
+      :label="narrativeLabel"
+    />
   </section>
 
   <footer class="rpt__foot">
@@ -67,14 +72,18 @@
 <script setup lang="ts">
 import type {
   ManagerDeepAnalysisResult,
+  ManagerNarrativePayload,
   ManagerSeriesResult
 } from "@/api/products";
 import { fmt } from "../composables/useManagerReport";
+import ManagerNarrativeBlock from "./ManagerNarrativeBlock.vue";
 
 defineOptions({ name: "ReportTail" });
 defineProps<{
   report: ManagerDeepAnalysisResult;
   series: ManagerSeriesResult | null;
+  narrative: ManagerNarrativePayload | null;
+  narrativeLabel: string;
 }>();
 </script>
 
