@@ -146,3 +146,20 @@ export function buildAssetPayload(form: AssetEntryFormModel): AssetCreateInput {
 /** 大类下拉选项（供模板遍历，避免页面与子组件各 import 一次） */
 export const MAJOR_OPTIONS = MAJOR_CATEGORY_OPTIONS;
 export const ALLOCATION_OPTS = ALLOCATION_OPTIONS;
+
+/** 资产盘点选「投资理财·银行理财」且已有 bank_wealth 持仓时的防重提示（#3407，只提示不阻断） */
+export const BANK_WEALTH_DUPLICATE_HINT =
+  "你已在账户记账里记过银行理财，两处都记会让总资产翻倍";
+
+/** 是否显示银行理财防重提示：分类命中 + 同家庭确实已有 bank_wealth 持仓 */
+export function shouldWarnBankWealthDuplicate(
+  majorCategory: string,
+  minorCategory: string | null | undefined,
+  hasBankWealthPosition: boolean
+): boolean {
+  return (
+    majorCategory === "investment" &&
+    minorCategory === "bank_wealth" &&
+    hasBankWealthPosition
+  );
+}

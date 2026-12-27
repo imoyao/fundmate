@@ -1171,7 +1171,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-24 编辑交易分红方式：列表行新增 dividend_mode / reinvest_nav /
     # reinvest_shares 三个派生键 + position_id（判断能否再投）；批量回填一次查询
     # （+4 行，无新函数/分支）。
-    "backend/app/services/ledger/ledger_service.py": {'lines': 672, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger/ledger_service.py": {'lines': 666, 'max_func': 112, 'max_cc': 22},
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。

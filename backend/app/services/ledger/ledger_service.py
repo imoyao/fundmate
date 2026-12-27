@@ -20,6 +20,7 @@ from app.services import dividend_pair, money_fund_pending
 from app.services.common.position_scope import active_holdings, exclude_cleared
 from app.services.conversion_meta import group_fields
 from app.services.fund_utils import should_exclude_from_investment
+from app.services.ledger import ledger_position_metrics
 from app.services.nav_service import NavService
 from app.services.pnl.pnl_settle import is_settled_today
 from app.services.position_diluted_cost import attach_diluted_cost
@@ -535,19 +536,14 @@ class LedgerService:
             return snapshot_units
 
         # 总市值：Python 聚合（分），逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13：SQL 聚合有分位差异）
-        total_mv_cents = sum(
-            Money.multiply_price_quantity(_effective_price_units(atype, sym, cp), qty)
-            for cp, qty, atype, sym in (
-                db.query(Position.current_price, Position.quantity, Position.asset_type, Position.symbol)
-                .filter(Position.ledger_id == ledger_id)
-                .all()
-            )
+        total_mv_cents = ledger_position_metrics.total_position_market_value_cents(
+            db, ledger_id, _effective_price_units
         )
 
         items = []
         for p in positions:
             eff_price = _effective_price_units(p.asset_type, p.symbol, p.current_price)
-            mv_cents = Money.multiply_price_quantity(eff_price, p.quantity)
+            mv_cents = ledger_position_metrics.position_market_value_cents(p, eff_price)
             pnl_cents = Money.multiply_price_quantity(eff_price - p.avg_price, p.quantity) if p.avg_price else 0
             avg = p.avg_price  # 0.0001元
             pnl_rate = round((eff_price - avg) / avg * 100, 2) if avg else 0.0
@@ -598,14 +594,12 @@ class LedgerService:
                     # 「显式指派」与「随账户继承」。``None`` = 未指派、归到本账户默认组合。
                     # 只增不改：本键缺失会让前端把「继承」误渲染成「未归属」。
                     'portfolio_id': p.portfolio_id,
-                    # 是否计入组合（D20 二期开口项 4）：类现金资产会被
-                    # `build_portfolio_holdings` 滤掉，该行即便改派也不会出现在组合里。
-                    # 判据与聚合层同一个函数——前端不许按 asset_type 自己判（那等于抄
-                    # 第二份 `EXCLUDED_ASSET_TYPES`）。本键缺失会让货基行的改派入口复活。
+                    # 是否计入组合（D20 开口项 4）：判据与聚合层同一函数（别在前端抄第二份）
                     'in_portfolio': not should_exclude_from_investment(p),
                     'position_ratio': ratio,  # 绝对为 float
                     'back_to_cost_rate': back,
                     'maturity_date': iso_date_only(p.maturity_date),
+                    **ledger_position_metrics.balance_override_fields(p),
                 }
             )
 

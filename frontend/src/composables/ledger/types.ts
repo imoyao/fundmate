@@ -133,6 +133,10 @@ export interface LedgerHoldingRow {
    * 银行理财 = 仅记录（到期仍计入）。其余品类恒为 null。
    */
   maturity_date?: string | null;
+  /** #3407：当前人工市值（元，balance 品类才有）与上次更新时间（用于「距上次更新 N 天」） */
+  market_value_override?: number | null;
+  value_override_at?: string | null;
+  ownership_status?: string | null;
   quantity?: number;
   account_name?: string;
   /**

@@ -94,6 +94,14 @@ class PositionCreate(BaseModel):
     model_config = ConfigDict(extra='allow')
 
 
+class BankWealthSettleRequest(BaseModel):
+    """银行理财结清入参（#3407）。金额为元；`gain` 可为负（破净产品真实存在）。"""
+
+    settle_date: date = Field(..., description='结清日 YYYY-MM-DD')
+    principal: Optional[float] = Field(None, description='回收本金（元）；缺省取当前市值')
+    gain: float = Field(0, description='收益（元，可为负）')
+
+
 class ConversionFeeOverride(BaseModel):
     """人工修正费用（#2348）。
 

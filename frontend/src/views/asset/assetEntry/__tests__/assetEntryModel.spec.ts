@@ -7,6 +7,7 @@ import {
   isValidMinorCategory,
   minorCategoryAppliesTo,
   parseInitialFromQuery,
+  shouldWarnBankWealthDuplicate,
   type AssetEntryFormModel
 } from "../assetEntryModel";
 
@@ -180,5 +181,20 @@ describe("buildAssetPayload：提交载荷", () => {
     expect(
       buildAssetPayload(form({ major_category: "cash" }))
     ).not.toHaveProperty("allocation");
+  });
+});
+
+describe("银行理财防重提示（#3407）", () => {
+  it("仅当选中投资理财·银行理财且已有 bank_wealth 持仓时提示", () => {
+    expect(
+      shouldWarnBankWealthDuplicate("investment", "bank_wealth", true)
+    ).toBe(true);
+    expect(
+      shouldWarnBankWealthDuplicate("investment", "bank_wealth", false)
+    ).toBe(false);
+    expect(shouldWarnBankWealthDuplicate("investment", "trust", true)).toBe(
+      false
+    );
+    expect(shouldWarnBankWealthDuplicate("cash", null, true)).toBe(false);
   });
 });

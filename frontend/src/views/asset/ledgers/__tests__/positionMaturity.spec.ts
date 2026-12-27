@@ -12,13 +12,15 @@ import { describe, it, expect } from "vitest";
 import type { CashLikeBreakdownRow } from "@/composables/ledger/types";
 import {
   MATURITY_ASSET_TYPES,
+  bankWealthDueForSettle,
   canEditIdentity,
   dueSettleCandidate,
   isMaturityEditable,
   maturityChipText,
   maturityDialogTitle,
   maturityHint,
-  maturityState
+  maturityState,
+  valueFreshnessText
 } from "../components/positionMaturity";
 
 const TODAY = "2026-11-19";
@@ -72,14 +74,70 @@ describe("到期日 · 弹窗口径说明按品类分叉", () => {
     expect(hint).toContain("清空");
   });
 
-  it("银行理财：仅记录，到期仍计入总资产（两类共用一句话就会误导其中一类）", () => {
+  it("银行理财：到期后登记结清，本金与收益分开入账", () => {
     const hint = maturityHint("bank_wealth");
-    expect(hint).toContain("仅作记录");
-    expect(hint).toContain("仍按当前金额计入总资产");
+    expect(hint).toContain("登记结清");
+    expect(hint).toContain("不再计入总资产");
   });
 
   it("其它品类明说没有到期日", () => {
     expect(maturityHint("fund")).toContain("没有到期日");
+  });
+});
+
+describe("银行理财 · 市值新鲜度与结清引导（#3407）", () => {
+  it("未更新过明确说尚未更新，不把空值算成今天", () => {
+    expect(valueFreshnessText(null, TODAY)).toBe("尚未更新市值");
+  });
+
+  it("按 value_override_at 计算距上次更新天数", () => {
+    expect(valueFreshnessText("2026-11-19T10:00:00", TODAY)).toBe("今天更新");
+    expect(valueFreshnessText("2026-11-16T10:00:00", TODAY)).toBe(
+      "距上次更新 3 天"
+    );
+  });
+
+  it("只有已到期且未清仓的银行理财才引导结清", () => {
+    expect(
+      bankWealthDueForSettle(
+        {
+          assetType: "bank_wealth",
+          maturityDate: "2026-11-18",
+          ownershipStatus: "active"
+        },
+        TODAY
+      )
+    ).toBe(true);
+    expect(
+      bankWealthDueForSettle(
+        {
+          assetType: "bank_wealth",
+          maturityDate: "2027-01-01",
+          ownershipStatus: "active"
+        },
+        TODAY
+      )
+    ).toBe(false);
+    expect(
+      bankWealthDueForSettle(
+        {
+          assetType: "bank_wealth",
+          maturityDate: "2026-11-18",
+          ownershipStatus: "cleared"
+        },
+        TODAY
+      )
+    ).toBe(false);
+    expect(
+      bankWealthDueForSettle(
+        {
+          assetType: "reverse_repo",
+          maturityDate: "2026-11-18",
+          ownershipStatus: "active"
+        },
+        TODAY
+      )
+    ).toBe(false);
   });
 });
 
