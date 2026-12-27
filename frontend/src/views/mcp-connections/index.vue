@@ -71,6 +71,10 @@
       :ledgers="ledgers"
       :ledgers-loading="ledgersLoading"
       :ledgers-error="ledgersError"
+      :ima-target="imaTarget"
+      :ima-candidates="imaCandidates"
+      :ima-candidates-loading="imaCandidatesLoading"
+      :ima-candidates-error="imaCandidatesError"
       @verify="onVerify"
       @reconcile="onReconcile"
       @bind="onBind"
@@ -78,6 +82,9 @@
       @load-ledgers="reloadLedgers"
       @disconnect="disconnect"
       @unbind="onUnbind"
+      @load-ima-candidates="loadImaCandidates"
+      @save-ima-target="saveImaTarget"
+      @clear-ima-target="clearImaTarget"
     />
 
     <CliLoginDialog
@@ -143,6 +150,13 @@ const {
   accountsErrorOf,
   bindLink,
   unbindLink,
+  imaTarget,
+  imaCandidates,
+  imaCandidatesLoading,
+  imaCandidatesError,
+  loadImaCandidates,
+  saveImaTarget,
+  clearImaTarget,
   isAuthExpired,
   setAuthExpired,
   clearNotice

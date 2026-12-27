@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """IMA ↔ 研究档案的受控桥接（#4133，设计稿 §9.12）。
 
-- **读**：只从后端白名单知识库列举 / 取原文，经 #4069 ``ingest_research_material``
-  落库为 ``research_material``；AI 摘要与判断快照仍由我方库内生成。
+- **读**：只从用户自选并持久化在服务端的目标知识库列举 / 取原文，经 #4069
+  ``ingest_research_material`` 落库为 ``research_material``；AI 摘要与判断快照仍由我方库内生成。
 - **写（镜像）**：仅用户显式勾选同步时，把素材**原始 URL** 单向镜像到用户自己的
-  白名单平铺库（``import_urls``）；绝不上传 ``ai_summary`` / ``note`` /
+  目标平铺库（``import_urls``）；绝不上传 ``ai_summary`` / ``note`` /
   ``research_snapshot``，不按基金建目录。
 - **断链**：断开 IMA 只删连接凭据，不级联删除档案记录与快照。
 """
@@ -13,7 +13,9 @@ import io
 import json
 from typing import Any, Callable, Dict, List, Optional
 
+from app.core import db_factory
 from app.models.research_material import ResearchMaterial
+from app.models.user_ima_target_kb import UserImaTargetKb
 from app.services.mcp import user_credentials
 from app.services.research import ima_client
 from app.services.research import ingest as research_ingest
@@ -24,15 +26,73 @@ _EXT_BY_MEDIA_TYPE = {1: '.pdf', 3: '.docx', 4: '.pptx', 5: '.xlsx', 7: '.png', 
 
 
 def connection_status(user_id: int) -> Dict[str, Any]:
-    """连接态、白名单库与授权明示文案（绝不含凭证明文）。"""
+    """连接态、用户自选目标库与授权明示文案（绝不含凭证明文）。"""
     row = user_credentials.load_credential(user_id, ima_client.IMA_PROVIDER)
+    target = ima_client.user_target_kb(user_id)
+    try:
+        allowed = list(ima_client.resolve_allowed_kb_ids(user_id))
+    except ima_client.ImaWhitelistError:
+        allowed = []
     return {
         'connected': row is not None and row.auth_type == 'static_token',
-        'allowed_knowledge_base_ids': list(ima_client.allowed_kb_ids()),
-        'default_knowledge_base_id': ima_client.default_kb_id(),
+        'target_knowledge_base_id': target['knowledge_base_id'] if target else '',
+        'target_knowledge_base_name': target['knowledge_base_name'] if target else '',
+        'allowed_knowledge_base_ids': allowed,
+        'default_knowledge_base_id': ima_client.default_kb_id(user_id),
         'scope_notice': ima_client.SCOPE_NOTICE,
         'authority_notice': ima_client.AUTHORITY_NOTICE,
     }
+
+
+def list_account_knowledge_bases(user_id: int, *, post_fn: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """列出当前用户账号下可选的目标知识库（仅元数据，不读正文）。"""
+    creds = ima_client.load_credentials(user_id)
+    selected = ima_client.user_target_kb(user_id)
+    selected_id = selected['knowledge_base_id'] if selected else ''
+    return [
+        {**item, 'selected': item['knowledge_base_id'] == selected_id}
+        for item in ima_client.list_account_knowledge_bases(creds, post_fn=post_fn)
+    ]
+
+
+def select_target_kb(user_id: int, knowledge_base_id: str, *, post_fn: Optional[Callable] = None) -> Dict[str, Any]:
+    """用户显式选定 / 更换目标知识库（#4144，与同步账号绑定同范式）。
+
+    候选必须来自当前用户 IMA 账号的真实列举，不接受任意伪造 id；
+    若配了运维级 ENV 上限，还必须落在上限交集内。
+    """
+    kb_id = (knowledge_base_id or '').strip()
+    creds = ima_client.load_credentials(user_id)
+    candidates = ima_client.list_account_knowledge_bases(creds, post_fn=post_fn)
+    match = next((item for item in candidates if item['knowledge_base_id'] == kb_id), None)
+    if match is None:
+        raise ima_client.ImaWhitelistError('目标知识库不在你的 IMA 账号下，已拒绝选择')
+    ceiling = ima_client.allowed_kb_ids()
+    if ceiling and kb_id not in ceiling:
+        raise ima_client.ImaWhitelistError('目标知识库不在允许范围内，已拒绝选择')
+    db = db_factory.user_session_factory()()
+    try:
+        row = db.query(UserImaTargetKb).filter(UserImaTargetKb.user_id == user_id).first()
+        if row is None:
+            row = UserImaTargetKb(user_id=user_id)
+            db.add(row)
+        row.knowledge_base_id = kb_id
+        row.knowledge_base_name = match['name']
+        db.commit()
+    finally:
+        db.close()
+    return connection_status(user_id)
+
+
+def clear_target_kb(user_id: int) -> Dict[str, Any]:
+    """移除目标库绑定：之后内容读写一律 fail-closed，已存研究资料不受影响。"""
+    db = db_factory.user_session_factory()()
+    try:
+        db.query(UserImaTargetKb).filter(UserImaTargetKb.user_id == user_id).delete()
+        db.commit()
+    finally:
+        db.close()
+    return connection_status(user_id)
 
 
 def static_token_payload(client_id: str, api_key: str) -> str:
@@ -51,13 +111,20 @@ def save_connection(user_id: int, client_id: str, api_key: str) -> Dict[str, Any
     return connection_status(user_id)
 
 
-def verify_connection(user_id: int) -> Dict[str, Any]:
-    """连接页校验：走白名单库受控列举，不触发 MCP tools/list 握手。"""
-    items = list_knowledge(user_id)
-    tools = [
-        {'name': item['knowledge_base_id'], 'description': item['title'] or '白名单知识库资料'} for item in items[:50]
-    ]
-    return {'kind': 'ima_knowledge', 'tools': tools, 'tool_count': len(items)}
+def verify_connection(user_id: int, *, post_fn: Optional[Callable] = None) -> Dict[str, Any]:
+    """连接页校验：验证凭证并列出账号下可选知识库，不触发 MCP tools/list 握手。
+
+    选库前不读任何知识库正文，也不会因未配 ENV 白名单而失败（#4144）。
+    """
+    candidates = list_account_knowledge_bases(user_id, post_fn=post_fn)
+    tools = [{'name': item['knowledge_base_id'], 'description': item['name']} for item in candidates[:50]]
+    status = connection_status(user_id)
+    return {
+        'kind': 'ima_knowledge',
+        'tools': tools,
+        'tool_count': len(candidates),
+        'target_knowledge_base_id': status['target_knowledge_base_id'],
+    }
 
 
 def disconnect(user_id: int) -> Dict[str, Any]:
@@ -99,14 +166,11 @@ def list_knowledge(
     *,
     post_fn: Optional[Callable] = None,
 ) -> List[Dict[str, Any]]:
-    """列举白名单库内容；未指定库时用唯一白名单库，多库须显式指定。"""
+    """列举用户目标库内容；未指定库时用已选目标库，指定别的库一律拒绝。"""
     creds = ima_client.load_credentials(user_id)
-    if knowledge_base_id:
-        targets = (ima_client.assert_allowed_kb(knowledge_base_id),)
-    else:
-        targets = ima_client.allowed_kb_ids()
-        if not targets:
-            raise ima_client.ImaWhitelistError('未配置 IMA 目标知识库白名单，已拒绝访问')
+    targets = (
+        ima_client.assert_allowed_kb(knowledge_base_id or ima_client.default_kb_id(user_id) or '', user_id=user_id),
+    )
     items: List[Dict[str, Any]] = []
     for kb_id in targets:
         items.extend(_list_one_kb(kb_id, creds, post_fn))
@@ -114,11 +178,11 @@ def list_knowledge(
 
 
 def _assert_media_in_kb(media_id: str, kb_id: str, creds: Dict[str, str], post_fn: Optional[Callable]) -> None:
-    """核验媒体确属白名单库，防止拿白名单外的 media_id 绕过读取边界。"""
+    """核验媒体确属用户目标库，防止拿目标库外的 media_id 绕过读取边界。"""
     for item in _list_one_kb(kb_id, creds, post_fn):
         if item['media_id'] == media_id:
             return
-    raise ima_client.ImaWhitelistError('该资料不在白名单知识库内，已拒绝读取')
+    raise ima_client.ImaWhitelistError('该资料不在目标知识库内，已拒绝读取')
 
 
 def _filename_for(title: str, media_type: Any) -> str:
@@ -154,8 +218,8 @@ def import_media(
     post_fn: Optional[Callable] = None,
     get_fn: Optional[Callable] = None,
 ) -> Dict[str, Any]:
-    """从白名单库取原文并落 ``research_material``（权威副本在我方库内）。"""
-    kb_id = ima_client.assert_allowed_kb(knowledge_base_id)
+    """从用户目标库取原文并落 ``research_material``（权威副本在我方库内）。"""
+    kb_id = ima_client.assert_allowed_kb(knowledge_base_id or ima_client.default_kb_id(user_id) or '', user_id=user_id)
     creds = ima_client.load_credentials(user_id)
     _assert_media_in_kb(media_id, kb_id, creds, post_fn)
     info = ima_client.post_openapi(
@@ -261,10 +325,10 @@ def mirror_material(
     sync_opt_in: bool,
     post_fn: Optional[Callable] = None,
 ) -> Dict[str, Any]:
-    """显式 opt-in 后，仅把原始 URL 单向镜像到白名单平铺库。"""
+    """显式 opt-in 后，仅把原始 URL 单向镜像到用户目标平铺库。"""
     if not sync_opt_in:
         raise ima_client.ImaSyncNotOptedIn('请勾选同步到我的 IMA 后再镜像')
-    kb_id = ima_client.assert_allowed_kb(knowledge_base_id)
+    kb_id = ima_client.assert_allowed_kb(knowledge_base_id or ima_client.default_kb_id(user_id) or '', user_id=user_id)
     creds = ima_client.load_credentials(user_id)
     row = (
         db.query(ResearchMaterial)

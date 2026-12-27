@@ -7,19 +7,22 @@
    按 ``user_id`` 隔离；明文不出本模块，禁止平台级共享密钥。
 2. **端点**：Base URL 钉死 ``https://ima.qq.com``，只放行 ``openapi/wiki/v1/``
    与 ``openapi/note/v1/`` 路径前缀，不接受调用方自带地址（SSRF 边界）。
-3. **白名单**：所有知识库读写前必须经 :func:`assert_allowed_kb` 校验
-   ``IMA_ALLOWED_KNOWLEDGE_BASE_IDS``；未配置或不在白名单内一律 fail-closed，
-   不发任何 HTTP 请求。前端限制不是安全边界。
+3. **白名单**：所有知识库读写前必须经 :func:`assert_allowed_kb` 校验用户自选并持久化的
+   目标知识库（``user_ima_target_kb``，按 ``user_id`` 隔离）；未选或不在白名单内一律
+   fail-closed，不发任何 HTTP 请求。ENV ``IMA_ALLOWED_KNOWLEDGE_BASE_IDS`` 仅作可选
+   上限约束，绝不写死目标库。前端限制不是安全边界。
 """
 
 import json
 import os
 import re
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
 
+from app.core import db_factory
+from app.models.user_ima_target_kb import UserImaTargetKb
 from app.services.mcp import user_credentials
 
 IMA_BASE_URL = 'https://ima.qq.com'
@@ -32,7 +35,7 @@ _KB_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 SCOPE_NOTICE = (
     'IMA 仅提供账号级 Client ID + API Key，没有按知识库或文件夹收窄的授权范围；'
     '连接后本应用技术上可访问你 IMA 账号下全部可见知识库，'
-    '我们只在后端白名单指定的目标库执行读写。'
+    '我们只在你自己选定并记录在服务端的目标知识库内执行读写，可随时更换。'
 )
 AUTHORITY_NOTICE = '我们保留一份权威副本用于摘要与认知时间线，可随时删除；断开 IMA 不会删除你的研究记录与判断快照。'
 
@@ -72,7 +75,7 @@ class ImaApiError(ImaError):
 
 
 def allowed_kb_ids(env: Optional[Dict[str, str]] = None) -> Tuple[str, ...]:
-    """解析目标知识库白名单；未配置即空元组（=> fail-closed）。"""
+    """解析运维级可选上限（``IMA_ALLOWED_KNOWLEDGE_BASE_IDS``）；未配置即空元组。"""
     source = os.environ if env is None else env
     raw = (source.get('IMA_ALLOWED_KNOWLEDGE_BASE_IDS') or '').strip()
     if not raw:
@@ -85,9 +88,52 @@ def allowed_kb_ids(env: Optional[Dict[str, str]] = None) -> Tuple[str, ...]:
     return tuple(seen)
 
 
-def assert_allowed_kb(knowledge_base_id: str, *, env: Optional[Dict[str, str]] = None) -> str:
-    """所有 IMA 知识库读写的唯一白名单闸门。"""
-    allowed = allowed_kb_ids(env)
+def user_target_kb(user_id: int, *, session_factory=None) -> Optional[Dict[str, str]]:
+    """读当前用户显式选定的目标知识库（服务端持久化，按 user_id 隔离）。"""
+    factory = session_factory or db_factory.user_session_factory
+    db = factory()()
+    try:
+        row = db.query(UserImaTargetKb).filter(UserImaTargetKb.user_id == user_id).first()
+        if row is None:
+            return None
+        return {
+            'knowledge_base_id': str(row.knowledge_base_id or ''),
+            'knowledge_base_name': str(row.knowledge_base_name or ''),
+        }
+    finally:
+        db.close()
+
+
+def resolve_allowed_kb_ids(
+    user_id: int, *, env: Optional[Dict[str, str]] = None, session_factory=None
+) -> Tuple[str, ...]:
+    """用户白名单 = 用户自选目标库 ∩ 可选 ENV 上限；未选一律 fail-closed。"""
+    target = user_target_kb(user_id, session_factory=session_factory)
+    if target is None or not target['knowledge_base_id']:
+        raise ImaWhitelistError('尚未选择 IMA 目标知识库，请在连接详情中先选库')
+    kb_id = target['knowledge_base_id']
+    ceiling = allowed_kb_ids(env)
+    if ceiling and kb_id not in ceiling:
+        raise ImaWhitelistError('目标知识库不在允许范围内，已拒绝访问')
+    return (kb_id,)
+
+
+def assert_allowed_kb(
+    knowledge_base_id: str,
+    *,
+    user_id: Optional[int] = None,
+    env: Optional[Dict[str, str]] = None,
+    session_factory=None,
+) -> str:
+    """所有 IMA 知识库读写的唯一白名单闸门。
+
+    业务路径一律传 ``user_id``，走服务端按用户持久化的目标库；``user_id`` 缺省
+    仅兼容旧的运维级 ENV 单测，不得在生产视图中使用。
+    """
+    if user_id is not None:
+        allowed = resolve_allowed_kb_ids(user_id, env=env, session_factory=session_factory)
+    else:
+        allowed = allowed_kb_ids(env)
     if not allowed:
         raise ImaWhitelistError('未配置 IMA 目标知识库白名单，已拒绝访问')
     if not knowledge_base_id or knowledge_base_id not in allowed:
@@ -95,10 +141,40 @@ def assert_allowed_kb(knowledge_base_id: str, *, env: Optional[Dict[str, str]] =
     return knowledge_base_id
 
 
-def default_kb_id(env: Optional[Dict[str, str]] = None) -> Optional[str]:
-    """白名单恰有一个库时作为默认目标；多个库时要求调用方显式指定。"""
-    ids = allowed_kb_ids(env)
+def default_kb_id(
+    user_id: Optional[int] = None, *, env: Optional[Dict[str, str]] = None, session_factory=None
+) -> Optional[str]:
+    """当前有效白名单的唯一目标库；未选时返回 None。"""
+    try:
+        ids = (
+            resolve_allowed_kb_ids(user_id, env=env, session_factory=session_factory)
+            if user_id is not None
+            else allowed_kb_ids(env)
+        )
+    except ImaWhitelistError:
+        return None
     return ids[0] if len(ids) == 1 else None
+
+
+def list_account_knowledge_bases(creds: Dict[str, str], *, post_fn: Optional[Callable] = None) -> List[Dict[str, str]]:
+    """列举当前 IMA 账号下可见的知识库（仅 id/name 元数据，不读任何正文）。"""
+    data = post_openapi(
+        'openapi/wiki/v1/get_addable_knowledge_base_list',
+        {'cursor': '', 'limit': 50},
+        creds=creds,
+        post_fn=post_fn,
+    )
+    result: List[Dict[str, str]] = []
+    seen = set()
+    for item in data.get('addable_knowledge_base_list') or []:
+        if not isinstance(item, dict):
+            continue
+        kb_id = str(item.get('id') or '').strip()
+        if not _KB_ID_RE.fullmatch(kb_id) or kb_id in seen:
+            continue
+        seen.add(kb_id)
+        result.append({'knowledge_base_id': kb_id, 'name': str(item.get('name') or kb_id).strip()})
+    return result
 
 
 def load_credentials(user_id: int) -> Dict[str, str]:

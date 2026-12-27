@@ -31,6 +31,18 @@
       </SoftBanner>
     </section>
 
+    <ImaTargetKb
+      v-if="hasConnection && service.provider === 'ima'"
+      :target="imaTarget"
+      :candidates="imaCandidates"
+      :loading="imaCandidatesLoading"
+      :error="imaCandidatesError"
+      :pending="pending"
+      @load-candidates="emit('load-ima-candidates')"
+      @save="id => emit('save-ima-target', id)"
+      @clear="emit('clear-ima-target')"
+    />
+
     <McpLedgerBindings
       v-if="hasConnection && service.supportsSync"
       :links="links"
@@ -89,13 +101,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
-import type { McpAccountGroup, McpProviderLink } from "@/api/mcp";
+import type {
+  ImaKnowledgeBase,
+  McpAccountGroup,
+  McpProviderLink
+} from "@/api/mcp";
 import type { LedgerListItem } from "@/api/ledger";
 import type { McpBindPayload } from "../bindingTypes";
 import type { McpServiceView, McpVerifyState } from "../useMcpConnections";
 import { connectionState, expiryHint } from "../mcpServices";
 import McpConnectionFacts from "./ConnectionFacts.vue";
 import McpLedgerBindings from "./LedgerBindings.vue";
+import ImaTargetKb from "./ImaTargetKb.vue";
 
 defineOptions({ name: "McpConnectionInfoPanel" });
 
@@ -113,6 +130,10 @@ const props = defineProps<{
   ledgers: LedgerListItem[];
   ledgersLoading: boolean;
   ledgersError: string;
+  imaTarget: { id: string; name: string } | null;
+  imaCandidates: ImaKnowledgeBase[] | null;
+  imaCandidatesLoading: boolean;
+  imaCandidatesError: string;
 }>();
 
 const emit = defineEmits<{
@@ -123,6 +144,9 @@ const emit = defineEmits<{
   bind: [payload: McpBindPayload];
   "load-accounts": [];
   "load-ledgers": [];
+  "load-ima-candidates": [];
+  "save-ima-target": [knowledgeBaseId: string];
+  "clear-ima-target": [];
 }>();
 
 const canAutoRefresh = computed(

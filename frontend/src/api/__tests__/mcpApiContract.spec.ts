@@ -80,4 +80,22 @@ describe("POST body 用 data 包裹", () => {
     expect(requestCalls).not.toMatch(/^\s*\{\s*provider\s*[,}]/m);
     expect(requestCalls).not.toMatch(/^\s*\{\s*api_key/m);
   });
+
+  it("IMA 选库写端点的 body 也包在 data key 下（#4144）", () => {
+    expect(source).toContain(
+      "{ data: { knowledge_base_id: knowledgeBaseId } }"
+    );
+  });
+});
+
+describe("IMA 目标知识库端点", () => {
+  it("候选列举与目标库读/写/移除全部走 /api/ 前缀", () => {
+    for (const path of [
+      "/api/research/ima/connection/",
+      "/api/research/ima/knowledge-bases/",
+      "/api/research/ima/target/"
+    ]) {
+      expect(apiPaths).toContain(path);
+    }
+  });
 });

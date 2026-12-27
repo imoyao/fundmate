@@ -2,8 +2,10 @@
 """IMA 授权连接与白名单读取/镜像 API（#4133，设计稿 §9.12）。
 
 - ``GET/POST/DELETE /api/research/ima/connection/``：用户独立静态令牌连接；
-- ``GET /api/research/ima/knowledge/``：只列白名单知识库内容；
-- ``POST /api/research/ima/import/``：从白名单库取原文落 ``research_material``；
+- ``GET /api/research/ima/knowledge-bases/``：列账号下可选知识库（仅元数据）；
+- ``PUT/DELETE /api/research/ima/target/``：用户自选 / 更换 / 移除目标知识库；
+- ``GET /api/research/ima/knowledge/``：只列用户目标库内容；
+- ``POST /api/research/ima/import/``：从用户目标库取原文落 ``research_material``；
 - ``POST /api/research/ima/mirror/``：显式 opt-in 后仅把原始 URL 单向镜像到 IMA。
 """
 
@@ -55,6 +57,31 @@ def ima_connect():
 @ima_bp.delete('/connection/')
 def ima_disconnect():
     return jsonify({'data': _call(lambda: ima_bridge.disconnect(_current_user_id())), 'message': 'ok'})
+
+
+@ima_bp.get('/knowledge-bases/')
+def ima_list_knowledge_bases():
+    return jsonify(
+        {'data': _call(lambda: ima_bridge.list_account_knowledge_bases(_current_user_id())), 'message': 'ok'}
+    )
+
+
+@ima_bp.put('/target/')
+def ima_select_target():
+    payload = request.get_json(silent=True) or {}
+    return jsonify(
+        {
+            'data': _call(
+                lambda: ima_bridge.select_target_kb(_current_user_id(), str(payload.get('knowledge_base_id') or ''))
+            ),
+            'message': 'ok',
+        }
+    )
+
+
+@ima_bp.delete('/target/')
+def ima_clear_target():
+    return jsonify({'data': _call(lambda: ima_bridge.clear_target_kb(_current_user_id())), 'message': 'ok'})
 
 
 @ima_bp.get('/knowledge/')
