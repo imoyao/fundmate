@@ -16,12 +16,14 @@
 **匹配口径**（沿用 #1662 的归一身份键，说明原样迁自 `build_position_list`）：
 
 - 字面量 `Position.symbol == symbol` 直配；
-- 再并上三种 venue 的 `symbol_norm` 归一候选——实测**不传 venue** 时
-  `symbol_identity('SZ000001')` 与 `symbol_identity('000001.SZ')` 分别得到
-  `NO_VENUE:SZ000001` 与 `NO_VENUE:000001.SZ`——并不等价；只有传 `venue='EXCHANGE'`
+- 再并上 `symbol_norm` 归一候选（`core.symbol_candidates.symbol_identity_candidates`）：
+  实测**不传 venue** 时 `symbol_identity('SZ000001')` 与 `symbol_identity('000001.SZ')`
+  分别得到 `NO_VENUE:SZ000001` 与 `NO_VENUE:000001.SZ`——并不等价；只有 `venue='EXCHANGE'`
   才双双归一为 `EXCHANGE:SZ000001`。而持仓行的 `symbol_norm` 是**写入时**按当时的
-  asset_type / venue 算的，彼此可能不同，故一次把三种候选都列进 WHERE：
-  多一个 OR 索引，远便宜于漏命中导致详情页显示「无持仓」。
+  asset_type / venue 算的，彼此可能不同，故把默认形态 + 可归一出来的 venue 变体都列进
+  WHERE：多一个 OR 索引，远便宜于漏命中导致详情页显示「无持仓」。
+  `MGR_*` / 投顾组合这类无场所实体归一不成 EXCHANGE 属常态，候选枚举不告警
+  （见 `symbol_identity_candidates` docstring）。
 """
 
 from typing import Iterable, List, Set
@@ -29,33 +31,29 @@ from typing import Iterable, List, Set
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.symbol_utils import symbol_identity
+from app.core.symbol_candidates import symbol_identity_candidates
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import exclude_shadow
 
 
 def build_position_symbol_conditions(symbol: str) -> list:
-    """构造「同一产品」的持仓匹配条件：字面量 + 三种 venue 的归一身份键。
+    """构造「同一产品」的持仓匹配条件：字面量 + 归一身份候选。
 
     归一不了（异常）时退化为纯字面量匹配，不阻断查询——宁可少命中几行写法变体，
     也不该让整个区块因为一次归一失败而报错。
     """
     conditions = [Position.symbol == symbol]
     try:
-        identities = {
-            symbol_identity(symbol),
-            symbol_identity(symbol, venue='EXCHANGE'),
-            symbol_identity(symbol, venue='OTC'),
-        }
+        identities = symbol_identity_candidates(symbol)
     except Exception:  # noqa: BLE001 — 归一失败不应让查询整体失败
-        identities = set()
+        identities = ()
     conditions += [Position.symbol_norm == ident for ident in identities if ident]
     return conditions
 
 
 def build_transaction_symbol_conditions(symbol: str) -> list:
-    """构造「同一产品」的流水匹配条件：字面量 + 三种 venue 的归一身份键。
+    """构造「同一产品」的流水匹配条件：字面量 + 归一身份候选（同 `symbol_identity_candidates`）。
 
     与 `build_position_symbol_conditions` 同构，用途是把两边的口径钉在同一套判据上。
 
@@ -81,13 +79,9 @@ def build_transaction_symbol_conditions(symbol: str) -> list:
     """
     conditions = [Transaction.symbol == symbol]
     try:
-        identities = {
-            symbol_identity(symbol),
-            symbol_identity(symbol, venue='EXCHANGE'),
-            symbol_identity(symbol, venue='OTC'),
-        }
+        identities = symbol_identity_candidates(symbol)
     except Exception:  # noqa: BLE001 — 归一失败不应让查询整体失败
-        identities = set()
+        identities = ()
     conditions += [Transaction.symbol_norm == ident for ident in identities if ident]
     return conditions
 

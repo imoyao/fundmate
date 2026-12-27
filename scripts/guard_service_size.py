@@ -1382,7 +1382,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
     "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
-    "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
+    # 2026-12-27 按 --report 收紧：217→214 / max_func 72→69（三 venue 手写循环改调
+    # `symbol_identity_candidates`），max_cc 未变。
+    "backend/app/services/price_depth.py": {'lines': 214, 'max_func': 69, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
     "backend/app/services/pro_allocation.py": {'lines': 183, 'max_func': 94, 'max_cc': 11},
@@ -1467,7 +1469,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02：类现金明细改用 ORM 实体遍历（不再列 10 列元组），
     # 1522→1496（净减 26 行），同 PR 用 --report 收紧。
     "backend/app/services/summary_service.py": {'lines': 1496, 'max_func': 99, 'max_cc': 18},
-    "backend/app/services/common/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
+    # 2026-12-27 按 --report 收紧：130→124 / max_func 36→32（两处三 venue 集合改调
+    # `symbol_identity_candidates`），max_cc 未变。
+    "backend/app/services/common/symbol_scope.py": {'lines': 124, 'max_func': 32, 'max_cc': 4},
     "backend/app/services/sync/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/bulk_ops.py": {'lines': 302, 'max_func': 86, 'max_cc': 11},
     "backend/app/services/sync/company_resolver.py": {'lines': 457, 'max_func': 69, 'max_cc': 13},
@@ -1853,6 +1857,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func / max_cc 未动（新函数都短于既有最长函数）。
     # 2026-12-16 511→520（真实增长、非放宽阈值）：退市可转债 404xxx 归一特例
     # （搜特退债 404002 保留裸码 + CN_A/bond），derive_security_type 同步认 bond。
+    # 2026-12-27 读侧候选身份枚举从 `symbol_utils.py` 拆出（`symbol_identity_candidates`）：
+    # 原文件冻结在 538 行不动，候选枚举单列模块并首次登记基线（65 行 / max_func 29 / max_cc 9）。
+    "backend/app/core/symbol_candidates.py": {'lines': 65, 'max_func': 29, 'max_cc': 9},
     # 2026-12-21 520→538（#1864）：`strip_exchange_prefix` 认 `OF.` / `OF` 前缀
     # （场外基金唯一剥离入口，此前只有三处各自 startswith('OF.') 而它不认）。
     # max_func 82 / max_cc 23 未动（--report 实测）。

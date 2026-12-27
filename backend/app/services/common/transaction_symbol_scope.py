@@ -25,22 +25,18 @@ from typing import Iterable
 
 from sqlalchemy import ColumnElement, false, or_
 
-from app.core.symbol_utils import symbol_identity
+from app.core.symbol_candidates import symbol_identity_candidates as _core_identity_candidates
 from app.domains.transactions.models import Transaction
 
 
 def symbol_identity_candidates(symbol: str) -> set[str]:
-    """单标的的三种 venue 身份键；归一失败时降级为空集（与单标的版同款取舍）。"""
+    """单标的的身份键候选集（`core.symbol_candidates.symbol_identity_candidates` 的集合形态）。
+
+    归一失败时降级为空集（与单标的版同款取舍）：无场所实体（`MGR_*` / 投顾组合）
+    归一不成是常态、枚举候选不告警；异常则整体降级为「只按字面量匹配」。
+    """
     try:
-        return {
-            ident
-            for ident in (
-                symbol_identity(symbol),
-                symbol_identity(symbol, venue='EXCHANGE'),
-                symbol_identity(symbol, venue='OTC'),
-            )
-            if ident
-        }
+        return set(_core_identity_candidates(symbol))
     except Exception:  # noqa: BLE001 — 归一失败不应让整个查询失败
         return set()
 

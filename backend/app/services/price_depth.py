@@ -39,7 +39,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.constants import CASH_SYMBOL
-from app.core.symbol_utils import symbol_identity
+from app.core.symbol_candidates import symbol_identity_candidates
 from app.domains.transactions.models import Transaction
 from app.services.job_base import IN_CHUNK_SIZE
 
@@ -166,14 +166,11 @@ def first_transaction_dates(db: Session, symbols: Iterable[str]) -> Dict[str, dt
     ident_to_symbol: Dict[str, str] = {}
     for symbol in wanted:
         try:
-            # 三种 venue 身份一并纳入（与 `symbol_scope.build_transaction_symbol_conditions`
-            # 同一套判据）：`price_history.symbol` 是 `SH600383` 形态，但调用方也可能只拿
-            # 到裸码；只按默认 venue 归一，会漏掉另一侧的写法。
-            idents = {
-                symbol_identity(symbol),
-                symbol_identity(symbol, venue='EXCHANGE'),
-                symbol_identity(symbol, venue='OTC'),
-            }
+            # 身份候选（默认形态 + 可归一出来的 venue 变体）：`price_history.symbol` 是
+            # `SH600383` 形态，但调用方也可能只拿到裸码；只按默认 venue 归一，会漏掉
+            # 另一侧的写法。候选口径唯一实现在 `symbol_identity_candidates`——
+            # 无场所实体（投顾组合 / 认不出的原生码）枚举候选不刷归一失败告警。
+            idents = symbol_identity_candidates(symbol)
         except Exception as e:  # noqa: BLE001 — 归一失败只影响该标的的深度，不阻断同步
             logger.warning(f'{symbol} 归一失败，按无流水处理: {e}')
             continue
