@@ -57,12 +57,6 @@ ARK_OCR_THINKING = os.getenv('ARK_OCR_THINKING', 'disabled').strip().lower()
 # 旧 deepseek-v4-1-flash-economy 触发 429 SetLimitExceeded（按模型封顶，非账号级）。
 # 思考缺省不传（服务端默认）；实测开思考会推理失控（单次叙事 37k token / 200s+），A/B 见下。
 ARK_MODEL_AGENT = os.getenv('ARK_MODEL_AGENT', 'glm-5-2-260617')
-# 基金经理研究报告（LM 判断层）专用档：**测试阶段**（2026-12-28）切到 doubao-seed-2-2-turbo-261215。
-# 只影响报告叙事生成（manager_narrative_generate.invoke_and_parse），与 OCR 视觉档（ARK_MODEL）、
-# 对话 Agent 档（ARK_MODEL_AGENT）解耦；用户 BYOK / 免费档仍优先于此档。
-# 回滚：env 置空值（`ARK_MODEL_MANAGER_REPORT=`）即 `or ARK_MODEL` 回落 OCR 档（旧行为），或改回 2-1-lite。
-# 实测（2026-12-28）：模型可用；支持 thinking=disabled（reasoning_tokens=0，1.4s 返回合法 JSON）。
-ARK_MODEL_MANAGER_REPORT = os.getenv('ARK_MODEL_MANAGER_REPORT', 'doubao-seed-2-2-turbo-261215').strip() or ARK_MODEL
 # LLM 单次请求超时（秒）：图片/长文本识别较慢，30s 在数据量大时易 ReadTimeout → 503
 ARK_TIMEOUT = int(os.getenv('ARK_TIMEOUT', '60'))
 # 可重试类失败（限流/未知类 429、5xx、超时、响应体异常）的最大重试次数（0 = 不重试）

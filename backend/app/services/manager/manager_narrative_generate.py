@@ -21,6 +21,7 @@ from app.core.time_utils import today_shanghai
 from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.services.ai_recognizer import guards, llm, llm_selection, llm_user_scope
+from app.services.ai_recognizer.llm_report_model import ARK_MODEL_MANAGER_REPORT
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_quota,
@@ -205,7 +206,7 @@ def _report_model() -> Optional[str]:
     """
     if llm_selection.active_provider() is not None:
         return None
-    return llm.ARK_MODEL_MANAGER_REPORT
+    return ARK_MODEL_MANAGER_REPORT
 
 
 def invoke_and_parse(

@@ -13,6 +13,7 @@
 from app.domains.agent.models import AgentSession
 from app.services.ai_recognizer import agent_loop, usage_stats
 from app.services.ai_recognizer import llm as llm_mod
+from app.services.ai_recognizer.llm_report_model import ARK_MODEL_MANAGER_REPORT
 
 DECISION_JSON = '{"action":"execute_tool","tool_name":"get_market_temperature","tool_params":{}}'
 
@@ -76,7 +77,7 @@ def test_summarize_passes_agent_model(monkeypatch):
 
 def test_report_model_default_is_turbo_test_stage():
     """报告专用档缺省 = 2026-12-28 测试阶段模型；与 OCR（ARK_MODEL）/ 对话 Agent 档独立。"""
-    assert llm_mod.ARK_MODEL_MANAGER_REPORT == 'doubao-seed-2-2-turbo-261215'
+    assert ARK_MODEL_MANAGER_REPORT == 'doubao-seed-2-2-turbo-261215'
 
 
 def test_call_llm_model_override(monkeypatch):

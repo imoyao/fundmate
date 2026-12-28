@@ -189,7 +189,7 @@ def test_byok_failure_refunds_and_private_audience_rejected(wiring):
 def test_system_report_call_uses_report_model(wiring, monkeypatch):
     """系统档（无 BYOK）→ 报告调用显式传报告专用档 ARK_MODEL_MANAGER_REPORT。"""
     calls, _, _, _ = wiring
-    monkeypatch.setattr(gen.llm, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
 
     def reply(content, sp):
         return json.dumps(_payload(), ensure_ascii=False)
@@ -201,7 +201,7 @@ def test_system_report_call_uses_report_model(wiring, monkeypatch):
 def test_byok_override_wins_over_report_model(wiring, monkeypatch):
     """用户绑定了 BYOK / 免费档时传 None，让 route 走用户模型（不被专用档顶掉）。"""
     calls, _, _, _ = wiring
-    monkeypatch.setattr(gen.llm, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
     monkeypatch.setattr(gen.llm_selection, 'active_provider', lambda: object())
 
     def reply(content, sp):
@@ -219,7 +219,7 @@ def test_hotset_invoke_without_user_scope_uses_report_model(monkeypatch):
         seen.update(kwargs)
         return json.dumps(_payload(), ensure_ascii=False)
 
-    monkeypatch.setattr(gen.llm, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
     payload = gen.invoke_and_parse(
         dict(BUNDLE),
         fact_fingerprint=FINGERPRINT,
