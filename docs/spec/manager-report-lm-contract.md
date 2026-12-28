@@ -4,8 +4,8 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 
 # 经理研究报告 LM 判断层输出契约（#4066 后续）
 
-> 状态：**契约 v2 草案（#4166，待确认）**。与 `manager-report-series.md`（图表序列）、`manager-deep-analysis-caliber.md`（事实层口径）并列。
-> v1（2026-12-27，#4148）已落地并随 `lm-v2` 运行；本稿把叙事从「六节解释」升级为**决策导向报告的结论骨架**，事实退为证据层。确认后以 `contract_version='v2'` / `prompt_version='lm-v3'` 替换 v1。
+> 状态：**契约 v2（2026-12-28 落地，#4166）**。与 `manager-report-series.md`（图表序列）、`manager-deep-analysis-caliber.md`（事实层口径）并列。
+> v1（2026-12-27，#4148）已落地并随 `lm-v2` 运行；v2 把叙事从「六节解释」升级为**决策导向报告的结论骨架**，事实退为证据层，运行口径 `contract_version='v2'` / `prompt_version='lm-v3'`。
 
 ## 1. 边界：三层各管什么
 
@@ -197,5 +197,6 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 ## 8. 实施进度
 
 - v1（#4148 / #4150 / #4154 / #4157）已落地并收口，运行口径 `contract_version=v1` / `prompt_version=lm-v2`。
-- v2（#4166）**待确认后实施**：`manager_narrative` 契约模型与 QC、`manager_narrative_prompt` 提示词、`manager_report_html` / Vue 渲染适配、测试与真库抽样。
+- v2（#4166）已落地：`manager_narrative` 契约模型与 QC（含证据锚点/回避式表述）、`manager_narrative_prompt` 提示词 lm-v3、`manager_report_html` / Vue 渲染适配、测试与真库抽样（待人工补跑 2 份真库新叙事）。
 - P0 事实层维度（#4165）已并入选本契约的输入事实包。
+- P2（#4167 页面交互）与 P3（#4168 快照档案）已先期并入 `dev`，本契约的 `verdict.overall` / 可选 `sections` 与之衔接。

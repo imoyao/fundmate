@@ -81,7 +81,8 @@ def test_public_audience_strips_representative_products():
     secret_code = by_direction[0]['primary']['fund_code']
     html_text = manager_report_html.render_manager_report_html(_fact(), _series(), narrative, audience='public')
     assert 'AI 解释 · 待核对' in html_text
-    assert narrative['summary']['text'] in html_text
+    assert narrative['thesis']['text'] in html_text
+    assert narrative['verdict']['manager_ability']['text'] in html_text
     assert f'主推 {secret_code}' not in html_text
     assert '按仓位定位的代表产品' not in html_text
     with pytest.raises(ValueError):

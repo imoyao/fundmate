@@ -84,9 +84,9 @@ describe("报告页 QC 降级与渲染边界", () => {
   });
 
   it("渲染组件在 narrative 为空时不输出任何判断层内容", () => {
-    expect(blockSource).toContain(
-      'v-if="narrative && (sectionId ? sectionText : narrative.summary)"'
-    );
+    expect(blockSource).toContain('v-if="visible"');
+    expect(blockSource).toContain("props.narrative &&");
+    expect(blockSource).toContain("props.narrative.verdict");
     expect(blockSource).not.toContain("fact_refs");
   });
 

@@ -130,6 +130,97 @@ def _representative_products_block(picks: Dict[str, Any], fund_names: Optional[D
     return ''.join(parts)
 
 
+def _as_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _pair_panel(label: str, block: Any) -> str:
+    """一段带标题的判断块（v2 骨架）；空块不占位。"""
+    text = _as_dict(block).get('text')
+    if not text:
+        return ''
+    return f'<div class="panel"><p><b>{_e(label)}</b></p><p>{_e(text)}</p></div>'
+
+
+def _skeleton_dimensions(narrative: Dict[str, Any]) -> str:
+    dims = narrative.get('dimension_judgements') or []
+    if not dims:
+        return ''
+    panels = ['<h3>分项判断</h3>']
+    for item in dims:
+        scale = manager_narrative.SCALE_LABELS.get(item.get('scale'), item.get('scale') or '')
+        panels.append(
+            '<div class="panel"><p><b>'
+            + _e(item.get('label'))
+            + '</b> <span class="cap">'
+            + _e(scale)
+            + '</span></p>'
+            + '<p>为什么配：'
+            + _e(_as_dict(item.get('why_include')).get('text'))
+            + '</p>'
+            + '<p>为什么不多配：'
+            + _e(_as_dict(item.get('why_limit')).get('text'))
+            + '</p>'
+            + '<p>何时调整：'
+            + _e(_as_dict(item.get('when_adjust')).get('text'))
+            + '</p></div>'
+        )
+    return ''.join(panels)
+
+
+def _skeleton_conditions(narrative: Dict[str, Any]) -> str:
+    conds = narrative.get('falsifiable_conditions') or []
+    if not conds:
+        return ''
+    panels = ['<h3>何时改判</h3>']
+    for item in conds:
+        panels.append(
+            '<div class="panel"><p>触发：' + _e(item.get('condition')) + '</p>'
+            '<p>作废：' + _e(item.get('invalidates')) + '</p></div>'
+        )
+    return ''.join(panels)
+
+
+def _skeleton_numbers(narrative: Dict[str, Any]) -> str:
+    numbers = narrative.get('key_numbers') or []
+    if not numbers:
+        return ''
+    items = ''.join(f'<li>{_e(n.get("label"))}：{_e(n.get("value"))}</li>' for n in numbers)
+    return '<h3>关键数字</h3><ul>' + items + '</ul>'
+
+
+def _skeleton_caveats(narrative: Dict[str, Any]) -> str:
+    caveats = narrative.get('caveats') or []
+    if not caveats:
+        return ''
+    return '<ul>' + ''.join(f'<li>{_e(c)}</li>' for c in caveats) + '</ul>'
+
+
+def _narrative_skeleton(narrative: Dict[str, Any], fund_names: Optional[Dict[str, str]] = None) -> str:
+    """渲染契约 v2 七段结论骨架（#4166）。数字/文本均转义，不做二次加工。"""
+    verdict = _as_dict(narrative.get('verdict'))
+    approach = _as_dict(narrative.get('approach'))
+    expectation = _as_dict(narrative.get('expectation'))
+    picks = _as_dict(narrative.get('representative_products'))
+    products = _representative_products_block(picks, fund_names) if picks else ''
+    parts = [
+        _pair_panel('我的思路', narrative.get('thesis')),
+        _pair_panel('经理能力层', verdict.get('manager_ability')),
+        _pair_panel('当下买点层', verdict.get('entry_timing')),
+        _pair_panel('总判断', verdict.get('overall')),
+        _pair_panel('首选方向', approach.get('primary_direction')),
+        _pair_panel('节奏', approach.get('rhythm')),
+        _pair_panel('收益区间', expectation.get('return_range')),
+        _pair_panel('风险区间', expectation.get('risk_range')),
+        _skeleton_dimensions(narrative),
+        _skeleton_conditions(narrative),
+        _skeleton_numbers(narrative),
+        products,
+        _skeleton_caveats(narrative),
+    ]
+    return ''.join(parts)
+
+
 def _narrative_block(
     narrative: Optional[Dict[str, Any]],
     section_id: Optional[str] = None,
@@ -152,31 +243,11 @@ def _narrative_block(
             + highlight_text(text)
             + '</p></div>'
         )
-
-    parts = [f'<div class="narrative"><span class="badge">{_e(NARRATIVE_LABEL)}</span>']
-    summary = narrative.get('summary') or {}
-    if summary.get('text'):
-        parts.append(f'<p>{_e(summary["text"])}</p>')
-
-    for item in narrative.get('positioning') or []:
-        parts.append(
-            '<div class="panel"><p><b>' + _e(item.get('label')) + '</b></p>'
-            '<p>适配：' + _e(item.get('fit_for')) + '</p>'
-            '<p>不适配：' + _e(item.get('not_fit_for')) + '</p></div>'
-        )
-    for item in narrative.get('falsifiable_conditions') or []:
-        parts.append(
-            '<div class="panel"><p>触发：' + _e(item.get('condition')) + '</p>'
-            '<p>作废：' + _e(item.get('invalidates')) + '</p></div>'
-        )
-    picks = narrative.get('representative_products') or {}
-    if picks:
-        parts.append(_representative_products_block(picks, fund_names))
-    caveats = narrative.get('caveats') or []
-    if caveats:
-        parts.append('<ul>' + ''.join(f'<li>{_e(c)}</li>' for c in caveats) + '</ul>')
-    parts.append('</div>')
-    return ''.join(parts)
+    return (
+        f'<div class="narrative"><span class="badge">{_e(NARRATIVE_LABEL)}</span>'
+        + _narrative_skeleton(narrative, fund_names)
+        + '</div>'
+    )
 
 
 def _edge_values(

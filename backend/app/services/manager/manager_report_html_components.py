@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 #: 判断词：只高亮承载结论的一句，不高亮纯数据复述与口径（design.md §6）
 _CONCLUSION_HINTS = (
@@ -233,10 +233,42 @@ def render_key_numbers(fact: Dict[str, Any], series: Dict[str, Any]) -> str:
     )
 
 
+def _block_text(block: Any) -> Optional[str]:
+    text = block.get('text') if isinstance(block, dict) else None
+    return text if isinstance(text, str) and text.strip() else None
+
+
+def _card_texts(
+    rule: Dict[str, Any],
+    index: int,
+    dims: List[Dict[str, Any]],
+    falsifiables: List[Dict[str, Any]],
+    coverage: str,
+) -> Tuple[str, str, str]:
+    """卡片三段文本：叙事维度优先、事实判据兜底（避免把两层口径混写）。"""
+    dim = dims[index] if index < len(dims) else {}
+    fact_pro = '；实测：'.join(str(x) for x in (rule.get('criterion'), rule.get('observed') or rule.get('reason')) if x)
+    pro = _block_text(dim.get('why_include')) or fact_pro
+    con = (
+        _block_text(dim.get('why_limit'))
+        or rule.get('reason')
+        or coverage
+        or '判据未满足或数据覆盖不足，不能据此推断超额可持续。'
+    )
+    passed = bool(rule.get('available') and rule.get('passed'))
+    fallback_chg = '跌破该判据的阈值即重新复核' if passed else '补齐全量数据或达到阈值后再复核'
+    chg = (
+        _block_text(dim.get('when_adjust'))
+        or (falsifiables[index].get('condition') if index < len(falsifiables) else None)
+        or fallback_chg
+    )
+    return pro, con, chg
+
+
 def _judgement_card(
     rule: Dict[str, Any],
     index: int,
-    positions: List[Dict[str, Any]],
+    dims: List[Dict[str, Any]],
     falsifiables: List[Dict[str, Any]],
     coverage: str,
 ) -> str:
@@ -245,16 +277,7 @@ def _judgement_card(
     tag = '缺数据' if not rule.get('available') else ('满足' if passed else '未满足')
     cls = 'nw' if not rule.get('available') else ('ow' if passed else 'uw')
     pos = 2 if not rule.get('available') else (3.6 if passed else 0.8)
-    pro = '；实测：'.join(str(x) for x in (rule.get('criterion'), rule.get('observed') or rule.get('reason')) if x)
-    con = (
-        (positions[index].get('not_fit_for') if index < len(positions) else None)
-        or rule.get('reason')
-        or coverage
-        or '判据未满足或数据覆盖不足，不能据此推断超额可持续。'
-    )
-    chg = (falsifiables[index].get('condition') if index < len(falsifiables) else None) or (
-        '跌破该判据的阈值即重新复核' if passed else '补齐全量数据或达到阈值后再复核'
-    )
+    pro, con, chg = _card_texts(rule, index, dims, falsifiables, coverage)
     color = ('#e34f38', '#2a78d6', '#8d8a83', '#b7862b')[index % 4]
     return (
         f'<div class="acard" data-key="{_e(rule.get("id") or rule.get("key") or index)}"'
@@ -280,7 +303,7 @@ def render_judgement_cards(fact: Dict[str, Any], narrative: Optional[Dict[str, A
         _judgement_card(
             rule,
             index,
-            (narrative or {}).get('positioning') or [],
+            (narrative or {}).get('dimension_judgements') or [],
             (narrative or {}).get('falsifiable_conditions') or [],
             conclusion.get('coverage_note') or '',
         )

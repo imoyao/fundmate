@@ -62,7 +62,7 @@ const cards = computed(() =>
   props.rules.map((rule, index) => {
     const passed = Boolean(rule.available && rule.passed);
     const tag = !rule.available ? "缺数据" : passed ? "满足" : "未满足";
-    const positioning = props.narrative?.positioning?.[index];
+    const dimension = props.narrative?.dimension_judgements?.[index];
     const falsifiable = props.narrative?.falsifiable_conditions?.[index];
     return {
       key: rule.key,
@@ -71,15 +71,18 @@ const cards = computed(() =>
       tag,
       tagClass: !rule.available ? "is-na" : passed ? "is-ow" : "is-uw",
       pos: !rule.available ? 2 : passed ? 3.6 : 0.8,
-      pro: [rule.criterion, rule.observed || rule.reason]
-        .filter(Boolean)
-        .join("；实测："),
+      pro:
+        dimension?.why_include?.text ||
+        [rule.criterion, rule.observed || rule.reason]
+          .filter(Boolean)
+          .join("；实测："),
       con:
-        positioning?.not_fit_for ||
+        dimension?.why_limit?.text ||
         rule.reason ||
         props.coverageNote ||
         "判据未满足或数据覆盖不足，不能据此推断超额可持续。",
       chg:
+        dimension?.when_adjust?.text ||
         falsifiable?.condition ||
         (passed
           ? "跌破该判据的阈值即重新复核"
