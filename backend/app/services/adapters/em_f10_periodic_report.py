@@ -28,6 +28,8 @@ _REFERER = 'https://fundf10.eastmoney.com/'
 _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 _TIMEOUT = 15
 _MAX_PAGES = 40
+#: 分页礼貌限速（秒）；批量回填遇上游限流时可由脚本调大
+PAGE_INTERVAL = 1.0
 
 PARSE_VERSION = 'em-notice-periodic-v1'
 
@@ -250,26 +252,9 @@ def parse_periodic_report(text: str, title: str, art_code: str = '') -> Optional
     return row
 
 
-_SESSION: Optional[requests.Session] = None
-
-
-def _session() -> requests.Session:
-    """独占会话：覆盖全局东财补丁的 urllib3 重试，避免 3×3 放大突发请求。"""
-    global _SESSION
-    if _SESSION is None:
-        from requests.adapters import HTTPAdapter  # noqa: PLC0415
-
-        session = requests.Session()
-        adapter = HTTPAdapter(max_retries=0)
-        session.mount('https://np-cnotice-fund.eastmoney.com', adapter)
-        session.mount('https://api.fund.eastmoney.com', adapter)
-        _SESSION = session
-    return _SESSION
-
-
 def _get_json(url: str, params: Dict[str, Any], timeout: int, retries: int = 3) -> Optional[Dict[str, Any]]:
-    # 东财公告接口对突发并发会直接断连（RemoteDisconnected），每次显式关闭连接；
-    # 命中断连时退避等待上游冷却，短间隔密重试只会延长封禁窗口。
+    # 每次新建短连接（不复用长连接池）：东财公告接口会主动关闭空闲/复用连接，
+    # 且全局 requests_patch 的东财友好重试头对新建请求生效。
     headers = {
         'User-Agent': _UA,
         'Referer': _REFERER,
@@ -278,7 +263,7 @@ def _get_json(url: str, params: Dict[str, Any], timeout: int, retries: int = 3) 
     }
     for attempt in range(retries):
         try:
-            resp = _session().get(url, params=params, headers=headers, timeout=timeout)
+            resp = requests.get(url, params=params, headers=headers, timeout=timeout)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:  # noqa: BLE001 - 单只失败由调用方计数，不打断整批
@@ -310,7 +295,7 @@ def fetch_report_content(art_code: str, page_size: int, timeout: int = _TIMEOUT,
         parts.append(content)
         if page < page_size:
             # 东财公告接口按 IP 突发限流，分页之间礼貌限速，避免触发冷却
-            time.sleep(1.0)
+            time.sleep(PAGE_INTERVAL)
     return ''.join(parts)
 
 

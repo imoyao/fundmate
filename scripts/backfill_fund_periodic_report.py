@@ -45,14 +45,23 @@ def main() -> int:
     parser.add_argument(
         "--limit", type=int, default=200, help="单次最多处理多少只（默认 200）"
     )
+    parser.add_argument(
+        "--pace", type=float, default=1.0, help="分页请求间隔秒数（默认 1.0；上游限流时调大）"
+    )
+    parser.add_argument(
+        "--cooldown", type=float, default=0.0, help="相邻基金之间的冷却秒数（默认 0；分批回填防限流）"
+    )
     args = parser.parse_args()
 
     _load_env()
     from app.core.database import Base, get_db, get_engine
     from app.core.db_factory import DOMAIN_MARKET
     from app.domains.funds.models import FundPeriodicReportMetrics
+    from app.services.adapters import em_f10_periodic_report
     from app.services.adapters.em_f10_periodic_report import PeriodicReportAdapter
     from app.services.sync.jobs.fund_periodic_report_job import FundPeriodicReportJob
+
+    em_f10_periodic_report.PAGE_INTERVAL = args.pace
 
     with get_db() as db:
         if args.codes.strip():
@@ -81,6 +90,25 @@ def main() -> int:
             )
 
         job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
+        if args.cooldown > 0 and len(codes) > 1:
+            # 东财公告接口按 IP 突发限流，分批回填时让上游冷却窗口过去
+            import time  # noqa: PLC0415
+
+            total_ins = total_upd = 0
+            for idx, code in enumerate(codes):
+                if idx:
+                    time.sleep(args.cooldown)
+                result = job.run(full_sync=False, targets=[code])
+                stat = job.stats.get("periodic_report") or {}
+                total_ins += stat.get("inserted", 0)
+                total_upd += stat.get("updated", 0)
+                print(f"[{idx + 1}/{len(codes)}] {code}: {stat}", flush=True)
+            print(f"状态: {result.get('status')}")
+            print("统计:", {"inserted": total_ins, "updated": total_upd})
+            if job.stats.get("errors"):
+                print(f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}")
+            return 0 if result.get("status") == "success" else 1
+
         result = job.run(full_sync=False, targets=codes)
         print(f"状态: {result.get('status')}")
         print("统计:", job.stats.get("periodic_report"))
