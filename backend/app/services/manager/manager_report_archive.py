@@ -72,16 +72,88 @@ def _md_rule_rows(fact: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rows
 
 
+def _md_block(title: str, block: Any) -> List[str]:
+    text = (block or {}).get('text') if isinstance(block, dict) else None
+    return [f'### {title}', '', str(text), ''] if isinstance(text, str) and text.strip() else []
+
+
+def _md_v1_narrative_lines(narrative: Dict[str, Any]) -> List[str]:
+    lines: List[str] = []
+    for section in narrative.get('sections') or []:
+        if section.get('text'):
+            lines.extend([f'### {section.get("id")}', '', str(section['text']), ''])
+    return lines
+
+
+def _md_v2_judgement_lines(judgements: Any) -> List[str]:
+    lines: List[str] = []
+    if not judgements:
+        return lines
+    lines.extend(['### 分项判断四要素', ''])
+    for item in judgements:
+        if not isinstance(item, dict):
+            continue
+        scale = item.get('scale') or '—'
+        lines.extend([f'#### {item.get("label") or item.get("key") or "—"}（{scale}）', ''])
+        for label, field in (
+            ('为什么配', 'why_include'),
+            ('为什么不多配', 'why_limit'),
+            ('何时调整', 'when_adjust'),
+        ):
+            text = (item.get(field) or {}).get('text')
+            if isinstance(text, str) and text.strip():
+                lines.append(f'- {label}：{text}')
+        lines.append('')
+    return lines
+
+
+def _md_v2_key_number_lines(numbers: Any) -> List[str]:
+    lines: List[str] = []
+    if not numbers:
+        return lines
+    lines.extend(['### 关键数字一览', ''])
+    for item in numbers:
+        if isinstance(item, dict) and item.get('label') and item.get('value'):
+            lines.append(f'- {item["label"]}：{item["value"]}')
+    lines.append('')
+    return lines
+
+
+def _md_v2_narrative_lines(narrative: Dict[str, Any]) -> List[str]:
+    """lm-v3 七段结论骨架（#4166）：按契约字段逐段展开，不新增数字。"""
+    verdict = narrative.get('verdict') or {}
+    approach = narrative.get('approach') or {}
+    expectation = narrative.get('expectation') or {}
+    lines: List[str] = []
+    lines.extend(_md_block('我的思路', narrative.get('thesis')))
+    lines.extend(_md_block('总判断 · 经理能力层', verdict.get('manager_ability')))
+    lines.extend(_md_block('总判断 · 当下买点层', verdict.get('entry_timing')))
+    lines.extend(_md_block('总判断 · 一句结论', verdict.get('overall')))
+    lines.extend(_md_block('怎么做 · 首选方向', approach.get('primary_direction')))
+    lines.extend(_md_block('怎么做 · 节奏', approach.get('rhythm')))
+    lines.extend(_md_block('期待 · 收益区间', expectation.get('return_range')))
+    lines.extend(_md_block('期待 · 风险区间', expectation.get('risk_range')))
+    lines.extend(_md_v2_judgement_lines(narrative.get('dimension_judgements')))
+    lines.extend(_md_v2_key_number_lines(narrative.get('key_numbers')))
+    return lines
+
+
 def _md_narrative_lines(narrative: Optional[Dict[str, Any]]) -> List[str]:
     if not isinstance(narrative, dict):
         return []
     lines = ['', '## 判断层说明', '']
-    for section in narrative.get('sections') or []:
-        if section.get('text'):
-            lines.extend([f'### {section.get("id")}', '', str(section['text']), ''])
+    verdict = narrative.get('verdict')
+    if isinstance(verdict, dict) and isinstance(verdict.get('overall'), dict):
+        lines.extend(_md_v2_narrative_lines(narrative))
+    else:
+        lines.extend(_md_v1_narrative_lines(narrative))
     for item in narrative.get('falsifiable_conditions') or []:
         if item.get('condition'):
             lines.append(f'- 改判条件：{item["condition"]}（{item.get("invalidates") or "—"}）')
+    caveats = narrative.get('caveats') or []
+    if caveats:
+        lines.extend(['', '### 局限说明', ''])
+        lines.extend(f'- {item}' for item in caveats if isinstance(item, str) and item.strip())
     return lines
 
 

@@ -133,3 +133,68 @@ def test_markdown_hides_private_representatives(db):
     assert '## 关键数字' in text
     assert '## 判据核对' in text
     assert 'representative_products' not in text
+
+
+def test_markdown_renders_lm_v3_seven_part_skeleton(db):
+    row = _make_snapshot(db)
+    orm = snaps.get_snapshot(db, USER_ID, row['id'])
+    payload = orm.payload_json or {}
+    payload['narrative'] = {
+        'contract_version': 'v2',
+        'prompt_version': 'lm-v3',
+        'thesis': {'text': '从能力与买点两层看。', 'fact_refs': ['attribution.alpha_annual']},
+        'verdict': {
+            'manager_ability': {'text': '能力层成立。', 'fact_refs': ['attribution.alpha_t']},
+            'entry_timing': {'text': '买点层待观察。', 'fact_refs': ['drawdown.max_drawdown']},
+            'overall': {'text': '能力成立但买点未到。', 'fact_refs': ['conclusion.tier']},
+        },
+        'approach': {
+            'primary_direction': {'text': '同风格方向。', 'fact_refs': ['attribution.betas.style']},
+            'rhythm': {'text': '等规模分位回落。', 'fact_refs': ['scale_capacity.latest_scale']},
+        },
+        'expectation': {
+            'return_range': {'text': '收益区间有限。', 'fact_refs': ['attribution.shrinkage.low_annual']},
+            'risk_range': {'text': '回撤风险仍在。', 'fact_refs': ['drawdown.max_drawdown']},
+        },
+        'dimension_judgements': [
+            {
+                'key': 'core_holding',
+                'label': '核心仓方向',
+                'scale': 'satellite',
+                'why_include': {'text': '超额显著。', 'fact_refs': ['attribution.alpha_t']},
+                'why_limit': {'text': '容量受限。', 'fact_refs': ['scale_capacity.latest_scale']},
+                'when_adjust': {'text': '连续跑输时复核。', 'fact_refs': ['conclusion.rules.0.observed']},
+            }
+        ],
+        'falsifiable_conditions': [
+            {'key': 'k1', 'condition': '连续两季跑输', 'invalidates': '能力判断作废', 'fact_refs': ['conclusion.tier']}
+        ],
+        'key_numbers': [{'label': '年化 α', 'value': '12.34%', 'fact_refs': ['attribution.alpha_annual']}],
+        'caveats': ['持有人结构缺数据。'],
+        'representative_products': {'by_direction': [], 'excluded': []},
+    }
+    orm.payload_json = payload
+    text = archive.render_report_markdown(orm)
+    assert '能力成立但买点未到' in text
+    for heading in (
+        '### 我的思路',
+        '### 总判断 · 经理能力层',
+        '### 总判断 · 当下买点层',
+        '### 总判断 · 一句结论',
+        '### 怎么做 · 首选方向',
+        '### 怎么做 · 节奏',
+        '### 期待 · 收益区间',
+        '### 期待 · 风险区间',
+        '### 分项判断四要素',
+        '#### 核心仓方向（satellite）',
+        '- 为什么配：超额显著。',
+        '- 为什么不多配：容量受限。',
+        '- 何时调整：连续跑输时复核。',
+        '### 关键数字一览',
+        '- 年化 α：12.34%',
+        '- 改判条件：连续两季跑输',
+        '### 局限说明',
+        '- 持有人结构缺数据。',
+    ):
+        assert heading in text
+    assert 'representative_products' not in text
