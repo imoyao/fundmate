@@ -18,9 +18,16 @@ from app.services.ai_recognizer.llm_user_config import _assert_public_host
 from app.services.research import parsers
 
 URL_FETCH_TIMEOUT = 8
-MAX_URL_BYTES = 2 * 1024 * 1024
+# 微信文章页实测约 4.5MB（大量内联数据），2MB 会把正常公开文章误拒。
+MAX_URL_BYTES = 8 * 1024 * 1024
 MAX_URL_LENGTH = 500
 READ_CHUNK = 64 * 1024
+
+# 用通用浏览器 UA，而非自定义抓取器标识：实测 mp.weixin.qq.com 文章对自定义 UA
+# 返回 302 到 wappoc_appmsgcaptcha 验证码页，浏览器 UA 直接 200。
+REQUEST_USER_AGENT = (
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+)
 
 ANTI_BOT_HINTS = ('请登录', '需要登录', '验证码', '访问受限', 'Access Denied', 'Just a moment', 'checking your browser')
 
@@ -78,7 +85,7 @@ def _read_bounded(response, url: str) -> bytes:
             break
         total += len(chunk)
         if total > MAX_URL_BYTES:
-            raise FetchError('页面超过 2MB 上限，请手工粘贴需要的正文', url)
+            raise FetchError('页面超过 8MB 上限，请手工粘贴需要的正文', url)
         chunks.append(chunk)
     return b''.join(chunks)
 
@@ -99,7 +106,7 @@ def fetch_public_url(url: str, *, opener=None) -> FetchedPage:
     client = opener or urllib.request.build_opener(_NoRedirect)
     req = urllib.request.Request(
         safe_url,
-        headers={'User-Agent': 'FundMateResearch/1.0 (+public-url-extract)', 'Accept': 'text/html,text/plain'},
+        headers={'User-Agent': REQUEST_USER_AGENT, 'Accept': 'text/html,text/plain'},
     )
     try:
         with client.open(req, timeout=URL_FETCH_TIMEOUT) as resp:

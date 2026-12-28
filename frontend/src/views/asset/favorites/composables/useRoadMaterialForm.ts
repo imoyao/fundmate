@@ -8,6 +8,7 @@ import {
   type ByoStorageStatus
 } from "@/api/research";
 import { detectSourceType, validateMaterial } from "../researchForms";
+import { apiErrorMessage } from "@/utils/apiError";
 
 export interface UseRoadMaterialFormOptions {
   /** 抽屉是否打开（打开时重置表单） */
@@ -151,8 +152,10 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
       });
       opts.onSaved();
       opts.onClose();
-    } catch {
-      error.value = "线索没能保存，请稍后再试。";
+    } catch (err) {
+      // 透出后端信封里的具体原因（如「链接未跟随，请手工粘贴正文」），
+      // 否则可恢复的抓取/解析回执会被通用文案盖掉。
+      error.value = apiErrorMessage(err, "线索没能保存，请稍后再试。");
     } finally {
       saving.value = false;
     }
