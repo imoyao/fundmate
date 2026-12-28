@@ -12,6 +12,15 @@ URL = '/api/products/manager-report-html/'
 MGR_CODE = 'abcdef123456'
 
 
+def _parts(html_text: str) -> dict:
+    return {
+        'html': html_text,
+        'fact': {'mgr_code': MGR_CODE, 'fact_fingerprint': 'fp-test', 'conclusion': {'summary': '结论'}},
+        'series': {},
+        'narrative': None,
+    }
+
+
 def _grant(db, granted: bool = True):
     db.add(
         Entitlement(
@@ -29,8 +38,8 @@ def test_export_returns_single_file_html(client, db, monkeypatch):
     _grant(db)
     monkeypatch.setattr(
         views,
-        'build_manager_report_html_document',
-        lambda *args, **kwargs: '<!doctype html><html><body>报告</body></html>',
+        'build_manager_report_html_parts',
+        lambda *args, **kwargs: _parts('<!doctype html><html><body>报告</body></html>'),
     )
     resp = client.get(URL, query_string={'mgr_code': MGR_CODE})
     assert resp.status_code == 200
@@ -42,7 +51,7 @@ def test_export_returns_single_file_html(client, db, monkeypatch):
 
 def test_inline_for_print_preview(client, db, monkeypatch):
     _grant(db)
-    monkeypatch.setattr(views, 'build_manager_report_html_document', lambda *a, **k: '<html></html>')
+    monkeypatch.setattr(views, 'build_manager_report_html_parts', lambda *a, **k: _parts('<html></html>'))
     resp = client.get(URL, query_string={'mgr_code': MGR_CODE, 'inline': 'true'})
     assert resp.status_code == 200
     assert resp.headers['Content-Disposition'] == 'inline'
@@ -63,11 +72,24 @@ def test_private_audience_rejected(client, db):
 
 def test_unknown_manager_404_and_safe_filename(client, db, monkeypatch):
     _grant(db)
-    monkeypatch.setattr(views, 'build_manager_report_html_document', lambda *a, **k: None)
+    monkeypatch.setattr(views, 'build_manager_report_html_parts', lambda *a, **k: None)
     resp = client.get(URL, query_string={'mgr_code': MGR_CODE})
     assert resp.status_code == 404
 
-    monkeypatch.setattr(views, 'build_manager_report_html_document', lambda *a, **k: '<html></html>')
+    monkeypatch.setattr(views, 'build_manager_report_html_parts', lambda *a, **k: _parts('<html></html>'))
     resp = client.get(URL, query_string={'mgr_code': '../evil'})
     assert resp.status_code == 200
     assert '../' not in resp.headers['Content-Disposition']
+
+
+def test_export_creates_idempotent_snapshot(client, db, monkeypatch):
+    from app.models.manager_report_snapshot import ManagerReportSnapshot
+
+    _grant(db)
+    monkeypatch.setattr(views, 'build_manager_report_html_parts', lambda *a, **k: _parts('<html></html>'))
+    for _ in range(2):
+        resp = client.get(URL, query_string={'mgr_code': MGR_CODE})
+        assert resp.status_code == 200
+    rows = db.query(ManagerReportSnapshot).filter(ManagerReportSnapshot.mgr_code == MGR_CODE).all()
+    assert len(rows) == 1
+    assert rows[0].html_bytes == len('<html></html>'.encode('utf-8'))

@@ -40,8 +40,18 @@
           }}</b></span
         >
       </div>
-      <ManagerReportExportBar v-if="report" :mgr-code="report.mgr_code" />
+      <ManagerReportExportBar
+        v-if="report"
+        :mgr-code="report.mgr_code"
+        @toggle-archive="archiveOpen = !archiveOpen"
+      />
     </header>
+
+    <ManagerReportArchivePanel
+      v-if="report && archiveOpen"
+      :mgr-code="report.mgr_code"
+      @close="archiveOpen = false"
+    />
 
     <ReportNavBar
       v-if="report"
@@ -279,11 +289,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import PageNav from "@/components/PageNav/index.vue";
 import PageToc from "@/components/PageToc/index.vue";
 import FundRef from "./components/FundRef.vue";
+import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";
 import ReportNavBar from "./components/ReportNavBar.vue";
@@ -300,6 +311,7 @@ defineOptions({ name: "ManagerReport" });
 
 const route = useRoute();
 const mgrCode = computed(() => String(route.params.mgrCode || ""));
+const archiveOpen = ref(false);
 
 const {
   report,

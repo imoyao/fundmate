@@ -1849,7 +1849,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 两张新表，纯注册类增长 1155→1158；max_func / max_cc 未变。
     # 2026-12-27 #4157：登记 manager_decision_card_access 与 manager_decision_card_audit
     # 两张 user 域表（私人决策卡数据库授权与审核留痕），纯注册类增长 1158→1160。
-    "backend/app/core/db_factory.py": {'lines': 1160, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-27 #4168：登记 manager_report_snapshot（user 域报告交付快照），
+    # 纯注册类增长 1160→1161；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1161, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

@@ -276,3 +276,36 @@ def download_blob(
         raise
     except Exception as exc:  # noqa: BLE001
         raise ImaApiError(f'IMA 原文下载失败：{type(exc).__name__}') from exc
+
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # IMA Markdown / TXT 上限 10MB
+_COS_KEY_RE = re.compile(r'^[A-Za-z0-9_./-]{1,1024}$')
+
+
+def assert_upload_host(url: str) -> str:
+    """``create_media`` 回传的 COS 上传地址只允许官方腾讯云 COS / IMA 域名。"""
+    parsed = urlparse(url or '')
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme != 'https' or not (
+        host == 'ima.qq.com' or (host.endswith('.myqcloud.com') and host != '.myqcloud.com')
+    ):
+        raise ImaApiError('IMA 上传目标域名不在允许范围内')
+    return url
+
+
+def cos_upload_url(credential: Dict[str, Any]) -> str:
+    """按 ``create_media`` 凭证拼官方 COS 上传 URL（#4168），先过域名白名单。"""
+    cos_key = str(credential.get('cos_key') or '').strip().lstrip('/')
+    if not _COS_KEY_RE.fullmatch(cos_key) or '..' in cos_key:
+        raise ImaApiError('IMA 上传对象 Key 不合法')
+    custom_domain = str(credential.get('custom_domain') or '').strip().rstrip('/')
+    if custom_domain:
+        url = f'https://{custom_domain}/{cos_key}'
+    else:
+        bucket = str(credential.get('bucket_name') or '').strip()
+        appid = str(credential.get('appid') or '').strip()
+        region = str(credential.get('region') or '').strip()
+        if not bucket or not appid or not region:
+            raise ImaApiError('IMA 上传凭证缺少 bucket / appid / region')
+        url = f'https://{bucket}-{appid}.cos.{region}.myqcloud.com/{cos_key}'
+    return assert_upload_host(url)
