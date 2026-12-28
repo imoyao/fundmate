@@ -103,7 +103,7 @@
     "@types/qs": "^6.15.1",
     "@types/sortablejs": "^1.15.9",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
-    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "@vitejs/plugin-vue-jsx": "^5.1.8",
     "boxen": "^8.0.1",
