@@ -8,7 +8,7 @@
 # 新增债务一律先登记到这里；只写进 tech-debt.md 正文等于没登记。
 
 schema = 1
-updated_at = "2026-12-20"
+updated_at = "2026-12-28"
 status_authority = "docs/spec/tech-debt-register.toml"
 stale_days = 90
 
@@ -221,11 +221,11 @@ criterion = { type = "grep", path = "docs/spec/api.md", text = "/api/me/entitlem
 [[debt]]
 id = "TD-021"
 title = "行业拥挤度替换 fundfof 外部临时源（未授权依赖 → 需自有或授权数据源）"
-status = "open"
+status = "wontfix"
 priority = "P1"
 doc_ref = "docs/working-notes/issue-triage/auto/2026-11-06.md:16"
 issue = 1502
-verified_at = "2026-12-07"
+verified_at = "2026-12-28"
 # 2026-12-07 复核（#1502 止血，未关单）：
 # · 已改：`fundfof_crowding.py` 的 `FUNDFOF_CROWDING_ENABLED` **默认由开改关**，
 #   且改为**显式白名单**（仅 `1/true/yes/on` 开启，空串/乱值/未设一律关）——
@@ -238,6 +238,11 @@ verified_at = "2026-12-07"
 # 2026-12-24 复核（#1502 已获授权）：用户已获得该源授权，`FUNDFOF_CROWDING_ENABLED`
 #   恢复黑名单默认开（显式 `0/false/no/off` 关停），NOTE 文案同步去掉「未授权」；
 #   文件与接口保留、按用户决定保持现状，本判据（文件不存在）仍不满足 ⇒ 维持 open。
+# 2026-12-28 复核（#4184 台账漂移）：#1502 已于 2026-12-24 由 owner 关闭（关单依据是
+#   「已获授权 + 保留现状」，不是「替换源接入 / 删文件」）。原判据（文件不存在，present=false）
+#   与终态不一致 ⇒ 按 #4184 处置第 3 条改 wontfix，decision 记授权事实与保留决定；
+#   criterion 保留原样（wontfix 不参与 R4 自动判定），供将来重新评估时对照。
+decision = "2026-12-24 owner 决定：fundfof 源已获授权（commit 6f8a581e7 恢复默认开、显式 0/false/no/off 可关停），fundfof_crowding.py 与 /api/temperature/crowding-history 保留现状；#1502 于 2026-12-24 关闭，不再按「替换源 / 删文件」验收"
 note = "2026-12-24 已获授权并恢复默认开（显式 0/false/no/off 可关停）；文件与接口保持现状"
 criterion = { type = "file", path = "backend/app/services/thermometer/fundfof_crowding.py", present = false }
 
