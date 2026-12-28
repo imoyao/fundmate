@@ -42,8 +42,10 @@ class _FakeOpener:
     def __init__(self, response=None, error=None):
         self.response = response
         self.error = error
+        self.last_request = None
 
     def open(self, req, timeout=None):
+        self.last_request = req
         if self.error:
             raise self.error
         return self.response
@@ -102,17 +104,26 @@ def test_redirect_is_not_followed(monkeypatch):
 
 
 def test_anti_bot_timeout_and_oversize_return_explicit_receipt(monkeypatch):
-    """反爬 / 超时 / 超 2MB / 空正文均显式回执并保留原链接。"""
+    """反爬 / 超时 / 超 8MB / 空正文均显式回执并保留原链接。"""
     _public_dns(monkeypatch)
     url = 'https://example.com/post'
     with pytest.raises(url_fetch.FetchError, match='反爬'):
         url_fetch.fetch_public_url(url, opener=_FakeOpener(_FakeResponse(b'Just a moment...')))
     with pytest.raises(url_fetch.FetchError, match='超时'):
         url_fetch.fetch_public_url(url, opener=_FakeOpener(error=urllib.error.URLError('timed out')))
-    with pytest.raises(url_fetch.FetchError, match='2MB'):
+    with pytest.raises(url_fetch.FetchError, match='8MB'):
         url_fetch.fetch_public_url(url, opener=_FakeOpener(_FakeResponse(b'x' * (url_fetch.MAX_URL_BYTES + 1))))
     with pytest.raises(url_fetch.FetchError, match='提取正文'):
         url_fetch.fetch_public_url(url, opener=_FakeOpener(_FakeResponse(b'<html><body></body></html>')))
+
+
+def test_request_uses_browser_user_agent(monkeypatch):
+    """微信文章对自定义抓取 UA 回 302 验证码页，仅浏览器 UA 能拿到正文。"""
+    _public_dns(monkeypatch)
+    opener = _FakeOpener(_FakeResponse(b'<html><body><p>ok</p></body></html>'))
+    url_fetch.fetch_public_url('https://example.com/post', opener=opener)
+    assert opener.last_request.get_header('User-agent') == url_fetch.REQUEST_USER_AGENT
+    assert url_fetch.REQUEST_USER_AGENT.startswith('Mozilla/5.0')
 
 
 def test_public_page_extracts_title_and_body(monkeypatch):
