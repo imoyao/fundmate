@@ -7,8 +7,8 @@
 |---|---|---|---|
 | `holdings_detail` | ① 持仓明细与行业集中度 | `fund_holdings` + `fund_industry_allocs` | 可算 |
 | `scale_capacity` | ② 规模路径与容量 | `fund_scale_history` | 可算 |
-| `holder_structure` | ③ 持有人结构 | 无源表 | `unavailable`（null） |
-| `profit_fees` | ④ 财务利润与费用 | `fee_ratios` 费率快照 | 部分（利润 null） |
+| `holder_structure` | ③ 持有人结构 | `fund_holder_structure`（P5-2 #4181） | 可算（无源则 unavailable） |
+| `profit_fees` | ④ 财务利润与费用 | `fund_profit_statement` + `fee_ratios` | 可算（无源则费率快照 partial） |
 | `peer_quantiles` | ⑤ 同类参照系分位 | `fund_risk_metrics` + `fund_scale_history` | 可算（样本门槛 20） |
 | `evidence_anchors` | ⑥ 季报原文证据锚点 | `manager_say_do_cache` | 有快照者可算 |
 
@@ -40,7 +40,7 @@ from app.services.manager.manager_peer_quantile import build_peer_quantiles
 from app.services.manager.manager_scale_capacity import build_scale_capacity
 
 #: 新维度口径版本（进指纹）。改任一维度的计算口径/字段语义时 bump。
-FACT_CALIBER_VERSION = 'v1'
+FACT_CALIBER_VERSION = 'v2'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (
@@ -79,8 +79,10 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
     """把新维度各数据源的最新状态收成指纹原料（键名带源前缀，避免与指数/净值 marks 撞键）。"""
     from app.domains.funds.models import (  # noqa: PLC0415
         FeeRatio,
+        FundHolderStructure,
         FundHolding,
         FundIndustryAlloc,
+        FundProfitStatement,
         FundRiskMetrics,
         FundScaleHistory,
         ManagerSayDoCache,
@@ -97,6 +99,8 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
             .scalar()
         )
         marks[f'fees:{subject_fund_code}'] = _iso(fee_max)
+        marks[f'holders:{subject_fund_code}'] = _date_mark(db, FundHolderStructure, subject_fund_code)
+        marks[f'profit:{subject_fund_code}'] = _date_mark(db, FundProfitStatement, subject_fund_code)
     risk_as_of, risk_count = (
         db.query(func.max(FundRiskMetrics.as_of), func.count()).filter(FundRiskMetrics.basis == 'acc_nav').one()
     )
@@ -124,7 +128,7 @@ def build_fact_dimensions(
     return {
         'holdings_detail': build_holdings_detail(db, subject_fund_code, penetration),
         'scale_capacity': build_scale_capacity(db, subject_fund_code, scale_block, scale_trend),
-        'holder_structure': build_holder_structure(),
+        'holder_structure': build_holder_structure(db, subject_fund_code),
         'profit_fees': build_profit_fees(db, subject_fund_code),
         'peer_quantiles': build_peer_quantiles(db, subject_fund_code),
         'evidence_anchors': build_evidence_anchors(db, mgr_code),

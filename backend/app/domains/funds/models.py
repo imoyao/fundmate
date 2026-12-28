@@ -1382,3 +1382,65 @@ class EtfPcfDaily(Base, PrimaryKeyMixin, TimestampMixin):
         UniqueConstraint('fund_code', 'trading_day', 'secu_code', name='uq_etf_pcf_daily'),
         Index('ix_etf_pcf_daily_day', 'trading_day', 'fund_code'),
     )
+
+
+class FundHolderStructure(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金半年报 / 年报的**持有人结构**（P5-2 #4181）。
+
+    上游为天天基金 F10 `FundArchivesDatas.aspx?type=cyrjg`，一次请求给全史：
+    公告日期 / 机构持有比例 / 个人持有比例 / 内部持有比例 / 总份额（亿份）。
+    比例单位与上游一致为百分数（0.43 表示 0.43%），不换算成小数。
+
+    口径提示：F10 的「内部持有比例」是基金管理公司内部从业人员持有份额占比
+    （含 ETF 联接基金所持份额），映射到事实层的 `employee_holding_ratio`；
+    上游**没有**基金经理自持比例，该字段保持 `null` + `reason`，不臆造。
+    """
+
+    __tablename__ = 'fund_holder_structure'
+
+    fund_code = Column(String(6), nullable=False, comment='基金代码')
+    report_date = Column(Date, nullable=False, comment='定期报告公告日期（半年末 / 年末）')
+    institution_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='机构持有比例（%，上游原文）')
+    retail_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='个人持有比例（%，上游原文）')
+    employee_holding_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='内部持有比例（%，上游原文）')
+    total_shares_yi = Column(SafeNumeric(18, 4), nullable=True, comment='总份额（亿份，上游原文）')
+    source = Column(String(30), nullable=False, default='em_f10_cyrjg', comment='来源标识')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'report_date', name='uq_fund_holder_structure_code_date'),
+        Index('ix_fund_holder_structure_report', 'report_date'),
+    )
+
+
+class FundProfitStatement(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金半年报 / 年报的**利润表**（P5-2 #4181）。
+
+    上游为天天基金 F10 `FundArchivesDatas.aspx?type=lrfpb`，一次请求给多个报告期，
+    金额单位为**元**（与上游一致，不换算成万元/亿元）。本表只存事实层用到的科目，
+    与 `fee_ratios` 的「年化费率快照」严格分列：这里存的是**本期实际计提金额**。
+
+    字段读者：`(fund_code, report_date)` → 唯一键与最新期查询；
+    `net_profit` / `investment_income` / `fair_value_change` / `trading_fee` → 维度④。
+    """
+
+    __tablename__ = 'fund_profit_statement'
+
+    fund_code = Column(String(6), nullable=False, comment='基金代码')
+    report_date = Column(Date, nullable=False, comment='定期报告截止日（半年末 / 年末）')
+    total_income = Column(SafeNumeric(20, 2), nullable=True, comment='一、收入（元）')
+    investment_income = Column(SafeNumeric(20, 2), nullable=True, comment='2.投资收益（元）')
+    fair_value_change = Column(SafeNumeric(20, 2), nullable=True, comment='3.公允价值变动收益（元）')
+    total_expenses = Column(SafeNumeric(20, 2), nullable=True, comment='减：二、费用（元）')
+    management_fee = Column(SafeNumeric(20, 2), nullable=True, comment='1.管理人报酬（元，本期实际计提）')
+    custody_fee = Column(SafeNumeric(20, 2), nullable=True, comment='2.托管费（元，本期实际计提）')
+    sales_service_fee = Column(SafeNumeric(20, 2), nullable=True, comment='3.销售服务费（元，本期实际计提）')
+    trading_fee = Column(SafeNumeric(20, 2), nullable=True, comment='4.交易费用（元，本期实际计提）')
+    total_profit = Column(SafeNumeric(20, 2), nullable=True, comment='三、利润总额（元）')
+    income_tax = Column(SafeNumeric(20, 2), nullable=True, comment='减：所得税费用（元）')
+    net_profit = Column(SafeNumeric(20, 2), nullable=True, comment='四、净利润（元，即本期利润）')
+    source = Column(String(30), nullable=False, default='em_f10_lrfpb', comment='来源标识')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'report_date', name='uq_fund_profit_statement_code_date'),
+        Index('ix_fund_profit_statement_report', 'report_date'),
+    )

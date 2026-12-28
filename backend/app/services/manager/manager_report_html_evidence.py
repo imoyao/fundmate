@@ -48,6 +48,13 @@ def _as_dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _money(value: Any) -> str:
+    """定期报告金额（元），缺值为 `—`，不填 0。"""
+    if value is None or not isinstance(value, (int, float)):
+        return '—'
+    return f'{value:,.2f}'
+
+
 def _cov_badge(block: Dict[str, Any]) -> str:
     code = block.get('coverage') or 'unavailable'
     label = COVERAGE_LABELS.get(code, '无数据')
@@ -230,6 +237,28 @@ def render_scale_capacity(fact: Dict[str, Any]) -> str:
 def render_holder_structure(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holder_structure'))
     source = 'P0 事实层 · ' + _e(block.get('basis'))
+    if block.get('available'):
+        rows = [
+            ['机构持有比例', _pct(block.get('institution_ratio'))],
+            ['个人持有比例', _pct(block.get('retail_ratio'))],
+            ['基金经理自持', _pct(block.get('manager_holding_ratio'))],
+            ['内部员工持有比例', _pct(block.get('employee_holding_ratio'))],
+        ]
+        body = (
+            '<p class="cap">'
+            + _e(block.get('period'))
+            + ' 定期报告持有人结构；'
+            + _e(block.get('reason'))
+            + '</p>'
+            + _kv_table(['持有人类型', '占总份额'], rows)
+        )
+        return _panel(
+            '③ 持有人结构',
+            block,
+            '定期报告持有人结构（机构 / 个人 / 内部员工）；基金经理自持无源留空。',
+            source,
+            body,
+        )
     body = (
         '<div class="ev-pair">'
         '<p class="cap">机构占比 / 个人占比 / 经理自持 / 内部员工持有：均为空。</p>'
@@ -248,9 +277,47 @@ def render_holder_structure(fact: Dict[str, Any]) -> str:
 def render_profit_fees(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('profit_fees'))
     source = 'P0 事实层 · ' + _e(block.get('basis'))
-    if not block.get('available'):
-        return _panel('④ 财务利润与费用', block, '利润与费率数据均缺失，不估算。', source, _missing(block, source))
     fees = _as_dict(block.get('fees'))
+    actual = _as_dict(block.get('actual_fees'))
+    if actual:
+        profit_rows = [
+            ['本期利润（净利润）', _money(block.get('period_profit'))],
+            ['已实现收益（投资收益）', _money(block.get('realized_profit'))],
+            ['公允价值变动收益', _money(block.get('fair_value_change'))],
+            ['交易费用率', _pct(block.get('trading_fee_ratio'), 4)],
+        ]
+        actual_rows = [
+            ['管理人报酬', _money(actual.get('management_fee'))],
+            ['托管费', _money(actual.get('custody_fee'))],
+            ['销售服务费', _money(actual.get('sales_service_fee'))],
+            ['交易费用', _money(actual.get('trading_fee'))],
+        ]
+        fee_rows = [
+            ['管理费', _pct(fees.get('management_fee_pct'), 4)],
+            ['托管费', _pct(fees.get('custody_fee_pct'), 4)],
+            ['销售服务费', _pct(fees.get('sales_service_fee_pct'), 4)],
+            ['合计年化费率', _pct(fees.get('total_operating_fee_pct'), 4)],
+        ]
+        body = (
+            '<p class="cap">' + _e(block.get('period')) + ' 定期报告利润表（单位：元）；'
+            '利润表、本期实际计提与年化费率快照分口径列示。</p>'
+            '<h3>利润表关键科目</h3>'
+            + _kv_table(['科目', '金额 / 比率'], profit_rows)
+            + '<h3>本期实际计提（元）</h3>'
+            + _kv_table(['费用项', '金额'], actual_rows)
+            + '<h3>运作费率快照（年化）</h3>'
+            + _kv_table(['费率项', '年化费率'], fee_rows)
+            + ('<p class="cap">' + _e(block.get('reason')) + '</p>' if block.get('reason') else '')
+        )
+        return _panel(
+            '④ 财务利润与费用',
+            block,
+            '定期报告利润与本期实际计提金额（元）；与年化费率快照分列，不混用。',
+            source,
+            body,
+        )
+    if not fees:
+        return _panel('④ 财务利润与费用', block, '利润与费率数据均缺失，不估算。', source, _missing(block, source))
     rows = [
         ['管理费', _pct(fees.get('management_fee_pct'), 4)],
         ['托管费', _pct(fees.get('custody_fee_pct'), 4)],

@@ -524,15 +524,15 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'manager_narrative_cache': DOMAIN_MARKET,
     # 经理深度报告热集动态表（#4150）：每周重算的公开市场派生，无家庭字段 ⇒ market 域。
     'manager_report_hotset': DOMAIN_MARKET,
-    # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：上游公开季报对账明细的窄结构投影
-    # （摘句 + 枚举标签 + 报告期，不含原文全文），无家庭字段，与 managers 同域同读者。
-    # 不并进 manager_analysis_cache：那张表按「本地数据指纹」失效，本表按季报 TTL 失效。
+    # 经理「说与做一致性」快照（2026-12-24 P2 #4037）：公开季报对账明细的窄结构投影（不含全文），
+    # 无家庭字段，与 managers 同域同读者；按季报 TTL 失效（非 manager_analysis_cache 的指纹失效）。
     'manager_say_do_cache': DOMAIN_MARKET,
     # 基金季频规模与份额（2026-12-23 P1）：公开季报数据、无家庭字段，与 funds 同域。
     # 上游为天天基金 F10 gmbd（一次请求给全史），按目标池逐只回填。
     'fund_scale_history': DOMAIN_MARKET,
-    # 跨平台外部 ID 解析缓存（2026-12-19）：平台+实体+名称(+公司)→内码，公开数据、无家庭字段，
-    # 与 managers 同域同读者；写入只来自各平台真实 resolve 接口，是投影缓存非真源。
+    'fund_holder_structure': DOMAIN_MARKET,
+    'fund_profit_statement': DOMAIN_MARKET,
+    # 跨平台外部 ID 解析缓存（2026-12-19）：平台+实体+名称→内码，公开无家庭字段，写入只来自真实 resolve。
     'external_id_mapping': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,

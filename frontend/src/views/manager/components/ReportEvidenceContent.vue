@@ -172,75 +172,7 @@
       </p>
     </section>
 
-    <section class="rev__card" data-evidence="holder_structure">
-      <div class="rev__head">
-        <h3>③ 持有人结构</h3>
-        <span class="rev__cov" :class="covClass(holder)">{{
-          covLabel(holder)
-        }}</span>
-      </div>
-      <p class="rev__mini">
-        本地无半年报 / 年报持有人结构数据源，全部字段留空。
-      </p>
-      <p class="rev__miss">
-        机构占比 / 个人占比 / 经理自持 / 内部员工持有：均为空。
-      </p>
-      <p class="rev__miss">{{ missingReason(holder) }}</p>
-      <p class="rev__src">
-        来源：{{ holder?.basis || "P0 事实层 · 数据源未接入" }}
-      </p>
-    </section>
-
-    <section class="rev__card" data-evidence="profit_fees">
-      <div class="rev__head">
-        <h3>④ 财务利润与费用</h3>
-        <span class="rev__cov" :class="covClass(profit)">{{
-          covLabel(profit)
-        }}</span>
-      </div>
-      <p class="rev__mini">
-        利润类字段无定期报告数据源，保持为空；仅展示费率快照，不等同本期实际计提金额。
-      </p>
-      <p class="rev__miss">
-        本期利润 / 已实现收益 / 公允价值变动 / 交易费用率：{{
-          profit?.statement_reason || "无定期报告数据源"
-        }}
-      </p>
-      <table v-if="profit?.fees?.available" class="rev__table">
-        <thead>
-          <tr>
-            <th>运作费率快照</th>
-            <th class="is-num">年化费率</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>管理费</td>
-            <td class="is-num">{{ pct(profit.fees.management_fee_pct, 4) }}</td>
-          </tr>
-          <tr>
-            <td>托管费</td>
-            <td class="is-num">{{ pct(profit.fees.custody_fee_pct, 4) }}</td>
-          </tr>
-          <tr>
-            <td>销售服务费</td>
-            <td class="is-num">
-              {{ pct(profit.fees.sales_service_fee_pct, 4) }}
-            </td>
-          </tr>
-          <tr>
-            <td>合计年化费率</td>
-            <td class="is-num">
-              {{ pct(profit.fees.total_operating_fee_pct, 4) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="rev__miss">{{ missingReason(profit) }}</p>
-      <p class="rev__src">
-        来源：{{ profit?.basis || "P0 事实层 · fee_ratios 费率快照" }}
-      </p>
-    </section>
+    <ReportHolderProfit :holder="holder" :profit="profit" />
 
     <section class="rev__card" data-evidence="peer_quantiles">
       <div class="rev__head">
@@ -328,6 +260,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ReportHolderProfit from "./ReportHolderProfit.vue";
 import {
   covClass,
   covLabel,

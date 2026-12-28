@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
 const evidenceSource = read("../components/ReportEvidenceContent.vue");
+const holderProfitSource = read("../components/ReportHolderProfit.vue");
+const allEvidenceSource = evidenceSource + holderProfitSource;
 const helperSource = read("../composables/useManagerReportEvidence.ts");
 const backendHtmlSource = read(
   "../../../../../backend/app/services/manager/manager_report_html.py"
@@ -20,16 +22,18 @@ describe("P4 证据核对页", () => {
     expect(backendHtmlSource).toContain("('nav-evidence', '证据核对')");
     expect(evidenceSource).toContain('data-evidence="holdings_detail"');
     expect(evidenceSource).toContain('data-evidence="scale_capacity"');
-    expect(evidenceSource).toContain('data-evidence="holder_structure"');
-    expect(evidenceSource).toContain('data-evidence="profit_fees"');
+    expect(allEvidenceSource).toContain('data-evidence="holder_structure"');
+    expect(allEvidenceSource).toContain('data-evidence="profit_fees"');
     expect(evidenceSource).toContain('data-evidence="peer_quantiles"');
     expect(evidenceSource).toContain('data-evidence="evidence_anchors"');
   });
 
   it("缺失显式留空，不填 0、不估算；费率快照与实际计提不混用", () => {
     expect(evidenceSource).toContain("不以 0 或估算值补齐");
-    expect(evidenceSource).toContain("均为空");
-    expect(evidenceSource).toContain("仅展示费率快照，不等同本期实际计提金额");
+    expect(allEvidenceSource).toContain("均为空");
+    expect(allEvidenceSource).toContain(
+      "仅展示费率快照，不等同本期实际计提金额"
+    );
     expect(evidenceSource).toContain("只给数值不做好坏染色");
     expect(evidenceSource).toContain("引句已定位");
   });
@@ -44,5 +48,15 @@ describe("P4 证据核对页", () => {
     expect(deepTypesSource).toContain(
       "holdings_detail?: EvidenceHoldingsDetail"
     );
+  });
+
+  it("P5-2 补源：利润表、本期实际计提与年化费率快照分口径列示", () => {
+    expect(holderProfitSource).toContain("本期实际计提");
+    expect(holderProfitSource).toContain(
+      "利润表、本期实际计提与年化费率快照分口径列示"
+    );
+    expect(helperSource).toContain("export function holderRows");
+    expect(helperSource).toContain("export function profitRows");
+    expect(evidenceTypesSource).toContain("actual_fees?: {");
   });
 });

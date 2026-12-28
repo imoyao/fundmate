@@ -1,18 +1,19 @@
 # -*- coding: utf-8 -*-
-"""经理事实层 P0 维度③④：持有人结构 + 财务利润与费用（#4165）。
+"""经理事实层 P0 维度③④：持有人结构 + 财务利润与费用（#4165 → P5-2 #4181 补源）。
 
-## 为什么这两块大概率是 `coverage=unavailable`
+## 数据源演进
 
-本地库目前**没有**基金定期报告（半年报/年报）的持有人结构与利润表数据源：
+P0 落地时本地库没有定期报告数据，两块恒为 `unavailable` / `null`。#4181 新增
+`fund_holder_structure`（F10 `cyrjg`）与 `fund_profit_statement`（F10 `lrfpb`）两张源表，
+本模块改为读源表最新报告期；**字段契约保持不变**，`coverage` / `available` / `reason` /
+`basis` 语义一致，缺数仍显式 `null` + `reason`，不填 0、不估算。
 
-- 持有人结构（机构占比 / 个人占比 / 经理自持 / 内部员工持有）无表、无 job；
-- 财务利润（本期利润 / 已实现收益 / 公允价值变动 / 交易费用率）无表、无 job；
-- 唯一能拿到的费用是 `fee_ratios` 里的管理费 / 托管费 / 销售服务费（`fund_fee_sync`
-  同步，实测仅 4 只基金有该三类费率），它是**费率快照**、不是本期实际计提金额。
+## 口径边界（别混用）
 
-故本模块**不估算、不填 0**：字段显式 `null`，`coverage` 与 `reason` 如实说明缺哪一块；
-费率三项齐全时给 `fees` 子块并标 `coverage=partial`。等采集链路补齐后只需改 build_*
-的取数，不改字段契约。
+- `fees`：`fee_ratios` 的年化**费率快照**（%），不是本期实际支出；
+- `actual_fees`：`fund_profit_statement` 的**本期实际计提金额**（元）；
+- `trading_fee_ratio`：本期交易费用 ÷ 同报告期末净资产（%），缺分母时保持 `null` + `reason`；
+- `manager_holding_ratio`：F10 无基金经理自持比例，显式 `null` + `reason`，不拿内部持有比例冒充。
 """
 
 from __future__ import annotations
@@ -26,19 +27,58 @@ FEE_TYPES = ('management', 'custody', 'sales_service')
 
 _HOLDER_REASON = '本地无持有人结构数据源（半年报/年报的机构与个人持有比例、经理自持、内部员工持有均未采集）'
 _STATEMENT_REASON = '本地无基金定期报告财务数据（本期利润、已实现收益、公允价值变动、交易费用均未采集）'
+_MANAGER_HOLDING_REASON = '天天基金 F10 未披露基金经理个人自持比例，不以内部员工持有比例代替'
+_TRADING_FEE_REASON = '交易费用占净资产比需要同报告期规模数据，分母缺失或交易费用未披露'
 
 
-def build_holder_structure() -> Dict[str, Any]:
+def _holder_model():
+    from app.domains.funds.models import FundHolderStructure  # noqa: PLC0415
+
+    return FundHolderStructure
+
+
+def _profit_model():
+    from app.domains.funds.models import FundProfitStatement  # noqa: PLC0415
+
+    return FundProfitStatement
+
+
+def _latest(db: Session, model, fund_code: str):
+    if not fund_code:
+        return None
+    return db.query(model).filter(model.fund_code == fund_code).order_by(model.report_date.desc()).first()
+
+
+def _num(value: Any) -> Optional[float]:
+    return None if value is None else float(value)
+
+
+def build_holder_structure(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
     """维度③：持有人结构。无源表 ⇒ 全字段 null + `coverage=unavailable`。"""
-    return {
+    base: Dict[str, Any] = {
         'coverage': 'unavailable',
         'available': False,
+        'period': None,
         'institution_ratio': None,
         'retail_ratio': None,
         'manager_holding_ratio': None,
         'employee_holding_ratio': None,
         'reason': _HOLDER_REASON,
         'basis': '字段口径为占基金总份额比例；数据源未接入，不得用估算或 0 回填',
+    }
+    row = _latest(db, _holder_model(), fund_code)
+    if row is None:
+        return base
+    return {
+        'coverage': 'available',
+        'available': True,
+        'period': row.report_date.isoformat(),
+        'institution_ratio': _num(row.institution_ratio),
+        'retail_ratio': _num(row.retail_ratio),
+        'manager_holding_ratio': None,
+        'employee_holding_ratio': _num(row.employee_holding_ratio),
+        'reason': _MANAGER_HOLDING_REASON,
+        'basis': '定期报告持有人结构（天天基金 F10 cyrjg）；内部持有比例对应内部员工持有，经理自持无源留空',
     }
 
 
@@ -75,11 +115,27 @@ def _load_fees(db: Session, fund_code: str) -> Dict[str, Any]:
     }
 
 
+def _trading_fee_ratio(db: Session, row) -> Optional[float]:
+    """交易费用 ÷ 同报告期期末净资产（%）；缺分母则不估算。"""
+    if row.trading_fee is None:
+        return None
+    from app.domains.funds.models import FundScaleHistory  # noqa: PLC0415
+
+    scale = (
+        db.query(FundScaleHistory.net_assets)
+        .filter(FundScaleHistory.fund_code == row.fund_code, FundScaleHistory.report_date == row.report_date)
+        .first()
+    )
+    if scale is None or scale[0] is None or float(scale[0]) <= 0:
+        return None
+    return round(float(row.trading_fee) / (float(scale[0]) * 1e8) * 100.0, 4)
+
+
 def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
     """维度④：财务利润与费用。
 
-    利润类字段恒为 null（无数据源）；费用只给 `fee_ratios` 的费率快照，
-    不给「本期实际计提」——两者语义不同，混用会把快照当实际支出。
+    优先读 `fund_profit_statement` 最新报告期；`fees` 与 `actual_fees` 分列，
+    不把年化费率快照当成本期实际计提金额。
     """
     base: Dict[str, Any] = {
         'coverage': 'unavailable',
@@ -91,18 +147,45 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
         'trading_fee_ratio': None,
         'statement_reason': _STATEMENT_REASON,
         'fees': None,
-        'basis': '利润与费用金额为定期报告口径；本块仅能给费率快照，金额类字段缺源为 null',
+        'actual_fees': None,
+        'basis': '利润与费用金额为定期报告口径（元）；fees 为年化费率快照，actual_fees 为本期实际计提，二者不混用',
     }
     if not fund_code:
         return {**base, 'reason': '无可分析的在管基金'}
     fees = _load_fees(db, fund_code)
-    coverage = 'partial' if fees['available'] else 'unavailable'
+    row = _latest(db, _profit_model(), fund_code)
+    if row is None:
+        coverage = 'partial' if fees['available'] else 'unavailable'
+        return {
+            **base,
+            'coverage': coverage,
+            'available': fees['available'],
+            'fees': fees,
+            'reason': None if fees['available'] else _STATEMENT_REASON,
+        }
+
+    trading_ratio = _trading_fee_ratio(db, row)
+    actual = {
+        'period': row.report_date.isoformat(),
+        'unit': 'CNY',
+        'management_fee': _num(row.management_fee),
+        'custody_fee': _num(row.custody_fee),
+        'sales_service_fee': _num(row.sales_service_fee),
+        'trading_fee': _num(row.trading_fee),
+    }
     return {
         **base,
-        'coverage': coverage,
-        'available': fees['available'],
+        'coverage': 'available',
+        'available': True,
+        'period': row.report_date.isoformat(),
+        'period_profit': _num(row.net_profit),
+        'realized_profit': _num(row.investment_income),
+        'fair_value_change': _num(row.fair_value_change),
+        'trading_fee_ratio': trading_ratio,
+        'statement_reason': None,
         'fees': fees,
-        'reason': None if fees['available'] else _STATEMENT_REASON,
+        'actual_fees': actual,
+        'reason': _TRADING_FEE_REASON if trading_ratio is None else None,
     }
 
 
