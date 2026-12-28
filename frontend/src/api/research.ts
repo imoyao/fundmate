@@ -129,6 +129,24 @@ export function createResearchMaterial(payload: CreateMaterialPayload) {
   );
 }
 
+export interface ResearchSummaryResult {
+  ai_summary: string;
+  ai_summary_label: string;
+  summary_status: string;
+}
+
+/**
+ * 结构化 AI 摘要：只写 ai_summary，不创建判断快照。
+ * 保存线索后自动调用；LLM 可能较慢，超时单独放宽到 120s。
+ */
+export function summarizeResearchMaterial(materialId: number) {
+  return http.request<ApiResponse<ResearchSummaryResult>>(
+    "post",
+    `/api/research/materials/${materialId}/summarize/`,
+    { data: {}, timeout: 120000 }
+  );
+}
+
 /** 记一次复盘：仅用户写结论与依据，append-only */
 export function createResearchSnapshot(payload: {
   subjectKey: string;
