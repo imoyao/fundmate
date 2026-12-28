@@ -74,6 +74,11 @@ def test_summarize_passes_agent_model(monkeypatch):
     assert seen == [llm_mod.ARK_MODEL_AGENT]
 
 
+def test_report_model_default_is_turbo_test_stage():
+    """报告专用档缺省 = 2026-12-28 测试阶段模型；与 OCR（ARK_MODEL）/ 对话 Agent 档独立。"""
+    assert llm_mod.ARK_MODEL_MANAGER_REPORT == 'doubao-seed-2-2-turbo-261215'
+
+
 def test_call_llm_model_override(monkeypatch):
     """call_llm：不传 model 用 ARK_MODEL（OCR 档），传了以传入值为准。"""
     captured = _capture_payload(monkeypatch)
