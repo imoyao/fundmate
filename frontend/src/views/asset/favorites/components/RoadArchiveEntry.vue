@@ -39,6 +39,10 @@
       >
         {{ entry.data.original_hint || CURRENT_HINT }}
       </p>
+      <details v-if="entry.data.content" class="arch-content">
+        <summary>查看正文（{{ entry.data.content.length }} 字）</summary>
+        <div class="arch-content__body">{{ entry.data.content }}</div>
+      </details>
       <div v-if="entry.data.ai_summary" class="arch-ai">
         <b>AI 摘要</b><span class="arch-flag">自动生成 · 待核对</span>
         <p>{{ entry.data.ai_summary }}</p>
@@ -124,6 +128,31 @@ defineProps<{
   background: var(--brand-100);
   border: 1px dashed var(--brand-400);
   border-radius: var(--radius-sm);
+}
+
+.arch-content {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.arch-content summary {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.arch-content__body {
+  max-height: 240px;
+  padding: 0 var(--space-3) var(--space-2);
+  overflow: auto;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .arch-ai {

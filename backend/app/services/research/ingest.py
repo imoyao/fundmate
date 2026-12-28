@@ -69,7 +69,7 @@ def _from_url(
         page.mime,
         'url',
         page.text,
-        title or page.title,
+        title or page.title or url,
         site or page.site,
         'fetch:public_url',
     )

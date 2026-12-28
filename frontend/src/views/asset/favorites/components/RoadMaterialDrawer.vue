@@ -135,10 +135,18 @@
         <button
           type="button"
           class="mat-btn mat-btn--primary"
-          :disabled="saving"
+          :disabled="saving || saved"
           @click="submit"
         >
-          {{ saving ? "保存中…" : "保存线索" }}
+          {{
+            saving
+              ? summarizing
+                ? "整理摘要中…"
+                : "保存中…"
+              : saved
+                ? "已保存"
+                : "保存线索"
+          }}
         </button>
       </div>
     </template>
@@ -180,6 +188,8 @@ const {
   byoStatus,
   error,
   saving,
+  summarizing,
+  saved,
   sourceType,
   acceptFile,
   clearFile,

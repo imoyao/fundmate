@@ -5,6 +5,7 @@ import { computed, ref, watch } from "vue";
 import {
   createResearchMaterial,
   getByoStorage,
+  summarizeResearchMaterial,
   type ByoStorageStatus
 } from "@/api/research";
 import { detectSourceType, validateMaterial } from "../researchForms";
@@ -30,6 +31,9 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
   const byoStatus = ref<ByoStorageStatus | null>(null);
   const error = ref("");
   const saving = ref(false);
+  const summarizing = ref(false);
+  /** 素材已入库后置 true：摘要失败时阻止重复提交再存一条 */
+  const saved = ref(false);
 
   const sourceType = computed(() =>
     detectSourceType(pickedFile.value, url.value, manualType.value)
@@ -54,6 +58,8 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
       visibility.value = "private";
       storageBackend.value = "default";
       error.value = "";
+      summarizing.value = false;
+      saved.value = false;
       void getByoStorage()
         .then(res => {
           byoStatus.value = res.data;
@@ -133,12 +139,13 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
       error.value = msg;
       return;
     }
-    const finalTitle =
-      title.value ||
-      (type === "URL 链接" && url.value ? url.value : "未命名线索");
+    // URL 链接不拿链接本身当标题：留空交给后端用页面 <title> 解析，
+    // 只有后端也解析不到时才回落到链接 / 「未命名线索」。
+    const finalTitle = title.value || (type === "URL 链接" ? "" : "未命名线索");
     saving.value = true;
+    saved.value = false;
     try {
-      await createResearchMaterial({
+      const created = await createResearchMaterial({
         subjectKey: opts.subjectKey(),
         title: finalTitle,
         visibility: visibility.value,
@@ -150,6 +157,22 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
         note: note.value,
         file: pickedFile.value
       });
+      saved.value = true;
+      const materialId = created.data?.id;
+      if (materialId != null) {
+        summarizing.value = true;
+        try {
+          await summarizeResearchMaterial(materialId);
+        } catch (err) {
+          // 素材已入库：刷新档案让线索可见，抽屉保持打开并透出摘要失败原因，
+          // 避免静默丢摘要或重复点保存又存一条。
+          opts.onSaved();
+          error.value = `线索已保存，但摘要生成失败：${apiErrorMessage(err, "请稍后再试")}`;
+          return;
+        } finally {
+          summarizing.value = false;
+        }
+      }
       opts.onSaved();
       opts.onClose();
     } catch (err) {
@@ -173,6 +196,8 @@ export function useRoadMaterialForm(opts: UseRoadMaterialFormOptions) {
     byoStatus,
     error,
     saving,
+    summarizing,
+    saved,
     sourceType,
     effectiveSourceType,
     acceptFile,

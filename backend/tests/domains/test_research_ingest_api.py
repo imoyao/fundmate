@@ -211,6 +211,27 @@ def test_url_public_page_ingested_and_summarized_without_snapshot(client, db, mo
     assert db.query(ResearchSnapshot).count() == 0
 
 
+def test_url_without_page_title_falls_back_to_link_as_title(client, db, monkeypatch):
+    """页面没有 <title> 时回落到链接本身，不落成空标题。"""
+    html = '<html><head></head><body><p>没有标题的页面</p></body></html>'.encode('utf-8')
+    monkeypatch.setattr(
+        url_fetch,
+        'fetch_public_url',
+        lambda url, **k: url_fetch.FetchedPage(
+            url=url,
+            site='example.com',
+            title='',
+            text='没有标题的页面',
+            raw=html,
+            mime='text/html',
+        ),
+    )
+    resp = _feed(client, data=_base({'url': 'https://example.com/no-title', 'source_type': 'URL 链接'}))
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['title'] == 'https://example.com/no-title'
+
+
 def test_screenshot_source_marked_no_original_link_and_ocr_on_summarize(client, db, monkeypatch):
     """截图来源标「截图（无原文链接）」，摘要阶段走视觉档 OCR。"""
     resp = _feed(
