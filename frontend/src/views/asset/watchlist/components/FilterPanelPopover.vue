@@ -385,8 +385,8 @@ function resetAllFilters() {
   gap: var(--space-1) var(--space-3);
   align-items: center;
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-light);
   font-size: var(--text-label);
+  border-bottom: 1px solid var(--border-light);
 }
 
 .filter-panel__alignment-hint {

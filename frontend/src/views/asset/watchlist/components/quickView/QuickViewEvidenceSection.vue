@@ -79,13 +79,13 @@ function openReport() {
 
 <style scoped>
 .quick-evidence__report-link {
-  margin-top: var(--space-2);
   padding: 0;
-  border: 0;
-  background: none;
+  margin-top: var(--space-2);
   font-size: var(--text-label);
   color: var(--brand-700);
   cursor: pointer;
+  background: none;
+  border: 0;
 }
 
 .quick-evidence__report-link:hover {

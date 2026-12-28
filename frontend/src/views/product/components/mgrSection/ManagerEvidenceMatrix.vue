@@ -113,9 +113,9 @@ const careerPending = computed(
 .mgr-evidence__head {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--space-2);
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .mgr-evidence__title {
@@ -137,22 +137,22 @@ const careerPending = computed(
 
 .mgr-evidence__table {
   width: 100%;
-  border-collapse: collapse;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
 }
 
 .mgr-evidence__table th,
 .mgr-evidence__table td {
   padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--border-light);
   text-align: left;
   white-space: nowrap;
+  border-bottom: 1px solid var(--border-light);
 }
 
 .mgr-evidence__table th {
-  color: var(--text-tertiary-ink);
   font-weight: 500;
+  color: var(--text-tertiary-ink);
 }
 
 .mgr-evidence__table td.is-num,

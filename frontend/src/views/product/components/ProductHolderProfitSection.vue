@@ -214,8 +214,8 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
 .holder-profit-section__trend-row {
   display: grid;
   grid-template-columns: 88px 1fr 64px;
-  align-items: center;
   gap: var(--space-2);
+  align-items: center;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
@@ -231,9 +231,9 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
 
 .holder-profit-section__track {
   height: 8px;
+  overflow: hidden;
   background: var(--border-light);
   border-radius: 4px;
-  overflow: hidden;
 }
 
 .holder-profit-section__bar {
@@ -263,8 +263,8 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
 
 .holder-profit-section__fact {
   display: flex;
-  justify-content: space-between;
   gap: var(--space-3);
+  justify-content: space-between;
   font-size: var(--text-label);
 }
 
