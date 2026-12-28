@@ -31,7 +31,7 @@ def _payload(fingerprint=FINGERPRINT, prompt_version=None):
 def wiring(monkeypatch, db_env):
     """隔离事实层、配额与 LLM 作用域；只让叙事缓存落真实测试库。"""
     user_engine, market_engine = db_env
-    calls = {'facts': 0, 'consume': 0, 'refund': 0, 'llm': 0, 'scope': []}
+    calls = {'facts': 0, 'consume': 0, 'refund': 0, 'llm': 0, 'scope': [], 'models': []}
     state = {'bundle': dict(BUNDLE)}
 
     def fake_facts(user_db, market_db, family_id, mgr_code, refresh=False, legs=None):
@@ -66,8 +66,9 @@ def _run(wiring, *, call=None, audience='public', legs='default', refresh=False)
         invoke = None
         if call is not None:
 
-            def invoke(content, system_prompt, thinking='disabled'):
+            def invoke(content, system_prompt, thinking='disabled', model=None):
                 calls['llm'] += 1
+                calls['models'].append(model)
                 return call(content, system_prompt)
 
         return gen.generate_narrative(
@@ -182,3 +183,49 @@ def test_byok_failure_refunds_and_private_audience_rejected(wiring):
         _run(wiring, audience='private')
     assert exc.value.status_code == 403
     assert calls['llm'] == before  # 未开放档位不触发任何模型调用
+
+
+# ── 报告专用模型档（2026-12-28 测试阶段）─────────────────────────────────
+def test_system_report_call_uses_report_model(wiring, monkeypatch):
+    """系统档（无 BYOK）→ 报告调用显式传报告专用档 ARK_MODEL_MANAGER_REPORT。"""
+    calls, _, _, _ = wiring
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+
+    def reply(content, sp):
+        return json.dumps(_payload(), ensure_ascii=False)
+
+    assert _run(wiring, call=reply)['status'] == 'ok'
+    assert calls['models'] == ['test-report-model']
+
+
+def test_byok_override_wins_over_report_model(wiring, monkeypatch):
+    """用户绑定了 BYOK / 免费档时传 None，让 route 走用户模型（不被专用档顶掉）。"""
+    calls, _, _, _ = wiring
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+    monkeypatch.setattr(gen.llm_selection, 'active_provider', lambda: object())
+
+    def reply(content, sp):
+        return json.dumps(_payload(), ensure_ascii=False)
+
+    assert _run(wiring, call=reply)['status'] == 'ok'
+    assert calls['models'] == [None]
+
+
+def test_hotset_invoke_without_user_scope_uses_report_model(monkeypatch):
+    """热集离线预生成（无 user_id / 无 scope）同样走报告专用档，且带 thinking=disabled。"""
+    seen = {}
+
+    def fake_invoke(content, system_prompt, **kwargs):
+        seen.update(kwargs)
+        return json.dumps(_payload(), ensure_ascii=False)
+
+    monkeypatch.setattr(gen, 'ARK_MODEL_MANAGER_REPORT', 'test-report-model')
+    payload = gen.invoke_and_parse(
+        dict(BUNDLE),
+        fact_fingerprint=FINGERPRINT,
+        legs='default',
+        prompt_version=manager_narrative.PROMPT_VERSION,
+        invoke=fake_invoke,
+    )
+    assert payload['fact_fingerprint'] == FINGERPRINT
+    assert seen == {'thinking': 'disabled', 'model': 'test-report-model'}

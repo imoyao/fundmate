@@ -20,7 +20,8 @@ from app.core.exceptions import ErrorCode, SBException
 from app.core.time_utils import today_shanghai
 from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
-from app.services.ai_recognizer import guards, llm, llm_user_scope
+from app.services.ai_recognizer import guards, llm, llm_selection, llm_user_scope
+from app.services.ai_recognizer.llm_report_model import ARK_MODEL_MANAGER_REPORT
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_quota,
@@ -196,6 +197,18 @@ def generate_narrative(
     }
 
 
+def _report_model() -> Optional[str]:
+    """本次报告调用选择的模型：BYOK 优先，系统档走报告专用档。
+
+    ``llm_providers.route`` 对**显式 model** 一律直连 ARK、不再看用户覆盖，故这里必须先判
+    「本轮是否已绑定用户模型」（`llm_user_scope` 绑定的 override）：有 → 返回 None 交回 route
+    走用户模型；没有（系统档 / 热集预生成）→ 返回报告专用档 `ARK_MODEL_MANAGER_REPORT`。
+    """
+    if llm_selection.active_provider() is not None:
+        return None
+    return ARK_MODEL_MANAGER_REPORT
+
+
 def invoke_and_parse(
     fact_bundle: Dict[str, Any],
     *,
@@ -222,12 +235,14 @@ def invoke_and_parse(
                 [{'type': 'text', 'text': user_content}],
                 manager_narrative_prompt.SYSTEM_PROMPT,
                 thinking='disabled',
+                model=_report_model(),
             )
     else:
         raw = invoke(
             [{'type': 'text', 'text': user_content}],
             manager_narrative_prompt.SYSTEM_PROMPT,
             thinking='disabled',
+            model=_report_model(),
         )
     return manager_narrative.parse_narrative(
         raw,
