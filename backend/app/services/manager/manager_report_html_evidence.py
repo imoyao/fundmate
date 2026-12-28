@@ -81,16 +81,10 @@ def _kv_table(headers: List[str], rows: List[List[str]], *, numeric_from: int = 
     if not rows:
         return ''
     num_cls = ' class="n"'
-    head = ''.join(
-        f'<th{num_cls if idx >= numeric_from else ""}>{_e(text)}</th>'
-        for idx, text in enumerate(headers)
-    )
+    head = ''.join(f'<th{num_cls if idx >= numeric_from else ""}>{_e(text)}</th>' for idx, text in enumerate(headers))
     body = ''.join(
         '<tr>'
-        + ''.join(
-            f'<td{num_cls if idx >= numeric_from else ""}>{cell}</td>'
-            for idx, cell in enumerate(row)
-        )
+        + ''.join(f'<td{num_cls if idx >= numeric_from else ""}>{cell}</td>' for idx, cell in enumerate(row))
         + '</tr>'
         for row in rows
     )
@@ -116,9 +110,7 @@ def _holdings_rows(block: Dict[str, Any]) -> str:
         f'披露 {_e(holdings.get("stock_count"))} 只 · '
         f'前十大合计 {_pct(holdings.get("top10_ratio"), 2)}'
     )
-    return f'<h3>前十大重仓</h3><p class="cap">{note}</p>' + _kv_table(
-        ['排名', '股票', '代码', '占净值比'], rows
-    )
+    return f'<h3>前十大重仓</h3><p class="cap">{note}</p>' + _kv_table(['排名', '股票', '代码', '占净值比'], rows)
 
 
 def _industry_rows(block: Dict[str, Any]) -> str:
@@ -135,9 +127,7 @@ def _industry_rows(block: Dict[str, Any]) -> str:
         f'{_e(industry.get("report_period"))} · CR3 {_fmt(industry.get("cr3"), 2)}% · '
         f'CR5 {_fmt(industry.get("cr5"), 2)}% · HHI {_fmt(industry.get("hhi"), 4)}'
     )
-    return '<h3>行业集中度</h3><p class="cap">' + head + '</p>' + _kv_table(
-        ['行业', '占净值比'], rows
-    )
+    return '<h3>行业集中度</h3><p class="cap">' + head + '</p>' + _kv_table(['行业', '占净值比'], rows)
 
 
 def _turnover_and_deviation(block: Dict[str, Any]) -> str:
@@ -166,7 +156,9 @@ def render_holdings_detail(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holdings_detail'))
     if not block.get('available'):
         source = 'P0 事实层 · fund_holdings / fund_industry_allocs'
-        return _panel('① 持仓明细与行业集中度', block, '持仓或行业披露缺失，保持空白不估算。', source, _missing(block, source))
+        return _panel(
+            '① 持仓明细与行业集中度', block, '持仓或行业披露缺失，保持空白不估算。', source, _missing(block, source)
+        )
     mini = (
         f'最新披露前十大占净值比 {_pct(_as_dict(block.get("holdings")).get("top10_ratio"), 2)}；'
         '重合度与基准偏离按各自口径单独标注，缺覆盖不填 0。'
@@ -191,9 +183,7 @@ def _scale_rows(block: Dict[str, Any]) -> str:
         ]
         for point in series
     ]
-    return '<h3>季度规模路径</h3>' + _kv_table(
-        ['报告期', '净资产（亿元）', '份额（亿份）', '环比'], rows
-    )
+    return '<h3>季度规模路径</h3>' + _kv_table(['报告期', '净资产（亿元）', '份额（亿份）', '环比'], rows)
 
 
 def _signal_rows(block: Dict[str, Any]) -> str:
@@ -214,9 +204,7 @@ def _signal_rows(block: Dict[str, Any]) -> str:
                 _e(sig.get('reason') or '—'),
             ]
         )
-    return '<h3>容量约束信号</h3>' + _kv_table(
-        ['信号', '观测值', '阈值', '状态', '说明'], rows, numeric_from=1
-    )
+    return '<h3>容量约束信号</h3>' + _kv_table(['信号', '观测值', '阈值', '状态', '说明'], rows, numeric_from=1)
 
 
 def render_scale_capacity(fact: Dict[str, Any]) -> str:
@@ -269,10 +257,7 @@ def render_profit_fees(fact: Dict[str, Any]) -> str:
         ['销售服务费', _pct(fees.get('sales_service_fee_pct'), 4)],
         ['合计年化费率', _pct(fees.get('total_operating_fee_pct'), 4)],
     ]
-    mini = (
-        '利润类字段无定期报告数据源，保持为空；'
-        '仅展示 fee_ratios 费率快照，不等同本期实际计提金额。'
-    )
+    mini = '利润类字段无定期报告数据源，保持为空；仅展示 fee_ratios 费率快照，不等同本期实际计提金额。'
     body = (
         '<p class="cap">本期利润 / 已实现收益 / 公允价值变动 / 交易费用率：'
         + _e(block.get('statement_reason'))

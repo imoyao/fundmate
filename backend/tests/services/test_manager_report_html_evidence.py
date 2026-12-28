@@ -67,7 +67,12 @@ def _evidence_fact():
             'growth': {'qoq_pct': 5.2, 'yoy_pct': 60.3},
             'series': [
                 {'report_date': '2026-06-30', 'net_assets_yi': 83.8, 'total_shares_yi': 40.1, 'qoq_growth_pct': 2.1},
-                {'report_date': '2026-09-30', 'net_assets_yi': 88.1234, 'total_shares_yi': 41.2, 'qoq_growth_pct': 5.15},
+                {
+                    'report_date': '2026-09-30',
+                    'net_assets_yi': 88.1234,
+                    'total_shares_yi': 41.2,
+                    'qoq_growth_pct': 5.15,
+                },
             ],
             'capacity_signals': [
                 {

@@ -23,6 +23,7 @@ export interface EvidenceHoldingsDetail {
   industry?: {
     available?: boolean;
     report_period?: string | null;
+    scheme?: string | null;
     scheme_label?: string | null;
     cr3?: number | null;
     cr5?: number | null;
