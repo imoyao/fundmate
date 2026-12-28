@@ -1,7 +1,15 @@
 // frontend/src/api/products/managerDeep.ts
 // 经理深度分析（2026-12-23 S3/S4；#2878 子域拆分，端点契约勿改）
 import { http } from "@/utils/http";
-import type { ManagerEvidenceBundle } from "./managerEvidence";
+import type {
+  ManagerEvidenceBundle,
+  EvidenceHoldingsDetail,
+  EvidenceScaleCapacity,
+  EvidenceHolderStructure,
+  EvidenceProfitFees,
+  EvidencePeerQuantiles,
+  EvidenceAnchors
+} from "./managerEvidence";
 export type {
   EvidenceCoverage,
   EvidenceHoldingsDetail,
