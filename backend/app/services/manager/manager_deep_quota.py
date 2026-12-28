@@ -182,7 +182,7 @@ def build_with_quota(
     厚度（`check_view_thickness.py` 基线冻结），不是把业务规则塞回视图。
     """
     override = get_cap_tier_override(user_db, family_id, mgr_code)
-    return build_manager_deep_analysis(
+    data = build_manager_deep_analysis(
         market_db,
         mgr_code,
         refresh=refresh,
@@ -191,6 +191,10 @@ def build_with_quota(
         # 因子腿预设（#4042）原样透传：解析与校验在 `manager_legs`，本层不掺口径
         legs=legs,
     )
+    # 账户层面 XIRR 属 user 域私有数据，只在返回前注入，不写 market 域共享缓存（#4195）
+    from app.services.manager.manager_evidence_account import attach_account_return  # noqa: PLC0415
+
+    return attach_account_return(user_db, family_id, data)
 
 
 __all__ = [

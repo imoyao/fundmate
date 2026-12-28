@@ -12,7 +12,8 @@
       }}</span>
     </div>
     <p v-if="holder?.available" class="rev__mini">
-      {{ holder.period || "—" }} 定期报告持有人结构；基金经理自持无源留空。
+      {{ holder.period || "—" }}
+      定期报告持有人结构；基金经理自持仅按万份区间披露，不折算占比。
     </p>
     <table v-if="holder?.available" class="rev__table">
       <thead>
@@ -28,7 +29,9 @@
         </tr>
       </tbody>
     </table>
-    <p v-if="holder?.available" class="rev__miss">{{ holder.reason }}</p>
+    <p v-if="holder?.available" class="rev__miss">
+      {{ holder.manager_holding_reason || holder.reason }}
+    </p>
     <template v-else>
       <p class="rev__mini">
         本地无半年报 / 年报持有人结构数据源，全部字段留空。

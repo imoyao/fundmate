@@ -238,24 +238,32 @@ def render_holder_structure(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holder_structure'))
     source = 'P0 事实层 · ' + _e(block.get('basis'))
     if block.get('available'):
+        mgr_holding = _as_dict(block.get('manager_holding'))
+        exec_holding = _as_dict(block.get('executive_holding'))
         rows = [
             ['机构持有比例', _pct(block.get('institution_ratio'))],
             ['个人持有比例', _pct(block.get('retail_ratio'))],
             ['基金经理自持', _pct(block.get('manager_holding_ratio'))],
+            ['基金经理自持区间', _e(mgr_holding.get('range_text') or '—')],
+            ['高管 / 投研负责人持有区间', _e(exec_holding.get('range_text') or '—')],
             ['内部员工持有比例', _pct(block.get('employee_holding_ratio'))],
+            ['内部员工持有份额', _fmt(block.get('employee_shares'))],
+            ['持有人户数', _fmt(block.get('holder_accounts'), 0)],
+            ['户均份额', _fmt(block.get('avg_shares_per_account'))],
+            ['过去一年盈利投资者占比', _pct(block.get('profitable_investor_ratio'))],
         ]
         body = (
             '<p class="cap">'
             + _e(block.get('period'))
             + ' 定期报告持有人结构；'
-            + _e(block.get('reason'))
+            + _e(block.get('manager_holding_reason') or block.get('reason'))
             + '</p>'
-            + _kv_table(['持有人类型', '占总份额'], rows)
+            + _kv_table(['持有人类型 / 扩展指标', '数值'], rows)
         )
         return _panel(
             '③ 持有人结构',
             block,
-            '定期报告持有人结构（机构 / 个人 / 内部员工）；基金经理自持无源留空。',
+            '定期报告持有人结构（机构 / 个人 / 内部员工）与正文扩展指标；基金经理自持仅按万份区间披露，不折算占比。',
             source,
             body,
         )
@@ -430,7 +438,11 @@ def render_evidence_section(fact: Dict[str, Any]) -> str:
         f'六项证据中 {available} 项可核对、{partial} 项部分可核对、{missing} 项无数据；'
         '缺失项保留原因，不以 0 或估算值补齐。'
     )
-    return render_mini(summary) + '<div class="ev-list">' + ''.join(panels) + '</div>'
+    from app.services.manager.manager_report_html_evidence_deep import render_evidence_deep_section  # noqa: PLC0415
+
+    return (
+        render_mini(summary) + '<div class="ev-list">' + ''.join(panels) + render_evidence_deep_section(fact) + '</div>'
+    )
 
 
 __all__ = [

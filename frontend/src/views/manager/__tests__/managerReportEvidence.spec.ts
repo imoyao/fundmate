@@ -9,7 +9,13 @@ const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
 const evidenceSource = read("../components/ReportEvidenceContent.vue");
 const holderProfitSource = read("../components/ReportHolderProfit.vue");
-const allEvidenceSource = evidenceSource + holderProfitSource;
+const returnCaliberSource = read("../components/ReportReturnCaliber.vue");
+const evidenceDeepSource = read("../components/ReportEvidenceDeep.vue");
+const allEvidenceSource =
+  evidenceSource +
+  holderProfitSource +
+  returnCaliberSource +
+  evidenceDeepSource;
 const helperSource = read("../composables/useManagerReportEvidence.ts");
 const backendHtmlSource = read(
   "../../../../../backend/app/services/manager/manager_report_html.py"
@@ -58,5 +64,79 @@ describe("P4 证据核对页", () => {
     expect(helperSource).toContain("export function holderRows");
     expect(helperSource).toContain("export function profitRows");
     expect(evidenceTypesSource).toContain("actual_fees?: {");
+  });
+
+  it("P6-1 补源：经理自持区间不折算占比，资金加权与时间加权分列", () => {
+    expect(holderProfitSource).toContain("基金经理自持仅按万份区间披露");
+    expect(helperSource).toContain("基金经理自持区间");
+    expect(helperSource).toContain("过去一年盈利投资者占比");
+    expect(evidenceTypesSource).toContain("manager_holding?: {");
+    expect(evidenceTypesSource).toContain(
+      "weighted_avg_nav_profit_rate?: number | null"
+    );
+    expect(evidenceTypesSource).toContain("scale_decomposition?:");
+  });
+
+  it("P6-2 收益口径：基金层面资金加权与用户账户 XIRR 为两块独立卡片，口径说明分开", () => {
+    expect(returnCaliberSource).toContain(
+      'data-evidence="fund_return_caliber"'
+    );
+    expect(returnCaliberSource).toContain(
+      'data-evidence="account_return_caliber"'
+    );
+    expect(returnCaliberSource).toContain("基金持有人整体");
+    expect(returnCaliberSource).toContain("本家庭账户");
+    expect(returnCaliberSource).toContain("不以 0 冒充");
+    expect(evidenceSource).toContain("<ReportReturnCaliber");
+    expect(evidenceTypesSource).toContain(
+      "export interface EvidenceFundReturnCaliber"
+    );
+    expect(evidenceTypesSource).toContain(
+      "export interface EvidenceAccountReturnCaliber"
+    );
+    expect(evidenceTypesSource).toContain(
+      "account_return_caliber?: EvidenceAccountReturnCaliber"
+    );
+    expect(deepTypesSource).toContain("extends ManagerEvidenceBundle");
+    const backendDeep = read(
+      "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
+    );
+    expect(backendDeep).toContain("⑧ 基金层面收益口径");
+    expect(backendDeep).toContain("⑨ 用户账户 XIRR");
+  });
+
+  it("P6-2 四块证据：矩阵 / 言行判定 / 持仓分层与后端事实键同步", () => {
+    expect(evidenceSource).toContain("<ReportEvidenceDeep");
+    expect(evidenceDeepSource).toContain('data-evidence="product_matrix"');
+    expect(evidenceDeepSource).toContain('data-evidence="say_do_verdicts"');
+    expect(evidenceDeepSource).toContain('data-evidence="holding_layers"');
+    expect(evidenceDeepSource).toContain("A/C 份额按独立代码列示、不合并");
+    expect(evidenceDeepSource).toContain("报告有数字正文未解释");
+    expect(evidenceDeepSource).toContain("疑似打新碎股");
+    expect(evidenceTypesSource).toContain(
+      "product_matrix?: EvidenceProductMatrix"
+    );
+    expect(evidenceTypesSource).toContain(
+      "say_do_verdicts?: EvidenceSayDoVerdicts"
+    );
+    expect(evidenceTypesSource).toContain(
+      "holding_layers?: EvidenceHoldingLayers"
+    );
+    const factDim = read(
+      "../../../../../backend/app/services/manager/manager_fact_dimensions.py"
+    );
+    for (const key of [
+      "product_matrix",
+      "fund_return_caliber",
+      "say_do_verdicts",
+      "holding_layers"
+    ]) {
+      expect(factDim).toContain(key);
+    }
+    const account = read(
+      "../../../../../backend/app/services/manager/manager_evidence_account.py"
+    );
+    expect(account).toContain("attach_account_return");
+    expect(account).toContain("不写 `manager_analysis_cache`");
   });
 });
