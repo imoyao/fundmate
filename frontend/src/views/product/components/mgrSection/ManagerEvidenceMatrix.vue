@@ -35,17 +35,17 @@ const careerPending = computed(
       {{ evidence.product_matrix?.reason || "暂无可展示的在管产品矩阵。" }}
     </p>
     <div v-else class="mgr-evidence__scroll">
-      <table class="mgr-evidence__table">
+      <table class="detail-table detail-table--fixed mgr-evidence__table">
         <thead>
           <tr>
             <th>基金</th>
-            <th class="is-num">任期年化</th>
-            <th class="is-num">最大回撤</th>
-            <th class="is-num">规模(亿)</th>
-            <th class="is-num">机构占比</th>
+            <th class="detail-table__num">任期年化</th>
+            <th class="detail-table__num">最大回撤</th>
+            <th class="detail-table__num">规模(亿)</th>
+            <th class="detail-table__num">机构占比</th>
             <th>经理自持区间</th>
-            <th class="is-num">年化费率</th>
-            <th class="is-num">同类分位</th>
+            <th class="detail-table__num">年化费率</th>
+            <th class="detail-table__num">同类分位</th>
           </tr>
         </thead>
         <tbody>
@@ -58,15 +58,20 @@ const careerPending = computed(
               {{ row.fund_name || row.fund_code }}
               <span class="mgr-evidence__code">{{ row.fund_code }}</span>
             </td>
-            <td class="is-num" :class="tone(row.tenure_annual_return)">
+            <td
+              class="detail-table__num"
+              :class="tone(row.tenure_annual_return)"
+            >
               {{ pct(row.tenure_annual_return) }}
             </td>
-            <td class="is-num">{{ pct(row.max_drawdown) }}</td>
-            <td class="is-num">{{ fmt(row.net_assets_yi, 2) }}</td>
-            <td class="is-num">{{ pct(row.institution_ratio) }}</td>
+            <td class="detail-table__num">{{ pct(row.max_drawdown) }}</td>
+            <td class="detail-table__num">{{ fmt(row.net_assets_yi, 2) }}</td>
+            <td class="detail-table__num">{{ pct(row.institution_ratio) }}</td>
             <td>{{ row.manager_holding_range || "—" }}</td>
-            <td class="is-num">{{ pct(row.total_operating_fee_pct) }}</td>
-            <td class="is-num">
+            <td class="detail-table__num">
+              {{ pct(row.total_operating_fee_pct) }}
+            </td>
+            <td class="detail-table__num">
               {{
                 row.peer_return_percentile === null
                   ? "—"
@@ -133,31 +138,6 @@ const careerPending = computed(
 
 .mgr-evidence__scroll {
   overflow-x: auto;
-}
-
-.mgr-evidence__table {
-  width: 100%;
-  font-size: var(--text-label);
-  font-variant-numeric: tabular-nums;
-  border-collapse: collapse;
-}
-
-.mgr-evidence__table th,
-.mgr-evidence__table td {
-  padding: var(--space-1) var(--space-2);
-  text-align: left;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.mgr-evidence__table th {
-  font-weight: 500;
-  color: var(--text-tertiary-ink);
-}
-
-.mgr-evidence__table td.is-num,
-.mgr-evidence__table th.is-num {
-  text-align: right;
 }
 
 .mgr-evidence__table td.is-up {
