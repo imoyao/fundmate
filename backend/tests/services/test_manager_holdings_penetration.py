@@ -167,13 +167,15 @@ def test_missing_quote_degrades_per_stock_with_reason(db):
 
 
 def test_all_missing_quotes_gives_actionable_reason(db):
-    """整块都缺行情时，`reason` 要指向补数据的脚本，而不是一句「无数据」。"""
+    """整块都缺行情时，`reason` 解释缺什么；不把回填脚本等内部操作指令暴露给用户。"""
     _fund(db)
     _holding(db, '2026Q3', START, 'top10', '300207', '欣旺达', 8.0, 1)
     block = build_holdings_penetration(db, FUND, benchmark_returns=_bench(_days(10)))
     assert block['available'] is True
     assert block['quote_coverage']['covered'] == 0
-    assert 'backfill_holdings_stock_prices' in block['reason']
+    assert '历史行情' in block['reason']
+    assert 'scripts/' not in block['reason']
+    assert 'backfill' not in block['reason']
 
 
 def test_too_few_common_days_is_unavailable_not_noisy(db):

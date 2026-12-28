@@ -28,6 +28,7 @@
         :narrative="narrative"
         section-id="return"
         :label="narrativeLabel"
+        :fund-names="report.fund_names"
       />
     </template>
 
@@ -53,6 +54,7 @@
         :narrative="narrative"
         section-id="drawdown"
         :label="narrativeLabel"
+        :fund-names="report.fund_names"
       />
     </template>
 
@@ -92,6 +94,7 @@
         :narrative="narrative"
         section-id="timing"
         :label="narrativeLabel"
+        :fund-names="report.fund_names"
       />
     </template>
 
@@ -140,6 +143,7 @@
         :narrative="narrative"
         section-id="source"
         :label="narrativeLabel"
+        :fund-names="report.fund_names"
       />
     </template>
   </div>
@@ -212,7 +216,10 @@ const slicedNavSeries = computed(() => {
   return [
     { name: "本基金", data: rows.map(x => x[1]), colorVar: "--brand-600" },
     {
-      name: props.series?.benchmark?.code || "基准",
+      name:
+        props.series?.benchmark?.label ||
+        props.series?.benchmark?.code ||
+        "基准",
       data: rows.map(x => bench.get(x[0]) ?? null),
       colorVar: "--text-tertiary",
       dashed: true

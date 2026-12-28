@@ -88,6 +88,12 @@ def test_fingerprint_includes_manager_funds_and_payload_exposes_it(db):
 
     payload = manager_deep_analysis._assemble(db, manager, inputs, representative=False)
     assert payload['manager_funds'] == inputs.manager_funds
+    # 报告页展示「名称 + 编码」与内链需要代码 → 名称映射
+    assert payload['fund_names'] == {
+        '000001': '基金000001',
+        '005827': '基金005827',
+        '008261': '基金008261',
+    }
 
 
 def test_qc_rejects_representative_outside_active_and_excluded_outside_known():

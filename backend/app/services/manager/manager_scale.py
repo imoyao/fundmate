@@ -30,6 +30,8 @@ REDEEM_LOOKBACK_QUARTERS = 2
 REDEEM_RATIO_LIMIT = 20.0
 #: 池子少于这么多只时不给分位（个位数样本算出的 P80 是噪音）
 MIN_POOL_SIZE = 20
+#: 无规模与份额历史时的用户可见原因（不暴露回填脚本等内部操作指令）
+SCALE_HISTORY_MISSING_REASON = '暂未收录该基金的季报规模与份额数据'
 
 
 @dataclass(frozen=True)

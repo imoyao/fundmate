@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.services.manager.manager_scale import (
     REDEEM_RATIO_LIMIT,
+    SCALE_HISTORY_MISSING_REASON,
     SIZE_PERCENTILE_LIMIT,
     ScalePoint,
     load_scale_history,
@@ -214,7 +215,7 @@ def build_scale_capacity(
         return {**base, 'reason': '无可分析的在管基金'}
     points = load_scale_history(db, fund_code, limit=MAX_SERIES_POINTS)
     if not points:
-        return {**base, 'reason': '规模与份额历史未采集（先跑 scripts/backfill_fund_scale_history.py）'}
+        return {**base, 'reason': SCALE_HISTORY_MISSING_REASON}
 
     latest = points[0]
     base_point = _yoy_base(points)

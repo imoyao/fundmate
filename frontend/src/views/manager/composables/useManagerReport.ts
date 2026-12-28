@@ -64,7 +64,10 @@ export function useManagerReportPresentation(
     return [
       { name: "本基金", data: nav.data, colorVar: "--brand-600" },
       {
-        name: series.value?.benchmark?.code || "基准",
+        name:
+          series.value?.benchmark?.label ||
+          series.value?.benchmark?.code ||
+          "基准",
         // 基准按「本基金的交易日」对齐：两边节假日不同，各画各的会让人以为基准多了几天
         data: nav.cats.map(d => bench.get(d) ?? null),
         colorVar: "--text-tertiary",
@@ -114,9 +117,9 @@ export function useManagerReportPresentation(
     const betas = report.value?.attribution.betas || {};
     const ts = report.value?.attribution.t_stats || {};
     const labels: Record<string, string> = {
-      market: "市场",
-      style: "成长 − 价值",
-      size: "小盘 − 大盘"
+      market: "市场整体",
+      style: "成长风格（相对价值）",
+      size: "小盘风格（相对大盘）"
     };
     return Object.keys(betas).map(key => ({
       key,

@@ -28,7 +28,7 @@ _CONCLUSION_HINTS = (
     '不足以',
 )
 _SKIP_HINTS = ('数据来源', '口径', '注：', '样本', '本报告计算', '起点 = 1')
-BETA_LABELS = {'market': '市场', 'style': '成长 − 价值', 'size': '小盘 − 大盘'}
+BETA_LABELS = {'market': '市场整体', 'style': '成长风格（相对价值）', 'size': '小盘风格（相对大盘）'}
 WINDOWS = [('all', '全部'), ('3y', '近三年'), ('1y', '近一年')]
 
 

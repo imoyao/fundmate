@@ -36,7 +36,7 @@ export function tierLabel(tier: string | null | undefined): string {
 
 /** 因子腿口径定义（ManagerDeepAnalysis 的因子腿标签 ⓘ，不放页脚常驻文字） */
 export const LEG_BASIS =
-  "市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值（已做股息漂移校正）；α 与象限都按这套口径计算。";
+  "比较基准为偏股混合型基金指数；成长还是价值看大盘成长指数与大盘价值指数的走势差，大小盘看万得微盘股指数（均已校正股息影响）；α 与象限都按这套口径计算。";
 
 /** 档位来源文案：用户必须一眼看出「这是算的」还是「你指定的」 */
 export function tierSourceLabel(source: string | undefined): string {

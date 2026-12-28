@@ -113,3 +113,42 @@ describe("报告加载：事实层不被叙事阻塞，轮询覆盖后端 TTL", 
     expect(taskSource).toContain("POLL_SLOW_INTERVAL_MS");
   });
 });
+
+describe("报告页基金引用与图表口径文案（2026-12-27 用户实测）", () => {
+  const fundRefSource = read("../components/FundRef.vue");
+  const narrativeSource = read("../components/ManagerNarrativeBlock.vue");
+  const presentationSource = read("../composables/useManagerReport.ts");
+  const analysisSource = read("../components/ReportAnalysisContent.vue");
+  const summarySource = read("../components/ReportSummaryContent.vue");
+
+  it("提到的基金渲染「名称（编码）」，名称内链详情页且新标签页打开", () => {
+    expect(fundRefSource).toContain("productRoute({ assetType: 'fund'");
+    expect(fundRefSource).toContain('target="_blank"');
+    expect(fundRefSource).toContain('rel="noopener noreferrer"');
+    expect(fundRefSource).toContain("fund-ref__code");
+    expect(reportSource).toContain("<FundRef");
+    expect(tailSource).toContain("<FundRef");
+    expect(narrativeSource).toContain("<FundRef");
+    expect(summarySource).toContain(':fund-names="report.fund_names"');
+    expect(analysisSource).toContain(':fund-names="report.fund_names"');
+    expect(tailSource).toContain(':fund-names="report.fund_names"');
+  });
+
+  it("基准图例用中文名（不再显示 885001.WI 这类指数代码）", () => {
+    expect(presentationSource).toContain("series.value?.benchmark?.label");
+    expect(presentationSource).toContain("series.value?.benchmark?.code");
+    expect(presentationSource).not.toMatch(
+      /name:\s*series\.value\?\.benchmark\?\.code/
+    );
+    expect(analysisSource).toContain("props.series?.benchmark?.label");
+    expect(analysisSource).not.toMatch(
+      /name:\s*props\.series\?\.benchmark\?\.code\s*\|\|/
+    );
+  });
+
+  it("风格参照口径不再出现「大盘成长减大盘价值」这类公式式行话", () => {
+    expect(tailSource).not.toContain("成长价值为");
+    expect(tailSource).toContain("判断偏成长还是偏价值");
+    expect(tailSource).toContain("判断偏大盘还是偏小盘");
+  });
+});

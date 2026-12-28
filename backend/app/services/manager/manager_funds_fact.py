@@ -19,12 +19,39 @@ LM 可能写出「看起来合理」但不属于该经理的基金代码。本�
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 from sqlalchemy.orm import Session
 
 from app.domains.funds.models import Fund, FundManager, Manager, ManagerTenure
 from app.services.manager.manager_profile import pick_effective_tenure
+
+
+def fund_names_for_codes(db: Session, codes: Sequence[str]) -> Dict[str, str]:
+    """基金代码 → 名称（报告页展示「名称 + 编码」与内链用，缺失的代码不塞占位）。"""
+    clean = sorted({c for c in codes if c})
+    if not clean:
+        return {}
+    rows = db.query(Fund.fund_code, Fund.name).filter(Fund.fund_code.in_(clean)).all()
+    return {code: name for code, name in rows if code and name}
+
+
+def payload_fund_codes(payload: Dict[str, Any]) -> List[str]:
+    """聚合结果里出现过的基金代码：代表作 + 经理在管/曾管清单（代表产品推荐必在其中）。"""
+    codes: List[str] = []
+    subject = (payload.get('subject') or {}).get('fund_code')
+    if subject:
+        codes.append(subject)
+    funds = payload.get('manager_funds') or {}
+    for key in ('active_codes', 'known_codes', 'classic_codes'):
+        codes.extend(funds.get(key) or [])
+    return codes
+
+
+def attach_fund_names(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """给响应补 `fund_names`；名称是展示信息，随读随取，不进指纹也不因此重算。"""
+    payload['fund_names'] = fund_names_for_codes(db, payload_fund_codes(payload))
+    return payload
 
 
 def build_manager_funds_fact(db: Session, manager: Manager) -> Dict[str, Any]:
@@ -70,4 +97,4 @@ def build_manager_funds_fact(db: Session, manager: Manager) -> Dict[str, Any]:
     }
 
 
-__all__ = ['build_manager_funds_fact']
+__all__ = ['attach_fund_names', 'build_manager_funds_fact', 'fund_names_for_codes', 'payload_fund_codes']

@@ -20,7 +20,10 @@
       <h1 class="rpt__h1">{{ report?.name || series?.name || "—" }}</h1>
       <p v-if="report" class="rpt__sub">
         {{ report.company || "—" }} · 代表作
-        {{ report.subject.fund_name || report.subject.fund_code || "—" }}
+        <FundRef
+          :code="report.subject.fund_code"
+          :name="report.subject.fund_name"
+        />
         <span v-if="!report.subject.is_representative" class="rpt__flag">
           代表作取不到，已退化为净值点最多的基金
         </span>
@@ -290,6 +293,7 @@ import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import PageNav from "@/components/PageNav/index.vue";
 import PageToc from "@/components/PageToc/index.vue";
+import FundRef from "./components/FundRef.vue";
 import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";

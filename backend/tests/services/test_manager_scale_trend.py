@@ -67,3 +67,19 @@ class TestRollingAlphaSeries:
     def test_report_before_nav_window_is_omitted(self):
         dates, fr, legs = _series()
         assert rolling_alpha_series(fr, legs, [dates[0] - timedelta(days=1)]) == {}
+
+
+def test_missing_scale_history_reason_is_user_facing(db):
+    """规模历史缺失的 reason 直接渲染在报告页/改判条件上：不得暴露回填脚本等内部指令。"""
+    from app.services.manager.manager_scale import SCALE_HISTORY_MISSING_REASON
+    from app.services.manager.manager_scale_capacity import build_scale_capacity
+    from app.services.manager.manager_scale_trend import build_scale_trend
+
+    trend = build_scale_trend(db, '999999', {}, {})
+    assert trend['available'] is False
+    assert trend['reason'] == SCALE_HISTORY_MISSING_REASON
+    assert 'scripts/' not in trend['reason'] and '先跑' not in trend['reason']
+
+    capacity = build_scale_capacity(db, '999999')
+    assert capacity['reason'] == SCALE_HISTORY_MISSING_REASON
+    assert 'scripts/' not in capacity['reason'] and '先跑' not in capacity['reason']

@@ -49,6 +49,8 @@ from app.services.manager.manager_report_html_components import (
 )
 
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
+#: 站点详情页基址：单文件报告下载后离线打开，相对路径会指到本地文件系统，必须走绝对地址
+SITE_BASE = 'https://duoduobei.com'
 TOC = [
     ('nav-verdict', '综合结论'),
     ('nav-return', '收益'),
@@ -73,7 +75,66 @@ def _json_block(payload: Dict[str, Any]) -> str:
     return raw.replace('</', '<\\/')
 
 
-def _narrative_block(narrative: Optional[Dict[str, Any]], section_id: Optional[str] = None) -> str:
+def _fund_ref(code: Any, name: Any = None) -> str:
+    """基金引用统一渲染：名称（编码）或仅编码，名称可点开新标签页进详情页。
+
+    需求来自设计稿 §9.6 / §9.8「提到的基金要名称 + 编码，名称内链新标签页打开」；
+    没有名称时退回编码仍可点击，不显示「—」占位。
+    """
+    code_text = '' if code is None else str(code).strip()
+    name_text = '' if name is None else str(name).strip()
+    if not code_text:
+        return _e(name_text or '—')
+    label = name_text or code_text
+    url = f'{SITE_BASE}/fund/{code_text}'
+    link = '<a href="' + _e(url) + '" target="_blank" rel="noopener noreferrer">' + _e(label) + '</a>'
+    return link + (f'（{_e(code_text)}）' if name_text else '')
+
+
+def _representative_products_block(picks: Dict[str, Any], fund_names: Optional[Dict[str, str]]) -> str:
+    """渲染按仓位定位的代表产品；基金统一走 `_fund_ref`（名称 + 编码 + 详情页新标签页链接）。"""
+    by_direction = picks.get('by_direction') or []
+    if not by_direction:
+        return ''
+    names = fund_names or {}
+    parts = ['<h3>按仓位定位的代表产品</h3>']
+    for item in by_direction:
+        primary = item.get('primary') or {}
+        parts.append(
+            '<div class="panel"><p><b>主推</b> '
+            + _fund_ref(primary.get('fund_code'), names.get(primary.get('fund_code')))
+            + '：'
+            + _e(primary.get('reason'))
+            + '</p>'
+        )
+        backup = item.get('backup')
+        if backup:
+            parts.append(
+                '<p><b>备选</b> '
+                + _fund_ref(backup.get('fund_code'), names.get(backup.get('fund_code')))
+                + '：'
+                + _e(backup.get('reason'))
+                + '</p>'
+            )
+        parts.append('</div>')
+    excluded = picks.get('excluded') or []
+    if excluded:
+        parts.append(
+            '<p>未纳入：'
+            + '；'.join(
+                _fund_ref(x.get('fund_code'), names.get(x.get('fund_code'))) + '：' + _e(x.get('reason'))
+                for x in excluded
+            )
+            + '</p>'
+        )
+    return ''.join(parts)
+
+
+def _narrative_block(
+    narrative: Optional[Dict[str, Any]],
+    section_id: Optional[str] = None,
+    fund_names: Optional[Dict[str, str]] = None,
+) -> str:
     """渲染 LM 解释段；无叙事或无对应小节时不占位。"""
     if not narrative:
         return ''
@@ -108,6 +169,9 @@ def _narrative_block(narrative: Optional[Dict[str, Any]], section_id: Optional[s
             '<div class="panel"><p>触发：' + _e(item.get('condition')) + '</p>'
             '<p>作废：' + _e(item.get('invalidates')) + '</p></div>'
         )
+    picks = narrative.get('representative_products') or {}
+    if picks:
+        parts.append(_representative_products_block(picks, fund_names))
     caveats = narrative.get('caveats') or []
     if caveats:
         parts.append('<ul>' + ''.join(f'<li>{_e(c)}</li>' for c in caveats) + '</ul>')
@@ -144,7 +208,7 @@ def _section_verdict(fact: Dict[str, Any], series: Dict[str, Any], narrative: Op
             '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
             '均值必须与胜率一起看，少数月份大赚会把均值拉正；悬停气泡联动分项判断卡片。',
         )
-        + _narrative_block(narrative)
+        + _narrative_block(narrative, fund_names=fact.get('fund_names') or {})
         + (
             '<p class="cap">' + _e(series.get('reason')) + '</p>'
             if series.get('available') is False and series.get('reason')
@@ -179,7 +243,7 @@ def _section_return(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
         mini,
         '<div class="panel"><div id="chart-nav" class="chart tall"></div></div>',
         windows=True,
-    ) + _narrative_block(narrative, 'return')
+    ) + _narrative_block(narrative, 'return', fund_names=fact.get('fund_names') or {})
     return render_page(
         'nav-return',
         '02 · 分析',
@@ -205,7 +269,7 @@ def _section_drawdown(fact: Dict[str, Any], series: Dict[str, Any], narrative: O
         + '。',
         '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>',
         windows=True,
-    ) + _narrative_block(narrative, 'drawdown')
+    ) + _narrative_block(narrative, 'drawdown', fund_names=fact.get('fund_names') or {})
     return render_page(
         'nav-drawdown',
         '03 · 分析',
@@ -235,7 +299,7 @@ def _section_timing(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
             f'{len(annual)} 个年度样本，超额为正的年份 {positive} 个。',
             '<div class="panel"><div id="chart-annual" class="chart"></div></div>' + render_annual_table(series),
         )
-        + _narrative_block(narrative, 'timing')
+        + _narrative_block(narrative, 'timing', fund_names=fact.get('fund_names') or {})
     )
     return render_page(
         'nav-timing',
@@ -276,7 +340,7 @@ def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
             '格子内为月均超额，结合胜率判断稳定性；悬停格子联动表格与观点地图。',
             render_quadrants(fact),
         )
-        + _narrative_block(narrative, 'source')
+        + _narrative_block(narrative, 'source', fund_names=fact.get('fund_names') or {})
     )
     return render_page(
         'nav-source',
@@ -303,7 +367,7 @@ def _section_review(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
         + render_review_list(fact)
         + '</div>'
         + render_appendix(fact)
-        + _narrative_block(narrative, 'review'),
+        + _narrative_block(narrative, 'review', fund_names=fact.get('fund_names') or {}),
         'nav-source',
         '',
     )
@@ -342,7 +406,7 @@ def _render_mast(fact_bundle: Dict[str, Any], series: Dict[str, Any]) -> str:
         '<p class="sub">'
         + _e(fact_bundle.get('company') or '—')
         + ' · 代表作 '
-        + _e(subject.get('fund_name') or subject.get('fund_code') or '—')
+        + _fund_ref(subject.get('fund_code'), subject.get('fund_name'))
         + fallback_flag
         + '</p><div class="meta"><span>窗口 <b>'
         + _e(window.get('start'))
@@ -372,9 +436,10 @@ def _render_nav() -> str:
 def _footer(fact: Dict[str, Any], series: Optional[Dict[str, Any]]) -> str:
     legs = fact.get('legs') or {}
     attribution = fact.get('attribution') or {}
+    subject = fact.get('subject') or {}
     lines = [
         '净值：<b>'
-        + _e((series or {}).get('subject_fund') or (fact.get('subject') or {}).get('fund_name') or '—')
+        + _fund_ref(subject.get('fund_code') or (series or {}).get('subject_fund'), subject.get('fund_name'))
         + '</b> 累计净值（分红不造假跌），起点为任职窗口首日。',
         '比较基准：<b>'
         + _e(((series or {}).get('benchmark') or {}).get('label') or legs.get('market_label'))
@@ -383,11 +448,11 @@ def _footer(fact: Dict[str, Any], series: Optional[Dict[str, Any]]) -> str:
         + '），当前对比方案为「'
         + _e(legs.get('label'))
         + '」。',
-        '风格参照：成长价值为 '
+        '风格参照：用「'
         + _e(legs.get('style_label'))
-        + '，小盘为 '
+        + '」判断偏成长还是偏价值，用「'
         + _e(legs.get('size_label'))
-        + '，股息漂移已校正（'
+        + '」判断偏大盘还是偏小盘；股息影响已校正（'
         + _fmt(attribution.get('style_div_drift_annual'), 2)
         + '%/年）。',
         _e((series or {}).get('basis')),

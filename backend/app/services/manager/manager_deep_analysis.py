@@ -60,7 +60,7 @@ from app.services.manager.manager_fact_dimensions import (
     build_fact_dimensions,
     collect_fact_marks,
 )
-from app.services.manager.manager_funds_fact import build_manager_funds_fact
+from app.services.manager.manager_funds_fact import attach_fund_names, build_manager_funds_fact
 from app.services.manager.manager_holdings_penetration import build_holdings_penetration
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
@@ -70,6 +70,7 @@ from app.services.manager.manager_returns import (
 )
 from app.services.manager.manager_review_conditions import build_review_conditions
 from app.services.manager.manager_scale import (
+    SCALE_HISTORY_MISSING_REASON,
     ScalePercentile,
     load_scale_history,
     pool_assets_for_tier,
@@ -360,7 +361,7 @@ def _attribution_block(
             factor_returns.get(LEG_SMALL, {}),
         )
     if not all(legs.get(k) for k in (FACTOR_MARKET, FACTOR_SIZE, FACTOR_STYLE)):
-        return {'available': False, 'reason': '因子腿不完整（指数序列缺失），三因子回归不出'}
+        return {'available': False, 'reason': '风格参照数据不完整（指数序列缺失），无法做回归'}
     reg = factor_regression(fund_returns, legs)
     if reg.alpha_annual is None:
         return {'available': False, 'reason': f'回归样本不足（n={reg.n}，自由度不够）'}
@@ -424,7 +425,7 @@ def _quadrant_block(
             factor_returns.get(LEG_SMALL, {}),
         )
     if not legs.get('style') or not legs.get('size'):
-        return {'available': False, 'reason': '因子腿不完整（指数序列缺失），无法划分象限'}
+        return {'available': False, 'reason': '风格参照数据不完整（指数序列缺失），无法划分象限'}
     # 象限判定用**市场指数原始收益**（不是市场因子腿：那条是 0，判象限没意义）
     result = quadrant_matrix(fund_returns, factor_returns.get(market_code, {}), legs[FACTOR_STYLE], legs[FACTOR_SIZE])
     if not result.total_months:
@@ -491,7 +492,7 @@ def _scale_block(db: Session, subject: Optional[str], tier: Optional[str]) -> Di
     if not points:
         return {
             'available': False,
-            'reason': '规模与份额历史未采集（先跑 scripts/backfill_fund_scale_history.py）',
+            'reason': SCALE_HISTORY_MISSING_REASON,
         }
 
     redeem = redeem_stat(points)
@@ -642,7 +643,7 @@ def _assemble(
     payload['conclusion'] = _conclusion_block(payload)
     # 改判条件面板消费结论层（同一份规则表），再给「什么条件下改看」的可核验清单
     payload['review_conditions'] = build_review_conditions(payload)
-    return payload
+    return attach_fund_names(db, payload)
 
 
 def build_manager_deep_analysis(
@@ -685,7 +686,8 @@ def build_manager_deep_analysis(
         payload['cached'] = True
         payload['fact_fingerprint'] = fingerprint
         payload['computed_at'] = existing.computed_at.isoformat() if existing.computed_at else None
-        return payload
+        # 旧缓存行可能没有 fund_names：读缓存时补一次，不因此重算整份分析
+        return attach_fund_names(db, payload)
 
     # 真正的新分析（无缓存行）才扣「首次分析」配额；超限在开算前中止
     if existing is None and on_first_analysis is not None:
@@ -728,7 +730,7 @@ def build_manager_deep_analysis(
             payload = dict(cached.payload_json)
             payload['cached'] = True
             payload['fact_fingerprint'] = fingerprint
-            return payload
+            return attach_fund_names(db, payload)
         raise
 
     payload['computed_at'] = row.computed_at.isoformat() if row.computed_at else None

@@ -30,7 +30,7 @@ title: 经理报告页图表序列契约（manager-report-series）
 - **无足够净值**：`{'available': false, 'reason': '...', 'manager': {...}}`（或 `subject_fund`），不伪造空曲线、不补 0。
 - **有数据**：`available: true`，含 `mgr_code / name / subject_fund / legs / window / benchmark / nav / bench / drawdown / rolling_excess / annual / points / basis`。
 
-所有序列为 `[[ISO 日期, 数值], ...]`；`nav` 与 `bench` 是以首点为 1.0 的累计指数，`drawdown` 与 `rolling_excess` 为百分数。超过 `MAX_POINTS = 1200` 时等距抽稀并保留首末点；**统计量在抽稀之前算完**。
+所有序列为 `[[ISO 日期, 数值], ...]`；`nav` 与 `bench` 是以首点为 1.0 的累计指数，`drawdown` 与 `rolling_excess` 为百分数。超过 `MAX_POINTS = 1200` 时等距抽稀并保留首末点；**统计量在抽稀之前算完**。`bench` 与 `nav` **严格同日期、等长**：基准按「不超过该净值日的最近一个基准日」取值（as-of 对齐），再与 `nav` 用同一组下标抽稀——各自抽稀会在步长错位时让基准整段变成 `null`（2026-12-27 实测）。
 
 ## 口径
 

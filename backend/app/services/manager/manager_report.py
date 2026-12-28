@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -65,6 +66,64 @@ def _thin(series: Sequence[Tuple[date, float]], limit: int = MAX_POINTS) -> List
     if thinned[-1][0] != series[-1][0]:
         thinned.append(series[-1])
     return thinned
+
+
+def _pair_index_series(
+    nav_points: Sequence[Tuple[date, Any]],
+    bench_points: Sequence[Tuple[date, Any]],
+) -> Tuple[List[Tuple[date, float]], List[Tuple[date, float]]]:
+    """净值与基准对齐到**同一日期轴**并以同一步长抽稀。
+
+    ## 为什么不能「各自累计 + 各自抽稀、前端按日期精确匹配」
+
+    基准序列常比基金净值点多（指数日频 vs 净值缺失/停牌），两边各自 `_thin` 时
+    step 可能不同、起点差一个交易日就会让步长整体错位：实测同一经理的 nav 813 点、
+    bench 810 点，日期交集只剩 124 个。前端按 `nav 日期` 找 bench 值全变 `null`，
+    基准线直接从图上消失（2026-12-27 用户实测）。
+
+    基准按「不超过该日期的最近一个基准日」取值（as-of 前向对齐）：基金有净值而指数
+    未发布的日期沿用最近收盘，既不补 0、也不把基准挪到别的日期。抽稀只做一次、
+    两边用同一组下标，保证输出严格等长同日期。
+    """
+    nav = [(d, float(v)) for d, v in nav_points if v is not None and float(v) > 0]
+    bench = [(d, float(v)) for d, v in bench_points if v is not None and float(v) > 0]
+    if len(nav) < 2:
+        return [], []
+    if not bench:
+        nav_base = nav[0][1]
+        nav_out = [(d, v / nav_base) for d, v in nav]
+        return _thin_pair(nav_out, nav_out)[0], []
+    bench_dates = [d for d, _ in bench]
+    bench_values = [v for _, v in bench]
+    aligned: List[Tuple[date, float, float]] = []
+    for d, v in nav:
+        pos = bisect_right(bench_dates, d) - 1
+        if pos < 0:
+            continue
+        aligned.append((d, v, bench_values[pos]))
+    if len(aligned) < 2:
+        return [], []
+    nav_base = aligned[0][1]
+    bench_base = aligned[0][2]
+    nav_out = [(d, v / nav_base) for d, v, _ in aligned]
+    bench_out = [(d, b / bench_base) for d, _, b in aligned]
+    return _thin_pair(nav_out, bench_out)
+
+
+def _thin_pair(
+    primary: Sequence[Tuple[date, float]],
+    secondary: Sequence[Tuple[date, float]],
+    limit: int = MAX_POINTS,
+) -> Tuple[List[Tuple[date, float]], List[Tuple[date, float]]]:
+    """按同一组下标等距抽稀两条等长序列，保留首末点（步长取整，避免越界）。"""
+    n = len(primary)
+    if n <= limit:
+        return list(primary), list(secondary)
+    step = (n + limit - 1) // limit
+    idx = list(range(0, n, step))
+    if idx[-1] != n - 1:
+        idx.append(n - 1)
+    return [primary[i] for i in idx], [secondary[i] for i in idx]
 
 
 def _aligned_returns(
@@ -182,10 +241,14 @@ def build_report_series(
     dates, fund_ret, bench_ret = _aligned_returns(nav_points, bench_points)
     drop_report = build_return_series(nav_points)
 
-    nav_series = _cumulative(nav_points)
-    bench_series = _cumulative(bench_points)
+    # 展示序列必须与统计序列分开处理：展示按净值日期对齐基准 + 共同抽稀（见
+    # `_pair_index_series` 的说明），否则长净值期两边步长错位会让基准线整段变成 null。
+    nav_series, bench_series = _pair_index_series(nav_points, bench_points)
     drawdowns = [(d, round(v * 100, 2)) for d, v in drawdown_series(nav_points)]
     rolling = [(d, round(v * 100, 2)) for d, v in _rolling_excess(dates, fund_ret, bench_ret)]
+
+    if not nav_series:
+        return {'available': False, 'reason': '净值与基准无重叠交易日，暂无法画图', 'subject_fund': subject}
 
     return {
         'available': True,
@@ -195,8 +258,8 @@ def build_report_series(
         'legs': manager_legs.describe(preset),
         'window': {'start': nav_series[0][0].isoformat(), 'end': nav_series[-1][0].isoformat()},
         'benchmark': {'code': market_code, 'label': manager_legs.describe(preset).get('market_label')},
-        'nav': [[d.isoformat(), round(v, 6)] for d, v in _thin(nav_series)],
-        'bench': [[d.isoformat(), round(v, 6)] for d, v in _thin(bench_series)],
+        'nav': [[d.isoformat(), round(v, 6)] for d, v in nav_series],
+        'bench': [[d.isoformat(), round(v, 6)] for d, v in bench_series],
         'drawdown': [[d.isoformat(), v] for d, v in _thin(drawdowns)],
         # 滚动超额需要完整窗口才有意义，抽稀到 400 点足够画出形状
         'rolling_excess': [[d.isoformat(), v] for d, v in _thin(rolling, 400)],

@@ -54,10 +54,18 @@
           class="mn__card"
         >
           <p class="mn__line">
-            主推 {{ item.primary.fund_code }}：{{ item.primary.reason }}
+            主推
+            <FundRef
+              :code="item.primary.fund_code"
+              :name="fundNames?.[item.primary.fund_code]"
+            />：{{ item.primary.reason }}
           </p>
           <p v-if="item.backup" class="mn__line">
-            备选 {{ item.backup.fund_code }}：{{ item.backup.reason }}
+            备选
+            <FundRef
+              :code="item.backup.fund_code"
+              :name="fundNames?.[item.backup.fund_code]"
+            />：{{ item.backup.reason }}
           </p>
         </div>
         <p
@@ -65,11 +73,15 @@
           class="mn__cap"
         >
           未纳入：
-          {{
-            narrative.representative_products.excluded
-              .map(x => `${x.fund_code}（${x.reason}）`)
-              .join("；")
-          }}
+          <template
+            v-for="(x, i) in narrative.representative_products.excluded"
+            :key="x.fund_code"
+          >
+            <span v-if="i > 0">；</span>
+            <FundRef :code="x.fund_code" :name="fundNames?.[x.fund_code]" />：{{
+              x.reason
+            }}
+          </template>
         </p>
       </div>
 
@@ -85,6 +97,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ManagerNarrativePayload } from "@/api/products";
+import FundRef from "./FundRef.vue";
 
 defineOptions({ name: "ManagerNarrativeBlock" });
 
@@ -92,6 +105,8 @@ const props = defineProps<{
   narrative: ManagerNarrativePayload | null;
   sectionId?: string;
   label: string;
+  /** 基金代码 → 名称，用于把代表产品渲染成「名称（编码）」并可点内链 */
+  fundNames?: Record<string, string>;
 }>();
 
 const sectionText = computed(() =>
