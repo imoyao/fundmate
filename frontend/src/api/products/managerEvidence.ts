@@ -316,3 +316,18 @@ export interface EvidenceHoldingLayers {
   reason?: string | null;
   unavailable_reason?: string | null;
 }
+
+/** 经理深度分析事实包中的证据块集合（P4 #4177 → P6-2 #4195；旧缓存可能缺失，渲染时按 unavailable 处理） */
+export interface ManagerEvidenceBundle {
+  holdings_detail?: EvidenceHoldingsDetail;
+  scale_capacity?: EvidenceScaleCapacity;
+  holder_structure?: EvidenceHolderStructure;
+  profit_fees?: EvidenceProfitFees;
+  peer_quantiles?: EvidencePeerQuantiles;
+  evidence_anchors?: EvidenceAnchors;
+  product_matrix?: EvidenceProductMatrix;
+  fund_return_caliber?: EvidenceFundReturnCaliber;
+  account_return_caliber?: EvidenceAccountReturnCaliber;
+  say_do_verdicts?: EvidenceSayDoVerdicts;
+  holding_layers?: EvidenceHoldingLayers;
+}

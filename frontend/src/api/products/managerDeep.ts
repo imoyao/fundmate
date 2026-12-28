@@ -1,19 +1,7 @@
 // frontend/src/api/products/managerDeep.ts
 // 经理深度分析（2026-12-23 S3/S4；#2878 子域拆分，端点契约勿改）
 import { http } from "@/utils/http";
-import type {
-  EvidenceHoldingsDetail,
-  EvidenceScaleCapacity,
-  EvidenceHolderStructure,
-  EvidenceProfitFees,
-  EvidencePeerQuantiles,
-  EvidenceAnchors,
-  EvidenceProductMatrix,
-  EvidenceFundReturnCaliber,
-  EvidenceAccountReturnCaliber,
-  EvidenceSayDoVerdicts,
-  EvidenceHoldingLayers
-} from "./managerEvidence";
+import type { ManagerEvidenceBundle } from "./managerEvidence";
 export type {
   EvidenceCoverage,
   EvidenceHoldingsDetail,
@@ -21,12 +9,7 @@ export type {
   EvidenceHolderStructure,
   EvidenceProfitFees,
   EvidencePeerQuantiles,
-  EvidenceAnchors,
-  EvidenceProductMatrix,
-  EvidenceFundReturnCaliber,
-  EvidenceAccountReturnCaliber,
-  EvidenceSayDoVerdicts,
-  EvidenceHoldingLayers
+  EvidenceAnchors
 } from "./managerEvidence";
 
 import type { ApiResponse } from "@/api/types";
@@ -364,7 +347,7 @@ export interface ManagerHoldingsBlock {
 }
 
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
-export interface ManagerDeepAnalysisResult {
+export interface ManagerDeepAnalysisResult extends ManagerEvidenceBundle {
   mgr_code: string;
   name: string;
   company: string | null;
@@ -399,12 +382,6 @@ export interface ManagerDeepAnalysisResult {
   profit_fees?: EvidenceProfitFees;
   peer_quantiles?: EvidencePeerQuantiles;
   evidence_anchors?: EvidenceAnchors;
-  /** P6-2 证据深化块（#4195；旧缓存可能缺失，渲染时按 unavailable 处理） */
-  product_matrix?: EvidenceProductMatrix;
-  fund_return_caliber?: EvidenceFundReturnCaliber;
-  account_return_caliber?: EvidenceAccountReturnCaliber;
-  say_do_verdicts?: EvidenceSayDoVerdicts;
-  holding_layers?: EvidenceHoldingLayers;
   /** 报告里提到的基金代码 → 名称（展示「名称 + 编码」与内部链接用；旧缓存可能缺失） */
   fund_names?: Record<string, string>;
   factor_codes: Record<string, string>;

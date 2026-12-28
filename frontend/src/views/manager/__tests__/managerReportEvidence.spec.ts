@@ -94,9 +94,10 @@ describe("P4 证据核对页", () => {
     expect(evidenceTypesSource).toContain(
       "export interface EvidenceAccountReturnCaliber"
     );
-    expect(deepTypesSource).toContain(
+    expect(evidenceTypesSource).toContain(
       "account_return_caliber?: EvidenceAccountReturnCaliber"
     );
+    expect(deepTypesSource).toContain("extends ManagerEvidenceBundle");
     const backendDeep = read(
       "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
     );
@@ -112,11 +113,15 @@ describe("P4 证据核对页", () => {
     expect(evidenceDeepSource).toContain("A/C 份额按独立代码列示、不合并");
     expect(evidenceDeepSource).toContain("报告有数字正文未解释");
     expect(evidenceDeepSource).toContain("疑似打新碎股");
-    expect(deepTypesSource).toContain("product_matrix?: EvidenceProductMatrix");
-    expect(deepTypesSource).toContain(
+    expect(evidenceTypesSource).toContain(
+      "product_matrix?: EvidenceProductMatrix"
+    );
+    expect(evidenceTypesSource).toContain(
       "say_do_verdicts?: EvidenceSayDoVerdicts"
     );
-    expect(deepTypesSource).toContain("holding_layers?: EvidenceHoldingLayers");
+    expect(evidenceTypesSource).toContain(
+      "holding_layers?: EvidenceHoldingLayers"
+    );
     const factDim = read(
       "../../../../../backend/app/services/manager/manager_fact_dimensions.py"
     );
