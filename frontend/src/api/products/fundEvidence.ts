@@ -47,7 +47,8 @@ export interface HolderStructureBlock {
   period: string | null;
   institution_ratio: number | null;
   retail_ratio: number | null;
-  manager_holding_ratio: null;
+  /** 定期报告不披露精确占比，恒为 null；区间见 manager_holding */
+  manager_holding_ratio: number | null;
   employee_holding_ratio: number | null;
   manager_holding: {
     period: string | null;
@@ -163,6 +164,8 @@ export interface ManagerEvidenceReuseResult {
     coverage: string;
     available: boolean;
     basis: string;
+    unavailable_reason: string;
+    reason: string | null;
     rows: {
       fund_code: string;
       fund_name: string | null;
