@@ -47,6 +47,7 @@ from app.services.manager.manager_report_html_components import (
     render_quadrants,
     render_review_list,
 )
+from app.services.manager.manager_report_html_evidence import render_evidence_section
 
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
 #: 站点详情页基址：单文件报告下载后离线打开，相对路径会指到本地文件系统，必须走绝对地址
@@ -57,6 +58,7 @@ TOC = [
     ('nav-drawdown', '回撤'),
     ('nav-timing', '超额时机'),
     ('nav-source', '超额来源'),
+    ('nav-evidence', '证据核对'),
     ('nav-review', '复核与附录'),
 ]
 PARTS = {
@@ -65,6 +67,7 @@ PARTS = {
     'nav-drawdown': '分析',
     'nav-timing': '分析',
     'nav-source': '数据',
+    'nav-evidence': '数据',
     'nav-review': '附录',
 }
 
@@ -424,6 +427,19 @@ def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
         + '；扣因子后的历史超额仍须看样本与胜率。',
         body,
         'nav-timing',
+        'nav-evidence',
+    )
+
+
+def _section_evidence(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+    """P4 证据核对页：六维度可核对事实与缺失原因，纯展示不重算。"""
+    return render_page(
+        'nav-evidence',
+        '06 · 数据',
+        '证据核对',
+        '持仓、规模、持有人、费用、同类分位与季报原文，逐项标明可核对程度与缺失原因。',
+        render_evidence_section(fact),
+        'nav-source',
         'nav-review',
     )
 
@@ -431,7 +447,7 @@ def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
 def _section_review(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
     return render_page(
         'nav-review',
-        '06 · 附录',
+        '07 · 附录',
         '复核与附录',
         '复核条件不是免责声明，是「他失灵时你会先看到什么」。',
         '<div class="panel">'
@@ -439,7 +455,7 @@ def _section_review(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
         + '</div>'
         + render_appendix(fact)
         + _narrative_block(narrative, 'review', fund_names=fact.get('fund_names') or {}),
-        'nav-source',
+        'nav-evidence',
         '',
     )
 
@@ -456,6 +472,7 @@ def _render_sections(
             _section_drawdown(fact_bundle, series, safe_narrative),
             _section_timing(fact_bundle, series, safe_narrative),
             _section_source(fact_bundle, series, safe_narrative),
+            _section_evidence(fact_bundle, series, safe_narrative),
             _section_review(fact_bundle, series, safe_narrative),
         ]
     )

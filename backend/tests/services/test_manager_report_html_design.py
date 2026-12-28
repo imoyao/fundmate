@@ -11,17 +11,19 @@ from tests.services.test_manager_report_html import _fact, _series
 
 def test_design_ia_and_dual_mode_navigation():
     html_text = manager_report_html.render_manager_report_html(_fact(), _series(), _payload())
-    # 四段式 IA + 六页五件套，与 Vue 在线页同一页签编号
+    # 四段式 IA + 七页五件套（#4177 新增证据核对页），与 Vue 在线页同一页签编号
     assert [cid for cid, _ in manager_report_html.TOC] == [
         'nav-verdict',
         'nav-return',
         'nav-drawdown',
         'nav-timing',
         'nav-source',
+        'nav-evidence',
         'nav-review',
     ]
     assert manager_report_html.PARTS['nav-verdict'] == '结论'
     assert manager_report_html.PARTS['nav-source'] == '数据'
+    assert manager_report_html.PARTS['nav-evidence'] == '数据'
     assert manager_report_html.PARTS['nav-review'] == '附录'
     assert 'data-mode="paged"' in html_text
     assert 'data-mode="scroll"' in html_text
