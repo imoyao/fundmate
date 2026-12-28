@@ -119,6 +119,15 @@
     :symbol="product.symbol"
   />
 
+  <!-- 持有人与利润（P6-3 #4196）：基金层面公开披露口径（机构占比趋势 / 经理自持区间 /
+       盈利投资者占比 / 资金加权 vs 时间加权 / 规模三分解 / 费用与换手），与走势卡内的
+       `ProductProfitPanel.vue`（用户账户累计已实现盈亏）分母不同，不混用。 -->
+  <ProductHolderProfitSection
+    v-if="product.asset_type === 'fund'"
+    id="nav-holder-profit"
+    :symbol="product.symbol"
+  />
+
   <!-- 基金诊断（#1968）：紧跟业绩与风险，用同类内分位给五维雷达 + 一句话结论；
        卡内直接挂「加入对比 / 设提醒」，不跳走。仅基金品类渲染。 -->
   <ProductFundDiagnosisSection
@@ -328,6 +337,7 @@ import ProductExternalLinksSection from "./ProductExternalLinksSection.vue";
 // warning 就静默不渲染 —— 基金详情页从上线起就没有基金资料区块。搬到这里后风险不变，
 // 勿再删这一行（e2e/product-detail-* 有断言兜着）。
 import ProductFundSection from "./ProductFundSection.vue";
+import ProductHolderProfitSection from "./ProductHolderProfitSection.vue";
 import ProductHoldingsSections from "./ProductHoldingsSections.vue";
 import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";

@@ -27,6 +27,15 @@ export interface FundPoolRow {
   max_drawback?: number | null;
   abnormal_days?: number | null;
   nav_end?: number | null;
+  /** P6-3 #4196 证据完备度：四项定期报告事实的已披露数，非投资评分 */
+  evidence_completeness?: {
+    covered: number;
+    total: number;
+    coverage: string;
+    missing: string[];
+    basis: string;
+    reason: string | null;
+  } | null;
   [key: string]: unknown;
 }
 

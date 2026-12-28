@@ -860,6 +860,46 @@ export const watchlistColumnDefs: ColumnDef[] = [
     defaultHidden: true
   },
   {
+    // P6-3 #4196：机构占总份额比例（%，定期报告正文 / F10 cyrjg）；列设置可选，默认隐藏
+    key: "fund_institution_ratio",
+    label: "机构占比",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 92,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    // P6-3 #4196：经理自持份额区间（万份，不折算精确占比）；「利益一致性」事实排序列，
+    // sortBy 走后端白名单 evidence_alignment（已披露优先、区间下限降序，未披露恒末尾）
+    key: "fund_manager_holding",
+    label: "利益一致性（经理自持）",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 148,
+    hideable: true,
+    draggable: true,
+    defaultHidden: true,
+    sortable: "custom",
+    sortBy: "evidence_alignment",
+    sortOrders: ["descending", "ascending", null]
+  },
+  {
+    // P6-3 #4196：资金加权差 = 本期加权平均净值利润率 − 份额净值增长率（百分点），
+    // 与用户账户 XIRR 分母不同，不混用；缺同期披露显「—」
+    key: "fund_weighted_gap",
+    label: "资金加权差",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 100,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
     // 现任经理任期年化（%，两点净值口径，共管取最早任期起点）：默认隐藏可选列；
     // 覆盖不足 365 天或净值缺失显 —（#4024）
     key: "fund_manager_tenure_return",

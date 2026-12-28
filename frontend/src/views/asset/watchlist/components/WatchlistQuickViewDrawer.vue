@@ -108,6 +108,9 @@
       :partition="partition"
     />
 
+    <!-- P6-3 #4196：持有人与利益事实（仅基金行 evidence 有值时渲染） -->
+    <QuickViewEvidenceSection v-if="item" :item="item" />
+
     <QuickViewManagerSection
       v-if="isManager"
       :loading="managerLoading"
@@ -171,6 +174,7 @@ import QuickViewAlertSection from "./quickView/QuickViewAlertSection.vue";
 import QuickViewNotesSection from "./quickView/QuickViewNotesSection.vue";
 import QuickViewKpi from "./quickView/QuickViewKpi.vue";
 import QuickViewPartitionSection from "./quickView/QuickViewPartitionSection.vue";
+import QuickViewEvidenceSection from "./quickView/QuickViewEvidenceSection.vue";
 import { hasHolding, kpiOf, partitionsOf } from "./quickView/partitionFacts";
 import { navAnchorOf } from "./quickView/navAnchor";
 

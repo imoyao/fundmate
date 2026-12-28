@@ -18,6 +18,7 @@ from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
 from app.domains.watchlist.schemas import WatchlistItemOut
 from app.services.common.position_scope import active_holdings
+from app.services.product_evidence import build_fund_evidence_summaries
 from app.services.watchlist_display.batch import BatchContext
 from app.services.watchlist_display.fields import (
     _apply_advisor_fields,
@@ -206,6 +207,33 @@ def build_all_items(
     return data
 
 
+def _inject_evidence(data: list, db) -> list:
+    """批量注入 P6-3 基金证据摘要（一次查询覆盖本批基金代码，避免逐行 N+1）。"""
+    codes = [r['symbol'] for r in data if r.get('asset_type') == 'fund' and r.get('symbol') and 'evidence' not in r]
+    if not codes:
+        return data
+    summaries = build_fund_evidence_summaries(db, codes)
+    for row in data:
+        if 'evidence' in row:
+            continue
+        row['evidence'] = summaries.get(row.get('symbol')) if row.get('asset_type') == 'fund' else None
+    return data
+
+
+def _finalize_page(data: list, params: dict, db, family_id: int) -> tuple[list, int]:
+    """利益一致性筛选/排序 → 用户列排序 → 分页 → 页内展示字段补算。"""
+    alignment = params.get('alignment_only') or params['sort_by'] == 'evidence_alignment'
+    if alignment:
+        _inject_evidence(data, db)
+        if params.get('alignment_only'):
+            data = [r for r in data if (r.get('evidence') or {}).get('alignment_disclosed')]
+    data = apply_user_sort(data, params['sort_by'], params['sort_order'])
+    total = len(data)
+    per_page = max(min(params['per_page'] or 20, 200), 1)
+    offset = (max(params['page'] or 1, 1) - 1) * per_page
+    return fill_page_display_fields(data[offset : offset + per_page], db, params['fields'] == 'lite', family_id), total
+
+
 def fill_page_display_fields(page_data: list, db, lite: bool, family_id: int) -> list:
     """对**已分页**的页内行补算展示专用字段（`fields=lite` 时跳过）。
 
@@ -236,7 +264,7 @@ def fill_page_display_fields(page_data: list, db, lite: bool, family_id: int) ->
         if not symbol:
             continue
         apply_deferred_display_fields(row, symbol, row.get('asset_type') or '', db, ctx)
-    return page_data
+    return _inject_evidence(page_data, db)
 
 
 def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
@@ -253,9 +281,6 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
     返回 ``(page_data, total)``：已分页并补完展示字段的行列表 + 总数。
     """
     lite = params['fields'] == 'lite'
-    page = max(params['page'] or 1, 1)
-    per_page = max(min(params['per_page'] or 20, 200), 1)
-    offset = (page - 1) * per_page
     if params['status'] == 'HOLDING':
         # base ctx：只预取基础字段（行情/持仓聚合等，enrich 阶段消费）；
         # 展示字段由 fill_page_display_fields 的页级 ctx 补算（只覆盖本页 ≤20 行）
@@ -276,9 +301,7 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
             lite=lite,
             ctx=ctx,
         )
-        data = apply_user_sort(data, params['sort_by'], params['sort_order'])
-        total = len(data)
-        return fill_page_display_fields(data[offset : offset + per_page], db, lite, family_id), total
+        return _finalize_page(data, params, db, family_id)
     if not params['status'] and not (params['symbol'] or params['market'] or params['tag_id'] or params['asset_types']):
         data = build_all_items(
             db,
@@ -291,9 +314,7 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
             defer_display=True,
             lite=lite,
         )
-        data = apply_user_sort(data, params['sort_by'], params['sort_order'])
-        total = len(data)
-        return fill_page_display_fields(data[offset : offset + per_page], db, lite, family_id), total
+        return _finalize_page(data, params, db, family_id)
     query, _total = get_filtered_items_query(
         db,
         family_id,
@@ -315,9 +336,7 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
     ctx = BatchContext(db, family_id, all_symbols, need_display_fields=False)
 
     data = [enrich_item(item, db, family_id, defer_display=True, ctx=ctx) for item in items]
-    data = apply_user_sort(data, params['sort_by'], params['sort_order'])
-    total = len(data)
-    return fill_page_display_fields(data[offset : offset + per_page], db, lite, family_id), total
+    return _finalize_page(data, params, db, family_id)
 
 
 def export_items_rows(db, family_id: int, params: dict) -> list:

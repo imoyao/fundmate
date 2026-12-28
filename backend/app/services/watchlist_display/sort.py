@@ -34,6 +34,8 @@ USER_SORTABLE_FIELDS = frozenset(
         'type_label',
         'updated_at',
         'groups',
+        # P6-3 #4196：利益一致性事实排序（仅已披露基金经理自持区间者有序，按区间下限降序）
+        'evidence_alignment',
     }
 )
 
@@ -64,6 +66,12 @@ def _user_sort_metric(row: dict, sort_by: str):
             return (float(cur) - float(added)) * float(qty)
         except (TypeError, ValueError):
             return None
+    if sort_by == 'evidence_alignment':
+        # 未披露经理自持区间的行返回 None（恒排末尾，不把「未披露」当 0）
+        evidence = row.get('evidence') or {}
+        if not evidence.get('alignment_disclosed'):
+            return None
+        return evidence.get('manager_holding_lower_wan') or 0.0
     v = row.get(sort_by)
     if v is None:
         return None

@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **423** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **425** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -275,6 +275,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/compare/trend/` | `product_compare_trend` |
 | GET | `/api/products/etf-tracking/` | `etf_tracking` |
 | GET | `/api/products/fund-checkup/` | `fund_checkup` |
+| GET | `/api/products/fund-evidence/` | `fund_evidence` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
 | GET | `/api/products/fund-performance/` | `fund_performance` |
 | GET | `/api/products/fund-profile/` | `fund_profile` |
@@ -295,6 +296,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/products/manager-decision-card/access/` | `request_manager_decision_card_access_view` |
 | POST | `/api/products/manager-decision-card/review/` | `review_manager_decision_card_view` |
 | GET | `/api/products/manager-deep-analysis/` | `manager_deep_analysis` |
+| GET | `/api/products/manager-evidence/` | `manager_evidence` |
 | GET | `/api/products/manager-holdings/` | `manager_holdings` |
 | POST | `/api/products/manager-narrative/` | `manager_narrative_view` |
 | GET | `/api/products/manager-profile/` | `manager_profile` |

@@ -53,6 +53,7 @@ import {
 } from "@/constants/advisorPlatform";
 import { formatDate } from "@/utils/date";
 import { marketBadgeOf } from "@/utils/marketBadge";
+import { evidenceOf, resolveReportMgrCode } from "./evidenceAlignment";
 import { pricePrecision } from "@/utils/pricePrecision";
 import { formatFundFlowAmount } from "@/utils/fundFlowFormat";
 import type { IntradayTrend } from "@/utils/realtimeDataSources";
@@ -172,6 +173,8 @@ export interface RenderCtx {
     openAlert: (row: WatchlistRow) => void;
     /** 加入 / 移出产品对比篮子（#1969）；不写自选、与自选互不影响 */
     toggleCompare: (row: WatchlistRow) => void;
+    /** 「经理研究报告」（P6-3 #4196）：自选行直达对应经理报告页 */
+    openManagerReport: (row: WatchlistRow) => void;
   };
   /** 近 N 日收盘价序列（sparkline 列，#990）：symbol → close 数组；无数据的 symbol 键缺省 */
   trends: Record<string, number[]>;
@@ -843,6 +846,7 @@ const renderActions: FunctionalComponent<{
             else if (command === "askAbout") a.askAbout(row);
             else if (command === "openAlert") a.openAlert(row);
             else if (command === "toggleCompare") a.toggleCompare(row);
+            else if (command === "openManagerReport") a.openManagerReport(row);
             else if (command === "remove") a.remove(row);
           }
         },
@@ -866,6 +870,10 @@ const renderActions: FunctionalComponent<{
                 ? [menuItem("toggleCompare", "ep:data-analysis", compareLabel)]
                 : []),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
+              // P6-3 #4196：自选行直达对应基金经理研究报告（经理行取自身，基金行取现任经理）
+              ...(resolveReportMgrCode(row)
+                ? [menuItem("openManagerReport", "ep:document", "经理研究报告")]
+                : []),
               // 无自选 id 的纯持仓虚拟行本就不是自选，隐藏「移除自选」（而非禁用报错）
               ...(hasWatchlistRow
                 ? [
@@ -1677,6 +1685,63 @@ const renderFund: FunctionalComponent<{
       },
       [h(RiseFallText, { value: v, size: "sm" })]
     );
+  }
+
+  // P6-3 #4196：深度证据三列（列设置可选，默认隐藏；与基金详情页同源）
+  if (
+    def.key === "fund_institution_ratio" ||
+    def.key === "fund_manager_holding" ||
+    def.key === "fund_weighted_gap"
+  ) {
+    const ev = evidenceOf(row);
+    if (!ev) return dash();
+    if (def.key === "fund_institution_ratio") {
+      return ev.institution_ratio == null
+        ? dash()
+        : h(
+            "span",
+            {
+              class: "text-sm font-mono",
+              title: `机构占总份额比例（${ev.period || "—"}）`
+            },
+            `${ev.institution_ratio.toFixed(2)}%`
+          );
+    }
+    if (def.key === "fund_manager_holding") {
+      return ev.manager_holding_range
+        ? h(
+            "span",
+            { class: "text-sm ellipsis-cell", title: ev.alignment_basis },
+            ev.manager_holding_range
+          )
+        : h(
+            "span",
+            {
+              class: "text-sm",
+              style: { color: "var(--text-tertiary)" },
+              title: ev.alignment_basis
+            },
+            "未披露"
+          );
+    }
+    return ev.weighted_minus_time_pp == null
+      ? h(
+          "span",
+          {
+            class: "text-sm",
+            style: { color: "var(--text-tertiary)" },
+            title: ev.weighted_gap_reason || ev.basis
+          },
+          "—"
+        )
+      : h(
+          "span",
+          {
+            title:
+              "资金加权差 = 本期加权平均净值利润率 − 份额净值增长率（百分点），非账户 XIRR"
+          },
+          [h(RiseFallText, { value: ev.weighted_minus_time_pp, size: "sm" })]
+        );
   }
 
   return dash();
