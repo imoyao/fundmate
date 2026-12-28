@@ -54,9 +54,7 @@
     <template v-if="account?.available">
       <p class="rev__mini">
         账户层面资金加权年化 {{ pct(account.xirr, 2, true) }}（现金流
-        {{
-          account.cashflow_count ?? "—"
-        }}
+        {{ account.cashflow_count ?? "—" }}
         笔）；仅统计本家庭账户持有该基金的现金流。
       </p>
       <table class="rev__table">
@@ -113,7 +111,7 @@ import {
 import type {
   EvidenceAccountReturnCaliber,
   EvidenceFundReturnCaliber
-} from "@/api/products/managerDeep";
+} from "@/api/products/managerEvidence";
 
 defineOptions({ name: "ReportReturnCaliber" });
 
