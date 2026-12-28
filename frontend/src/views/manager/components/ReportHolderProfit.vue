@@ -12,9 +12,7 @@
       }}</span>
     </div>
     <p v-if="holder?.available" class="rev__mini">
-      {{
-        holder.period || "—"
-      }}
+      {{ holder.period || "—" }}
       定期报告持有人结构；基金经理自持仅按万份区间披露，不折算占比。
     </p>
     <table v-if="holder?.available" class="rev__table">
