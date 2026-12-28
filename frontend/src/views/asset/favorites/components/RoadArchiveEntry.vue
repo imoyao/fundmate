@@ -151,8 +151,8 @@ defineProps<{
   overflow: auto;
   line-height: 1.7;
   color: var(--text-secondary);
-  white-space: pre-wrap;
   word-break: break-word;
+  white-space: pre-wrap;
 }
 
 .arch-ai {
