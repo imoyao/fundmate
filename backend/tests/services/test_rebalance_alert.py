@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""调仓聚合提醒（#3258 · L1）—— 检测 + 聚合 + 落通知 的核心逻辑回归。
+"""调仓提醒（#3258 · L1）—— 检测 + 落通知 的核心逻辑回归。
 
-覆盖的判据（对齐 issue #3258 验收标准）：
+覆盖的判据（2026-12-28 口径：一组合一条，落点直达组合详情页「主理人调仓」区）：
 
-1. **聚合**：多组合同期调仓合并成**一条**通知（非逐组合刷屏）；
+1. **一组合一条**：同一天多个组合调仓各发一条通知（不再聚合成一条）；
 2. **客观陈述**：标题/正文不含「建议/买入/卖出/替换」等指令措辞；
-3. **幂等 dedup**：同一天重复 emit 只留一条（跨天才是新的）；
+3. **幂等 dedup**：同组合同一天重复 emit 只留一条（跨天才是新的）；
 4. **空集不产生空通知**：adjustments 为空时返回 0，不写任何行；
-5. **降级**：组合名缺失回退 code；超长折叠为计数。
+5. **降级**：组合名缺失回退 code；落点带 `section=advisor-adjusts` 锚点。
 
 数据域：`rebalance_alert` 只查 `advisor_portfolios`（market 域，组合名）与写
 `notifications`（user 域）。测试用路由会话 `db` 跨域读写（与 `test_advisor_comparison`
@@ -51,10 +51,13 @@ def test_single_portfolio_emits_one_notification(db):
     assert row.category == CATEGORY_REBALANCE
     assert row.source_type == SOURCE_TYPE_REBALANCE
     assert '远足' in row.title
+    from app.core import message_specs
+
+    assert message_specs.action_path(row.source_type, row.source_key) == '/portfolio/ZH012926?section=advisor-adjusts'
 
 
-def test_multi_portfolio_aggregates_into_one(db):
-    """多组合同期调仓 → 合并成**一条**通知（聚合，不逐组合刷屏）。"""
+def test_multi_portfolio_emits_one_per_portfolio(db):
+    """多组合同期调仓 → 每个组合一条通知（各自落对应组合详情页）。"""
     _seed_advisor(db, 'ZH012926', '远足')
     _seed_advisor(db, 'ZH012927', '成长五剑')
     _seed_advisor(db, 'ZH012928', '越海')
@@ -69,10 +72,23 @@ def test_multi_portfolio_aggregates_into_one(db):
             {'code': 'ZH012928', 'adjust_date': '2026-11-24'},
         ],
     )
-    assert created == 1
-    assert ns.total_count(db, 1) == 1
-    row = ns.list_notifications(db, 1)[0]
-    assert '3' in row.title  # 客观陈述「N 个组合」
+    assert created == 3
+    assert ns.total_count(db, 1) == 3
+    rows = ns.list_notifications(db, 1)
+    assert {row.source_key for row in rows} == {'ZH012926', 'ZH012927', 'ZH012928'}
+    titles = ' | '.join(row.title for row in rows)
+    for name in ('远足', '成长五剑', '越海'):
+        assert name in titles
+
+
+def test_legacy_multi_code_source_key_lands_first_portfolio(db):
+    """历史聚合行的 source_key 仍是多 code：兜底落第一个组合详情，不再退自选页。"""
+    from app.core import message_specs
+
+    assert (
+        message_specs.action_path('advisor_rebalance', 'ZH012926,ZH012927')
+        == '/portfolio/ZH012926?section=advisor-adjusts'
+    )
 
 
 def test_idempotent_within_same_day(db):
@@ -121,10 +137,11 @@ def test_duplicate_adjust_dates_deduped(db):
     assert '2' not in row.title
 
 
-def test_dedup_key_contains_day(db):
-    """去重键含日期：跨天是新的提醒（节流粒度 = 天）。"""
+def test_dedup_key_contains_code_and_day(db):
+    """去重键含组合 code + 日期：同组合跨天是新的提醒，不同组合互不覆盖。"""
     # 直接验证 rebalance_alert 的去重键构造口径（通过 service 内部函数）
     from app.services.rebalance_alert import _build_dedup_key
 
-    assert _build_dedup_key(1, date(2026, 11, 24)) == 'rebalance:1:2026-11-24'
-    assert _build_dedup_key(1, date(2026, 11, 25)) != _build_dedup_key(1, date(2026, 11, 24))
+    assert _build_dedup_key(1, 'ZH012926', date(2026, 11, 24)) == 'rebalance:1:ZH012926:2026-11-24'
+    assert _build_dedup_key(1, 'ZH012926', date(2026, 11, 25)) != _build_dedup_key(1, 'ZH012926', date(2026, 11, 24))
+    assert _build_dedup_key(1, 'ZH012927', date(2026, 11, 24)) != _build_dedup_key(1, 'ZH012926', date(2026, 11, 24))

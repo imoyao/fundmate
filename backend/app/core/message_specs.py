@@ -81,7 +81,7 @@ def _symbol_path(source_key: Optional[str]) -> Optional[str]:
 
 
 def _watchlist_path(source_key: Optional[str]) -> Optional[str]:
-    """自选页。页面当前不读 query，故不带假参数（带了点过去也定位不到，等于假落点）。"""
+    """兜底自选页（未知品类）；真实落点由 notification_context 补成产品详情页区块。"""
     return '/watchlist' if (source_key or '').strip() else None
 
 
@@ -105,15 +105,15 @@ def _manager_report_path(source_key: Optional[str]) -> Optional[str]:
 
 
 def _rebalance_path(source_key: Optional[str]) -> Optional[str]:
-    """单组合直达组合详情；多组合无法二选一，退到自选页（与旧前端口径一致）。"""
+    """组合调仓 → 组合详情「主理人调仓」区；历史多 code 聚合行落第一个组合。"""
     codes = [c.strip() for c in (source_key or '').split(',') if c.strip()]
-    if len(codes) == 1:
-        return f'/portfolio/{_q(codes[0])}'
-    return '/watchlist' if codes else None
+    if not codes:
+        return None
+    return f'/portfolio/{_q(codes[0])}?section=advisor-adjusts'
 
 
 def _reconcile_path(source_key: Optional[str]) -> Optional[str]:
-    """对账中心。页面当前不读 query，故不带 focus 参数（见 `_watchlist_path` 同一理由）。"""
+    """对账中心。页面当前不读 query，故不带 focus 参数（带了也定位不到，等于假落点）。"""
     return '/investment/reconcile-workbench' if (source_key or '').strip() else None
 
 
@@ -169,7 +169,7 @@ MESSAGE_SPECS: dict[NotificationSourceType, MessageSpec] = {
         category=NotificationCategory.WATCHLIST,
         kind=KIND_FYI,
         level='P1',
-        action_label='去自选',
+        action_label='看详情',
         path=_watchlist_path,
         collapse=_same_source_key,
         ttl_days=7,

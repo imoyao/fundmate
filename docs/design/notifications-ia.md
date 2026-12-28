@@ -77,15 +77,21 @@ class MessageSpec:
 | `strategy_signal` | fyi | P1 | 去策略配置 | `/asset/strategies?symbol=&strategy=` | `symbol:strategy` | 7 |
 | `allocation_deviation` | fyi | P1 | 去策略配置 | `/asset/strategies?symbol=` | `symbol` | 7 |
 | `thermometer_shift` | fyi | P2 | 看市场温度 | `/explore?view=detail` | `global` | 3 |
-| `watchlist_alert` | fyi | P1 | 去自选 | `/watchlist` | `symbol` | 7 |
-| `advisor_rebalance` | todo | P0 | 去组合详情 | `/portfolio/<code>` 或 `/watchlist` | 排序后 `codes` | None |
+| `watchlist_alert` | fyi | P1 | 看详情 | 详情页 + 区块锚点（见下）；品类未知兜底 `/watchlist` | `symbol` | 7 |
+| `advisor_rebalance` | todo | P0 | 去组合详情 | `/portfolio/<code>?section=advisor-adjusts` | 组合 code（一组合一条） | None |
 | `dividend_tax_pending` | todo | P0 | 去对账中心 | `/investment/reconcile-workbench` | `symbol` | None |
 | `dividend_tax_suspect` | todo | P0 | 去对账中心 | `/investment/reconcile-workbench` | `symbol` | None |
 | `periodic_report` | fyi | P2 | 看报告 | `/analysis` | `period` | 30 |
 
-> 两个页面当前**不读 query**，所以路径不带 `?symbol=` / `?focus=`：带了也定位不到，
-> 那是假落点（"跳过去找不到那一条"比不跳更糟）。要给它们定位能力时，先让页面读参数，
-> 再来本表加查询串——顺序不能反。
+> 对账中心当前**不读 query**，所以路径不带 `?focus=`：带了也定位不到，那是假落点
+> （"跳过去找不到那一条"比不跳更糟）。要给它们定位能力时，先让页面读参数，再来本表
+> 加查询串——顺序不能反。
+>
+> `watchlist_alert` 的落点由 `notification_context.watchlist_alert_path` 在 enrich 时按
+> `identity.asset_type` + `rule.alert_type` 补全：回撤（基金 `?section=performance`，其余
+> `?section=trend`）、持有收益率（`?section=position`）、到价/单日涨跌（`?section=trend`）。
+> 锚点复用产品详情页 `usePageNav` 的 `?section=` 深链（策略信号 `?section=signal` 同通道）。
+> `advisor_rebalance` 自 2026-12-28 起一组合一条（此前一天一条聚合，多组合只能退自选页）。
 
 ### 3.2 三处强制点
 
