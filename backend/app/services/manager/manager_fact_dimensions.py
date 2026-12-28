@@ -7,8 +7,8 @@
 |---|---|---|---|
 | `holdings_detail` | ① 持仓明细与行业集中度 | `fund_holdings` + `fund_industry_allocs` | 可算 |
 | `scale_capacity` | ② 规模路径与容量 | `fund_scale_history` | 可算 |
-| `holder_structure` | ③ 持有人结构 | `fund_holder_structure`（P5-2 #4181） | 可算（无源则 unavailable） |
-| `profit_fees` | ④ 财务利润与费用 | `fund_profit_statement` + `fee_ratios` | 可算（无源则费率快照 partial） |
+| `holder_structure` | ③ 持有人结构 | `fund_holder_structure` + `fund_periodic_report_metrics`（P5-2 #4181 / P6-1 #4194） | 可算（无源则 unavailable） |
+| `profit_fees` | ④ 财务利润与费用 | `fund_profit_statement` + `fee_ratios` + `fund_periodic_report_metrics` | 可算（无源则费率快照 partial） |
 | `peer_quantiles` | ⑤ 同类参照系分位 | `fund_risk_metrics` + `fund_scale_history` | 可算（样本门槛 20） |
 | `evidence_anchors` | ⑥ 季报原文证据锚点 | `manager_say_do_cache` | 有快照者可算 |
 
@@ -40,7 +40,8 @@ from app.services.manager.manager_peer_quantile import build_peer_quantiles
 from app.services.manager.manager_scale_capacity import build_scale_capacity
 
 #: 新维度口径版本（进指纹）。改任一维度的计算口径/字段语义时 bump。
-FACT_CALIBER_VERSION = 'v2'
+#: v3（#4194）：持有人结构补户数/户均/经理自持区间/盈利投资者占比，财务利润补资金加权 vs 时间加权与规模三分解。
+FACT_CALIBER_VERSION = 'v3'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (
@@ -82,6 +83,7 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
         FundHolderStructure,
         FundHolding,
         FundIndustryAlloc,
+        FundPeriodicReportMetrics,
         FundProfitStatement,
         FundRiskMetrics,
         FundScaleHistory,
@@ -101,6 +103,7 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
         marks[f'fees:{subject_fund_code}'] = _iso(fee_max)
         marks[f'holders:{subject_fund_code}'] = _date_mark(db, FundHolderStructure, subject_fund_code)
         marks[f'profit:{subject_fund_code}'] = _date_mark(db, FundProfitStatement, subject_fund_code)
+        marks[f'periodic:{subject_fund_code}'] = _date_mark(db, FundPeriodicReportMetrics, subject_fund_code)
     risk_as_of, risk_count = (
         db.query(func.max(FundRiskMetrics.as_of), func.count()).filter(FundRiskMetrics.basis == 'acc_nav').one()
     )

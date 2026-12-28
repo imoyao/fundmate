@@ -1,0 +1,93 @@
+#!/usr/bin/env python
+"""回填 `fund_periodic_report_metrics`（P6-1 #4194）。
+
+## 目标池与限量
+
+逐只抓东方财富公告定期报告（最近 2 份半年报/年报正文），目标池默认
+= 持仓 ∪ 自选（复用 `orchestrator.resolve_targets()`），`--limit 200` 硬上限；
+也可以 `--codes` 显式指定。本脚本**没有 `--all`**，空目标池直接退出，不退化为全库。
+
+## 用法
+
+    python scripts/backfill_fund_periodic_report.py                       # dry-run
+    python scripts/backfill_fund_periodic_report.py --apply
+    python scripts/backfill_fund_periodic_report.py --codes 001513,005827 --apply
+"""
+
+import argparse
+import pathlib
+import sys
+
+_BACKEND = pathlib.Path(__file__).resolve().parents[1] / "backend"
+sys.path.insert(0, str(_BACKEND))
+
+
+def _load_env() -> None:
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    for candidate in (
+        pathlib.Path.cwd() / ".env",
+        pathlib.Path.cwd() / "backend" / ".env",
+    ):
+        if candidate.exists():
+            load_dotenv(candidate)
+            return
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="回填定期报告正文扩展指标（#4194）")
+    parser.add_argument(
+        "--codes", default="", help="逗号分隔的基金代码；留空则用持仓∪自选"
+    )
+    parser.add_argument("--apply", action="store_true", help="真正写库（默认 dry-run）")
+    parser.add_argument(
+        "--limit", type=int, default=200, help="单次最多处理多少只（默认 200）"
+    )
+    args = parser.parse_args()
+
+    _load_env()
+    from app.core.database import Base, get_db, get_engine
+    from app.core.db_factory import DOMAIN_MARKET
+    from app.domains.funds.models import FundPeriodicReportMetrics
+    from app.services.adapters.em_f10_periodic_report import PeriodicReportAdapter
+    from app.services.sync.jobs.fund_periodic_report_job import FundPeriodicReportJob
+
+    with get_db() as db:
+        if args.codes.strip():
+            codes = [c.strip() for c in args.codes.split(",") if c.strip()]
+        else:
+            from app.services.sync.orchestrator import DataSyncOrchestrator
+
+            codes = list(DataSyncOrchestrator(db).resolve_targets().get("fund") or [])
+        codes = [c for c in codes if len(c) == 6 and c.isdigit()][: args.limit]
+        if not codes:
+            print("目标池为空 —— 无需处理（不退化全库）。用 --codes 显式指定。")
+            return 0
+
+        print(
+            f"目标 {len(codes)} 只：{', '.join(codes[:10])}{'…' if len(codes) > 10 else ''}"
+        )
+        if not args.apply:
+            print("[dry-run] 未写库。加 --apply 执行。")
+            return 0
+
+        market_engine = get_engine(DOMAIN_MARKET)
+        if market_engine is not None:
+            Base.metadata.create_all(
+                bind=market_engine,
+                tables=[FundPeriodicReportMetrics.__table__],
+            )
+
+        job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
+        result = job.run(full_sync=False, targets=codes)
+        print(f"状态: {result.get('status')}")
+        print("统计:", job.stats.get("periodic_report"))
+        if job.stats.get("errors"):
+            print(f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}")
+        return 0 if result.get("status") == "success" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1444,3 +1444,49 @@ class FundProfitStatement(Base, PrimaryKeyMixin, TimestampMixin):
         UniqueConstraint('fund_code', 'report_date', name='uq_fund_profit_statement_code_date'),
         Index('ix_fund_profit_statement_report', 'report_date'),
     )
+
+
+class FundPeriodicReportMetrics(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金半年报/年报正文扩展指标（P6-1 #4194）。
+
+    上游为东方财富公告正文接口（JJGG 定期报告列表 + ann 分页全文）。比例单位为
+    百分数（96.65 表示 96.65%），份额区间单位为万份且按原文档位结构化，不折算点估计；
+    金额单位为元。与 `fund_holder_structure` / `fund_profit_statement` 并列按报告期
+    唯一键存，缺失字段显式 `NULL`，不填 0、不估算、不以员工持有冒充经理自持。
+    """
+
+    __tablename__ = 'fund_periodic_report_metrics'
+
+    fund_code = Column(String(6), nullable=False, comment='基金代码')
+    report_date = Column(Date, nullable=False, comment='定期报告截止日（半年末 / 年末）')
+    holder_accounts = Column(Integer, nullable=True, comment='期末基金份额持有人户数（户）')
+    avg_shares_per_account = Column(SafeNumeric(18, 2), nullable=True, comment='户均持有的基金份额（份）')
+    institution_shares = Column(SafeNumeric(24, 2), nullable=True, comment='机构投资者持有份额合计（份）')
+    retail_shares = Column(SafeNumeric(24, 2), nullable=True, comment='个人投资者持有份额合计（份）')
+    institution_share_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='机构占总份额比例（%，合计）')
+    retail_share_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='个人占总份额比例（%，合计）')
+    employee_shares = Column(SafeNumeric(24, 2), nullable=True, comment='从业人员持有份额合计（份）')
+    employee_share_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='从业人员占基金总份额比例（%，合计）')
+    executive_holding_range = Column(String(60), nullable=True, comment='高管/投研负责人持有份额总量区间原文（万份）')
+    manager_holding_range = Column(String(60), nullable=True, comment='基金经理持有本开放式基金份额总量区间原文')
+    manager_holding_lower_wan = Column(SafeNumeric(14, 2), nullable=True, comment='经理自持区间下限（万份）')
+    manager_holding_upper_wan = Column(SafeNumeric(14, 2), nullable=True, comment='经理自持区间上限（万份，NULL=开放）')
+    manager_name = Column(String(64), nullable=True, comment='自持区间对应的基金经理姓名')
+    profitable_investor_ratio = Column(SafeNumeric(8, 4), nullable=True, comment='过去一年盈利投资者数量占比（%）')
+    weighted_avg_nav_profit_rate = Column(SafeNumeric(10, 4), nullable=True, comment='本期加权平均净值利润率（%）')
+    nav_growth_rate = Column(SafeNumeric(10, 4), nullable=True, comment='本期基金份额净值增长率（%）')
+    begin_shares = Column(SafeNumeric(24, 2), nullable=True, comment='期初基金份额总额（份）')
+    subscribe_shares = Column(SafeNumeric(24, 2), nullable=True, comment='期间总申购份额（份）')
+    redeem_shares = Column(SafeNumeric(24, 2), nullable=True, comment='期间总赎回份额（份）')
+    end_shares = Column(SafeNumeric(24, 2), nullable=True, comment='期末基金份额总额（份）')
+    stock_buy_cost = Column(SafeNumeric(24, 2), nullable=True, comment='买入股票成本（成交）总额（元）')
+    stock_sell_income = Column(SafeNumeric(24, 2), nullable=True, comment='卖出股票收入（成交）总额（元）')
+    source = Column(String(30), nullable=False, default='em_notice_report', comment='来源标识')
+    art_code = Column(String(40), nullable=True, comment='定期报告公告 ID（可回溯）')
+    report_title = Column(String(255), nullable=True, comment='定期报告公告标题')
+    parse_version = Column(String(30), nullable=True, comment='正文解析规则版本')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'report_date', name='uq_fund_periodic_metrics_code_date'),
+        Index('ix_fund_periodic_metrics_report', 'report_date'),
+    )
