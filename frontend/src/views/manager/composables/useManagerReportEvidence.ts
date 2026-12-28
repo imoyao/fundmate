@@ -1,7 +1,9 @@
 import type {
   EvidenceCoverage,
+  EvidenceHolderStructure,
   EvidenceHoldingsDetail,
-  EvidencePeerQuantiles
+  EvidencePeerQuantiles,
+  EvidenceProfitFees
 } from "@/api/products/managerDeep";
 
 export function fmt(value: unknown, digits = 2, signed = false): string {
@@ -71,4 +73,87 @@ export function peerRows(peer?: EvidencePeerQuantiles) {
       reason: stat?.reason || "—"
     };
   });
+}
+
+/** P5-2 #4181：持有人结构行（无源时返回空，由模板走降级文案）。 */
+export function holderRows(holder?: EvidenceHolderStructure) {
+  if (!holder?.available) return [];
+  return [
+    { label: "机构持有比例", value: pct(holder.institution_ratio) },
+    { label: "个人持有比例", value: pct(holder.retail_ratio) },
+    { label: "基金经理自持", value: pct(holder.manager_holding_ratio) },
+    { label: "内部员工持有比例", value: pct(holder.employee_holding_ratio) }
+  ];
+}
+
+/** P5-2 #4181：利润表、本期实际计提与年化费率快照分口径列示，不混用。 */
+export function profitRows(profit?: EvidenceProfitFees) {
+  if (!profit?.actual_fees) return [];
+  const actual = profit.actual_fees;
+  const fees = profit.fees;
+  const amount = (value: unknown) =>
+    value === null || value === undefined || !Number.isFinite(Number(value))
+      ? "—"
+      : `¥${Number(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return [
+    {
+      label: "本期利润（净利润）",
+      group: "利润表（元）",
+      value: amount(profit.period_profit)
+    },
+    {
+      label: "已实现收益（投资收益）",
+      group: "利润表（元）",
+      value: amount(profit.realized_profit)
+    },
+    {
+      label: "公允价值变动收益",
+      group: "利润表（元）",
+      value: amount(profit.fair_value_change)
+    },
+    {
+      label: "交易费用率",
+      group: "利润表（%）",
+      value: pct(profit.trading_fee_ratio, 4)
+    },
+    {
+      label: "管理人报酬",
+      group: "本期实际计提（元）",
+      value: amount(actual?.management_fee)
+    },
+    {
+      label: "托管费",
+      group: "本期实际计提（元）",
+      value: amount(actual?.custody_fee)
+    },
+    {
+      label: "销售服务费",
+      group: "本期实际计提（元）",
+      value: amount(actual?.sales_service_fee)
+    },
+    {
+      label: "交易费用",
+      group: "本期实际计提（元）",
+      value: amount(actual?.trading_fee)
+    },
+    {
+      label: "管理费 / 托管费 / 销售服务费",
+      group: "年化费率快照（%）",
+      value: fees?.available
+        ? `${pct(fees.management_fee_pct, 4)} / ${pct(fees.custody_fee_pct, 4)} / ${pct(fees.sales_service_fee_pct, 4)}`
+        : "—"
+    }
+  ];
+}
+
+/** 仅费率快照可用时的降级表行（无定期报告利润表）。 */
+export function feeSnapshotRows(profit?: EvidenceProfitFees) {
+  const fees = profit?.fees;
+  if (!fees?.available) return [];
+  return [
+    { label: "管理费", value: pct(fees.management_fee_pct, 4) },
+    { label: "托管费", value: pct(fees.custody_fee_pct, 4) },
+    { label: "销售服务费", value: pct(fees.sales_service_fee_pct, 4) },
+    { label: "合计年化费率", value: pct(fees.total_operating_fee_pct, 4) }
+  ];
 }

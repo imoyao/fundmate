@@ -80,6 +80,7 @@ export interface EvidenceScaleCapacity {
 export interface EvidenceHolderStructure {
   coverage?: EvidenceCoverage;
   available?: boolean;
+  period?: string | null;
   institution_ratio?: number | null;
   retail_ratio?: number | null;
   manager_holding_ratio?: number | null;
@@ -91,6 +92,11 @@ export interface EvidenceHolderStructure {
 export interface EvidenceProfitFees {
   coverage?: EvidenceCoverage;
   available?: boolean;
+  period?: string | null;
+  period_profit?: number | null;
+  realized_profit?: number | null;
+  fair_value_change?: number | null;
+  trading_fee_ratio?: number | null;
   statement_reason?: string | null;
   reason?: string | null;
   basis?: string | null;
@@ -102,6 +108,15 @@ export interface EvidenceProfitFees {
     sales_service_fee_pct?: number | null;
     total_operating_fee_pct?: number | null;
     reason?: string | null;
+  } | null;
+  /** 本期实际计提（元），与年化费率快照 fees 分列 */
+  actual_fees?: {
+    period?: string | null;
+    unit?: string | null;
+    management_fee?: number | null;
+    custody_fee?: number | null;
+    sales_service_fee?: number | null;
+    trading_fee?: number | null;
   } | null;
 }
 

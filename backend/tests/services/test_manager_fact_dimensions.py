@@ -224,8 +224,8 @@ class TestScaleCapacity:
 
 
 class TestHolderStructure:
-    def test_unavailable_all_null(self):
-        block = build_holder_structure()
+    def test_unavailable_all_null(self, db):
+        block = build_holder_structure(db, FUND)
         assert block['coverage'] == 'unavailable'
         assert block['available'] is False
         for key in ('institution_ratio', 'retail_ratio', 'manager_holding_ratio', 'employee_holding_ratio'):
