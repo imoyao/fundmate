@@ -21,12 +21,13 @@
 落库方；聚合与通知是独立业务，且未来可能有其它触发源（手动补录），收口成独立服务
 便于复用与单测。
 
-## 聚合口径（2026-11-25 拍板，勿自行改）
+## 口径（2026-12-28 用户拍板，替换 2026-11-25「一天一条聚合」）
 
 1. **关注组合口径** = 自选里 `asset_type=portfolio` 的**全部**投顾组合（不做 favorite 过滤）；
-2. **一条聚合**：同一天关注到的所有组合调仓合并为**一条**通知，标题客观陈述
-   「N 个组合调仓」，正文列出组合名 + 调仓日期，**不含**投资建议措辞；
-3. **dedup 一天一条**：`dedup_key` 含日期（`rebalance:<family_id>:<date>`），
+2. **一组合一条**：同一天多个组合调仓各发一条通知，落点直达各自组合详情页的「主理人调仓」区
+   （聚合条无法在多组合间二选一，此前只能退回自选列表页；用户 2026-12-28 实测反馈）：
+   标题客观陈述「你关注的组合「X」有调仓」，正文列组合名 + 调仓日期，**不含**投资建议措辞；
+3. **dedup 一组合一天一条**：`dedup_key` 含组合 code + 日期（`rebalance:<family_id>:<code>:<date>`），
    同一天重复触发只留一条——由 `notification_service.emit_many` 的先查后插 + 唯一约束保证。
 
 ## 合规（design §2）
@@ -58,20 +59,13 @@ SOURCE_TYPE_REBALANCE = NotificationSourceType.ADVISOR_REBALANCE.value
 #: 通知级别：P1（消息盒，不抢首页横栏）。
 LEVEL_REBALANCE = 'P1'
 
-#: 聚合标题里最多列出的组合数；超出用「等 N 个」收口，避免超长。
-_MAX_NAMED = 3
 
-#: 单条 body 里列出的组合上限（超出折叠为计数）。
-_MAX_BODY_NAMED = 8
+def _build_dedup_key(family_id: int, code: str, day: Optional[date] = None) -> str:
+    """去重键：`rebalance:<family_id>:<code>:<date>`。
 
-
-def _build_dedup_key(family_id: int, day: Optional[date] = None) -> str:
-    """去重键：`rebalance:<family_id>:<date>`。
-
-    家庭级聚合去重——同一天同一家庭只产生一条「调仓」提醒，而不是每个组合一条。
-    日期是节流粒度（同一天至多一条），跨天是新的提醒。
+    一组合一天一条——日期是节流粒度（同组合同日只留一条，跨天是新的提醒）。
     """
-    return f'rebalance:{family_id}:{(day or date.today()).isoformat()}'
+    return f'rebalance:{family_id}:{code}:{(day or date.today()).isoformat()}'
 
 
 def _portfolio_display_names(db, codes: Iterable[str]) -> Dict[str, str]:
@@ -88,33 +82,17 @@ def _portfolio_display_names(db, codes: Iterable[str]) -> Dict[str, str]:
     return {code: (name or code) for code, name in rows}
 
 
-def _aggregate_title(count: int, names: List[str]) -> str:
-    """客观陈述标题：「N 个你关注的组合于 D 日调仓」。
+def _portfolio_title(name: str) -> str:
+    """客观陈述标题：「你关注的组合「X」有调仓」。
 
     不含指令性措辞（不写「速看」「赶紧」），只陈述事实。
     """
-    if count <= 0:
-        return '你关注的组合有调仓'
-    if count == 1:
-        return f'你关注的组合「{names[0]}」有调仓'
-    head = '、'.join(names[:_MAX_NAMED])
-    tail = f'等 {count} 个' if count > _MAX_NAMED else f'{count} 个'
-    return f'你关注的 {tail}组合（{head}）有调仓'
+    return f'你关注的组合「{name}」有调仓'
 
 
-def _aggregate_body(adjustments: List[Dict[str, Any]], names: Dict[str, str]) -> str:
-    """正文：逐组合列出「名称 + 调仓日期」，超长折叠为计数。
-
-    每条形如「远足 · 2026-11-24 调仓」，客观罗列，不评价方向。
-    """
-    lines: List[str] = []
-    for item in adjustments[:_MAX_BODY_NAMED]:
-        code = item.get('code', '')
-        day = item.get('adjust_date') or ''
-        lines.append(f'{names.get(code, code)} · {day} 调仓')
-    if len(adjustments) > _MAX_BODY_NAMED:
-        lines.append(f'…等 {len(adjustments)} 个组合')
-    return '\n'.join(lines)
+def _portfolio_body(name: str, adjust_date: str) -> str:
+    """正文：「名称 · 调仓日期 调仓」，客观罗列，不评价方向。"""
+    return f'{name} · {adjust_date} 调仓'
 
 
 def emit_rebalance_alerts(
@@ -122,7 +100,7 @@ def emit_rebalance_alerts(
     family_id: int,
     adjustments: List[Dict[str, Any]],
 ) -> int:
-    """把「本轮新调仓」聚合为通知落库，返回新建条数（0 表示无新调仓或已存在）。
+    """把「本轮新调仓」按组合逐条落通知，返回新建条数（0 表示无新调仓或均已存在）。
 
     Args:
         db: 路由会话（job 落库的同一会话）。
@@ -131,7 +109,7 @@ def emit_rebalance_alerts(
             由抓取 job 落库时 diff 产出；空列表表示本轮无新调仓。
 
     Returns:
-        `notification_service.emit_many` 的新建条数（0 或 1）。
+        `notification_service.emit_many` 的新建条数（一组合一条）。
 
     空集契约（验收标准）：无新调仓时**不产生空通知**——adjustments 为空直接返回 0。
     """
@@ -154,36 +132,37 @@ def emit_rebalance_alerts(
     names = _portfolio_display_names(db, (item.get('code', '') for item in deduped))
     ordered_names = [names.get(item.get('code', ''), item.get('code', '')) for item in deduped]
 
-    title = _aggregate_title(len(deduped), ordered_names)
-    body = _aggregate_body(deduped, names)
-
-    candidate = {
-        'level': LEVEL_REBALANCE,
-        'category': CATEGORY_REBALANCE,
-        'title': title[:120],
-        'body': body[:500],
-        'dedup_key': _build_dedup_key(family_id),
-        'source_type': SOURCE_TYPE_REBALANCE,
-        # 多组合聚合，source_key 不指向单一组合；放「本次调仓组合数」便于前端深链兜底。
-        'source_key': ','.join(item.get('code', '') for item in deduped)[:80],
-    }
-
-    created = notification_service.emit_many(db, family_id, [candidate])
-    if created:
-        logger.info(
-            f'[rebalance_alert] family={family_id} 生成调仓聚合提醒：{len(deduped)} 个组合 （{ordered_names[:3]}）'
+    candidates: List[Dict[str, Any]] = []
+    for item in deduped:
+        code = item.get('code', '')
+        name = names.get(code, code)
+        candidates.append(
+            {
+                'level': LEVEL_REBALANCE,
+                'category': CATEGORY_REBALANCE,
+                'title': _portfolio_title(name)[:120],
+                'body': _portfolio_body(name, item.get('adjust_date') or '')[:500],
+                'dedup_key': _build_dedup_key(family_id, code),
+                'source_type': SOURCE_TYPE_REBALANCE,
+                # 一组合一条：source_key 指向单一组合，落点直达该组合详情页。
+                'source_key': code[:80],
+            }
         )
+
+    created = notification_service.emit_many(db, family_id, candidates)
+    if created:
+        logger.info(f'[rebalance_alert] family={family_id} 生成调仓提醒：{len(deduped)} 个组合 （{ordered_names[:3]}）')
     return created
 
 
 def emit_for_watched_families(db, new_adjusts: List[Dict[str, Any]]) -> int:
-    """把抓取 job 落库 diff 出的新调仓，按「关注了该组合的家庭」分发聚合提醒。
+    """把抓取 job 落库 diff 出的新调仓，按「关注了该组合的家庭」分发调仓提醒。
 
     这是 L1 挂钩的**唯一入口**：抓取 job 落库后 diff 出 ``[{code, adjust_date}]``，
     传进来即可。本函数负责：
 
     1. 查自选 ``asset_type=portfolio`` 命中本轮调仓组合的家庭（按 family 分组）；
-    2. 逐家庭调用 :func:`emit_rebalance_alerts` 生成一条聚合提醒；
+    2. 逐家庭调用 :func:`emit_rebalance_alerts` 生成调仓提醒（一组合一条）；
     3. 提交通知写入（``notification_service.emit_many`` 只 flush 不 commit，
        请求路径由外层事务收口，这里 job 无后续提交点，须显式 commit）。
 

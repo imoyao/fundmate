@@ -14,12 +14,16 @@ WHY 单独一个模块
   停止提醒时给该标的写一条 `is_active=False` 的覆盖行（不动家庭默认，不影响其他标的）；
 - 规则的宿主可以是**自选行，也可以是持仓**（#3854）：定位规则按 `family_id + symbol`，
   不以「在不在自选里」为前提，否则持仓侧规则会被判成「已关闭」；
-- `is_held` 取「当前持仓」或「自选状态仍是 HOLDING」，用于持仓提醒确认。
+- `is_held` 取「当前持仓」或「自选状态仍是 HOLDING」，用于持仓提醒确认；
+- 落点：`watchlist_alert` 的 `action_path` 在这里按 `identity.asset_type` 重算成
+  **产品详情页 + 区块锚点**（见 `watchlist_alert_path`），列表响应里的旧兜底 `/watchlist`
+  只留给品类未知的历史行。
 """
 
 from __future__ import annotations
 
 from typing import Any, Optional
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
@@ -315,6 +319,32 @@ def _compute(db: Session, family_id: int, records: list[dict[str, Any]]) -> dict
     return result
 
 
+#: 有行情且能进产品详情页的品类（与前端 `DETAIL_ASSET_TYPES` 的产品范围一致）
+_DETAIL_ASSET_TYPES = frozenset({'fund', 'stock', 'etf', 'bond', 'index'})
+_HOLDING_ALERT_TYPES = frozenset({alert_rules.ALERT_HOLDING_RETURN_UP, alert_rules.ALERT_HOLDING_RETURN_DOWN})
+
+
+def watchlist_alert_path(symbol: str, asset_type: str, alert_type: Optional[str]) -> Optional[str]:
+    """自选提醒 → 产品详情页 + 区块锚点（复用 `usePageNav` 的 `?section=` 深链）。
+
+    - 回撤：基金落「业绩与风险」（本轮回撤 / 最大回撤），其它有行情品类落「走势」；
+    - 持有收益率：落「我的持仓」；
+    - 到价 / 单日涨跌 / 其他（含基金经理变更）：落「走势」（默认 3M）。
+    品类未知或不在详情页白名单 → None，调用方保留 `/watchlist` 兜底。
+    """
+    code = (symbol or '').strip()
+    kind = (asset_type or '').strip().lower()
+    if not code or kind not in _DETAIL_ASSET_TYPES:
+        return None
+    if alert_type == alert_rules.ALERT_DRAWDOWN:
+        section = 'performance' if kind == 'fund' else 'trend'
+    elif alert_type in _HOLDING_ALERT_TYPES:
+        section = 'position'
+    else:
+        section = 'trend'
+    return f'/{kind}/{quote(code, safe="")}?section={section}'
+
+
 def enrich_items(db: Session, family_id: int, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """给 `watchlist_alert` 条目补 `context`（普通消息保持无 context）。"""
     if not any(item.get('source_type') == _WATCHLIST_ALERT for item in items):
@@ -332,7 +362,19 @@ def enrich_items(db: Session, family_id: int, items: list[dict[str, Any]]) -> li
     ]
     contexts = _compute(db, family_id, records)
     for item in items:
-        item['context'] = contexts.get(int(item['id']))
+        context = contexts.get(int(item['id']))
+        item['context'] = context
+        if item.get('source_type') != _WATCHLIST_ALERT or not context:
+            continue
+        identity = context.get('identity') or {}
+        rule = context.get('rule') or {}
+        path = watchlist_alert_path(
+            item.get('source_key') or '',
+            identity.get('asset_type') or '',
+            rule.get('alert_type'),
+        )
+        if path:
+            item['action_path'] = path
     return items
 
 
