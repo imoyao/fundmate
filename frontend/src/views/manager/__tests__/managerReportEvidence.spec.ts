@@ -13,6 +13,7 @@ const backendHtmlSource = read(
   "../../../../../backend/app/services/manager/manager_report_html.py"
 );
 const deepTypesSource = read("../../../api/products/managerDeep.ts");
+const evidenceTypesSource = read("../../../api/products/managerEvidence.ts");
 
 describe("P4 证据核对页", () => {
   it("六维度按固定顺序渲染，且与单文件 HTML 共用 nav-evidence 页签", () => {
@@ -37,7 +38,7 @@ describe("P4 证据核对页", () => {
     expect(helperSource).toContain('"可核对"');
     expect(helperSource).toContain('"部分可核对"');
     expect(helperSource).toContain('"无数据"');
-    expect(deepTypesSource).toContain(
+    expect(evidenceTypesSource).toContain(
       'export type EvidenceCoverage = "available" | "partial" | "unavailable"'
     );
     expect(deepTypesSource).toContain(
