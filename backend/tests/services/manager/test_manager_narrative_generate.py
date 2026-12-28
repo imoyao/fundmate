@@ -11,92 +11,20 @@ from app.core.exceptions import SBException
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.services.manager import manager_narrative
 from app.services.manager import manager_narrative_generate as gen
+from tests.services.test_manager_narrative import BUNDLE as _BASE_BUNDLE
+from tests.services.test_manager_narrative import _payload as _base_payload
 
 FINGERPRINT = 'a' * 64
 MGR_CODE = 'abcdef123456'
 
-BUNDLE = {
-    'mgr_code': MGR_CODE,
-    'legs': {'key': 'default', 'label': '默认因子腿', 'style_label': '成长', 'size_label': '小盘'},
-    'window': {'start': '2022-11-01', 'end': '2026-12-22', 'years': 4},
-    'subject': {'fund_code': '005827', 'fund_name': '测试基金'},
-    'conclusion': {
-        'tier': 'watch',
-        'summary': '值得跟踪：4 条判据满足 3 条',
-        'rules': [
-            {
-                'key': 'alpha_significance',
-                'observed': 'α 年化 12.34%，t = 2.56',
-                'passed': True,
-                'criterion': 't ≥ 2.0',
-            }
-        ],
-    },
-    'attribution': {'alpha_annual': 12.34, 'alpha_t': 2.56, 'ratio': 0.1234},
-    'drawdown': {'max_drawdown': -21.5},
-    'review_conditions': {
-        'downgrade': {'signals': [{'key': 'underperform', 'criterion': '连续两季跑输基准 5%'}]},
-    },
-    'manager_funds': {
-        'active_codes': ['005827', '008261'],
-        'known_codes': ['005827', '008261', '000001'],
-        'classic_codes': ['005827'],
-    },
-    'fact_fingerprint': FINGERPRINT,
-}
+BUNDLE = {**_BASE_BUNDLE, 'fact_fingerprint': FINGERPRINT}
 
 
 def _payload(fingerprint=FINGERPRINT, prompt_version=None):
-    return {
-        'contract_version': 'v1',
-        'prompt_version': prompt_version or manager_narrative.PROMPT_VERSION,
-        'mgr_code': MGR_CODE,
-        'legs': 'default',
-        'fact_fingerprint': fingerprint,
-        'summary': {
-            'text': '任职以来年化 α 12.34%，统计显著（t = 2.56），最大回撤 -21.5%。',
-            'fact_refs': ['attribution.alpha_annual', 'attribution.alpha_t', 'drawdown.max_drawdown'],
-        },
-        'sections': [
-            {
-                'id': 'verdict',
-                'text': '确定性结论为「值得跟踪」，核心依据是 α 显著。',
-                'fact_refs': ['conclusion.tier', 'conclusion.rules.0.observed'],
-            }
-        ],
-        'positioning': [
-            {
-                'key': 'offense',
-                'label': '进攻仓',
-                'fit_for': '能承受较大回撤的长期资金',
-                'not_fit_for': '需要稳健底仓体验的人',
-                'fact_refs': ['drawdown.max_drawdown', 'legs.label'],
-            }
-        ],
-        'falsifiable_conditions': [
-            {
-                'key': 'underperform_two_quarters',
-                'condition': '连续两季跑输基准 5%',
-                'invalidates': '「超额来自风格轮动」判断作废，需要重看',
-                'fact_refs': ['review_conditions.downgrade.signals.0.criterion'],
-            }
-        ],
-        'representative_products': {
-            'by_direction': [
-                {
-                    'direction': 'offense',
-                    'primary': {
-                        'fund_code': '005827',
-                        'reason': '经理任职最久的在管产品',
-                        'fact_refs': ['subject.fund_code'],
-                    },
-                    'backup': {'fund_code': '008261', 'reason': '同方向备选', 'fact_refs': ['subject.fund_code']},
-                }
-            ],
-            'excluded': [],
-        },
-        'caveats': ['不构成投资建议'],
-    }
+    payload = _base_payload()
+    payload['fact_fingerprint'] = fingerprint
+    payload['prompt_version'] = prompt_version or manager_narrative.PROMPT_VERSION
+    return payload
 
 
 @pytest.fixture
@@ -173,9 +101,9 @@ def test_ok_generation_public_strips_products_and_caches(wiring):
     first = _run(wiring, call=reply)
     assert first['status'] == 'ok'
     assert first['cached'] is False
-    assert first['narrative']['summary']['text'].startswith('任职以来')
+    assert first['narrative']['verdict']['manager_ability']['text'].startswith('任职以来')
     assert first['narrative']['representative_products'] is None  # public 裁剪
-    assert first['narrative']['positioning'][0]['key'] == 'offense'
+    assert first['narrative']['dimension_judgements'][0]['key'] == 'core_holding'
     assert first['narrative']['falsifiable_conditions'][0]['condition']
     assert calls['consume'] == 1
     assert calls['scope'] == [{'allow_text': True, 'require_image': False}]
@@ -189,7 +117,7 @@ def test_ok_generation_public_strips_products_and_caches(wiring):
 
 def test_qc_failure_degrades_without_half_render_or_cache(wiring, monkeypatch):
     bad = _payload()
-    bad['summary']['text'] = '建议买入 005827，年化 α 99.9%。'
+    bad['thesis']['text'] = '建议买入 005827，年化 α 99.9%。'
 
     def reply(content, system_prompt):
         return json.dumps(bad, ensure_ascii=False)
@@ -208,7 +136,7 @@ def test_qc_failure_degrades_without_half_render_or_cache(wiring, monkeypatch):
     )
     leaked = _run(wiring, call=reply)
     assert leaked['status'] == 'ok' and leaked['narrative'] is not None
-    assert '建议买入' in leaked['narrative']['summary']['text']
+    assert '建议买入' in leaked['narrative']['thesis']['text']
 
 
 def test_cache_key_isolated_from_fact_cache(wiring, monkeypatch):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LM 判断层输出契约与机器质检（#4066 后续 / docs/spec/manager-report-lm-contract.md）。"""
+"""LM 判断层输出契约与机器质检 v2（#4166 / docs/spec/manager-report-lm-contract.md）。"""
 
 import copy
 import json
@@ -27,8 +27,20 @@ BUNDLE = {
             }
         ],
     },
-    'attribution': {'alpha_annual': 12.34, 'alpha_t': 2.56, 'ratio': 0.1234},
+    'attribution': {
+        'alpha_annual': 12.34,
+        'alpha_t': 2.56,
+        'ratio': 0.1234,
+        'shrinkage': {'low_annual': 1.2, 'high_annual': 9.8},
+    },
     'drawdown': {'max_drawdown': -21.5},
+    'scale': {'scale_percentile': {'percentile': 85.0}},
+    'holdings_detail': {'coverage': 'partial', 'industry': {'cr3': 77.06}},
+    'holder_structure': {'coverage': 'unavailable', 'institution_ratio': None},
+    'evidence_anchors': {
+        'coverage': 'available',
+        'anchors': [{'quote': '原文引句：长期看好先进制造', 'report_date': '2026-09-30'}],
+    },
     'review_conditions': {
         'downgrade': {'signals': [{'key': 'underperform', 'criterion': '连续两季跑输基准 5%'}]},
     },
@@ -42,29 +54,63 @@ BUNDLE = {
 
 def _payload() -> dict:
     return {
-        'contract_version': 'v1',
-        'prompt_version': 'lm-v2',
+        'contract_version': 'v2',
+        'prompt_version': 'lm-v3',
         'mgr_code': 'abcdef123456',
         'legs': 'default',
         'fact_fingerprint': FINGERPRINT,
-        'summary': {
-            'text': '任职以来年化 α 12.34%，统计显著（t = 2.56），最大回撤 -21.5%。',
-            'fact_refs': ['attribution.alpha_annual', 'attribution.alpha_t', 'drawdown.max_drawdown'],
+        'thesis': {
+            'text': '先看能力层再看买点层，两层分开判断。',
+            'fact_refs': ['attribution.alpha_annual'],
         },
-        'sections': [
+        'verdict': {
+            'manager_ability': {
+                'text': '任职以来年化 α 12.34%，统计显著（t = 2.56），最大回撤 -21.5%。',
+                'fact_refs': ['attribution.alpha_annual', 'attribution.alpha_t', 'drawdown.max_drawdown'],
+            },
+            'entry_timing': {
+                'text': '规模处于同市值档 P85，容量约束信号已触发。',
+                'fact_refs': ['scale.scale_percentile.percentile'],
+            },
+            'overall': {
+                'text': '能力层成立、买点层不占优，暂留观察。',
+                'fact_refs': ['conclusion.tier'],
+            },
+        },
+        'approach': {
+            'primary_direction': {
+                'text': '优先看与风格暴露一致、规模未过载的同风格方向。',
+                'fact_refs': ['attribution.alpha_t'],
+            },
+            'rhythm': {
+                'text': '规模分位回落后再提高关注度。',
+                'fact_refs': ['scale.scale_percentile.percentile'],
+            },
+        },
+        'expectation': {
+            'return_range': {
+                'text': 'α 后验区间约 1.2% 到 9.8%/年。',
+                'fact_refs': ['attribution.shrinkage.low_annual', 'attribution.shrinkage.high_annual'],
+            },
+            'risk_range': {
+                'text': '历史最大回撤 -21.5%。',
+                'fact_refs': ['drawdown.max_drawdown'],
+            },
+        },
+        'dimension_judgements': [
             {
-                'id': 'verdict',
-                'text': '确定性结论为「值得跟踪」，核心依据是 α 显著。',
-                'fact_refs': ['conclusion.tier', 'conclusion.rules.0.observed'],
-            }
-        ],
-        'positioning': [
-            {
-                'key': 'offense',
-                'label': '进攻仓',
-                'fit_for': '能承受较大回撤的长期资金',
-                'not_fit_for': '需要稳健底仓体验的人',
-                'fact_refs': ['drawdown.max_drawdown', 'legs.label'],
+                'key': 'core_holding',
+                'label': '核心仓方向',
+                'scale': 'satellite',
+                'why_include': {'text': '超额有显著性且风格暴露清晰。', 'fact_refs': ['attribution.alpha_t']},
+                'why_limit': {
+                    'text': '规模分位偏高，容量约束限制可承载体量。',
+                    'fact_refs': ['scale.scale_percentile.percentile'],
+                },
+                'when_adjust': {
+                    'text': '连续两季跑输基准时下调判断。',
+                    'fact_refs': ['review_conditions.downgrade.signals.0.criterion'],
+                },
             }
         ],
         'falsifiable_conditions': [
@@ -75,10 +121,14 @@ def _payload() -> dict:
                 'fact_refs': ['review_conditions.downgrade.signals.0.criterion'],
             }
         ],
+        'key_numbers': [
+            {'label': '年化 α', 'value': '12.34%', 'fact_refs': ['attribution.alpha_annual']},
+            {'label': '最大回撤', 'value': '-21.5%', 'fact_refs': ['drawdown.max_drawdown']},
+        ],
         'representative_products': {
             'by_direction': [
                 {
-                    'direction': 'offense',
+                    'direction': 'core_holding',
                     'primary': {
                         'fund_code': '005827',
                         'reason': '经理任职最久的在管产品',
@@ -89,9 +139,15 @@ def _payload() -> dict:
             ],
             'excluded': [],
         },
-        'highlights': [{'text': '最大回撤 -21.5%', 'fact_refs': ['drawdown.max_drawdown']}],
+        'sections': [
+            {
+                'id': 'verdict',
+                'text': '确定性结论为「值得跟踪」，核心依据是 α 显著。',
+                'fact_refs': ['conclusion.tier', 'conclusion.rules.0.observed'],
+            }
+        ],
         'chart_bindings': [{'section': 'return', 'chart': 'nav', 'note': '累计净值与基准'}],
-        'caveats': ['不构成投资建议'],
+        'caveats': ['持有人结构数据未接入，相关结论未展开。'],
     }
 
 
@@ -106,20 +162,21 @@ def test_valid_payload_passes_and_parses_fenced_json():
 
     fenced = '```json\n' + json.dumps(payload, ensure_ascii=False) + '\n```'
     parsed = mn.parse_narrative(fenced, BUNDLE, expected_fingerprint=FINGERPRINT)
-    assert parsed.contract_version == 'v1'
-    assert parsed.positioning[0].key == 'offense'
-    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, 'lm-v2')
+    assert parsed.contract_version == 'v2'
+    assert parsed.dimension_judgements[0].key == 'core_holding'
+    assert parsed.verdict.manager_ability.text
+    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, 'lm-v3')
 
 
 def test_unknown_fact_ref_and_empty_ref_rejected():
     payload = _payload()
-    payload['summary']['fact_refs'] = ['attribution.not_there']
+    payload['thesis']['fact_refs'] = ['attribution.not_there']
     report = _validate(payload)
     assert not report.ok
     assert any('fact_ref 不存在' in v for v in report.violations)
 
     payload = _payload()
-    payload['summary']['fact_refs'] = ['']
+    payload['thesis']['fact_refs'] = ['']
     report = _validate(payload)
     assert not report.ok
     assert any('fact_ref 不存在' in v for v in report.violations)
@@ -127,19 +184,41 @@ def test_unknown_fact_ref_and_empty_ref_rejected():
 
 def test_invented_number_rejected_but_rounding_and_percent_allowed():
     payload = _payload()
-    payload['summary']['text'] = '任职以来年化 α 99.9%，统计显著。'
+    payload['thesis']['text'] = '任职以来年化 α 99.9%，统计显著。'
     report = _validate(payload)
     assert not report.ok
     assert any('数字未命中 fact bundle' in v and '99.9' in v for v in report.violations)
 
     # 四舍五入到 1 位小数与「小数存储 ↔ 百分数」写法都必须命中
     payload = _payload()
-    payload['summary'] = {
+    payload['thesis'] = {
         'text': '年化 α 12.3%，某占比 12.34%。',
         'fact_refs': ['attribution.alpha_annual', 'attribution.ratio'],
     }
     report = _validate(payload)
     assert report.ok, report.violations
+
+
+def test_key_numbers_number_anchored_and_count_bounded():
+    payload = _payload()
+    payload['key_numbers'][0]['value'] = '99.9%'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('数字未命中 fact bundle' in v and 'key_numbers[0].value' in v for v in report.violations)
+
+    payload = _payload()
+    payload['key_numbers'] = []
+    report = _validate(payload)
+    assert not report.ok
+    assert any('key_numbers' in v for v in report.violations)
+
+    payload = _payload()
+    payload['key_numbers'] = [{'label': '年化 α', 'value': '12.34%', 'fact_refs': ['attribution.alpha_annual']}] * (
+        mn.MAX_KEY_NUMBERS + 1
+    )
+    report = _validate(payload)
+    assert not report.ok
+    assert any('schema' in v for v in report.violations)
 
 
 @pytest.mark.parametrize(
@@ -148,10 +227,54 @@ def test_invented_number_rejected_but_rounding_and_percent_allowed():
 )
 def test_banned_wording_rejected(phrase):
     payload = _payload()
-    payload['summary']['text'] = f'综合来看，{phrase}。'
+    payload['thesis']['text'] = f'综合来看，{phrase}。'
     report = _validate(payload)
     assert not report.ok
     assert any('禁用措辞' in v for v in report.violations)
+
+
+@pytest.mark.parametrize('phrase', ['负面案例', '应回避', '按需求选产品'])
+def test_evasive_wording_rejected(phrase):
+    payload = _payload()
+    payload['verdict']['overall']['text'] = f'结论：{phrase}。'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('回避式表述' in v for v in report.violations)
+
+
+def test_evidence_anchor_required_and_actual_values_only():
+    # 只挂 null 占位 → 不算证据锚点
+    payload = _payload()
+    payload['thesis']['fact_refs'] = ['holder_structure.institution_ratio']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('证据锚点不足（thesis）' in v for v in report.violations)
+
+    # 只挂整块 dict → 不算锚点
+    payload = _payload()
+    payload['thesis']['fact_refs'] = ['attribution']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('证据锚点不足（thesis）' in v for v in report.violations)
+
+    # 同一块里既有 null 也有实际值 → 通过
+    payload = _payload()
+    payload['thesis']['fact_refs'] = ['holder_structure.institution_ratio', 'attribution.alpha_annual']
+    report = _validate(payload)
+    assert report.ok, report.violations
+
+    # 原文锚点引句可作证据
+    payload = _payload()
+    payload['thesis']['fact_refs'] = ['evidence_anchors.anchors.0.quote']
+    report = _validate(payload)
+    assert report.ok, report.violations
+
+    # 关键数字同样要证据锚点
+    payload = _payload()
+    payload['key_numbers'][0]['fact_refs'] = ['holder_structure.institution_ratio']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('证据锚点不足（key_numbers[0]）' in v for v in report.violations)
 
 
 def test_missing_falsifiable_condition_or_empty_text_rejected():
@@ -168,13 +291,38 @@ def test_missing_falsifiable_condition_or_empty_text_rejected():
     assert any('schema' in v for v in report.violations)
 
 
+def test_dimension_judgements_constraints():
+    payload = _payload()
+    payload['dimension_judgements'][0]['key'] = 'Core Holding'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('schema' in v for v in report.violations)
+
+    payload = _payload()
+    payload['dimension_judgements'][0]['scale'] = 'half'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('schema' in v for v in report.violations)
+
+    payload = _payload()
+    payload['dimension_judgements'].append(copy.deepcopy(payload['dimension_judgements'][0]))
+    report = _validate(payload)
+    assert not report.ok
+    assert any('dimension_judgements.key 重复' in v for v in report.violations)
+
+    payload = _payload()
+    payload['dimension_judgements'] = []
+    report = _validate(payload)
+    assert not report.ok
+
+
 def test_representative_products_structure_constraints():
-    # direction 不在 positioning 中
+    # direction 不在 dimension_judgements 中
     payload = _payload()
     payload['representative_products']['by_direction'][0]['direction'] = 'value'
     report = _validate(payload)
     assert not report.ok
-    assert any('不在 positioning' in v for v in report.violations)
+    assert any('不在 dimension_judgements' in v for v in report.violations)
 
     # 主推与备选重复
     payload = _payload()
@@ -224,7 +372,7 @@ def test_metadata_mismatch_and_unknown_field_rejected():
     assert 'mgr_code' in joined and 'legs' in joined and 'fact_fingerprint' in joined
 
     payload = _payload()
-    payload['contract_version'] = 'v2'
+    payload['contract_version'] = 'v1'
     report = _validate(payload)
     assert any('contract_version' in v for v in report.violations)
 
@@ -255,7 +403,7 @@ def test_parse_narrative_rejects_garbage_and_qc_failures():
         mn.parse_narrative('这里没有任何结构化内容', BUNDLE)
 
     bad = _payload()
-    bad['summary']['text'] = '年化 α 99.9%。'
+    bad['thesis']['text'] = '年化 α 99.9%。'
     with pytest.raises(mn.NarrativeQCError) as exc:
         mn.parse_narrative(json.dumps(bad, ensure_ascii=False), BUNDLE)
     assert any('数字未命中 fact bundle' in v for v in exc.value.violations)

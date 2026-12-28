@@ -43,6 +43,31 @@ def extract_summary(fact: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -
     return ''
 
 
+def _first_not_none(*values: Any) -> Any:
+    for value in values:
+        if value is not None:
+            return value
+    return None
+
+
+def _scale_latest(fact: Dict[str, Any]) -> Any:
+    cap = fact.get('scale_capacity') or {}
+    scale = fact.get('scale') or {}
+    return _first_not_none(
+        cap.get('latest_net_assets_yi'),
+        cap.get('latest_scale'),
+        scale.get('net_assets'),
+        scale.get('latest'),
+    )
+
+
+def _peer_sample_size(fact: Dict[str, Any]) -> Any:
+    peer = fact.get('peer_quantiles') or {}
+    definition = peer.get('peer_definition') or {}
+    sample = definition.get('sample_size') if definition else peer.get('sample_size')
+    return sample.get('annual_return') if isinstance(sample, dict) else sample
+
+
 def extract_key_numbers(
     fact: Dict[str, Any],
     series: Optional[Dict[str, Any]],
@@ -54,10 +79,8 @@ def extract_key_numbers(
     rolling = (series or {}).get('rolling_excess') or []
     numbers['nav_end'] = nav[-1][1] if nav and len(nav[-1]) > 1 else None
     numbers['rolling_excess_1y'] = rolling[-1][1] if rolling and len(rolling[-1]) > 1 else None
-    scale_cap = fact.get('scale_capacity') or {}
-    numbers['scale_latest'] = scale_cap.get('latest_scale') or (fact.get('scale') or {}).get('latest')
-    peer = fact.get('peer_quantiles') or {}
-    numbers['peer_sample_size'] = peer.get('sample_size')
+    numbers['scale_latest'] = _scale_latest(fact)
+    numbers['peer_sample_size'] = _peer_sample_size(fact)
     numbers['prompt_version'] = (narrative or {}).get('prompt_version') or ''
     return numbers
 

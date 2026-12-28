@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""经理研究报告 LM 判断层输出契约与机器质检（#4066 后续）。
+"""经理研究报告 LM 判断层输出契约与机器质检（#4066 后续 / v2 #4166）。
 
-契约见 ``docs/spec/manager-report-lm-contract.md``（v1）。本模块是**纯函数**：
+契约见 ``docs/spec/manager-report-lm-contract.md``（v2）。本模块是**纯函数**：
 不发起模型调用、不碰数据库、不读写缓存；只负责四件事：
 
-1. 契约 v1 的 pydantic 结构（``extra='forbid'``，多字段/缺字段直接判不过）；
+1. 契约 v2 七段结论骨架的 pydantic 结构（``extra='forbid'``，多字段/缺字段直接判不过）；
 2. 质检三道（契约 §4）：
    - QC1 数字必须命中 fact bundle、``fact_refs`` 必须可解析；
-   - QC2 结论 / 定位 / 失效条件 / 代表作不自相矛盾；
-   - QC3 必带可证伪条件、不得出现设计稿 §2.1 禁用措辞；
+   - QC2 分项判断 / 失效条件 / 代表作不自相矛盾（direction 命中 dimension key）；
+   - QC3 必带可证伪条件、证据锚点须非空实际值或原文锚点、不得出现禁用/回避措辞；
 3. ``parse_narrative``：从模型原文提取 JSON → 校验，不过就抛 ``NarrativeQCError``
    （调用方据此降级回事实层，不半渲染、不二次改写）；
 4. ``strip_for_audience``：公开态剔除 ``representative_products``，私人决策卡保留。
@@ -28,8 +28,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-CONTRACT_VERSION = 'v1'
-PROMPT_VERSION = 'lm-v2'
+CONTRACT_VERSION = 'v2'
+PROMPT_VERSION = 'lm-v3'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -39,8 +39,14 @@ AUDIENCES = (AUDIENCE_PUBLIC, AUDIENCE_PRIVATE)
 SECTION_IDS = ('verdict', 'return', 'drawdown', 'timing', 'source', 'review')
 #: 报告页现有图表标识（见 ``ReportChart.vue`` 在各节的调用）
 CHART_IDS = ('nav', 'drawdown', 'rolling_excess', 'annual', 'quadrants')
-#: 契约 §2.3：一个经理最多 2~3 个方向（上限 3）
+#: 契约 v2 §3.1：分项判断 1~3 项（上限 3）
 MAX_DIRECTIONS = 3
+MAX_DIMENSIONS = MAX_DIRECTIONS
+#: 关键数字一览条数上限
+MAX_KEY_NUMBERS = 8
+#: 分项判断的相对角色刻度枚举（表达配置角色而非仓位比例）
+SCALE_LEVELS = ('core', 'satellite', 'watch')
+SCALE_LABELS = {'core': '核心仓', 'satellite': '卫星仓', 'watch': '观察仓'}
 
 #: 设计稿 §2.1 禁用措辞（买多少 / 怎么买 / 操作指令式买哪个）——按文本子串匹配
 BANNED_PATTERNS: Tuple[str, ...] = (
@@ -57,6 +63,14 @@ BANNED_PATTERNS: Tuple[str, ...] = (
     r'加仓|减仓|建仓',
 )
 _BANNED_RE = re.compile('|'.join(f'(?:{p})' for p in BANNED_PATTERNS))
+
+#: 契约 v2 §4 QC3：回避式表述黑名单（结论结构不得把判断推给「看情况」）
+EVASIVE_PATTERNS: Tuple[str, ...] = (
+    r'负面案例',
+    r'应回避',
+    r'按需求选产品',
+)
+_EVASIVE_RE = re.compile('|'.join(f'(?:{p})' for p in EVASIVE_PATTERNS))
 _NUM_RE = re.compile(r'(?<![A-Za-z0-9_.])[+-]?\d+(?:\.\d+)?%?')
 
 _MISSING = object()
@@ -77,22 +91,53 @@ class SectionBlock(_Block):
     id: str = Field(min_length=1)
 
 
-class PositioningItem(_StrictModel):
-    """按仓位定位的分层判断（标签体系待校准，key 先为稳定 slug）。"""
+class VerdictBlock(_StrictModel):
+    """总判断：**经理能力层**与**当下买点层**分字段陈述，最后一句总判断。"""
+
+    manager_ability: _Block
+    entry_timing: _Block
+    overall: _Block
+
+
+class ApproachBlock(_StrictModel):
+    """怎么做：首选方向（不写 fund_code）与节奏。"""
+
+    primary_direction: _Block
+    rhythm: _Block
+
+
+class ExpectationBlock(_StrictModel):
+    """期待：收益区间与风险区间（数字只能来自事实层）。"""
+
+    return_range: _Block
+    risk_range: _Block
+
+
+class DimensionJudgement(_StrictModel):
+    """分项判断四要素：为什么配 / 为什么不多配 / 何时调整 + 相对角色刻度。"""
 
     key: str = Field(min_length=1, pattern=r'^[a-z][a-z0-9_]*$')
     label: str = Field(min_length=1)
-    fit_for: str = Field(min_length=1)
-    not_fit_for: str = Field(min_length=1)
-    fact_refs: List[str] = Field(min_length=1)
+    scale: str = Field(pattern=r'^(core|satellite|watch)$')
+    why_include: _Block
+    why_limit: _Block
+    when_adjust: _Block
 
 
 class FalsifiableCondition(_StrictModel):
-    """可证伪条件：什么触发 → 哪个判断作废 / 怎么办。"""
+    """何时改判：什么触发（触发信号）→ 哪个判断作废 / 怎么办。"""
 
     key: str = Field(min_length=1, pattern=r'^[a-z][a-z0-9_]*$')
     condition: str = Field(min_length=1)
     invalidates: str = Field(min_length=1)
+    fact_refs: List[str] = Field(min_length=1)
+
+
+class KeyNumber(_StrictModel):
+    """关键数字一览条目：value 为展示串，其中数字同样过 QC1 锚定。"""
+
+    label: str = Field(min_length=1)
+    value: str = Field(min_length=1)
     fact_refs: List[str] = Field(min_length=1)
 
 
@@ -128,19 +173,22 @@ class ChartBinding(_StrictModel):
 
 
 class NarrativePayload(_StrictModel):
-    """LM 判断层输出的完整 JSON 契约（contract_version = v1）。"""
+    """LM 判断层输出的完整 JSON 契约（contract_version = v2，七段结论骨架）。"""
 
     contract_version: str = Field(min_length=1)
     prompt_version: str = Field(min_length=1)
     mgr_code: str = Field(min_length=1)
     legs: str = Field(min_length=1)
     fact_fingerprint: str = Field(min_length=1)
-    summary: _Block
-    sections: List[SectionBlock] = Field(default_factory=list)
-    positioning: List[PositioningItem] = Field(min_length=1, max_length=MAX_DIRECTIONS)
+    thesis: _Block
+    verdict: VerdictBlock
+    approach: ApproachBlock
+    expectation: ExpectationBlock
+    dimension_judgements: List[DimensionJudgement] = Field(min_length=1, max_length=MAX_DIMENSIONS)
     falsifiable_conditions: List[FalsifiableCondition] = Field(min_length=1)
+    key_numbers: List[KeyNumber] = Field(min_length=1, max_length=MAX_KEY_NUMBERS)
     representative_products: Optional[RepresentativeProducts] = None
-    highlights: List[_Block] = Field(default_factory=list)
+    sections: List[SectionBlock] = Field(default_factory=list)
     chart_bindings: List[ChartBinding] = Field(default_factory=list)
     caveats: List[str] = Field(default_factory=list)
 
@@ -263,17 +311,40 @@ def _token_matches_bundle(token: str, bundle_numbers: List[float]) -> bool:
     return False
 
 
+def _judgement_blocks(model: NarrativePayload) -> List[Tuple[str, _Block]]:
+    """七段骨架里所有「判断块」的路径与 block（QC3 证据锚点 / 文本扫描共用）。"""
+    blocks: List[Tuple[str, _Block]] = [
+        ('thesis', model.thesis),
+        ('verdict.manager_ability', model.verdict.manager_ability),
+        ('verdict.entry_timing', model.verdict.entry_timing),
+        ('verdict.overall', model.verdict.overall),
+        ('approach.primary_direction', model.approach.primary_direction),
+        ('approach.rhythm', model.approach.rhythm),
+        ('expectation.return_range', model.expectation.return_range),
+        ('expectation.risk_range', model.expectation.risk_range),
+    ]
+    for i, item in enumerate(model.dimension_judgements):
+        blocks.extend(
+            (
+                (f'dimension_judgements[{i}].why_include', item.why_include),
+                (f'dimension_judgements[{i}].why_limit', item.why_limit),
+                (f'dimension_judgements[{i}].when_adjust', item.when_adjust),
+            )
+        )
+    return blocks
+
+
 def _narrative_text_fields(model: NarrativePayload) -> List[Tuple[str, str]]:
-    """收集所有需要过禁用词 / 数字命中的 LM 文本字段（跳过 fund_code 与元数据）。"""
-    fields: List[Tuple[str, str]] = [('summary.text', model.summary.text)]
-    fields.extend((f'sections[{i}].text', item.text) for i, item in enumerate(model.sections))
-    for i, item in enumerate(model.positioning):
-        fields.append((f'positioning[{i}].label', item.label))
-        fields.append((f'positioning[{i}].fit_for', item.fit_for))
-        fields.append((f'positioning[{i}].not_fit_for', item.not_fit_for))
+    """收集所有需要过禁用词 / 回避词 / 数字命中的 LM 文本字段（跳过 fund_code 与元数据）。"""
+    fields: List[Tuple[str, str]] = [(f'{path}.text', block.text) for path, block in _judgement_blocks(model)]
+    for i, item in enumerate(model.dimension_judgements):
+        fields.append((f'dimension_judgements[{i}].label', item.label))
     for i, cond in enumerate(model.falsifiable_conditions):
         fields.append((f'falsifiable_conditions[{i}].condition', cond.condition))
         fields.append((f'falsifiable_conditions[{i}].invalidates', cond.invalidates))
+    for i, number in enumerate(model.key_numbers):
+        fields.append((f'key_numbers[{i}].label', number.label))
+        fields.append((f'key_numbers[{i}].value', number.value))
     if model.representative_products is not None:
         for i, picks in enumerate(model.representative_products.by_direction):
             fields.append((f'representative_products.by_direction[{i}].primary.reason', picks.primary.reason))
@@ -281,7 +352,7 @@ def _narrative_text_fields(model: NarrativePayload) -> List[Tuple[str, str]]:
                 fields.append((f'representative_products.by_direction[{i}].backup.reason', picks.backup.reason))
         for i, excluded in enumerate(model.representative_products.excluded):
             fields.append((f'representative_products.excluded[{i}].reason', excluded.reason))
-    fields.extend((f'highlights[{i}].text', item.text) for i, item in enumerate(model.highlights))
+    fields.extend((f'sections[{i}].text', item.text) for i, item in enumerate(model.sections))
     fields.extend((f'chart_bindings[{i}].note', item.note) for i, item in enumerate(model.chart_bindings))
     fields.extend((f'caveats[{i}]', text) for i, text in enumerate(model.caveats))
     return [(path, text) for path, text in fields if text]
@@ -289,13 +360,14 @@ def _narrative_text_fields(model: NarrativePayload) -> List[Tuple[str, str]]:
 
 def _collect_fact_refs(model: NarrativePayload) -> List[Tuple[str, str]]:
     refs: List[Tuple[str, str]] = []
-    refs.extend((f'summary.fact_refs[{i}]', ref) for i, ref in enumerate(model.summary.fact_refs))
+    for path, block in _judgement_blocks(model):
+        refs.extend((f'{path}.fact_refs[{j}]', ref) for j, ref in enumerate(block.fact_refs))
     for i, section in enumerate(model.sections):
         refs.extend((f'sections[{i}].fact_refs[{j}]', ref) for j, ref in enumerate(section.fact_refs))
-    for i, item in enumerate(model.positioning):
-        refs.extend((f'positioning[{i}].fact_refs[{j}]', ref) for j, ref in enumerate(item.fact_refs))
     for i, cond in enumerate(model.falsifiable_conditions):
         refs.extend((f'falsifiable_conditions[{i}].fact_refs[{j}]', ref) for j, ref in enumerate(cond.fact_refs))
+    for i, number in enumerate(model.key_numbers):
+        refs.extend((f'key_numbers[{i}].fact_refs[{j}]', ref) for j, ref in enumerate(number.fact_refs))
     if model.representative_products is not None:
         for i, picks in enumerate(model.representative_products.by_direction):
             refs.extend(
@@ -312,9 +384,25 @@ def _collect_fact_refs(model: NarrativePayload) -> List[Tuple[str, str]]:
                 (f'representative_products.excluded[{i}].fact_refs[{j}]', ref)
                 for j, ref in enumerate(excluded.fact_refs)
             )
-    for i, item in enumerate(model.highlights):
-        refs.extend((f'highlights[{i}].fact_refs[{j}]', ref) for j, ref in enumerate(item.fact_refs))
     return refs
+
+
+def _evidence_ref_groups(model: NarrativePayload) -> List[Tuple[str, List[str]]]:
+    """QC3 证据锚点校验对象：每个判断块 / 条件 / 关键数字 / 代表作理由的 fact_refs。"""
+    groups: List[Tuple[str, List[str]]] = [(path, list(block.fact_refs)) for path, block in _judgement_blocks(model)]
+    groups.extend(
+        (f'falsifiable_conditions[{i}]', list(cond.fact_refs)) for i, cond in enumerate(model.falsifiable_conditions)
+    )
+    groups.extend((f'key_numbers[{i}]', list(number.fact_refs)) for i, number in enumerate(model.key_numbers))
+    if model.representative_products is not None:
+        for i, picks in enumerate(model.representative_products.by_direction):
+            groups.append((f'representative_products.by_direction[{i}].primary', list(picks.primary.fact_refs)))
+            if picks.backup is not None:
+                groups.append((f'representative_products.by_direction[{i}].backup', list(picks.backup.fact_refs)))
+        for i, excluded in enumerate(model.representative_products.excluded):
+            groups.append((f'representative_products.excluded[{i}]', list(excluded.fact_refs)))
+    groups.extend((f'sections[{i}]', list(section.fact_refs)) for i, section in enumerate(model.sections))
+    return groups
 
 
 def _payload_fund_codes(model: NarrativePayload) -> set:
@@ -373,7 +461,7 @@ def _check_fact_refs(model: NarrativePayload, fact_bundle: Any) -> List[str]:
 
 
 def _check_text_fields(model: NarrativePayload, fact_bundle: Any) -> List[str]:
-    """QC3：禁用措辞 + 数字命中 fact bundle。"""
+    """QC1 + QC3：禁用措辞 / 回避式表述 + 数字命中 fact bundle。"""
     violations: List[str] = []
     bundle_numbers = _collect_bundle_numbers(fact_bundle)
     allowed_fund_codes = _payload_fund_codes(model)
@@ -381,12 +469,41 @@ def _check_text_fields(model: NarrativePayload, fact_bundle: Any) -> List[str]:
         banned = _BANNED_RE.search(text)
         if banned:
             violations.append(f'禁用措辞（{path}）: {banned.group(0)}')
+        evasive = _EVASIVE_RE.search(text)
+        if evasive:
+            violations.append(f'回避式表述（{path}）: {evasive.group(0)}')
         for match in _NUM_RE.finditer(text):
             token = match.group(0)
             if token in allowed_fund_codes:
                 continue
             if not _token_matches_bundle(token, bundle_numbers):
                 violations.append(f'数字未命中 fact bundle（{path}）: {token}')
+    return violations
+
+
+def _is_evidence_value(value: Any) -> bool:
+    """「证据值」的机器口径：非空标量/字符串；null、空串、dict/list 容器都不算锚点。"""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (dict, list, tuple, set)):
+        return False
+    return True
+
+
+def _check_evidence_anchors(model: NarrativePayload, fact_bundle: Any) -> List[str]:
+    """QC3（v2 新增）：每个判断块至少一条 fact_refs 命中非空事实值或原文锚点。"""
+    violations: List[str] = []
+    for path, refs in _evidence_ref_groups(model):
+        anchored = False
+        for ref in refs:
+            value = resolve_fact_ref(fact_bundle, ref)
+            if value is not _MISSING and _is_evidence_value(value):
+                anchored = True
+                break
+        if not anchored:
+            violations.append(f'证据锚点不足（{path}）：fact_refs 未命中任何非空事实值或原文锚点')
     return violations
 
 
@@ -399,9 +516,12 @@ def _check_sections_and_bindings(model: NarrativePayload) -> List[str]:
     if len(section_ids) != len(set(section_ids)):
         violations.append('sections.id 重复')
 
-    pos_keys = [item.key for item in model.positioning]
-    if len(pos_keys) != len(set(pos_keys)):
-        violations.append('positioning.key 重复')
+    dim_keys = [item.key for item in model.dimension_judgements]
+    if len(dim_keys) != len(set(dim_keys)):
+        violations.append('dimension_judgements.key 重复')
+    for item in model.dimension_judgements:
+        if item.scale not in SCALE_LEVELS:
+            violations.append(f'dimension_judgements.scale 非法: {item.scale}')
 
     for i, binding in enumerate(model.chart_bindings):
         if binding.section not in SECTION_IDS:
@@ -443,15 +563,15 @@ def _check_representative_products(model: NarrativePayload, fact_bundle: Any) ->
     if picks is None:
         return []
     violations: List[str] = []
-    pos_keys = [item.key for item in model.positioning]
+    dim_keys = [item.key for item in model.dimension_judgements]
     if not picks.by_direction:
         violations.append('representative_products.by_direction 不能为空')
     directions = [item.direction for item in picks.by_direction]
     if len(directions) != len(set(directions)):
         violations.append('representative_products.direction 重复')
     for direction in directions:
-        if direction not in pos_keys:
-            violations.append(f'representative_products.direction 不在 positioning 中: {direction}')
+        if direction not in dim_keys:
+            violations.append(f'representative_products.direction 不在 dimension_judgements 中: {direction}')
     chosen = []
     for item in picks.by_direction:
         chosen.append(item.primary.fund_code)
@@ -486,6 +606,7 @@ def validate_narrative(
     violations = _check_metadata(model, fact_bundle, expected_fingerprint, expected_prompt_version)
     violations.extend(_check_fact_refs(model, fact_bundle))
     violations.extend(_check_text_fields(model, fact_bundle))
+    violations.extend(_check_evidence_anchors(model, fact_bundle))
     violations.extend(_check_sections_and_bindings(model))
     violations.extend(_check_representative_products(model, fact_bundle))
     return QCReport(violations)

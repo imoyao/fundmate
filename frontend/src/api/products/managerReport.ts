@@ -73,7 +73,7 @@ export function getManagerSeries(params: { mgr_code: string; legs?: string }) {
   );
 }
 
-/** LM 判断层输出（契约 v1，#4148）：不产数字、不产 HTML，每个判断挂 fact_refs */
+/** LM 判断层输出（契约 v2，#4166）：七段结论骨架，每个判断挂 fact_refs 与证据锚点 */
 export interface ManagerNarrativeBlock {
   text: string;
   fact_refs: string[];
@@ -83,27 +83,48 @@ export interface ManagerNarrativeSection extends ManagerNarrativeBlock {
   id: "verdict" | "return" | "drawdown" | "timing" | "source" | "review";
 }
 
+export interface ManagerNarrativeDimensionJudgement {
+  key: string;
+  label: string;
+  scale: "core" | "satellite" | "watch";
+  why_include: ManagerNarrativeBlock;
+  why_limit: ManagerNarrativeBlock;
+  when_adjust: ManagerNarrativeBlock;
+}
+
 export interface ManagerNarrativePayload {
   contract_version: string;
   prompt_version: string;
   mgr_code: string;
   legs: string;
   fact_fingerprint: string;
-  summary: ManagerNarrativeBlock;
-  sections?: ManagerNarrativeSection[];
-  positioning?: Array<{
-    key: string;
-    label: string;
-    fit_for: string;
-    not_fit_for: string;
-    fact_refs: string[];
-  }>;
-  falsifiable_conditions?: Array<{
+  thesis: ManagerNarrativeBlock;
+  verdict: {
+    manager_ability: ManagerNarrativeBlock;
+    entry_timing: ManagerNarrativeBlock;
+    overall: ManagerNarrativeBlock;
+  };
+  approach: {
+    primary_direction: ManagerNarrativeBlock;
+    rhythm: ManagerNarrativeBlock;
+  };
+  expectation: {
+    return_range: ManagerNarrativeBlock;
+    risk_range: ManagerNarrativeBlock;
+  };
+  dimension_judgements: ManagerNarrativeDimensionJudgement[];
+  falsifiable_conditions: Array<{
     key: string;
     condition: string;
     invalidates: string;
     fact_refs: string[];
   }>;
+  key_numbers: Array<{
+    label: string;
+    value: string;
+    fact_refs: string[];
+  }>;
+  sections?: ManagerNarrativeSection[];
   representative_products?: {
     by_direction: Array<{
       direction: string;
@@ -112,7 +133,6 @@ export interface ManagerNarrativePayload {
     }>;
     excluded: Array<{ fund_code: string; reason: string; fact_refs: string[] }>;
   } | null;
-  highlights?: ManagerNarrativeBlock[];
   caveats?: string[];
 }
 
