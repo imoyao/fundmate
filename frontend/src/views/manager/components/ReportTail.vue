@@ -4,7 +4,7 @@
 -->
 <template>
   <section id="nav-review" class="rpt__sec">
-    <p class="rpt__tag">06 · 附录 · 复核与口径</p>
+    <p class="rpt__tag">07 · 附录 · 复核与口径</p>
     <h2 class="rpt__h2">复核条件不是免责声明，是「他失灵时你会先看到什么」</h2>
     <div class="rpt__mini">
       <b>小结：</b>

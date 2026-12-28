@@ -22,12 +22,13 @@ const chartSource = read("../components/ReportChart.vue");
 const scssSource = read("../report.scss");
 
 describe("四段式 IA 与双模式导航", () => {
-  it("页签按结论 → 分析 → 数据 → 附录排列，共六页", () => {
+  it("页签按结论 → 分析 → 数据 → 附录排列，共七页", () => {
     expect(REPORT_TABS.map(t => t.part)).toEqual([
       "结论",
       "分析",
       "分析",
       "分析",
+      "数据",
       "数据",
       "附录"
     ]);
@@ -37,8 +38,11 @@ describe("四段式 IA 与双模式导航", () => {
       "nav-drawdown",
       "nav-timing",
       "nav-source",
+      "nav-evidence",
       "nav-review"
     ]);
+    expect(reportSource).toContain('id="nav-evidence"');
+    expect(reportSource).toContain("<ReportEvidenceContent");
   });
 
   it("分页/连续滚动可切换，方向键翻页，打印强制展开", () => {

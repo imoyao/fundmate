@@ -153,6 +153,16 @@ td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
 .review li{display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:13.5px;color:var(--ink2)}
 .review li b{color:var(--ink);font-size:14px}
 .review .gap{padding-left:14px;font-size:12.5px;color:var(--muted)}
+.ev-list{display:grid;gap:14px}
+.ev .mini{margin:0 0 10px}
+.ev h3{font-size:13.5px;color:var(--ink);margin:14px 0 4px}
+.ev-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px}
+.cov{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.cov.is-avail{background:#eaf5ee;color:#1c7a4a}
+.cov.is-part{background:#fff4e5;color:#a36200}
+.cov.is-none{background:#f2efe9;color:var(--muted)}
+.ev-quote{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:10px 0}
+.ev-quote blockquote{margin:4px 0 0;font-family:var(--serif);font-size:13.5px;color:var(--ink);line-height:1.7}
 .appendix{margin-top:20px}
 .appendix .defs p{font-size:13px;color:var(--ink2)}
 .pager{display:flex;justify-content:space-between;gap:12px;margin-top:22px}

@@ -1,6 +1,24 @@
 // frontend/src/api/products/managerDeep.ts
 // 经理深度分析（2026-12-23 S3/S4；#2878 子域拆分，端点契约勿改）
 import { http } from "@/utils/http";
+import type {
+  EvidenceHoldingsDetail,
+  EvidenceScaleCapacity,
+  EvidenceHolderStructure,
+  EvidenceProfitFees,
+  EvidencePeerQuantiles,
+  EvidenceAnchors
+} from "./managerEvidence";
+export type {
+  EvidenceCoverage,
+  EvidenceHoldingsDetail,
+  EvidenceScaleCapacity,
+  EvidenceHolderStructure,
+  EvidenceProfitFees,
+  EvidencePeerQuantiles,
+  EvidenceAnchors
+} from "./managerEvidence";
+
 import type { ApiResponse } from "@/api/types";
 
 // ── 经理深度分析（2026-12-23 S3/S4）──
@@ -364,6 +382,13 @@ export interface ManagerDeepAnalysisResult {
   legs_options: ManagerLegOption[];
   /** 持仓穿透对照（#4041） */
   holdings: ManagerHoldingsBlock;
+  /** P4 六维度证据块（#4177；旧缓存可能缺失，渲染时按 unavailable 处理） */
+  holdings_detail?: EvidenceHoldingsDetail;
+  scale_capacity?: EvidenceScaleCapacity;
+  holder_structure?: EvidenceHolderStructure;
+  profit_fees?: EvidenceProfitFees;
+  peer_quantiles?: EvidencePeerQuantiles;
+  evidence_anchors?: EvidenceAnchors;
   /** 报告里提到的基金代码 → 名称（展示「名称 + 编码」与内部链接用；旧缓存可能缺失） */
   fund_names?: Record<string, string>;
   factor_codes: Record<string, string>;

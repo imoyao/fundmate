@@ -30,13 +30,14 @@ describe("报告页章节目录（站点形态 A：PageNav + PageToc）", () => 
     expect(reportSource).not.toContain("ReportToc");
   });
 
-  it("六个区块都以 nav-* 挂锚点（usePageNav 只扫该前缀），结论/复核分属两文件", () => {
+  it("七个区块都以 nav-* 挂锚点（usePageNav 只扫该前缀），结论/复核分属两文件", () => {
     for (const id of [
       "nav-verdict",
       "nav-return",
       "nav-drawdown",
       "nav-timing",
-      "nav-source"
+      "nav-source",
+      "nav-evidence"
     ]) {
       expect(reportSource).toContain(`id="${id}"`);
     }
@@ -47,6 +48,7 @@ describe("报告页章节目录（站点形态 A：PageNav + PageToc）", () => 
       "nav-drawdown",
       "nav-timing",
       "nav-source",
+      "nav-evidence",
       "nav-review"
     ]) {
       expect(navSource).toContain(`"${id}"`);

@@ -33,6 +33,7 @@ export const REPORT_TABS: ReportTab[] = [
   { id: "nav-drawdown", name: "回撤", part: "分析" },
   { id: "nav-timing", name: "超额时机", part: "分析" },
   { id: "nav-source", name: "超额来源", part: "数据" },
+  { id: "nav-evidence", name: "证据核对", part: "数据" },
   { id: "nav-review", name: "复核与附录", part: "附录" }
 ];
 

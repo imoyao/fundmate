@@ -263,6 +263,28 @@
             </ReportSectionFrame>
           </section>
 
+          <section
+            id="nav-evidence"
+            class="rpt__sec"
+            :class="{
+              'is-paged-off': mode === 'paged' && activeTab !== 'nav-evidence'
+            }"
+          >
+            <ReportSectionFrame
+              idx="06"
+              part="数据"
+              title="证据核对：把判断回溯到持仓、规模与原文"
+              lead="六项证据逐项标明可核对程度与缺失原因，不以 0 或估算值补齐"
+              summary="持仓、规模、持有人、费用、同类分位与季报原文，逐项标明可核对程度与缺失原因。"
+              :mode="mode"
+              prev="nav-source"
+              next="nav-review"
+              @navigate="navigate"
+            >
+              <ReportEvidenceContent :report="report" />
+            </ReportSectionFrame>
+          </section>
+
           <div
             class="rpt__tail-wrap"
             :class="{
@@ -297,6 +319,7 @@ import FundRef from "./components/FundRef.vue";
 import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";
+import ReportEvidenceContent from "./components/ReportEvidenceContent.vue";
 import ReportNavBar from "./components/ReportNavBar.vue";
 import ReportSectionFrame from "./components/ReportSectionFrame.vue";
 import ReportSummaryContent from "./components/ReportSummaryContent.vue";
