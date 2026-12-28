@@ -4,7 +4,7 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是契约清单里的 48 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1 + #4168 快照回看/对比/归档 6；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 50 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1 + #4168 快照回看/对比/归档 6 + #4196 P6-3 深度证据复用 2；#1969 §10.4 下线内联经理横向对比后去掉 getManagerCompare），一个不多一个不少；
  * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
  * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
@@ -23,6 +23,7 @@ import * as bond from "@/api/products/bond";
 import * as compare from "@/api/products/compare";
 import * as fund from "@/api/products/fund";
 import * as fundCheckup from "@/api/products/fundCheckup";
+import * as fundEvidence from "@/api/products/fundEvidence";
 import * as fundRisk from "@/api/products/fundRisk";
 import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
@@ -55,7 +56,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（48 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1 + #4168 快照回看/对比/归档 6；下线 managerCompare 后去掉 getManagerCompare）。 */
+/** 产品域契约函数导出（50 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1 + #1969 产品对比 1 + 对比走势增量 1 + #4148 经理判断层生成 1 + #4150 异步任务端点 2 + #4154 单文件 HTML 导出 1 + #1356 页内解读 1 + #4168 快照回看/对比/归档 6 + #4196 P6-3 深度证据复用 2；下线 managerCompare 后去掉 getManagerCompare）。 */
 const ALL_FUNCTIONS = [
   "archiveManagerReportSnapshotToIma",
   "compareManagerReportSnapshots",
@@ -81,6 +82,7 @@ const ALL_FUNCTIONS = [
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
+  "getFundEvidence",
   "getFundHoldingsDetail",
   "getFundPerformance",
   "getFundProfile",
@@ -89,6 +91,7 @@ const ALL_FUNCTIONS = [
   "getIndexProfile",
   "getIndustryProfile",
   "getManagerDeepAnalysis",
+  "getManagerEvidence",
   "getManagerHoldings",
   "getManagerProfile",
   "getManagerReportSnapshot",
@@ -112,6 +115,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ["bond", bond, ["getBondProfile"]],
   ["compare", compare, ["getProductCompare", "getProductCompareTrend"]],
   ["fundCheckup", fundCheckup, ["getFundCheckup"]],
+  ["fundEvidence", fundEvidence, ["getFundEvidence", "getManagerEvidence"]],
   [
     "fund",
     fund,
@@ -503,6 +507,24 @@ const ENDPOINTS: EndpointCase[] = [
       "/api/products/narrative/",
       { data: { symbol: SYMBOL, asset_type: "fund" } }
     ]
+  },
+  {
+    name: "getFundEvidence",
+    args: [SYMBOL],
+    expected: [
+      "get",
+      "/api/products/fund-evidence/",
+      { params: { code: SYMBOL } }
+    ]
+  },
+  {
+    name: "getManagerEvidence",
+    args: ["000001"],
+    expected: [
+      "get",
+      "/api/products/manager-evidence/",
+      { params: { mgr_code: "000001" } }
+    ]
   }
 ];
 
@@ -511,13 +533,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 48 个函数", () => {
+  it("运行时导出恰好是契约里的 50 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十七个子域各自只认领本域函数，合计仍是 48 个", () => {
+  it("十八个子域各自只认领本域函数，合计仍是 50 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
