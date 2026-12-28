@@ -7,7 +7,12 @@ import type {
   EvidenceHolderStructure,
   EvidenceProfitFees,
   EvidencePeerQuantiles,
-  EvidenceAnchors
+  EvidenceAnchors,
+  EvidenceProductMatrix,
+  EvidenceFundReturnCaliber,
+  EvidenceAccountReturnCaliber,
+  EvidenceSayDoVerdicts,
+  EvidenceHoldingLayers
 } from "./managerEvidence";
 export type {
   EvidenceCoverage,
@@ -16,7 +21,12 @@ export type {
   EvidenceHolderStructure,
   EvidenceProfitFees,
   EvidencePeerQuantiles,
-  EvidenceAnchors
+  EvidenceAnchors,
+  EvidenceProductMatrix,
+  EvidenceFundReturnCaliber,
+  EvidenceAccountReturnCaliber,
+  EvidenceSayDoVerdicts,
+  EvidenceHoldingLayers
 } from "./managerEvidence";
 
 import type { ApiResponse } from "@/api/types";
@@ -389,6 +399,12 @@ export interface ManagerDeepAnalysisResult {
   profit_fees?: EvidenceProfitFees;
   peer_quantiles?: EvidencePeerQuantiles;
   evidence_anchors?: EvidenceAnchors;
+  /** P6-2 证据深化块（#4195；旧缓存可能缺失，渲染时按 unavailable 处理） */
+  product_matrix?: EvidenceProductMatrix;
+  fund_return_caliber?: EvidenceFundReturnCaliber;
+  account_return_caliber?: EvidenceAccountReturnCaliber;
+  say_do_verdicts?: EvidenceSayDoVerdicts;
+  holding_layers?: EvidenceHoldingLayers;
   /** 报告里提到的基金代码 → 名称（展示「名称 + 编码」与内部链接用；旧缓存可能缺失） */
   fund_names?: Record<string, string>;
   factor_codes: Record<string, string>;

@@ -255,12 +255,24 @@
         来源：{{ anchors?.basis_note || "P0 事实层 · manager_say_do_cache" }}
       </p>
     </section>
+
+    <ReportReturnCaliber
+      :fund="report.fund_return_caliber"
+      :account="report.account_return_caliber"
+    />
+    <ReportEvidenceDeep
+      :matrix="report.product_matrix"
+      :verdicts="report.say_do_verdicts"
+      :layers="report.holding_layers"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ReportEvidenceDeep from "./ReportEvidenceDeep.vue";
 import ReportHolderProfit from "./ReportHolderProfit.vue";
+import ReportReturnCaliber from "./ReportReturnCaliber.vue";
 import {
   covClass,
   covLabel,

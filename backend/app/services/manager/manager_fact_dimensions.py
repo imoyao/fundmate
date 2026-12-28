@@ -34,6 +34,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services.manager.manager_evidence_anchors import build_evidence_anchors
+from app.services.manager.manager_evidence_deep import build_evidence_deep
 from app.services.manager.manager_holder_financial import FEE_TYPES, build_holder_structure, build_profit_fees
 from app.services.manager.manager_holdings_detail import build_holdings_detail
 from app.services.manager.manager_peer_quantile import build_peer_quantiles
@@ -41,7 +42,8 @@ from app.services.manager.manager_scale_capacity import build_scale_capacity
 
 #: 新维度口径版本（进指纹）。改任一维度的计算口径/字段语义时 bump。
 #: v3（#4194）：持有人结构补户数/户均/经理自持区间/盈利投资者占比，财务利润补资金加权 vs 时间加权与规模三分解。
-FACT_CALIBER_VERSION = 'v3'
+#: v4（#4195）：新增产品矩阵 / 基金层面收益口径 / 言行判定 / 持仓分层四块。
+FACT_CALIBER_VERSION = 'v4'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (
@@ -51,6 +53,10 @@ FACT_DIMENSION_KEYS = (
     'profit_fees',
     'peer_quantiles',
     'evidence_anchors',
+    'product_matrix',
+    'fund_return_caliber',
+    'say_do_verdicts',
+    'holding_layers',
 )
 
 
@@ -110,7 +116,44 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
     marks['peer_risk'] = None if risk_as_of is None else f'{_iso(risk_as_of)}|n={risk_count}'
     say_do = db.query(ManagerSayDoCache).filter(ManagerSayDoCache.mgr_code == mgr_code).first()
     marks[f'saydo:{mgr_code}'] = _iso(say_do.fetched_at) if say_do is not None else None
+    marks[f'matrix:{mgr_code}'] = _matrix_mark(db, mgr_code)
     return marks
+
+
+def _matrix_mark(db: Session, mgr_code: str) -> Optional[str]:
+    """P6-2 产品矩阵读的是在管基金集合，任一成员报告期前进都要让缓存失效。"""
+    from app.domains.funds.models import (  # noqa: PLC0415
+        Fund,
+        FundHolderStructure,
+        FundManager,
+        FundPeriodicReportMetrics,
+        FundScaleHistory,
+        Manager,
+    )
+
+    mgr = db.query(Manager.id).filter(Manager.mgr_code == mgr_code).first()
+    if mgr is None:
+        return None
+    # 与 manager_representative._candidates 同源：走 FundManager 关联
+    codes = [
+        r[0]
+        for r in db.query(Fund.fund_code)
+        .join(FundManager, FundManager.fund_id == Fund.id)
+        .filter(FundManager.mgr_id == mgr[0])
+        .all()
+    ]
+    if not codes:
+        return None
+    dates = [_date_mark(db, FundScaleHistory, code) or '' for code in codes]
+    holder = (
+        db.query(func.max(FundHolderStructure.report_date)).filter(FundHolderStructure.fund_code.in_(codes)).scalar()
+    )
+    periodic = (
+        db.query(func.max(FundPeriodicReportMetrics.report_date))
+        .filter(FundPeriodicReportMetrics.fund_code.in_(codes))
+        .scalar()
+    )
+    return '|'.join([_iso(holder) or '', _iso(periodic) or '', *dates])
 
 
 def build_fact_dimensions(
@@ -118,8 +161,9 @@ def build_fact_dimensions(
     mgr_code: str,
     subject_fund_code: Optional[str],
     fact_bundle: Optional[Dict[str, Any]] = None,
+    mgr_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """组装六个新维度块。
+    """组装新维度块。
 
     `fact_bundle` 传当前已装配的事实包（`holdings` / `scale` / `scale_trend` 已算好），
     维度①的基准偏离与维度②的容量信号**复用**这些块的结果，不重算第二份口径。
@@ -128,7 +172,7 @@ def build_fact_dimensions(
     penetration = bundle.get('holdings')
     scale_block = bundle.get('scale')
     scale_trend = bundle.get('scale_trend')
-    return {
+    blocks = {
         'holdings_detail': build_holdings_detail(db, subject_fund_code, penetration),
         'scale_capacity': build_scale_capacity(db, subject_fund_code, scale_block, scale_trend),
         'holder_structure': build_holder_structure(db, subject_fund_code),
@@ -136,6 +180,13 @@ def build_fact_dimensions(
         'peer_quantiles': build_peer_quantiles(db, subject_fund_code),
         'evidence_anchors': build_evidence_anchors(db, mgr_code),
     }
+    if mgr_id is None:
+        from app.domains.funds.models import Manager  # noqa: PLC0415
+
+        row = db.query(Manager.id).filter(Manager.mgr_code == mgr_code).first()
+        mgr_id = row[0] if row else None
+    blocks.update(build_evidence_deep(db, mgr_code, mgr_id, blocks))
+    return blocks
 
 
 __all__ = [

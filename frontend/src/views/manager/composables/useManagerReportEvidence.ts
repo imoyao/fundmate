@@ -75,14 +75,29 @@ export function peerRows(peer?: EvidencePeerQuantiles) {
   });
 }
 
-/** P5-2 #4181：持有人结构行（无源时返回空，由模板走降级文案）。 */
+/** P5-2 #4181 → P6-1 #4194：持有人结构行（含定期报告正文扩展字段，无源返回空）。 */
 export function holderRows(holder?: EvidenceHolderStructure) {
   if (!holder?.available) return [];
   return [
     { label: "机构持有比例", value: pct(holder.institution_ratio) },
     { label: "个人持有比例", value: pct(holder.retail_ratio) },
     { label: "基金经理自持", value: pct(holder.manager_holding_ratio) },
-    { label: "内部员工持有比例", value: pct(holder.employee_holding_ratio) }
+    {
+      label: "基金经理自持区间",
+      value: holder.manager_holding?.range_text || "—"
+    },
+    {
+      label: "高管 / 投研负责人持有区间",
+      value: holder.executive_holding?.range_text || "—"
+    },
+    { label: "内部员工持有比例", value: pct(holder.employee_holding_ratio) },
+    { label: "内部员工持有份额", value: fmt(holder.employee_shares) },
+    { label: "持有人户数", value: fmt(holder.holder_accounts, 0) },
+    { label: "户均份额", value: fmt(holder.avg_shares_per_account) },
+    {
+      label: "过去一年盈利投资者占比",
+      value: pct(holder.profitable_investor_ratio)
+    }
   ];
 }
 

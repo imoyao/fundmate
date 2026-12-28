@@ -638,7 +638,7 @@ def _assemble(
     # 规模稀释 × 资金流：滚动 α 复用上面的 fund_returns / legs，不另算第二份口径
     payload['scale_trend'] = build_scale_trend(db, inputs.subject_fund_code, fund_returns, legs)
     # 事实层维度扩展（#4165）：持仓明细/规模容量/持有人/财务/同类分位/证据锚点
-    payload.update(build_fact_dimensions(db, manager.mgr_code, inputs.subject_fund_code, payload))
+    payload.update(build_fact_dimensions(db, manager.mgr_code, inputs.subject_fund_code, payload, mgr_id=manager.id))
     # 结论层**最后**装配：消费上面各块结果，不重算指标（两处口径迟早对不上）
     payload['conclusion'] = _conclusion_block(payload)
     # 改判条件面板消费结论层（同一份规则表），再给「什么条件下改看」的可核验清单
