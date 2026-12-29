@@ -996,6 +996,11 @@ jobs:
       - name: 跑 scripts/ 下的守卫脚本单测
         run: node --test "scripts/tests/*.test.js"
 
+      # 定期报告可断点续跑状态机回归网（#4211）：纯标准库，覆盖页级续抓、
+      # 页数预算、连续断连熔断、冷却窗口与「整份齐才入库」。
+      - name: 定期报告断点续跑状态机单测
+        run: python -m unittest scripts.tests.test_backfill_periodic_report_resumable -v
+
       # 字体产物完整性（2026-10-24）：字体是**本机产物依赖**——MiSans 中文子集由本机
       # 子集化脚本产出（4 个子集各约 3.5 MB）、Inter 是裁剪的可变字体。它们提交进仓库，
       # 但**前端构建不校验它们**：public/ 下的静态文件由 Vite 原样拷贝，字体缺失或被截断时
