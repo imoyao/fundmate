@@ -107,6 +107,7 @@ class ResumeState:
     consecutive_failures: int = 0
     last_trip_at: Optional[str] = None
     suggested_cooldown_sec: int = 180
+    trip_count: int = 0
     cursor_code: Optional[str] = None
     updated_at: str = field(default_factory=_iso_now)
 
@@ -116,6 +117,7 @@ class ResumeState:
             self.consecutive_failures = int(raw.get('consecutive_failures') or 0)
             self.last_trip_at = raw.get('last_trip_at')
             self.suggested_cooldown_sec = int(raw.get('suggested_cooldown_sec') or 180)
+            self.trip_count = int(raw.get('trip_count') or 0)
             self.cursor_code = raw.get('cursor_code')
             self.updated_at = raw.get('updated_at') or _iso_now()
 
@@ -127,6 +129,7 @@ class ResumeState:
             'consecutive_failures': self.consecutive_failures,
             'last_trip_at': self.last_trip_at,
             'suggested_cooldown_sec': self.suggested_cooldown_sec,
+            'trip_count': self.trip_count,
             'cursor_code': self.cursor_code,
         }
         _atomic_write(self.path, json.dumps(payload, ensure_ascii=False, indent=2))
@@ -157,6 +160,7 @@ class ResumeRunner:
     page_budget: int = 30
     pace: float = 2.5
     jitter: float = 0.8
+    backoff_sec: float = 12.0
     max_consecutive_failures: int = 2
     report_periods: int = 2
     cooldown: float = 0.0
@@ -173,23 +177,26 @@ class ResumeRunner:
     def _fetch_page(self, art_code: str, page: int, stats: Dict[str, Any]) -> Optional[Tuple[str, int]]:
         """抓一页并落盘；返回 ``(正文, 总页数)``，失败返回 ``None``。"""
         # 显式最多尝试 max_consecutive_failures 次（禁用 urllib3 隐式重试），
-        # 连续断连达阈值即熔断停批；单次偶发断连可自愈。
-        for _attempt in range(self.max_consecutive_failures):
+        # 两次之间按 backoff_sec 退避让上游短窗口恢复；仍失败才熔断停批。
+        for attempt in range(self.max_consecutive_failures):
             try:
                 data = self.fetch_json(self.ann_url, {'art_code': art_code, 'client_source': 'web', 'page_index': page})
             except (ConnectionError, OSError, TimeoutError) as exc:
                 self._record_failure(stats, 'network_fail', {'art_code': art_code, 'page': page, 'reason': str(exc)})
-                continue
-            info = (data or {}).get('data') or {}
-            content = info.get('notice_content') or ''
-            if not content:
+            else:
+                info = (data or {}).get('data') or {}
+                content = info.get('notice_content') or ''
+                if content:
+                    self.state.consecutive_failures = 0
+                    self.state.last_trip_at = None
+                    self.state.trip_count = 0
+                    self.state.suggested_cooldown_sec = 180
+                    self.store.write_page(art_code, page, content)
+                    stats['pages_fetched'] += 1
+                    return content, int(info.get('page_size') or 0)
                 self._record_failure(stats, 'empty_page', {'art_code': art_code, 'page': page})
-                continue
-            self.state.consecutive_failures = 0
-            self.state.last_trip_at = None
-            self.store.write_page(art_code, page, content)
-            stats['pages_fetched'] += 1
-            return content, int(info.get('page_size') or 0)
+            if attempt + 1 < self.max_consecutive_failures and self.backoff_sec > 0:
+                self.sleep(self.backoff_sec)
         return None
 
     def _record_failure(self, stats: Dict[str, Any], event: str, detail: Dict[str, Any]) -> None:
@@ -198,6 +205,8 @@ class ResumeRunner:
         stats['network_failures'] += 1
         self.on_event(event, detail)
         if self.state.consecutive_failures >= self.max_consecutive_failures:
+            self.state.trip_count += 1
+            self.state.suggested_cooldown_sec = min(600, 180 * (2 ** (self.state.trip_count - 1)))
             self.state.save()
             raise CircuitBreak(str(detail.get('reason') or event))
 
