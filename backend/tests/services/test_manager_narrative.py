@@ -55,7 +55,7 @@ BUNDLE = {
 def _payload() -> dict:
     return {
         'contract_version': 'v2',
-        'prompt_version': 'lm-v3',
+        'prompt_version': 'lm-v4',
         'mgr_code': 'abcdef123456',
         'legs': 'default',
         'fact_fingerprint': FINGERPRINT,
@@ -165,7 +165,7 @@ def test_valid_payload_passes_and_parses_fenced_json():
     assert parsed.contract_version == 'v2'
     assert parsed.dimension_judgements[0].key == 'core_holding'
     assert parsed.verdict.manager_ability.text
-    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, 'lm-v3')
+    assert mn.narrative_cache_key('m', 'default', FINGERPRINT) == ('m', 'default', FINGERPRINT, mn.PROMPT_VERSION)
 
 
 def test_unknown_fact_ref_and_empty_ref_rejected():
@@ -426,3 +426,69 @@ def test_strip_for_audience_public_drops_products_private_keeps():
 
     with pytest.raises(ValueError, match='未知 audience'):
         mn.strip_for_audience(payload, 'everyone')
+
+
+# ── #4205 优化一：fact_ref 路径保守纠偏（仅纠明显笔误，不放宽 QC）─────────
+def test_correct_fact_ref_only_for_unique_typo():
+    # 已存在的路径不纠偏
+    assert mn.correct_fact_ref(BUNDLE, 'attribution.alpha_annual') is None
+    # 未知路径 / 空路径不纠偏
+    assert mn.correct_fact_ref(BUNDLE, 'attribution.not_there') is None
+    assert mn.correct_fact_ref(BUNDLE, '') is None
+    assert mn.correct_fact_ref(BUNDLE, 'attribution..alpha_annual') is None
+
+    bundle = copy.deepcopy(BUNDLE)
+    bundle['scale_capacity'] = {'rolling_alpha': {'earliest': 1.2, 'latest': 9.8}}
+    bundle['evidence_anchors']['source'] = {'summary': '季报摘要'}
+    # 顶层名写错：后缀强匹配且唯一
+    assert mn.correct_fact_ref(bundle, 'scale_trend.rolling_alpha.earliest') == 'scale_capacity.rolling_alpha.earliest'
+    # 少一层中间层级：同前缀补一层且唯一
+    assert mn.correct_fact_ref(bundle, 'evidence_anchors.summary') == 'evidence_anchors.source.summary'
+
+    # 多候选时保守拒绝，不猜
+    bundle['other_root'] = {'source': {'summary': '另一份摘要'}}
+    assert mn.correct_fact_ref(bundle, 'foo.source.summary') is None
+
+
+def test_parse_narrative_corrects_typo_path_before_qc():
+    bundle = copy.deepcopy(BUNDLE)
+    bundle['evidence_anchors']['source'] = {'summary': '季报摘要'}
+    payload = _payload()
+    payload['thesis']['fact_refs'] = ['evidence_anchors.summary']
+    corrections = []
+    parsed = mn.parse_narrative(json.dumps(payload, ensure_ascii=False), bundle, corrections_out=corrections)
+    assert parsed.thesis.fact_refs == ['evidence_anchors.source.summary']
+    assert corrections == ['evidence_anchors.summary -> evidence_anchors.source.summary']
+
+    # 直接 validate_narrative 仍严格拒绝未知路径（纠偏不放宽 QC）
+    report = mn.validate_narrative(payload, bundle)
+    assert not report.ok
+    assert any('fact_ref 不存在' in v for v in report.violations)
+
+
+# ── #4205 优化二：禁用词对「客观描述/引用事实包字段」的误伤修复 ────────────
+@pytest.mark.parametrize(
+    'phrase',
+    [
+        '增减仓标签无法对应',
+        '加仓标签与减仓字段均需核对',
+        '按「知行合一加仓」「重点建仓」口径核对',
+    ],
+)
+def test_objective_action_mention_not_rejected(phrase):
+    bundle = copy.deepcopy(BUNDLE)
+    bundle['evidence_anchors']['anchors'][0]['action_tag'] = '知行合一加仓'
+    bundle['evidence_anchors']['anchors'][0]['action_tag_note'] = '重点建仓'
+    payload = _payload()
+    payload['thesis']['text'] = phrase
+    report = _validate(payload, bundle)
+    assert report.ok, report.violations
+
+
+def test_objective_mention_cannot_hide_later_instruction():
+    """同文本先客观引用、后出现操作指令时，操作指令必须仍被拦截（finditer 不漏检）。"""
+    payload = _payload()
+    payload['thesis']['text'] = '增减仓标签需核对，择机加仓。'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('禁用措辞' in v and '加仓' in v for v in report.violations)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""经理研究报告 LM 判断层提示词正文（契约 v2 / lm-v3，#4166）。
+"""经理研究报告 LM 判断层提示词正文（契约 v2 / lm-v4，#4166 / #4205）。
 
 提示词与 ``manager_narrative.PROMPT_VERSION`` 单一绑定：改正文、改字段或改质检
 红线任一必须 bump ``PROMPT_VERSION``，否则旧叙事缓存会冒充新口径。
@@ -17,12 +17,14 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict
+from typing import Any, Dict, List, Tuple
 
 from app.services.manager.manager_narrative import PROMPT_VERSION
 
 #: 送进模型的事实正文上限（字符）；超出时按字段裁剪，QC 仍以完整 fact bundle 为准
 MAX_FACT_CHARS = 40000
+#: 紧凑合法路径索引的字符上限；仅在事实包完整放入且预算有余量时附加，绝不触发截断
+PATH_HINT_MAX_CHARS = 12000
 
 SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会收到一份由数据库确定性计算生成的「事实包」（fact bundle，含持仓明细、规模容量、同类分位、季报原文锚点等证据维度）。
 你的任务是把事实写成一份**决策导向的研究报告主干**：先给判断结论，再用证据支撑；不是替用户下操作指令，也不是复述统计口径。
@@ -59,6 +61,7 @@ SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会
 
 ## fact_refs 与证据锚点
 每个文本块至少要有一条 `fact_refs`，值是事实包里的**点分路径**（数组下标写成点段，如 `attribution.alpha_annual`、`attribution.shrinkage.low_annual`、`holdings_detail.industry.cr3`、`evidence_anchors.anchors.0.quote`）。
+输入中的 `fact_ref_path_hint` 是事实包**合法路径索引**（`[i]` 表示数组下标，须写成真实整数如 `.0.`）；`fact_refs` 优先从中选取，不要凭空发明顶层名或层级。
 **每个判断块至少有一条 ref 必须命中非空事实值或原文锚点**——解析到 null、空串、整块 dict/list 都不算；不要拿空占位或整块容器充数。路径解析不到会被机器质检判失败，整份叙事降级、不渲染；宁可少写一句，也不要编路径。
 
 ## 写法
@@ -67,13 +70,62 @@ SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会
 """.strip()
 
 
+def _walk_path_templates(
+    node: Any,
+    parts: Tuple[str, ...],
+    non_array: List[str],
+    array_templates: Dict[str, List[int]],
+) -> None:
+    """递归收集叶子路径：无数组下标进 ``non_array``，含下标折叠进 ``array_templates``。"""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            _walk_path_templates(value, parts + (key,), non_array, array_templates)
+    elif isinstance(node, (list, tuple)):
+        for idx, value in enumerate(node):
+            _walk_path_templates(value, parts + (str(idx),), non_array, array_templates)
+    else:
+        digit_positions = [i for i, part in enumerate(parts) if part.isdigit()]
+        if not digit_positions:
+            non_array.append('.'.join(parts))
+        else:
+            first_idx = int(parts[digit_positions[0]])
+            tmpl = '.'.join('[i]' if part.isdigit() else part for part in parts).replace('.[i]', '[i]')
+            array_templates.setdefault(tmpl, []).append(first_idx)
+
+
+def build_path_hint(bundle: Dict[str, Any], *, budget: int) -> str:
+    """生成紧凑合法路径索引：非数组叶子全列，数组折叠为 ``[i]=min..max`` 模板。
+
+    仅作提示，QC 仍以完整 fact bundle 为准；预算不足时按行截断，预算 <= 0 返回空串。
+    """
+    if budget <= 0:
+        return ''
+    non_array: List[str] = []
+    array_templates: Dict[str, List[int]] = {}
+    _walk_path_templates(bundle, (), non_array, array_templates)
+    lines = sorted(non_array)
+    lines.extend(f'{tmpl} [i={min(idxs)}..{max(idxs)}]' for tmpl, idxs in sorted(array_templates.items()))
+    header = '合法 fact_ref 路径索引（点分；[i] 为数组下标须填真实整数，勿编新路径）：'
+    if len(header) + 1 > budget:
+        return ''
+    out = [header]
+    used = len(header) + 1
+    for line in lines:
+        cost = len(line) + 1
+        if used + cost > budget:
+            break
+        out.append(line)
+        used += cost
+    return '\n'.join(out) if len(out) > 1 else ''
+
+
 def build_user_content(
     fact_bundle: Dict[str, Any],
     *,
     legs: str,
     fact_fingerprint: str,
 ) -> str:
-    """组装模型输入：完整回显三个标识 + 事实包 JSON（超长时才截断末尾字段）。"""
+    """组装模型输入：完整回显三个标识 + 事实包 JSON；预算有余量时附加紧凑路径索引。"""
     payload = {
         'mgr_code': fact_bundle.get('mgr_code', ''),
         'legs': legs,
@@ -88,4 +140,12 @@ def build_user_content(
         kept['fact_bundle_note'] = '事实包超长，仅保留前段（模型不得引用未出现的数据）'
         kept['fact_bundle_prefix'] = bundle_text[: MAX_FACT_CHARS - len(json.dumps(kept, ensure_ascii=False)) - 200]
         text = json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
+    else:
+        # 事实包完整时才附路径索引，且附加后复核绝不突破 MAX_FACT_CHARS（避免截断回归）
+        budget = min(PATH_HINT_MAX_CHARS, MAX_FACT_CHARS - len(text) - 500)
+        hint = build_path_hint(fact_bundle, budget=budget)
+        if hint:
+            with_hint = json.dumps({**payload, 'fact_ref_path_hint': hint}, ensure_ascii=False, separators=(',', ':'))
+            if len(with_hint) <= MAX_FACT_CHARS:
+                text = with_hint
     return text
