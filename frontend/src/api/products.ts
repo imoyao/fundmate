@@ -22,3 +22,4 @@ export * from "./products/compare";
 export * from "./products/narrative";
 export * from "./products/managerEvidence";
 export * from "./products/fundEvidence";
+export * from "./products/managerCareer";

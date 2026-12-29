@@ -144,14 +144,47 @@ def test_segment_without_fund_history_reports_no_fund():
 
 
 def test_merge_share_class_nav_fills_missing_days_with_sibling():
+    """A/C 份额合并按各自日收益拼接，不把绝对净值水平差当成涨跌。"""
     navs = {
         '000001': _points([((2020, 1, 1), 1.0), ((2020, 1, 2), 1.1)]),
         '000002': _points([((2020, 1, 1), 1.5), ((2020, 1, 3), 1.21)]),
     }
     merged = merge_share_class_nav('000001', ['000002'], navs)
-    assert merged == _points([((2020, 1, 1), 1.0), ((2020, 1, 2), 1.1), ((2020, 1, 3), 1.21)]), (
-        '主码日期优先，兄弟只补缺失日'
-    )
+    # 1/2 用主码 +10% → 1.10；1/3 用兄弟自身日收益 1.21/1.5 - 1 → 1.10 * (1.21/1.5)
+    assert merged[0] == (D(2020, 1, 1), 1.0)
+    assert merged[1] == (D(2020, 1, 2), pytest.approx(1.1))
+    assert merged[2] == (D(2020, 1, 3), pytest.approx(1.1 * 1.21 / 1.5))
+
+
+def test_merge_share_class_nav_different_levels_never_inject_fake_jump():
+    """A/C 累计净值绝对水平不同但同日收益率一致时，合并后不得出现水平差跳变。"""
+    navs = {
+        '000001': _points([((2020, 1, 1), 1.0), ((2020, 1, 2), 1.1)]),
+        '000002': _points([((2020, 1, 1), 3.0), ((2020, 1, 3), 3.3)]),
+    }
+    merged = dict(merge_share_class_nav('000001', ['000002'], navs))
+    assert merged[D(2020, 1, 2)] == pytest.approx(1.1)
+    assert merged[D(2020, 1, 3)] == pytest.approx(1.21)
+
+
+def test_overlapping_stints_apply_incremental_return_only():
+    """跳槽交接期两段重叠时，链日期必须单调且重叠期收益不重复计入。"""
+    stints = [
+        _stint('A', '易方达基金', D(2020, 1, 1), D(2020, 6, 30)),
+        _stint('B', '博时基金', D(2020, 6, 1), D(2020, 12, 31)),
+    ]
+    rows = {
+        'A': [_fund_row('000001', start=D(2020, 1, 1), end=D(2020, 6, 30))],
+        'B': [_fund_row('000085', start=D(2020, 6, 1), end=D(2020, 12, 31))],
+    }
+    navs = {
+        '000001': _points([((2020, 1, 1), 1.0), ((2020, 6, 1), 1.2), ((2020, 6, 30), 1.5)]),
+        '000085': _points([((2020, 6, 1), 1.0), ((2020, 6, 30), 1.1), ((2020, 12, 31), 1.21)]),
+    }
+    out = build_career_chain(stints, rows, navs, _points([((2020, 1, 1), 100.0)]), today=D(2026, 12, 29))
+    dates = [p['date'] for p in out['chain']]
+    assert dates == sorted(dates), '链日期不得倒退'
+    assert out['chain'][-1]['value'] == pytest.approx(1.5 * 1.1), '仅计入 B 段 6/30→12/31 的增量'
 
 
 def test_select_representative_collapses_share_classes_and_orders():

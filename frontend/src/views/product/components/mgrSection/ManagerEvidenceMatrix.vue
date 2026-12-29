@@ -1,7 +1,7 @@
 <!--
-  经理详情页「在管产品指标矩阵 + 代表作自持」（P6-3 #4196）。
-  与经理深度报告 P6-2 产品矩阵同源（build_product_matrix），A/C 独立代码列示不合并；
-  职业生涯时间轴与跨公司段依赖 P7（#4197），此处显式标注待补，不把在管任期冒充完整职业生涯。
+  经理详情页「在管产品指标矩阵 + 代表作自持 + 职业生涯时间轴」（P6-3 #4196 / P7 #4197）。
+  与经理深度报告 P6-2/P7 事实层同源，A/C 独立代码列示不合并；
+  职业生涯时间轴与跨公司段复用 manager_career_service，不把在管任期冒充完整职业生涯。
 -->
 <script setup lang="ts">
 import { computed } from "vue";
@@ -19,9 +19,14 @@ const props = defineProps<{
 
 const rows = computed(() => props.evidence?.product_matrix?.rows ?? []);
 const holding = computed(() => props.evidence?.representative_holding ?? null);
-const careerPending = computed(
-  () => props.evidence?.career_timeline?.reason ?? ""
+const careerSegments = computed(
+  () => props.evidence?.career_timeline?.segments ?? []
 );
+const careerGaps = computed(() => props.evidence?.career_timeline?.gaps ?? []);
+const careerReason = computed(
+  () => props.evidence?.career_timeline?.reason ?? null
+);
+const stability = computed(() => props.evidence?.cross_company ?? null);
 </script>
 
 <template>
@@ -99,7 +104,54 @@ const careerPending = computed(
       }}
     </p>
 
-    <p v-if="careerPending" class="mgr-evidence__note">{{ careerPending }}</p>
+    <div class="mgr-evidence__career">
+      <h4 class="mgr-evidence__title">职业生涯任职段</h4>
+      <p v-if="!careerSegments.length" class="mgr-evidence__note">
+        {{ careerReason || "本地暂无该经理的跨公司任职段。" }}
+      </p>
+      <template v-else>
+        <div
+          v-for="(seg, idx) in careerSegments"
+          :key="seg.stint_key"
+          class="mgr-evidence__band"
+          :class="`is-band-${idx % 4}`"
+        >
+          <span class="mgr-evidence__band-name">{{ seg.company_name }}</span>
+          <span
+            >{{ seg.start_date || "未知" }} → {{ seg.end_date || "至今" }}</span
+          >
+          <span class="detail-table__num">
+            年化
+            {{ seg.available ? pct(seg.metrics.annualized_return_pct) : "—" }}
+          </span>
+          <span class="detail-table__num">
+            回撤 {{ seg.available ? pct(seg.metrics.max_drawdown_pct) : "—" }}
+          </span>
+          <span v-if="!seg.available" class="mgr-evidence__note">
+            {{
+              seg.reason === "no_public_nav"
+                ? "无公开净值，收益留空"
+                : "无历任基金记录"
+            }}
+          </span>
+        </div>
+        <p
+          v-for="(gap, idx) in careerGaps"
+          :key="`${gap.kind}-${gap.start}-${idx}`"
+          class="mgr-evidence__note"
+        >
+          断点：{{ gap.start || "起点" }} → {{ gap.end || "终点" }} ·
+          {{
+            gap.reason === "no_public_nav"
+              ? "无公开净值，不硬连"
+              : "日期空档，水平延续"
+          }}
+        </p>
+        <p v-if="stability?.narrative" class="mgr-evidence__note">
+          跨公司稳定性：{{ stability.narrative }}。{{ stability.disclaimer }}
+        </p>
+      </template>
+    </div>
     <BasisTip
       class="mgr-evidence__basis"
       :text="evidence.basis"
@@ -155,6 +207,42 @@ const careerPending = computed(
 
 .mgr-evidence__holding {
   font-size: var(--text-label);
+  color: var(--text-primary);
+}
+
+.mgr-evidence__career {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mgr-evidence__band {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2);
+  font-size: var(--text-label);
+  border-left: 4px solid var(--border-light);
+}
+
+.mgr-evidence__band.is-band-0 {
+  border-left-color: var(--brand-500);
+}
+
+.mgr-evidence__band.is-band-1 {
+  border-left-color: var(--color-rise-ink);
+}
+
+.mgr-evidence__band.is-band-2 {
+  border-left-color: var(--color-fall-ink);
+}
+
+.mgr-evidence__band.is-band-3 {
+  border-left-color: var(--text-tertiary-ink);
+}
+
+.mgr-evidence__band-name {
+  font-weight: 600;
   color: var(--text-primary);
 }
 

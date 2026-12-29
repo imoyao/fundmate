@@ -533,3 +533,24 @@ class ProductNarrativeRequest(BaseModel):
         if at not in ('fund', 'stock', 'index', 'etf'):
             raise ValueError('页内解读仅支持基金 / 股票 / 指数 / ETF')
         return at
+
+
+class ManagerCareerDecisionRequest(BaseModel):
+    """同名经理身份候选的人工裁决请求体（#4197 PR-2）。
+
+    候选组用 `candidate_id` 或 `group_key` 二选一定位；确认/否决的操作人与留痕
+    由服务端从登录态注入，不接受客户端伪造。
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    candidate_id: Optional[int] = Field(None, description='候选组 id')
+    group_key: Optional[str] = Field(None, max_length=300, description='候选组幂等签名')
+    note: Optional[str] = Field(None, max_length=500, description='人工裁决依据')
+
+    @field_validator('group_key')
+    @classmethod
+    def _check_target(cls, v: Optional[str], info) -> Optional[str]:
+        if info.data.get('candidate_id') is None and not v:
+            raise ValueError('请提供 candidate_id 或 group_key')
+        return v

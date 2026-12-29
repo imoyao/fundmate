@@ -54,15 +54,16 @@ def test_is_current_payload_requires_algo_and_all_six_dimensions():
 
 
 def test_stale_summary_is_read_only_and_groups_by_algo(db):
+    current = svc.ALGO_VERSION
     _seed(db, MGR_A, 'v3', fp='old-a1')
-    _seed(db, MGR_A, 'v4', complete=False, fp='v4-incomplete')
-    _seed(db, MGR_B, 'v4', fp='new-b')
+    _seed(db, MGR_A, current, complete=False, fp='current-incomplete')
+    _seed(db, MGR_B, current, fp='new-b')
     before = db.query(ManagerAnalysisCache).count()
     stats = svc.stale_summary(db)
     assert stats['total_rows'] == before == 3
     assert stats['stale_rows'] == 2
     assert stats['stale_managers'] == [MGR_A]
-    assert stats['stale_by_algo'] == {'v3': 1, 'v4': 1}
+    assert stats['stale_by_algo'] == {'v3': 1, current: 1}
     assert db.query(ManagerAnalysisCache).count() == before
 
 

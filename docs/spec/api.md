@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **425** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **429** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -291,6 +291,10 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/industry-profile/` | `industry_profile` |
 | DELETE | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_clear` |
 | POST | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_set` |
+| GET | `/api/products/manager-career/` | `get_manager_career_view` |
+| GET | `/api/products/manager-career/candidates/` | `get_manager_career_candidates_view` |
+| POST | `/api/products/manager-career/confirm/` | `confirm_manager_career_view` |
+| POST | `/api/products/manager-career/reject/` | `reject_manager_career_view` |
 | GET | `/api/products/manager-compare/` | `manager_compare` |
 | GET | `/api/products/manager-decision-card/access/` | `get_manager_decision_card_access_view` |
 | POST | `/api/products/manager-decision-card/access/` | `request_manager_decision_card_access_view` |

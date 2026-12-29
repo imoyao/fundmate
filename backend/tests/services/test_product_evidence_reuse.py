@@ -128,16 +128,21 @@ def test_fund_holder_profit_reuses_source_and_separates_caliber(db):
     assert '不混用' in data['account_caliber_note']
 
 
-def test_manager_evidence_reuse_matrix_and_p7_pending(db):
+def test_manager_evidence_reuse_matrix_and_p7_career(db):
     _seed(db)
     data = build_manager_evidence_reuse(db, MGR)
     assert data['available'] is True
     assert {r['fund_code'] for r in data['product_matrix']['rows']} == {FUND_A, FUND_B}
     assert data['representative_fund_code'] == FUND_A
     assert data['representative_holding']['range_text'] == '50~100万份'
-    assert data['career_timeline']['pending'] == 'P7 #4197'
-    assert data['career_timeline']['rows'] == []
-    assert data['cross_company']['pending'] == 'P7 #4197'
+    assert 'pending' not in data['career_timeline']
+    assert data['career_timeline']['window'] == '5y'
+    assert data['career_timeline']['benchmark_code'] == '885001.WI'
+    assert data['career_timeline']['segments'] == []
+    assert data['career_timeline']['reason'] is not None
+    assert 'pending' not in data['cross_company']
+    assert data['cross_company']['company_count'] == 0
+    assert '不是投资评分或建议' in data['cross_company']['disclaimer']
 
 
 def test_alignment_sort_known_first_unknown_last(db):

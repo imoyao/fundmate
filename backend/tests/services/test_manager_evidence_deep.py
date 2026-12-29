@@ -399,7 +399,7 @@ class TestHoldingLayersAndFingerprint:
         }
         blocks = build_evidence_deep(db, mgr.mgr_code, mgr.id, fact)
         assert set(blocks) == {'product_matrix', 'fund_return_caliber', 'say_do_verdicts', 'holding_layers'}
-        assert FACT_CALIBER_VERSION == 'v4'
+        assert FACT_CALIBER_VERSION == 'v5'
         for key in blocks:
             assert key in FACT_DIMENSION_KEYS
             assert blocks[key]['coverage'] in ('available', 'partial', 'unavailable')
