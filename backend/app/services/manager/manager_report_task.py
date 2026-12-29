@@ -46,6 +46,7 @@ from app.services.manager import (
     manager_deep_quota,
     manager_narrative,
     manager_narrative_generate,
+    manager_report_debug,
 )
 from app.services.manager.manager_cap_tier_override import get_override as get_cap_tier_override
 from app.services.manager.manager_code import bare_manager_code
@@ -494,6 +495,23 @@ def _spawn(task_id: int) -> None:
     threading.Thread(target=_run, args=(task_id,), daemon=True, name=f'manager-report-{task_id}').start()
 
 
+def _diagnose_worker_failure(task: Dict[str, Any], *, status: str, error: str) -> None:
+    """worker 层非 QC 失败（业务异常 / 内部错误 / 空结果）也留一份诊断，便于串起全部失败点。
+
+    LLM 原文类现场由 `invoke_and_parse` 落盘；这里补的是没走到模型或模型之外的失败，
+    二者共用 `manager_report_debug` 目录，按时间排序即可还原一次任务的完整轨迹。
+    """
+    manager_report_debug.dump_generation(
+        mgr_code=str(task.get('mgr_code') or ''),
+        legs=str(task.get('legs') or ''),
+        fact_fingerprint=str(task.get('fact_fingerprint') or ''),
+        prompt_version=str(task.get('prompt_version') or ''),
+        status=status,
+        error=error,
+        task_id=task.get('id'),
+    )
+
+
 def _run(task_id: int, call_llm_fn: Optional[Callable] = None) -> None:
     """worker 线程体：逐阶段推进，异常必落 failed，绝不静默死亡。"""
     if not _claim(task_id):
@@ -504,20 +522,29 @@ def _run(task_id: int, call_llm_fn: Optional[Callable] = None) -> None:
     try:
         result = _execute(task, call_llm_fn=call_llm_fn)
     except manager_narrative.NarrativeQCError as exc:
-        logger.warning(f'报告任务 QC 未过 task={task_id}: {exc.violations[:3]}')
+        # 调试期记全量违规项（不再截断到 3 条）+ 完整上下文，模型原文见 manager_report_debug 诊断文件
+        logger.warning(
+            f'报告任务 QC 未过 task={task_id} mgr={task["mgr_code"]} legs={task["legs"]} '
+            f'prompt_version={task["prompt_version"]} fingerprint={task["fact_fingerprint"]} '
+            f'violations={exc.violations}'
+        )
         _finalize(task_id, status=STATUS_FAILED, error=QC_ERROR_MESSAGE)
         return
     except SBException as exc:
         # 业务性失败（配额耗尽 / 权益校验等）保留原始文案：前端直接展示 error，不能吞成
         # 通用「内部错误」——用户会误判成服务坏了，而实际是「今日次数已用完，请明日再试」。
-        logger.warning(f'报告任务业务失败 task={task_id}: {exc.message}')
-        _finalize(task_id, status=STATUS_FAILED, error=exc.message or RUN_ERROR_FALLBACK)
+        message = exc.message or RUN_ERROR_FALLBACK
+        logger.warning(f'报告任务业务失败 task={task_id}: {message}')
+        _diagnose_worker_failure(task, status='task_error', error=message)
+        _finalize(task_id, status=STATUS_FAILED, error=message)
         return
     except Exception as exc:  # noqa: BLE001 - 线程不能静默死亡
         logger.exception(f'报告任务异常退出 task={task_id}: {exc}')
+        _diagnose_worker_failure(task, status='task_error', error=f'{type(exc).__name__}: {exc}')
         _finalize(task_id, status=STATUS_FAILED, error=RUN_ERROR_FALLBACK)
         return
     if result is None:
+        _diagnose_worker_failure(task, status='task_error', error=RUN_ERROR_FALLBACK)
         _finalize(task_id, status=STATUS_FAILED, error=RUN_ERROR_FALLBACK)
         return
     if not _finalize(task_id, status=STATUS_READY, result=result):
@@ -590,6 +617,7 @@ def _draft_and_qc(task: Dict[str, Any], *, user_db, market_db, call_llm_fn: Opti
             invoke=call_llm_fn or llm.call_llm,
             user_id=user_id,
             user_db=user_db,
+            task_id=task_id,
         )
     except manager_narrative.NarrativeQCError:
         raise
