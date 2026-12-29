@@ -41,7 +41,7 @@ def test_default_disabled_in_test_process(tmp_path, monkeypatch):
         mgr_code='abcdef123456',
         legs='default',
         fact_fingerprint='f' * 64,
-        prompt_version='lm-v3',
+        prompt_version=manager_narrative.PROMPT_VERSION,
         status='qc_failed',
         raw='{}',
     )
@@ -69,7 +69,7 @@ def test_qc_failure_dumps_full_raw_and_all_violations(debug_dir):
             dict(BUNDLE),
             fact_fingerprint=FINGERPRINT,
             legs='default',
-            prompt_version='lm-v3',
+            prompt_version=manager_narrative.PROMPT_VERSION,
             invoke=lambda *args, **kwargs: raw,
             task_id=42,
         )
@@ -81,7 +81,7 @@ def test_qc_failure_dumps_full_raw_and_all_violations(debug_dir):
     assert row['raw'] == raw  # 完整模型原文，不是摘要
     assert row['task_id'] == 42
     assert row['fact_fingerprint'] == FINGERPRINT
-    assert row['prompt_version'] == 'lm-v3'
+    assert row['prompt_version'] == manager_narrative.PROMPT_VERSION
     assert row['elapsed_s'] is not None
     assert len(row['qc_violations']) >= 4  # 完整列表，不截断到 3 条
     joined = '\n'.join(row['qc_violations'])
@@ -95,7 +95,7 @@ def test_success_and_llm_error_both_dumped(debug_dir):
         dict(BUNDLE),
         fact_fingerprint=FINGERPRINT,
         legs='default',
-        prompt_version='lm-v3',
+        prompt_version=manager_narrative.PROMPT_VERSION,
         invoke=lambda *args, **kwargs: ok_raw,
     )
 
@@ -107,7 +107,7 @@ def test_success_and_llm_error_both_dumped(debug_dir):
             dict(BUNDLE),
             fact_fingerprint=FINGERPRINT,
             legs='default',
-            prompt_version='lm-v3',
+            prompt_version=manager_narrative.PROMPT_VERSION,
             invoke=boom,
         )
 
@@ -130,7 +130,7 @@ def test_dump_failure_never_breaks_caller(debug_dir, monkeypatch):
             mgr_code='abcdef123456',
             legs='default',
             fact_fingerprint='f' * 64,
-            prompt_version='lm-v3',
+            prompt_version=manager_narrative.PROMPT_VERSION,
             status='ok',
             raw='{}',
         )
@@ -147,7 +147,7 @@ def test_prune_keeps_most_recent_files(debug_dir, monkeypatch):
                 mgr_code='abcdef123456',
                 legs='default',
                 fact_fingerprint='f' * 64,
-                prompt_version='lm-v3',
+                prompt_version=manager_narrative.PROMPT_VERSION,
                 status='ok',
                 raw=f'{{"i":{i}}}',
             )

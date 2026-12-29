@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 CONTRACT_VERSION = 'v2'
-PROMPT_VERSION = 'lm-v3'
+PROMPT_VERSION = 'lm-v4'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -63,6 +63,11 @@ BANNED_PATTERNS: Tuple[str, ...] = (
     r'加仓|减仓|建仓',
 )
 _BANNED_RE = re.compile('|'.join(f'(?:{p})' for p in BANNED_PATTERNS))
+
+#: 「加仓/减仓/建仓」裸动作词命中时，若属于客观描述/引用事实包字段则豁免（非操作指令）。
+#: 例如事实包 action_tag 取值「知行合一加仓 / 重点建仓」，或描述字段的「增减仓标签」。
+_OBJECTIVE_ACTION_WORDS = frozenset({'加仓', '减仓', '建仓'})
+_OBJECTIVE_ACTION_NOUN_SUFFIX = ('标签', '字段', '取值', '口径', '记录', '信号', '分类', '标记', '名称', '行为')
 
 #: 契约 v2 §4 QC3：回避式表述黑名单（结论结构不得把判断推给「看情况」）
 EVASIVE_PATTERNS: Tuple[str, ...] = (
@@ -253,6 +258,82 @@ def resolve_fact_ref(bundle: Any, ref: str) -> Any:
 
 def fact_ref_exists(bundle: Any, ref: str) -> bool:
     return resolve_fact_ref(bundle, ref) is not _MISSING
+
+
+def _iter_leaf_paths(node: Any, prefix: str = '') -> List[str]:
+    """枚举 fact bundle 所有叶子路径（点分，数组用整数下标）；与 ``fact_ref_exists`` 同口径。"""
+    paths: List[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            child = f'{prefix}.{key}' if prefix else str(key)
+            paths.extend(_iter_leaf_paths(value, child))
+    elif isinstance(node, (list, tuple)):
+        for idx, value in enumerate(node):
+            paths.extend(_iter_leaf_paths(value, f'{prefix}.{idx}'))
+    elif prefix:
+        paths.append(prefix)
+    return paths
+
+
+def _one_level_deeper_candidates(bundle: Any, ref: str) -> List[str]:
+    """补一层中间层级：如 ``evidence_anchors.summary`` → ``evidence_anchors.source.summary``。"""
+    parts = ref.split('.')
+    if len(parts) < 2:
+        return []
+    prefix, leaf = '.'.join(parts[:-1]), parts[-1]
+    parent = resolve_fact_ref(bundle, prefix)
+    if parent is _MISSING or not isinstance(parent, dict) or leaf in parent:
+        return []
+    return [f'{prefix}.{key}.{leaf}' for key, value in parent.items() if isinstance(value, dict) and leaf in value]
+
+
+def _suffix_candidates(ref: str, leaf_paths: List[str]) -> List[str]:
+    """顶层名写错：如 ``scale_trend.rolling_alpha.earliest`` → ``scale_capacity.rolling_alpha.earliest``。
+
+    只匹配「去掉第一段后的完整后缀」，避免末尾 2 段这种短后缀把不相关块跨块纠偏。
+    """
+    parts = ref.split('.')
+    if len(parts) < 3:
+        return []
+    tail = '.'.join(parts[1:])
+    return [p for p in leaf_paths if p == tail or p.endswith('.' + tail)]
+
+
+def correct_fact_ref(bundle: Any, ref: str) -> Optional[str]:
+    """对不存在的 ``fact_ref`` 做保守纠偏：仅当存在唯一明显笔误候选时返回纠偏路径，否则 ``None``。
+
+    只纠「顶层名/层级写错」这类后缀强匹配；多候选、空路径、数组下标越界一律不纠偏，
+    由 ``validate_narrative`` 按原样拒绝（不放宽 QC）。纠偏结果仍走完整质检。
+    """
+    if fact_ref_exists(bundle, ref):
+        return None
+    if not ref or any(part == '' for part in ref.split('.')):
+        return None
+    leaf_paths = _iter_leaf_paths(bundle)
+    candidates = _one_level_deeper_candidates(bundle, ref) or _suffix_candidates(ref, leaf_paths)
+    unique = sorted({c for c in candidates if c in leaf_paths})
+    return unique[0] if len(unique) == 1 else None
+
+
+def _correct_payload_fact_refs(data: Any, bundle: Any, corrections: Optional[List[str]] = None) -> List[str]:
+    """在解析后、质检前原地纠偏 payload 中所有 ``fact_refs``；返回纠偏记录。"""
+    if corrections is None:
+        corrections = []
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key == 'fact_refs' and isinstance(value, list):
+                for idx, ref in enumerate(value):
+                    if isinstance(ref, str):
+                        fixed = correct_fact_ref(bundle, ref)
+                        if fixed is not None:
+                            corrections.append(f'{ref} -> {fixed}')
+                            value[idx] = fixed
+            else:
+                _correct_payload_fact_refs(value, bundle, corrections)
+    elif isinstance(data, list):
+        for item in data:
+            _correct_payload_fact_refs(item, bundle, corrections)
+    return corrections
 
 
 def _iter_leaves(node: Any):
@@ -460,14 +541,45 @@ def _check_fact_refs(model: NarrativePayload, fact_bundle: Any) -> List[str]:
     return violations
 
 
+def _bundle_action_phrases(bundle: Any) -> List[str]:
+    """事实包里含「加仓/减仓/建仓」的字符串取值（如 action_tag 的「知行合一加仓」），供客观引用豁免。"""
+    return [
+        leaf
+        for leaf in _iter_leaves(bundle)
+        if isinstance(leaf, str) and any(word in leaf for word in _OBJECTIVE_ACTION_WORDS)
+    ]
+
+
+def _is_objective_action_mention(text: str, start: int, end: int, bundle_phrases: List[str]) -> bool:
+    """判定「加仓/减仓/建仓」命中是否是对事实包字段/取值的客观描述，而非操作指令。"""
+    # 1. 复合词「增减仓」描述标签/字段（如「增减仓标签」），其中「减仓」不构成操作指令
+    if text[start:end] == '减仓' and start > 0 and text[start - 1] == '增':
+        return True
+    # 2. 后接客观名词后缀构成名词短语（如「加仓标签」「建仓口径」）
+    if text[end:].startswith(_OBJECTIVE_ACTION_NOUN_SUFFIX):
+        return True
+    # 3. 落在引号内，且引号内容原样命中事实包字符串取值（引用 action_tag 等）
+    for left, right in (('「', '」'), ('“', '”'), ("'", "'"), ('"', '"')):
+        li = text.rfind(left, 0, start)
+        ri = text.find(right, end)
+        if li != -1 and ri != -1 and text[li + 1 : ri] in bundle_phrases:
+            return True
+    return False
+
+
 def _check_text_fields(model: NarrativePayload, fact_bundle: Any) -> List[str]:
     """QC1 + QC3：禁用措辞 / 回避式表述 + 数字命中 fact bundle。"""
     violations: List[str] = []
     bundle_numbers = _collect_bundle_numbers(fact_bundle)
     allowed_fund_codes = _payload_fund_codes(model)
+    action_phrases = _bundle_action_phrases(fact_bundle)
     for path, text in _narrative_text_fields(model):
-        banned = _BANNED_RE.search(text)
-        if banned:
+        # 逐命中判定：客观引用豁免仅作用于裸动作词，避免同一文本里先客观后指令被漏检
+        for banned in _BANNED_RE.finditer(text):
+            if banned.group(0) in _OBJECTIVE_ACTION_WORDS and _is_objective_action_mention(
+                text, banned.start(), banned.end(), action_phrases
+            ):
+                continue
             violations.append(f'禁用措辞（{path}）: {banned.group(0)}')
         evasive = _EVASIVE_RE.search(text)
         if evasive:
@@ -618,8 +730,13 @@ def parse_narrative(
     *,
     expected_fingerprint: Optional[str] = None,
     expected_prompt_version: str = PROMPT_VERSION,
+    corrections_out: Optional[List[str]] = None,
 ) -> NarrativePayload:
-    """从模型原文提取首个 JSON 对象并校验；解析或 QC 不过抛 ``NarrativeQCError``。"""
+    """从模型原文提取首个 JSON 对象并校验；解析或 QC 不过抛 ``NarrativeQCError``。
+
+    解析后先对 ``fact_refs`` 做保守纠偏（仅纠明显笔误、不放宽 QC），再跑完整质检；
+    ``corrections_out`` 可供调试期记录路径纠偏轨迹。
+    """
     text = (raw or '').strip()
     match = re.search(r'\{[\s\S]*\}', text)
     if not match:
@@ -628,6 +745,7 @@ def parse_narrative(
         data = json.loads(match.group(0))
     except (TypeError, ValueError) as exc:
         raise NarrativeQCError([f'json: {exc}']) from exc
+    _correct_payload_fact_refs(data, fact_bundle, corrections_out)
     report = validate_narrative(
         data,
         fact_bundle,
