@@ -199,7 +199,7 @@ const gapReason = (kind: string | null) =>
 .career-timeline__btn {
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-label);
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
   cursor: pointer;
   background: var(--bg-subtle);
   border: 1px solid var(--border-light);
@@ -217,7 +217,7 @@ const gapReason = (kind: string | null) =>
   gap: var(--space-1);
   align-items: center;
   font-size: var(--text-label);
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
 }
 
 .career-timeline__hint,
