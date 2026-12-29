@@ -81,19 +81,31 @@ def merge_share_class_nav(
     sibling_codes: Sequence[str],
     nav_series: Mapping[str, Sequence[Tuple[date, Optional[float]]]],
 ) -> List[Tuple[date, Optional[float]]]:
-    """合并同一基金各份额的净值序列（日期并集，主码优先，缺日由兄弟补）。"""
-    merged: Dict[date, Optional[float]] = {}
+    """合并同一基金各份额的**日收益**并还原为归一化净值序列（主码优先，缺日由兄弟补）。
+
+    A/C 份额累计净值绝对水平不同（销售服务费差异），直接按日期并集拼净值会把
+    份额间水平差当成当日涨跌。故各份额先独立算日收益，再按日期并集合并收益，
+    最后从 1.0 累乘回等价净值序列；下游 ``to_return_series`` 口径不变。
+    """
+    returns: Dict[date, float] = {}
+    first_days: List[date] = []
     for code in [primary_code, *sibling_codes]:
-        for raw_date, nav in nav_series.get(code) or []:
-            day = _as_date(raw_date)
-            if day is None:
-                continue
-            value = _number(nav)
-            if value is None or value <= 0:
-                continue
-            if code == primary_code or day not in merged:
-                merged[day] = value
-    return sorted(merged.items(), key=lambda item: item[0])
+        clean = [(day, _number(nav)) for day, nav in nav_series.get(code) or []]
+        valid = [day for day, nav in clean if _as_date(day) is not None and nav is not None and nav > 0]
+        if valid:
+            first_days.append(min(_as_date(d) for d in valid))  # type: ignore[type-var]
+        for day, ret in to_return_series(clean).items():
+            if code == primary_code or day not in returns:
+                returns[day] = ret
+    level = 1.0
+    out: List[Tuple[date, Optional[float]]] = []
+    start = min(first_days) if first_days else None
+    if start is not None:
+        out.append((start, level))
+    for day in sorted(returns):
+        level *= 1.0 + returns[day]
+        out.append((day, level))
+    return out
 
 
 def _coverage_days(
@@ -279,6 +291,31 @@ def _stint_order(stint: Mapping[str, Any]) -> tuple:
     return (start is None, start or date.min, str(stint.get('stint_key') or ''))
 
 
+def _overlap_base_value(points: Sequence[Dict[str, Any]], last_date: Optional[date]) -> float:
+    """重叠段在 last_date 处的段内水平，用作增量起点。"""
+    base = 1.0
+    for point in points:
+        day = _as_date(point.get('date'))
+        if day is not None and last_date is not None and day <= last_date:
+            base = float(point.get('value') or 1.0)
+    return base
+
+
+def _append_incremental_points(
+    chain: List[Dict[str, Any]],
+    points: Sequence[Dict[str, Any]],
+    last_date: Optional[date],
+    level: float,
+    base_value: float,
+    append_point,
+) -> None:
+    for point in points:
+        day = _as_date(point.get('date'))
+        if day is None or last_date is not None and day <= last_date:
+            continue
+        append_point(day, level * (float(point.get('value') or 1.0) / base_value))
+
+
 def _link_segments(segments: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], float]:
     """把已算好的段曲线几何链接成职业生涯链；返回 (chain 点, gaps, 终值)。"""
     chain: List[Dict[str, Any]] = []
@@ -301,11 +338,13 @@ def _link_segments(segments: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, A
                     {'kind': 'gap', 'start': _iso(last_date), 'end': _iso(first), 'reason': None, 'level': level}
                 )
                 _append_point(first, level)
-            for point in seg['points']:
-                _append_point(point['date'], level * point['value'])
+            # 任职段可能重叠（跳槽交接期）：只取 last_date 之后的增量，
+            # 既避免日期倒退，也避免把重叠期收益重复计入。
+            base_value = _overlap_base_value(seg['points'], last_date)
+            _append_incremental_points(chain, seg['points'], last_date, level, base_value, _append_point)
             last = seg['points'][-1]
-            level = level * last['value']
-            last_date = last['date']
+            level = level * (float(last['value']) / base_value)
+            last_date = _as_date(last['date']) or last_date
             seg['end_level'] = level
             continue
 

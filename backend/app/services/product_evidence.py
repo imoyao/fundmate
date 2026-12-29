@@ -22,8 +22,8 @@ P6-1（#4194）/ P6-2（#4195） expanded 了经理深度报告的事实层，�
   不是投资评分，也不代表业绩好坏；
 - `alignment_disclosed` 只表示「定期报告已披露基金经理自持份额区间」这一客观事实，
   不据此推导「利益一致」的评价结论；「利益一致性」筛选/排序仅按该事实与区间下限排序；
-- 职业生涯时间轴与跨公司段依赖 P7（#4197），本模块显式 `pending` 留空，
-  不把当前在管任期冒充完整职业生涯。
+- 职业生涯时间轴与跨公司段复用 P7（#4197）`manager_career_service` 单一真相源，
+  不把当前在管任期冒充完整职业生涯；无任职段回填时显式 `null + reason`。
 """
 
 from __future__ import annotations
@@ -53,7 +53,6 @@ _ALIGNMENT_BASIS = (
     '「利益一致性」仅作事实筛选与排序：已披露基金经理自持份额区间者优先、区间下限高者在前；'
     '未披露者显式标注「未披露」，不推断利益是否一致'
 )
-_CAREER_PENDING = 'P7 职业生涯身份模型（#4197）落地后补时间轴与跨公司段；当前不以在管任期冒充完整职业生涯'
 
 
 def _num(value: Any) -> Optional[float]:
@@ -239,7 +238,7 @@ def build_fund_holder_profit(db: Session, fund_code: Optional[str]) -> Dict[str,
 
 
 def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[str, Any]:
-    """经理详情页复用块：在管产品矩阵 + 代表作自持；职业生涯时间轴 / 跨公司段待 P7。"""
+    """经理详情页复用块：在管产品矩阵 + 代表作自持 + P7 职业生涯时间轴与跨公司段。"""
     from app.domains.funds.models import Manager  # noqa: PLC0415
     from app.services.manager.manager_code import bare_manager_code  # noqa: PLC0415
     from app.services.manager.manager_representative import _candidates  # noqa: PLC0415
@@ -256,6 +255,37 @@ def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[s
         if candidates:
             rep_fund_code = candidates[0].get('fund_code')
             rep_holding = build_holder_structure(db, rep_fund_code).get('manager_holding')
+    from app.services.manager.manager_career_service import build_career_fact_blocks  # noqa: PLC0415
+
+    career = (
+        build_career_fact_blocks(db, code)
+        if code
+        else {
+            'career_timeline': {
+                'coverage': 'unavailable',
+                'window': '5y',
+                'include_history': True,
+                'identity_status': 'unconfirmed',
+                'segments': [],
+                'gaps': [],
+                'breakpoints': [],
+                'company_bands': [],
+                'benchmark_code': '885001.WI',
+                'reason': '缺少经理编码',
+            },
+            'cross_company': {
+                'company_count': 0,
+                'company_names': [],
+                'stint_count': 0,
+                'covered_years': 0.0,
+                'gap_count': 0,
+                'annualized_dispersion_pp': None,
+                'narrative': '无经理编码，无法汇总跨公司任职事实',
+                'disclaimer': '跨公司稳定性仅为可核验任职事实汇总，不是投资评分或建议',
+            },
+            'career_window': {'default': '5y', 'options': ['3y', '5y', 'all'], 'benchmark_code': '885001.WI'},
+        }
+    )
     return {
         'coverage': 'available' if matrix.get('available') or rep_holding else 'unavailable',
         'available': bool(matrix.get('available') or rep_holding),
@@ -264,20 +294,7 @@ def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[s
         'product_matrix': matrix,
         'representative_fund_code': rep_fund_code,
         'representative_holding': rep_holding,
-        'career_timeline': {
-            'coverage': 'unavailable',
-            'available': False,
-            'pending': 'P7 #4197',
-            'rows': [],
-            'reason': _CAREER_PENDING,
-        },
-        'cross_company': {
-            'coverage': 'unavailable',
-            'available': False,
-            'pending': 'P7 #4197',
-            'rows': [],
-            'reason': _CAREER_PENDING,
-        },
+        **career,
     }
 
 

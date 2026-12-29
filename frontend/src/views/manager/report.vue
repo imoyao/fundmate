@@ -282,6 +282,7 @@
               @navigate="navigate"
             >
               <ReportEvidenceContent :report="report" />
+              <ReportCareerTimeline v-if="report" :mgr-code="report.mgr_code" />
             </ReportSectionFrame>
           </section>
 
@@ -319,6 +320,7 @@ import FundRef from "./components/FundRef.vue";
 import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";
+import ReportCareerTimeline from "./components/ReportCareerTimeline.vue";
 import ReportEvidenceContent from "./components/ReportEvidenceContent.vue";
 import ReportNavBar from "./components/ReportNavBar.vue";
 import ReportSectionFrame from "./components/ReportSectionFrame.vue";

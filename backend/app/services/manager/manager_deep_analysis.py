@@ -82,7 +82,7 @@ from app.services.manager.manager_scale_trend import build_scale_trend
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值。
 #: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、可选腿（#4042）。
 #: v3（2026-12-25）：相关性排除同基金 A/C 份额；v4（2026-12-27，#4165）：事实层六维度。
-ALGO_VERSION = 'v4'
+ALGO_VERSION = 'v5'
 
 #: 回归与象限窗口（自然年）
 WINDOW_YEARS = 3

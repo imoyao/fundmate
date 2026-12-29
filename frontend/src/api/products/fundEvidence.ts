@@ -3,6 +3,12 @@
 // 与经理深度报告同源；所有缺失字段显式 null + reason，不估算、不填 0、不打分推荐。
 import { http } from "@/utils/http";
 import type { ApiResponse } from "@/api/types";
+import type {
+  CareerGap,
+  CareerSegment,
+  CareerStability,
+  ManagerCareerResult
+} from "./managerCareer";
 
 export interface FundEvidenceCompleteness {
   /** 四项定期报告事实中已披露的项数 */
@@ -183,17 +189,21 @@ export interface ManagerEvidenceReuseResult {
   representative_holding: HolderStructureBlock["manager_holding"];
   career_timeline: {
     coverage: string;
-    available: boolean;
-    pending: string;
-    rows: unknown[];
-    reason: string;
+    window: string;
+    include_history: boolean;
+    identity_status: string;
+    segments: CareerSegment[];
+    gaps: CareerGap[];
+    breakpoints: { date: string; kind: string; company_name: string }[];
+    company_bands: ManagerCareerResult["company_bands"];
+    benchmark_code: string;
+    reason: string | null;
   };
-  cross_company: {
-    coverage: string;
-    available: boolean;
-    pending: string;
-    rows: unknown[];
-    reason: string;
+  cross_company: CareerStability;
+  career_window: {
+    default: string;
+    options: string[];
+    benchmark_code: string;
   };
 }
 

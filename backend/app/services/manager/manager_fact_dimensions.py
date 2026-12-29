@@ -43,7 +43,8 @@ from app.services.manager.manager_scale_capacity import build_scale_capacity
 #: 新维度口径版本（进指纹）。改任一维度的计算口径/字段语义时 bump。
 #: v3（#4194）：持有人结构补户数/户均/经理自持区间/盈利投资者占比，财务利润补资金加权 vs 时间加权与规模三分解。
 #: v4（#4195）：新增产品矩阵 / 基金层面收益口径 / 言行判定 / 持仓分层四块。
-FACT_CALIBER_VERSION = 'v4'
+#: v5（#4197 PR-2）：新增职业生涯时间轴 / 跨公司稳定性 / 三档窗口三块。
+FACT_CALIBER_VERSION = 'v5'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (
@@ -57,6 +58,9 @@ FACT_DIMENSION_KEYS = (
     'fund_return_caliber',
     'say_do_verdicts',
     'holding_layers',
+    'career_timeline',
+    'cross_company',
+    'career_window',
 )
 
 
@@ -117,7 +121,25 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
     say_do = db.query(ManagerSayDoCache).filter(ManagerSayDoCache.mgr_code == mgr_code).first()
     marks[f'saydo:{mgr_code}'] = _iso(say_do.fetched_at) if say_do is not None else None
     marks[f'matrix:{mgr_code}'] = _matrix_mark(db, mgr_code)
+    marks[f'career:{mgr_code}'] = _career_mark(db, mgr_code)
     return marks
+
+
+def _career_mark(db: Session, mgr_code: str) -> Optional[str]:
+    """P7 职业生涯读任职段 / 历任基金明细，任一更新都要让旧事实包失效。"""
+    from app.domains.funds.models import (  # noqa: PLC0415
+        Manager,
+        ManagerFundHistory,
+        ManagerStint,
+    )
+
+    mgr = db.query(Manager.id, Manager.person_id).filter(Manager.mgr_code == mgr_code).first()
+    if mgr is None:
+        return None
+    mgr_id, person_id = mgr
+    stint_ts = db.query(func.max(ManagerStint.updated_at)).filter(ManagerStint.mgr_id == mgr_id).scalar()
+    history_ts = db.query(func.max(ManagerFundHistory.fetched_at)).filter(ManagerFundHistory.mgr_id == mgr_id).scalar()
+    return f'{_iso(stint_ts) or ""}|{_iso(history_ts) or ""}|{person_id or ""}'
 
 
 def _matrix_mark(db: Session, mgr_code: str) -> Optional[str]:
@@ -186,6 +208,9 @@ def build_fact_dimensions(
         row = db.query(Manager.id).filter(Manager.mgr_code == mgr_code).first()
         mgr_id = row[0] if row else None
     blocks.update(build_evidence_deep(db, mgr_code, mgr_id, blocks))
+    from app.services.manager.manager_career_service import build_career_fact_blocks  # noqa: PLC0415
+
+    blocks.update(build_career_fact_blocks(db, mgr_code))
     return blocks
 
 
