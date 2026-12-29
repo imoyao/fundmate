@@ -13,7 +13,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+import time
+from typing import Any, Callable, Dict, List, Optional
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
@@ -27,6 +28,7 @@ from app.services.manager import (
     manager_deep_quota,
     manager_narrative,
     manager_narrative_prompt,
+    manager_report_debug,
 )
 
 NARRATIVE_FEATURE = 'manager_narrative'
@@ -218,35 +220,73 @@ def invoke_and_parse(
     invoke: Callable,
     user_id: Optional[int] = None,
     user_db=None,
+    task_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """跑一次「提示词正文 → 模型调用 → 机器质检」，供同步端点、异步 worker 与热集共用。
 
     ``user_id`` 非空时走 `user_llm_scope`（BYOK 优先、失败 fail-loud）；热集离线预生成
     不传 `user_id`，直接用系统 Key 且不扣任何用户配额。
+
+    调试期无论成功 / QC 失败 / LLM 异常都会落一份诊断（模型原文 + 完整违规项 +
+    上下文），详见 ``manager_report_debug``；诊断写入失败不影响本函数返回或抛错。
     """
     user_content = manager_narrative_prompt.build_user_content(
         _qc_bundle(fact_bundle),
         legs=legs,
         fact_fingerprint=fact_fingerprint,
     )
-    if user_id is not None:
-        with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
+    model: Optional[str] = None
+    started = time.monotonic()
+    raw: Optional[str] = None
+    status = 'llm_error'
+    violations: Optional[List[str]] = None
+    error: Optional[str] = None
+    try:
+        if user_id is not None:
+            with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
+                # _report_model 必须在 scope 内求值：active_provider 依赖 scope 绑定的 override
+                model = _report_model()
+                raw = invoke(
+                    [{'type': 'text', 'text': user_content}],
+                    manager_narrative_prompt.SYSTEM_PROMPT,
+                    thinking='disabled',
+                    model=model,
+                )
+        else:
+            model = _report_model()
             raw = invoke(
                 [{'type': 'text', 'text': user_content}],
                 manager_narrative_prompt.SYSTEM_PROMPT,
                 thinking='disabled',
-                model=_report_model(),
+                model=model,
             )
-    else:
-        raw = invoke(
-            [{'type': 'text', 'text': user_content}],
-            manager_narrative_prompt.SYSTEM_PROMPT,
-            thinking='disabled',
-            model=_report_model(),
+        payload = manager_narrative.parse_narrative(
+            raw,
+            _qc_bundle(fact_bundle),
+            expected_fingerprint=fact_fingerprint,
+            expected_prompt_version=prompt_version,
+        ).model_dump()
+        status = 'ok'
+        return payload
+    except manager_narrative.NarrativeQCError as exc:
+        status = 'qc_failed'
+        violations = list(exc.violations)
+        raise
+    except Exception as exc:  # noqa: BLE001 - 诊断后再原样上抛，由调用方处置
+        status = 'llm_error'
+        error = f'{type(exc).__name__}: {exc}'
+        raise
+    finally:
+        manager_report_debug.dump_generation(
+            mgr_code=str(fact_bundle.get('mgr_code') or ''),
+            legs=legs,
+            fact_fingerprint=fact_fingerprint,
+            prompt_version=prompt_version,
+            status=status,
+            raw=raw,
+            qc_violations=violations,
+            error=error,
+            model=model,
+            task_id=task_id,
+            elapsed_s=time.monotonic() - started,
         )
-    return manager_narrative.parse_narrative(
-        raw,
-        _qc_bundle(fact_bundle),
-        expected_fingerprint=fact_fingerprint,
-        expected_prompt_version=prompt_version,
-    ).model_dump()
