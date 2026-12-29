@@ -86,9 +86,11 @@ describe("报告加载：事实层不被叙事阻塞，轮询覆盖后端 TTL", 
   });
 
   it("任务失败原因透传到页面：后端保留业务文案、前端读 error 并渲染", () => {
-    // 后端：SBException 分支保留原始 message，不吞成通用兜底
+    // 后端：SBException 分支保留原始 message，不吞成通用兜底。
+    // 兼容两种等价写法：早期直接 error=exc.message；dev 后续提交改为
+    // 先 message = exc.message or RUN_ERROR_FALLBACK 再 error=message（仍保留原始文案）。
     expect(backendTaskSource).toMatch(
-      /except SBException as exc:[\s\S]{0,300}error=exc\.message/
+      /except SBException as exc:[\s\S]{0,300}(?:error=exc\.message|message = exc\.message[\s\S]{0,200}error=message)/
     );
     // 后端：请求路径配额预检，耗尽当场 429
     expect(backendTaskSource).toContain("_require_quota");
