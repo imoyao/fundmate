@@ -940,7 +940,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # lines 1641，max_func/max_cc 未变（39/10）。
     # 2026-12-27 #4150：新增 manager_report_hotset 的 env/cron 常量、_JOB_TEMPLATES
     # 与 REST_DAY_JOB_NAMES 登记，纯注册类增长 1641→1658；max_func / max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1658, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-29 #4197：`_NOT_SCHEDULED` 登记 manager_history（手动 / 默认热基金池）→
+    # 1658→1661，max_func / max_cc 未变（39/10）。纯调度登记，逻辑全在
+    # services/sync/jobs/manager_history_job.py（走 NEW_FILE_LIMITS）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1661, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1587,7 +1590,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # lines 971，max_func/max_cc 未变（120/8）。
     # 2026-12-27 #4150：_register_local_jobs 注册 manager_report_hotset job
     # （纯本地动态表计算 + 系统 Key 受限预生成），971→974；max_func / max_cc 未变。
-    "backend/app/services/sync/orchestrator.py": {'lines': 974, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-29 #4197：注册 manager_history job（import adapter/job + SYMBOL_BACKFILL_JOBS
+    # 条目 + `_register_local_jobs` 一行注册及注释），974→982；max_func 120→123（`__init__`
+    # 多 2 行注释 + 1 行注册），max_cc 未变（8）。新增的是注册接线，不是分支或职责。
+    "backend/app/services/sync/orchestrator.py": {'lines': 982, 'max_func': 123, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1710,12 +1716,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
+    # 2026-12-29 #4197：`_migrate_market_schema` 挂接 managers.person_id 补列迁移
+    # （import 1 行 + 2 行注释 + 1 行调用），968→972；迁移本体在新文件
+    # `core/migrations_manager_identity.py`（走 NEW_FILE_LIMITS），未放大任何函数职责。
     # 2026-12-23 #1943 穿透股债暴露目标区间：portfolios 加 risk_profile 列，单库 / 双库两条
     # 建库路径各登记一次迁移调用（+1 import + 2×(注释+调用) 共 6 行），`init_db` 单函数因此
     # 变长；迁移本体在新文件 core/migrations_portfolios.py（走 NEW_FILE_LIMITS）。
     # 真实接线增长，不是放宽阈值。合并 GitHub dev（自选同步 S1 迁移接线）后按 --report 实测
     # 回写 109（两侧各自基线 110 / 106 都不贴合合并后代码）。
-    "backend/app/core/database.py": {'lines': 968, 'max_func': 109, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 972, 'max_func': 109, 'max_cc': 14},
     # 自选同步 provenance 迁移（S1）：新文件按实测值入基线，此后只减不增
     "backend/app/core/migrations_watchlist_sync.py": {'lines': 41, 'max_func': 13, 'max_cc': 4},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
@@ -1851,7 +1860,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 两张 user 域表（私人决策卡数据库授权与审核留痕），纯注册类增长 1158→1160。
     # 2026-12-27 #4168：登记 manager_report_snapshot（user 域报告交付快照），
     # 纯注册类增长 1160→1161；max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1161, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-29 #4197：登记经理职业生涯身份层 5 张新表（manager_persons / manager_stints /
+    # manager_fund_history / manager_identity_candidates / manager_identity_audits，均 market 域，
+    # 无 user_id/family_id），1161→1168（5 行表名 + 2 行理由注释）；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1168, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1870,6 +1882,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 ETF 批量入库：新增 migrate_index_valuation_htbr_columns（十列全可空），
     # 2547→2579。max_func/max_cc 未变。
     "backend/app/core/migrations.py": {'lines': 2579, 'max_func': 131, 'max_cc': 24},
+    # 2026-12-29 #4197：`managers.person_id` 补列迁移独立成模块（migrations.py 冻结区不塞）。
+    # 实测 {30, 9, 3}，远低于 NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。
+    "backend/app/core/migrations_manager_identity.py": {'lines': 30, 'max_func': 9, 'max_cc': 3},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

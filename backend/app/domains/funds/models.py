@@ -96,6 +96,12 @@ class Manager(Base, PrimaryKeyMixin, TimestampMixin):
     sum_scale = Column(Float, comment='管理资产规模(亿)')
     best_return = Column(Float, comment='最佳回报(%)')
     avatar_url = Column(String(300))
+    person_id = Column(
+        Integer,
+        ForeignKey('manager_persons.id'),
+        nullable=True,
+        comment='自然人身份（#4197）；NULL = 同名候选待确认，不自动合并',
+    )
 
     company = relationship('FundCompany', foreign_keys=[company_id])
     funds = relationship('Fund', secondary='fund_managers', back_populates='managers')
@@ -256,6 +262,173 @@ class ManagerTenure(Base, PrimaryKeyMixin, TimestampMixin):
         comment='当前在任段（供「代表作」等快速筛选）；正常数据下等价于 end_date IS NULL',
     )
     source = Column(String(20), default='jjjl_f10', comment='来源标识（jjjl_f10 = 天天基金 F10 经理页）')
+
+
+class ManagerPerson(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金经理**自然人**身份层（#4197）。
+
+    ``managers`` 的一行 = (姓名 + 公司)，同一人跨公司会裂成多行、多个 ``mgr_code``。
+    本表把「人」从「人×公司」里拎出来：只有同名候选经人工确认（``confirmed``）后才
+    把多个 ``managers.person_id`` 绑到同一行；``managers.person_id IS NULL`` 表示
+    同名候选尚未确认，**任何读路径都不得把 NULL 的行猜成同一个人**。
+    """
+
+    __tablename__ = 'manager_persons'
+
+    canonical_name = Column(String(60), nullable=False, comment='自然人规范姓名')
+    status = Column(
+        String(20),
+        nullable=False,
+        default='confirmed',
+        server_default=text("'confirmed'"),
+        comment='confirmed = 已确认（唯一姓名自动确认或人工确认）',
+    )
+    evidence = Column(JSON, comment='身份确认依据（唯一姓名 / 人工确认信号快照）')
+    note = Column(String(500), comment='人工备注')
+
+
+class ManagerStint(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金经理**公司级任职段**（#4197）：一段 = 某人在某机构的一届任期。
+
+    与 ``manager_tenures``（人×基金×时间段）分工不同：本表只表达「在哪家公司、
+    从哪天到哪天、公募还是私募」，是职业生涯收益链分段与公司边界色带的锚点。
+    """
+
+    __tablename__ = 'manager_stints'
+    __table_args__ = (
+        UniqueConstraint('stint_key', name='uq_manager_stints_key'),
+        Index('ix_manager_stints_person_id', 'person_id'),
+        Index('ix_manager_stints_mgr_id', 'mgr_id'),
+    )
+
+    stint_key = Column(String(160), nullable=False, comment='幂等键（anchor|公司|起始日）')
+    person_id = Column(Integer, ForeignKey('manager_persons.id'), nullable=True, comment='自然人')
+    mgr_id = Column(Integer, ForeignKey('managers.id'), nullable=True, comment='派生来源的 (姓名×公司) 经理行')
+    company_id = Column(Integer, ForeignKey('fund_companies.id'), nullable=True, comment='基金管理人（私募可空）')
+    company_name = Column(String(100), nullable=False, comment='公司名（私募/未知公司保留原文，不编造）')
+    org_type = Column(
+        String(20),
+        nullable=False,
+        default='public_fund',
+        server_default=text("'public_fund'"),
+        comment='public_fund / private_fund / broker_asset / unknown',
+    )
+    role = Column(
+        String(30),
+        nullable=False,
+        default='fund_manager',
+        server_default=text("'fund_manager'"),
+        comment='角色: fund_manager / portfolio_manager / unknown',
+    )
+    start_date = Column(Date, nullable=True, comment='任职起始（未知为空，不编日期）')
+    end_date = Column(Date, nullable=True, comment='任职结束；NULL = 在任或未知')
+    is_current = Column(Boolean, nullable=False, default=False, server_default=text('0'), comment='当前在任')
+    leave_reason = Column(String(200), comment='离任原因（人工/履历文本，可空）')
+    source = Column(
+        String(30),
+        nullable=False,
+        default='derived_fund_history',
+        server_default=text("'derived_fund_history'"),
+        comment='derived_fund_history / manual / resume_text',
+    )
+    confidence = Column(Float, comment='置信度 0~1（派生信号强度）')
+    confirmed_by = Column(String(60), comment='人工确认人（manual 行）')
+    note = Column(String(500))
+
+
+class ManagerFundHistory(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金经理**历任基金**明细（#4197）：来自天天基金 F10 ``jjjl`` 页的 9 列表 B。
+
+    B 表挂在「某只基金页 × 某位现任经理」下，列出该经理管过的全部基金（可跨公司），
+    但没有公司列；公司归属由写入器按「本地 funds.company_id → 基金名匹配」解析后
+    落 ``fund_company_id`` / ``company_source``，解析不到留 NULL，**不猜**。
+    """
+
+    __tablename__ = 'manager_fund_history'
+    __table_args__ = (
+        UniqueConstraint(
+            'manager_name',
+            'source_company_name',
+            'fund_code',
+            'start_date',
+            name='uq_mgr_fund_history_key',
+        ),
+        Index('ix_manager_fund_history_mgr_id', 'mgr_id'),
+        Index('ix_manager_fund_history_fund_code', 'fund_code'),
+    )
+
+    manager_name = Column(String(60), nullable=False, comment='经理姓名（B 表段落标题）')
+    mgr_id = Column(Integer, ForeignKey('managers.id'), nullable=True, comment='按 姓名+页面管理人 解析的经理行')
+    source_company_id = Column(
+        Integer, ForeignKey('fund_companies.id'), nullable=True, comment='抓取页「管理人」公司 id'
+    )
+    source_company_name = Column(
+        String(100),
+        nullable=False,
+        default='',
+        server_default=text("''"),
+        comment='抓取页「管理人」原文（幂等键组成部分）',
+    )
+    fund_code = Column(String(6), nullable=False, comment='历任基金代码（可能不在本地 funds）')
+    fund_name = Column(String(120), comment='历任基金名称')
+    fund_type = Column(String(40), comment='历任基金类型（如 混合型-偏股）')
+    start_date = Column(Date, nullable=False, comment='任职起始')
+    end_date = Column(Date, nullable=True, comment='任职截止；NULL = 至今')
+    days_text = Column(String(30), comment='任职天数原文')
+    return_text = Column(String(30), comment='任职回报原文（-- 表示无披露）')
+    peer_avg_text = Column(String(30), comment='同类平均原文')
+    peer_rank_text = Column(String(30), comment='同类排名原文')
+    fund_company_id = Column(
+        Integer, ForeignKey('fund_companies.id'), nullable=True, comment='该历任基金的归属公司（解析）'
+    )
+    fund_company_name = Column(String(100), comment='该历任基金归属公司名（解析）')
+    company_source = Column(String(30), comment='funds_company_id / name_match / unknown')
+    source = Column(
+        String(30),
+        nullable=False,
+        default='jjjl_f10_table_b',
+        server_default=text("'jjjl_f10_table_b'"),
+        comment='来源标识',
+    )
+    fetched_at = Column(DateTime, default=now_shanghai, comment='抓取时间')
+
+
+class ManagerIdentityCandidate(Base, PrimaryKeyMixin, TimestampMixin):
+    """同名经理身份候选组（#4197）：只记证据与裁决，不自动合并。"""
+
+    __tablename__ = 'manager_identity_candidates'
+    __table_args__ = (
+        UniqueConstraint('group_key', name='uq_manager_identity_candidates_group'),
+        Index('ix_manager_identity_candidates_status', 'status'),
+    )
+
+    group_key = Column(String(300), nullable=False, comment='幂等签名：姓名 + 排序后的 mgr_code 列表')
+    name = Column(String(60), nullable=False, comment='同名姓名')
+    mgr_codes = Column(JSON, nullable=False, comment='候选 managers.mgr_code 列表')
+    evidence = Column(JSON, comment='信号证据、冲突标记与评分')
+    score = Column(Float, comment='相似度评分 0~1')
+    status = Column(
+        String(20),
+        nullable=False,
+        default='pending',
+        server_default=text("'pending'"),
+        comment='pending / confirmed / rejected',
+    )
+    decided_by = Column(String(60), comment='裁决人')
+    decided_at = Column(DateTime, comment='裁决时间')
+    note = Column(String(500), comment='裁决备注')
+
+
+class ManagerIdentityAudit(Base, PrimaryKeyMixin, TimestampMixin):
+    """身份裁决留痕（#4197）：append-only，记录确认 / 否决 / 冲突。"""
+
+    __tablename__ = 'manager_identity_audits'
+
+    candidate_id = Column(Integer, ForeignKey('manager_identity_candidates.id'), nullable=True, comment='候选组')
+    action = Column(String(20), nullable=False, comment='confirm / reject / conflict / bootstrap')
+    actor = Column(String(60), comment='操作者')
+    note = Column(String(500), comment='说明')
+    payload = Column(JSON, comment='当时证据快照')
 
 
 class ChannelLink(Base, PrimaryKeyMixin, TimestampMixin):

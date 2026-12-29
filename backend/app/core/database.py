@@ -66,6 +66,7 @@ from app.core.migrations import (
 )
 from app.core.migrations_agent_messages import migrate_agent_session_schema
 from app.core.migrations_ledgers import migrate_ledger_visibility
+from app.core.migrations_manager_identity import migrate_manager_identity_columns
 from app.core.migrations_mcp import (
     migrate_mcp_provider_tool_input_schema,
     migrate_mcp_sync_audit_ledger,
@@ -622,6 +623,9 @@ def _migrate_market_schema(app_eng) -> None:
     migrate_convertible_bond_enhanced_columns(app_eng)
     # blackhorse_candidates 样本透明度/健康度列：只由季度预计算 job 写入，不回填伪值。
     migrate_blackhorse_health_columns(app_eng)
+    # managers.person_id 身份层外键列（#4197）：create_all 只建新表、不给存量表加列，
+    # 同上须先于结构校验；存量行故意留 NULL（同名候选待确认，不自动合并）。
+    migrate_manager_identity_columns(app_eng)
 
 
 def _migrate_user_schema(user_eng) -> None:
