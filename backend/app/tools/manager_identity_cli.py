@@ -10,7 +10,10 @@
 ## 用法（``cd backend``）
 
 ```powershell
-# 唯一姓名自动确认（自身唯一一人）+ 同名组入 pending 候选（默认 dry-run，需 --apply）
+# 把天天基金官方经理 ID 回填到 managers.em_manager_id（默认 dry-run，需 --apply）
+python -m app.tools.manager_identity_cli backfill-em-id --apply
+
+# 按外部 ID 归并 + 唯一姓名自动确认 + 剩余同名组入 pending 候选（默认 dry-run，需 --apply）
 python -m app.tools.manager_identity_cli bootstrap --apply
 
 # 查看待裁决候选（按评分降序），可加 --name 过滤
@@ -59,6 +62,7 @@ import app.domains.transactions.models  # noqa: E402,F401
 import app.domains.users.models  # noqa: E402,F401
 import app.domains.watchlist.models  # noqa: E402,F401
 from app.core import database  # noqa: E402
+from app.services.manager import manager_em_id as em_ids  # noqa: E402
 from app.services.manager import manager_identity as identity  # noqa: E402
 
 
@@ -84,6 +88,20 @@ def _cmd_bootstrap(args: argparse.Namespace) -> int:
         else:
             db.rollback()
     stats['dry_run'] = not args.apply
+    _dump(stats)
+    if not args.apply:
+        print('[dry-run] 未写入；确认无误后加 --apply', file=sys.stderr)
+    return 0
+
+
+def _cmd_backfill_em_id(args: argparse.Namespace) -> int:
+    database.init_db()
+    with database.get_session() as db:
+        stats = em_ids.backfill_em_manager_ids(db, dry_run=not args.apply)
+        if args.apply:
+            db.commit()
+        else:
+            db.rollback()
     _dump(stats)
     if not args.apply:
         print('[dry-run] 未写入；确认无误后加 --apply', file=sys.stderr)
@@ -127,9 +145,12 @@ def build_parser() -> argparse.ArgumentParser:
     lst.add_argument('--status', default='pending', choices=('pending', 'confirmed', 'rejected', 'all'))
     lst.add_argument('--name', default=None, help='按姓名过滤')
 
-    boot = sub.add_parser('bootstrap', help='唯一姓名自动确认 + 同名组入候选')
+    boot = sub.add_parser('bootstrap', help='外部 ID 归并 + 唯一姓名自动确认 + 剩余同名组入候选')
     boot.add_argument('--actor', default='cli')
     boot.add_argument('--apply', action='store_true', help='真正写入（缺省 dry-run）')
+
+    em_id = sub.add_parser('backfill-em-id', help='从天天基金全量经理名录回填 managers.em_manager_id')
+    em_id.add_argument('--apply', action='store_true', help='真正写入（缺省 dry-run）')
 
     for action, help_text in (
         ('confirm', '确认该组同名候选为同一人'),
@@ -150,6 +171,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_list(args)
     if args.action == 'bootstrap':
         return _cmd_bootstrap(args)
+    if args.action == 'backfill-em-id':
+        return _cmd_backfill_em_id(args)
     return _decide(args, args.action)
 
 

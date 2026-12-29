@@ -68,6 +68,8 @@ class TestRequireFullSyncScope:
             'bond_adjust_log',
             # #1941：季频规模史逐只一次 HTTP（F10 gmbd），全库 3 万只 ≈ 3 万次请求
             'fund_scale_history',
+            # #4197：历任基金表 B 逐只一次 HTTP，必须按热基金池 / 显式 targets 限量
+            'manager_history',
         }
         assert SYMBOL_BACKFILL_JOBS == expected
 

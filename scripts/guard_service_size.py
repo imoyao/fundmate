@@ -1884,7 +1884,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/migrations.py": {'lines': 2579, 'max_func': 131, 'max_cc': 24},
     # 2026-12-29 #4197：`managers.person_id` 补列迁移独立成模块（migrations.py 冻结区不塞）。
     # 实测 {30, 9, 3}，远低于 NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。
-    "backend/app/core/migrations_manager_identity.py": {'lines': 30, 'max_func': 9, 'max_cc': 3},
+    "backend/app/core/migrations_manager_identity.py": {'lines': 29, 'max_func': 9, 'max_cc': 3},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

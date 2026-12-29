@@ -96,6 +96,11 @@ class Manager(Base, PrimaryKeyMixin, TimestampMixin):
     sum_scale = Column(Float, comment='管理资产规模(亿)')
     best_return = Column(Float, comment='最佳回报(%)')
     avatar_url = Column(String(300))
+    em_manager_id = Column(
+        String(32),
+        nullable=True,
+        comment='天天基金官方经理 ID（fund.eastmoney.com/manager/{id}.html）；同名天然区分，仅现任有',
+    )
     person_id = Column(
         Integer,
         ForeignKey('manager_persons.id'),
