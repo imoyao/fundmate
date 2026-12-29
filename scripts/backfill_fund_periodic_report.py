@@ -12,13 +12,17 @@
     python scripts/backfill_fund_periodic_report.py                       # dry-run
     python scripts/backfill_fund_periodic_report.py --apply
     python scripts/backfill_fund_periodic_report.py --codes 001513,005827 --apply
+    python scripts/backfill_fund_periodic_report.py --resumable --codes 001513,001217 --apply
+
+`--resumable` 为可断点续跑入口：原始页按 ``art_code:page_index`` 落盘缓存，
+单批页数预算 + 连续 2 次断连熔断 + 跨窗口续抓，整份页齐才解析并幂等 upsert。
 """
 
 import argparse
 import pathlib
 import sys
 
-_BACKEND = pathlib.Path(__file__).resolve().parents[1] / "backend"
+_BACKEND = pathlib.Path(__file__).resolve().parents[1] / 'backend'
 sys.path.insert(0, str(_BACKEND))
 
 
@@ -28,29 +32,52 @@ def _load_env() -> None:
     except ImportError:
         return
     for candidate in (
-        pathlib.Path.cwd() / ".env",
-        pathlib.Path.cwd() / "backend" / ".env",
+        pathlib.Path.cwd() / '.env',
+        pathlib.Path.cwd() / 'backend' / '.env',
     ):
         if candidate.exists():
             load_dotenv(candidate)
             return
 
 
+def _lite_fetch_json(url: str, params: dict, timeout: int = 15) -> dict:
+    """回填专用单次取数：禁用全局 requests_patch 的 urllib3 Retry，一次断连只发一次请求。
+
+    连接类异常统一抛 `ConnectionError`，由 `ResumeRunner` 计为背压信号并触发熔断。
+    """
+    import requests  # noqa: PLC0415
+    from requests.adapters import HTTPAdapter  # noqa: PLC0415
+
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Referer': 'https://fundf10.eastmoney.com/',
+        'Accept': 'application/json, text/plain, */*',
+        'Connection': 'close',
+    }
+    with requests.Session() as session:
+        no_retry = HTTPAdapter(max_retries=0)
+        session.mount('https://', no_retry)
+        session.mount('http://', no_retry)
+        try:
+            resp = session.get(url, params=params, headers=headers, timeout=timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException as exc:
+            raise ConnectionError(str(exc)) from exc
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="回填定期报告正文扩展指标（#4194）")
-    parser.add_argument(
-        "--codes", default="", help="逗号分隔的基金代码；留空则用持仓∪自选"
-    )
-    parser.add_argument("--apply", action="store_true", help="真正写库（默认 dry-run）")
-    parser.add_argument(
-        "--limit", type=int, default=200, help="单次最多处理多少只（默认 200）"
-    )
-    parser.add_argument(
-        "--pace", type=float, default=1.0, help="分页请求间隔秒数（默认 1.0；上游限流时调大）"
-    )
-    parser.add_argument(
-        "--cooldown", type=float, default=0.0, help="相邻基金之间的冷却秒数（默认 0；分批回填防限流）"
-    )
+    parser = argparse.ArgumentParser(description='回填定期报告正文扩展指标（#4194）')
+    parser.add_argument('--codes', default='', help='逗号分隔的基金代码；留空则用持仓∪自选')
+    parser.add_argument('--apply', action='store_true', help='真正写库（默认 dry-run）')
+    parser.add_argument('--limit', type=int, default=200, help='单次最多处理多少只（默认 200）')
+    parser.add_argument('--pace', type=float, default=1.0, help='分页请求间隔秒数（默认 1.0；上游限流时调大）')
+    parser.add_argument('--cooldown', type=float, default=0.0, help='相邻基金之间的冷却秒数（默认 0；分批回填防限流）')
+    parser.add_argument('--resumable', action='store_true', help='启用可断点续跑入口（页级缓存 + 页数预算 + 熔断）')
+    parser.add_argument('--pages-dir', default='', help='原始公告页缓存目录（默认 <repo>/data/periodic_report_pages）')
+    parser.add_argument('--state-file', default='', help='断点状态文件（默认 <repo>/data/periodic_report_state.json）')
+    parser.add_argument('--page-budget', type=int, default=30, help='单批最多请求的公告正文页数（默认 30）')
+    parser.add_argument('--force', action='store_true', help='忽略熔断后的冷却窗口，强制发起下一批')
     args = parser.parse_args()
 
     _load_env()
@@ -65,21 +92,19 @@ def main() -> int:
 
     with get_db() as db:
         if args.codes.strip():
-            codes = [c.strip() for c in args.codes.split(",") if c.strip()]
+            codes = [c.strip() for c in args.codes.split(',') if c.strip()]
         else:
             from app.services.sync.orchestrator import DataSyncOrchestrator
 
-            codes = list(DataSyncOrchestrator(db).resolve_targets().get("fund") or [])
+            codes = list(DataSyncOrchestrator(db).resolve_targets().get('fund') or [])
         codes = [c for c in codes if len(c) == 6 and c.isdigit()][: args.limit]
         if not codes:
-            print("目标池为空 —— 无需处理（不退化全库）。用 --codes 显式指定。")
+            print('目标池为空 —— 无需处理（不退化全库）。用 --codes 显式指定。')
             return 0
 
-        print(
-            f"目标 {len(codes)} 只：{', '.join(codes[:10])}{'…' if len(codes) > 10 else ''}"
-        )
+        print(f'目标 {len(codes)} 只：{", ".join(codes[:10])}{"…" if len(codes) > 10 else ""}')
         if not args.apply:
-            print("[dry-run] 未写库。加 --apply 执行。")
+            print('[dry-run] 未写库。加 --apply 执行。')
             return 0
 
         market_engine = get_engine(DOMAIN_MARKET)
@@ -88,6 +113,57 @@ def main() -> int:
                 bind=market_engine,
                 tables=[FundPeriodicReportMetrics.__table__],
             )
+
+        if args.resumable:
+            from datetime import date  # noqa: PLC0415
+
+            from periodic_report_resume import PageStore, ResumeRunner, ResumeState  # noqa: PLC0415
+
+            repo_root = pathlib.Path(__file__).resolve().parents[1]
+            pages_dir = pathlib.Path(args.pages_dir) if args.pages_dir else repo_root / 'data' / 'periodic_report_pages'
+            state_file = (
+                pathlib.Path(args.state_file) if args.state_file else repo_root / 'data' / 'periodic_report_state.json'
+            )
+            core_fields = (
+                'institution_share_ratio',
+                'manager_holding_range',
+                'profitable_investor_ratio',
+                'weighted_avg_nav_profit_rate',
+            )
+
+            def _is_complete(code: str, report_date: str) -> bool:
+                row = (
+                    db.query(FundPeriodicReportMetrics)
+                    .filter_by(fund_code=code, report_date=date.fromisoformat(report_date))
+                    .first()
+                )
+                return bool(row and all(getattr(row, field) is not None for field in core_fields))
+
+            def _save_rows(code: str, rows: list[dict]) -> tuple[int, int]:
+                from app.services.fund_periodic_report_store import save_periodic_report_metrics  # noqa: PLC0415
+
+                return save_periodic_report_metrics(db, code, rows, commit=True)
+
+            runner = ResumeRunner(
+                store=PageStore(pages_dir),
+                state=ResumeState(state_file),
+                fetch_json=_lite_fetch_json,
+                parse_list=em_f10_periodic_report.parse_report_list,
+                parse_report=em_f10_periodic_report.parse_periodic_report,
+                save_rows=_save_rows,
+                is_complete=_is_complete,
+                jjgg_url=em_f10_periodic_report._JJGG_URL,
+                ann_url=em_f10_periodic_report._ANN_URL,
+                page_budget=args.page_budget,
+                pace=args.pace,
+                jitter=0.8,
+                cooldown=max(args.cooldown, 2.0),
+                on_event=lambda event, detail: print(f'  [{event}] {detail}', flush=True),
+            )
+            outcome = runner.run(codes, force=args.force)
+            print(f'状态: {outcome["status"]}')
+            print('统计:', outcome['stats'])
+            return 0
 
         if args.cooldown > 0 and len(codes) > 1:
             # 东财公告接口按 IP 突发限流，分批回填时让上游冷却窗口过去
@@ -103,38 +179,35 @@ def main() -> int:
                 # stats 亦跨 run 不清空。逐只新建实例，保证真抓取与本轮真实统计。
                 job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
                 result = job.run(full_sync=False, targets=[code])
-                stat = job.stats.get("periodic_report") or {}
-                this_skipped = job.stats.get("skipped_targets") or []
+                stat = job.stats.get('periodic_report') or {}
+                this_skipped = job.stats.get('skipped_targets') or []
                 skipped.extend(this_skipped)
-                errors.extend(job.stats.get("errors") or [])
-                total_ins += stat.get("inserted", 0)
-                total_upd += stat.get("updated", 0)
+                errors.extend(job.stats.get('errors') or [])
+                total_ins += stat.get('inserted', 0)
+                total_upd += stat.get('updated', 0)
                 print(
-                    f"[{idx + 1}/{len(codes)}] {code}: {stat}"
-                    + (f" skipped={this_skipped}" if this_skipped else ""),
+                    f'[{idx + 1}/{len(codes)}] {code}: {stat}' + (f' skipped={this_skipped}' if this_skipped else ''),
                     flush=True,
                 )
-            print(f"状态: {result.get('status')}")
+            print(f'状态: {result.get("status")}')
             print(
-                "统计:",
-                {"inserted": total_ins, "updated": total_upd, "skipped": len(skipped)},
+                '统计:',
+                {'inserted': total_ins, 'updated': total_upd, 'skipped': len(skipped)},
             )
             if skipped:
-                print(
-                    f"跳过 {len(skipped)} 只（正文分页/公告接口限流）: {', '.join(skipped)}"
-                )
+                print(f'跳过 {len(skipped)} 只（正文分页/公告接口限流）: {", ".join(skipped)}')
             if errors:
-                print(f"失败 {len(errors)} 条，首条: {errors[0]}")
-            return 0 if result.get("status") == "success" else 1
+                print(f'失败 {len(errors)} 条，首条: {errors[0]}')
+            return 0 if result.get('status') == 'success' else 1
 
         job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
         result = job.run(full_sync=False, targets=codes)
-        print(f"状态: {result.get('status')}")
-        print("统计:", job.stats.get("periodic_report"))
-        if job.stats.get("errors"):
-            print(f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}")
-        return 0 if result.get("status") == "success" else 1
+        print(f'状态: {result.get("status")}')
+        print('统计:', job.stats.get('periodic_report'))
+        if job.stats.get('errors'):
+            print(f'失败 {len(job.stats["errors"])} 条，首条: {job.stats["errors"][0]}')
+        return 0 if result.get('status') == 'success' else 1
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())
