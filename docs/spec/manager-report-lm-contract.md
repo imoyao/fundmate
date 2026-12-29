@@ -5,7 +5,7 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 # 经理研究报告 LM 判断层输出契约（#4066 后续）
 
 > 状态：**契约 v2（2026-12-28 落地，#4166）**。与 `manager-report-series.md`（图表序列）、`manager-deep-analysis-caliber.md`（事实层口径）并列。
-> v1（2026-12-27，#4148）已落地并随 `lm-v2` 运行；v2 把叙事从「六节解释」升级为**决策导向报告的结论骨架**，事实退为证据层，运行口径 `contract_version='v2'` / `prompt_version='lm-v4'`（v2 初版为 `lm-v3`，#4205 优化后升 `lm-v4`）。
+> v1（2026-12-27，#4148）已落地并随 `lm-v2` 运行；v2 把叙事从「六节解释」升级为**决策导向报告的结论骨架**，事实退为证据层，运行口径 `contract_version='v2'` / `prompt_version='lm-v5'`（v2 初版为 `lm-v3`，#4205 优化后升 `lm-v4`，#4208 升 `lm-v5`）。
 
 ## 1. 边界：三层各管什么
 
@@ -26,12 +26,13 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
   - `fact_fingerprint` 须原样回显，供质检比对。
   - P0 维度中 `coverage='unavailable'` / `partial` 的块是**合法事实**：LM 只能照实引用其 `reason` / `coverage` 写明局限（放 `caveats`），不得补写推断。
 - **缓存键**：`(mgr_code, legs, fact_fingerprint, prompt_version)`，与事实层缓存彻底分离。
-  - `prompt_version` 常量 `lm-v4`（`manager_narrative.PROMPT_VERSION`）；`contract_version` 同步升为 `v2`。改 system prompt、字段、质检规则任一须 bump；`lm-v3` 旧缓存自然失效。
+  - `prompt_version` 常量 `lm-v5`（`manager_narrative.PROMPT_VERSION`）；`contract_version` 同步升为 `v2`。改 system prompt、字段、质检规则任一须 bump；`lm-v4` 旧缓存自然失效。
   - `lm-v4`（#4205）两项契约侧优化（不放宽 QC）：① 输入附紧凑合法路径索引 `fact_ref_path_hint`（非数组叶子全列 + 数组折叠 `[i]=min..max`，仅在预算有余量时附加、绝不触发截断），`parse_narrative` 在质检前对 `fact_refs` 做**保守纠偏**（仅「顶层名/层级写错」的唯一后缀匹配，多候选/空路径/下标越界一律不纠偏，纠偏后仍走完整质检）；② `BANNED_PATTERNS` 的 `加仓|减仓|建仓` 裸词命中，若属客观描述/引用事实包字段（复合词「增减仓」、后接客观名词后缀、引号内原样命中事实包字符串取值）则豁免，操作指令式措辞仍拦截。
+  - `lm-v5`（#4208）：① 提示词补 `block` 统一形态定义（`{"text", "fact_refs"}` 对象）并明确**禁止写成纯字符串**（根因：此前结构段只写了 `block` 占位、未定义形态）；② `parse_narrative` 在质检前对已知 `_Block` 槽位做**无损**形状归一——仅当字符串内容是完整 block JSON 对象时还原为对象，纯字符串（缺 `fact_refs`）原样交 QC 拒绝，不编造证据锚点、不放宽任何判据。
   - `prompt_version` 不并入 fact fingerprint；`audience` 不进生成、不进缓存键。
 - **生成预算**：沿用 `call_llm` + `user_llm_scope(allow_text=True)`（BYOK 优先、失败 fail-loud）与独立 feature 配额 `manager_narrative`。
 
-## 3. 输出 JSON（contract_version = `v2` / `prompt_version = lm-v4`）
+## 3. 输出 JSON（contract_version = `v2` / `prompt_version = lm-v5`）
 
 只输出**一个 JSON 对象**：无 Markdown 围栏、无解释文字、禁止多余字段（pydantic `extra='forbid'`）。
 
@@ -74,7 +75,7 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 ```json
 {
   "contract_version": "v2",
-  "prompt_version": "lm-v4",
+  "prompt_version": "lm-v5",
   "mgr_code": "5cce9e0ed351",
   "legs": "default",
   "fact_fingerprint": "<sha256>",
@@ -200,5 +201,6 @@ title: 经理研究报告 LM 判断层输出契约（manager-report-lm-contract�
 - v1（#4148 / #4150 / #4154 / #4157）已落地并收口，运行口径 `contract_version=v1` / `prompt_version=lm-v2`。
 - v2（#4166）已落地：`manager_narrative` 契约模型与 QC（含证据锚点/回避式表述）、`manager_narrative_prompt` 提示词 lm-v3、`manager_report_html` / Vue 渲染适配、测试与真库抽样（待人工补跑 2 份真库新叙事）。
 - lm-v4（#4205，诊断落盘 #4204 之后）：紧凑合法路径索引 + `fact_ref` 保守纠偏 + 禁用词客观引用豁免，不放松 QC；`PROMPT_VERSION` 升 `lm-v4`，旧缓存自然失效。
+- lm-v5（#4208）：提示词显式定义 `block` 对象形态并禁止纯字符串；`parse_narrative` 对 `_Block` 槽位的 JSON 字符串做无损归一（纯字符串仍拒绝），不放松 QC；`PROMPT_VERSION` 升 `lm-v5`，旧缓存自然失效。
 - P0 事实层维度（#4165）已并入选本契约的输入事实包。
 - P2（#4167 页面交互）与 P3（#4168 快照档案）已先期并入 `dev`，本契约的 `verdict.overall` / 可选 `sections` 与之衔接。
