@@ -49,8 +49,8 @@ describe("经理判断层 API 契约", () => {
 
 describe("报告页 QC 降级与渲染边界", () => {
   it("异步任务只在 ready 且 status === ok 时消费叙事，失败独立降级", () => {
-    expect(loaderSource).toContain(
-      "waitForManagerNarrative({ mgr_code: code }"
+    expect(loaderSource).toMatch(
+      /waitForManagerNarrative\(\s*\{\s*mgr_code:\s*code\s*\}/
     );
     expect(loaderSource).toContain("narrative.value = outcome.narrative");
     const taskSource = readFileSync(

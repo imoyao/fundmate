@@ -5,16 +5,17 @@
 //   页签顺序、翻页、分段窗口状态，不另写滚动机制；
 // - 本仓路由为 hash 模式，深链走 `?section=`（usePageNav.sectionQuery），
 //   绝不写 `location.hash = '#id'`，否则会冲掉 `#/manager/<code>/report`；
+// - **写地址栏只走 `history.replaceState`，不得用 `router.replace({ query })`**：
+//   布局层 `lay-content` 用 `route.fullPath` 作 `<component :key>`，query 一变
+//   整页销毁重建——数据重拉、滚动归零、分页模式被打回连续滚动（2026-12-29 实测：
+//   点「下一页」/任何页签即整页刷新）。同 `composables/analysisScope` 与
+//   `reconcile-workbench/utils/workbenchQuery` 的口径。
+//   代价：`route.query` 与实际地址栏不同步，故 `route.query.section` **只在 setup
+//   阶段读一次**，当前会话内不 watch 它（深链滚动由 usePageNav.sectionQuery 消费）；
 // - 时间窗口按钮只做可见交易日切片（纯展示），不改后端任何数值口径。
 
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { LocationQuery } from "vue-router";
 import { useRoute, useRouter } from "vue-router";
 
 export type ReportViewMode = "paged" | "scroll";
@@ -68,8 +69,7 @@ export function sliceReportWindow<T>(
 }
 
 export function useManagerReportView(
-  spyActiveId: ReturnType<typeof ref<string>>,
-  goToSection: (id: string) => void
+  spyActiveId: ReturnType<typeof ref<string>>
 ) {
   const route = useRoute();
   const router = useRouter();
@@ -78,6 +78,9 @@ export function useManagerReportView(
   const windowKey = ref<ReportWindowKey>("all");
   const deepLink = tabFromSection(route.query.section);
   const activeTab = ref<string>(deepLink || REPORT_TABS[0].id);
+
+  /** 地址栏 query 的本地镜像：`route.query` 在 replaceState 之后不再更新 */
+  let baselineQuery: LocationQuery = { ...route.query };
 
   const activeIndex = computed(() =>
     Math.max(
@@ -97,14 +100,27 @@ export function useManagerReportView(
     }
   });
 
+  /** 只改地址栏，不触发路由跳转（原因见文件头），保留未知 query 键 */
+  function writeSectionUrl(id: string) {
+    if (typeof history === "undefined" || !history.replaceState) return;
+    const section = id.replace(/^nav-/, "");
+    if (baselineQuery.section === section) return;
+    const next: LocationQuery = { ...baselineQuery, section };
+    const resolved = router.resolve({ path: route.path, query: next }).href;
+    const hashMode =
+      typeof window !== "undefined" && window.location.hash.startsWith("#/");
+    history.replaceState(
+      history.state,
+      "",
+      hashMode && !resolved.startsWith("#") ? `#${resolved}` : resolved
+    );
+    baselineQuery = next;
+  }
+
   function show(id: string, updateQuery = true) {
     if (!REPORT_TABS.some(t => t.id === id)) return;
     activeTab.value = id;
-    if (updateQuery && route.query.section !== id.replace(/^nav-/, "")) {
-      void router.replace({
-        query: { ...route.query, section: id.replace(/^nav-/, "") }
-      });
-    }
+    if (updateQuery) writeSectionUrl(id);
   }
 
   function step(delta: number) {
@@ -138,8 +154,8 @@ export function useManagerReportView(
 
   onMounted(() => {
     window.addEventListener("keydown", onKeydown);
-    // hash 路由下 ?section=xxx 直达某页，不碰 location.hash（design.md §3.2）
-    if (deepLink) void nextTick(() => goToSection(deepLink));
+    // `?section=xxx` 深链滚动由 usePageNav.sectionQuery 在锚点进入 items 后消费
+    // （报告数据异步加载，在这里调 goToSection 会扑空）；不碰 location.hash。
   });
   onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 

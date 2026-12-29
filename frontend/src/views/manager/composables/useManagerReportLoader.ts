@@ -12,7 +12,7 @@
  * 确定性事实层」没有兑现。另：先等事实层再起任务，可复用刚写入的事实缓存，避免
  * `enqueue` 再算一遍并向 `consume_first_analysis` 重复记一次用量。
  */
-import { computed, ref, watch, type Ref } from "vue";
+import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
 import {
   getManagerDeepAnalysis,
   getManagerSeries,
@@ -61,8 +61,19 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
   const failure = ref<ProPanelFailure>("none");
   const quotaExceeded = ref(false);
 
+  // 轮询取消：换经理 / 页面卸载时中止旧叙事任务轮询，避免后台空转 15 分钟并叠加请求
+  let narrativeAbort: AbortController | null = null;
+  let disposed = false;
+  function stopNarrativePolling() {
+    narrativeAbort?.abort();
+    narrativeAbort = null;
+  }
+
   async function load() {
     if (!mgrCode.value) return;
+    stopNarrativePolling();
+    const controller = new AbortController();
+    narrativeAbort = controller;
     const code = mgrCode.value;
     loading.value = true;
     failure.value = "none";
@@ -91,27 +102,34 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
     series.value = seq.status === "fulfilled" ? seq.value.data : null;
     loading.value = false;
 
-    if (deep.status !== "fulfilled") return;
-    // 叙事在后台补齐；路由切走（code 变化）后丢弃过期回调，防止旧经理串到新页面。
-    const isCurrent = () => code === mgrCode.value;
-    void waitForManagerNarrative({ mgr_code: code }, stage => {
-      if (isCurrent()) narrativeStage.value = stage;
-    })
+    if (deep.status !== "fulfilled" || disposed) return;
+    const live = () => code === mgrCode.value && !controller.signal.aborted;
+    void waitForManagerNarrative(
+      { mgr_code: code },
+      stage => {
+        if (live()) narrativeStage.value = stage;
+      },
+      controller.signal
+    )
       .then(outcome => {
-        if (!isCurrent()) return;
+        if (!live()) return;
         narrative.value = outcome.narrative;
         narrativeLabel.value = outcome.label;
         narrativeStage.value = outcome.stage;
         narrativeError.value = outcome.error;
       })
       .catch((err: unknown) => {
-        if (!isCurrent()) return;
+        if (!live()) return;
         narrativeStage.value = "failed";
         narrativeError.value = extractNarrativeError(err);
       });
   }
 
   watch(mgrCode, load, { immediate: true });
+  onScopeDispose(() => {
+    disposed = true;
+    stopNarrativePolling();
+  });
 
   return {
     report,

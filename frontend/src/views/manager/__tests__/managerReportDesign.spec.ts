@@ -18,6 +18,7 @@ const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
 const reportSource = read("../report.vue");
 const viewSource = read("../composables/useManagerReportView.ts");
+const navSource = read("../composables/useManagerReportNav.ts");
 const chartSource = read("../components/ReportChart.vue");
 const miniBoxSource = read("../components/ReportMiniBox.vue");
 const scssSource = read("../report.scss");
@@ -59,7 +60,7 @@ describe("四段式 IA 与双模式导航", () => {
 
   it("深链走 ?section=，不写 location.hash；滚动仍交 usePageNav", () => {
     expect(viewSource).toContain("route.query.section");
-    expect(viewSource).toContain("router.replace");
+    expect(navSource).toContain('sectionQuery: "section"');
     const codeOnly = viewSource
       .split("\n")
       .filter(line => !line.trim().startsWith("//"))
@@ -67,6 +68,19 @@ describe("四段式 IA 与双模式导航", () => {
     expect(codeOnly).not.toMatch(/location\.hash\s*=/);
     expect(reportSource).toContain("useManagerReportNav");
     expect(viewSource).not.toContain("scrollIntoView");
+  });
+
+  it("页内切页/翻页写地址栏只走 history.replaceState，不得用 router.replace 重建整页", () => {
+    // 2026-12-29 用户实测：分页浏览点「下一页」整页刷新（模式被打回连续滚动、数据重拉）。
+    // 根因是 lay-content 用 fullPath 作 key，router.replace({ query }) 改 fullPath 即重挂载；
+    // 同 analysisScope / reconcile-workbench 的修法：只改地址栏，不触发路由。
+    expect(viewSource).toContain("history.replaceState");
+    const codeOnly = viewSource
+      .split("\n")
+      .filter(line => !line.trim().startsWith("//"))
+      .join("\n");
+    expect(codeOnly).not.toMatch(/router\.replace\(\s*\{\s*query/);
+    expect(codeOnly).not.toMatch(/router\.push\(\s*\{\s*query/);
   });
 
   it("ReportMiniBox 的 windows 是可选 prop，模板与默认值都容忍缺省", () => {
