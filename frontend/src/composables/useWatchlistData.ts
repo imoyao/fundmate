@@ -42,6 +42,8 @@ export interface WatchlistToolbarState {
   currentView: ReturnType<typeof ref<string>>;
   /** 资产类型多选筛选（「类型」弹层；空数组 = 不过滤） */
   selectedAssetTypes: ReturnType<typeof ref<string[]>>;
+  /** 仅看经理自持区间已披露（P6-3 利益一致性事实筛选）；可选以兼容既有测试夹具 */
+  alignmentOnly?: ReturnType<typeof ref<boolean>>;
   batchMode: ReturnType<typeof ref<boolean>>;
   selectedItems: ReturnType<typeof ref<WatchlistItem[]>>;
   batchMoveGroupId: ReturnType<typeof ref<number | undefined>>;
@@ -59,6 +61,7 @@ export function useWatchlistData(
     searchKeyword,
     currentView,
     selectedAssetTypes,
+    alignmentOnly,
     batchMode,
     selectedItems,
     batchMoveGroupId
@@ -131,6 +134,7 @@ export function useWatchlistData(
       params.asset_types = selectedAssetTypes.value.join(",");
     }
     if (searchKeyword.value) params.q = searchKeyword.value;
+    if (alignmentOnly?.value) params.alignment_only = true;
     // 用户列内排序（#991）：仅白名单字段由后端校验，跨页排序一致。
     // 客户端整组排序期间不传 sort_by：后端只能按 T-1 快照排（见 clientSortKey 注释），
     // 传了反而让「拉全量的那一份」带上一层无关的服务端顺序。
@@ -503,11 +507,13 @@ export function useWatchlistData(
     const hadTags = selectedFilterTagIds.value.length > 0;
     // 只有已偏离「全部」才需要切回；已在「全部」时不写入，避免空触发分组 watch
     const groupChanged = activeGroup.value !== "all";
+    const hadAlignment = alignmentOnly?.value;
     selectedAssetTypes.value = [];
+    if (alignmentOnly) alignmentOnly.value = false;
     if (hadTags) tags.resetTagFilter();
     if (groupChanged) activeGroup.value = "all";
     // 无人兜底的场景补显式刷新；其余场景交给各自 watch（与用户手动改筛选同一刷新路径）
-    if (!hadTags && !groupChanged) {
+    if (!hadTags && !groupChanged && !hadAlignment) {
       currentPage.value = 1;
       fetchData();
     }

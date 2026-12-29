@@ -163,8 +163,8 @@ def list_items():
         # 跨渠道关联）。供前端「全量拉取供估值汇总」使用——汇总只消费 current_price /
         # holding_* / position_market_value，不需要展示专用字段。
         'fields': (request.args.get('fields') or 'full').strip().lower(),
+        'alignment_only': request.args.get('alignment_only', type=bool, default=False),
     }
-
     with get_db() as db:
         try:
             page_data, total = display.list_items_paginated(db, get_family_id(), params)

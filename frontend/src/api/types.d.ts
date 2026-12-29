@@ -416,6 +416,32 @@ export interface WatchlistItem {
   type_label?: string; // 资产类型中文标签（后端动态字段）
   /** 基金小类（股票型 / 混合型 / 指数型…）；后端展示字段 enrich，仅 asset_type=fund 有值（#1864） */
   fund_type?: string | null;
+  /** P6-3 深度证据摘要（#4196）：机构占比 / 经理自持 / 资金加权差 / 证据完备度；仅基金行有值 */
+  evidence?: {
+    coverage: string;
+    available: boolean;
+    period: string | null;
+    institution_ratio: number | null;
+    manager_holding_range: string | null;
+    manager_holding_lower_wan: number | null;
+    profitable_investor_ratio: number | null;
+    weighted_avg_nav_profit_rate: number | null;
+    nav_growth_rate: number | null;
+    weighted_minus_time_pp: number | null;
+    weighted_gap_reason: string | null;
+    alignment_disclosed: boolean;
+    evidence_completeness: {
+      covered: number;
+      total: number;
+      coverage: string;
+      missing: string[];
+      basis: string;
+      reason: string | null;
+    };
+    basis: string;
+    alignment_basis: string;
+    reason: string | null;
+  } | null;
   /** 投顾组合补充信息（后端 enrich，仅 AdvisorPortfolio 命中时有值；普通标的恒 null）。
    *  供产品列渲染分层信息行「平台 · 主理人 · 策略」，避免与代码/类型/标签挤一行 */
   advisor_platform?: string | null; // QIEMAN/DANJUAN/QIANGUNGUN/TIANTIAN/YINGMI

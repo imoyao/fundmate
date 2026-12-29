@@ -16,9 +16,10 @@
   只存行数据，不把榜单标题重复写进每行；源端某榜新增/改名时同步更新 BOARD_CATALOG。
 """
 
+import re
 from collections import defaultdict
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -26,9 +27,16 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import today_shanghai
 from app.domains.funds.models import FundLeaderboardSnapshot
 from app.services.fund_leaderboard_provider import BOARD_CATALOG, BOARD_KEYS
+from app.services.product_evidence import build_fund_evidence_summaries
 
 # 超过 N 个自然日视为陈旧（周末/节假日榜单不更新，3 天可覆盖一个周末）
 STALE_DAYS = 3
+
+
+def _code6(value: str) -> Optional[str]:
+    """榜单 fund_code 可能带 `.OF` / `.SH` 后缀，证据表统一存 6 位裸码。"""
+    match = re.match(r'^(\d{6})', str(value or ''))
+    return match.group(1) if match else None
 
 
 def _board_sort_key(key: str) -> tuple:
@@ -50,6 +58,8 @@ def resolve_fund_pool(db: Session) -> Dict[str, Any]:
     for row in rows:
         grouped[row.board_key].append(row)
 
+    # P6-3 #4196：一次批量给全部入榜基金补「证据完备度」（数据覆盖元数据，非投资评分）
+    summaries = build_fund_evidence_summaries(db, [_code6(row.fund_code) for row in rows])
     boards: List[Dict[str, Any]] = []
     for key in sorted(grouped, key=_board_sort_key):
         meta = BOARD_CATALOG.get(key, {})
@@ -62,7 +72,15 @@ def resolve_fund_pool(db: Session) -> Dict[str, Any]:
                 'key': key,
                 'title': meta.get('title', ''),
                 'description': meta.get('description', ''),
-                'funds': [row.payload or {} for row in ordered],
+                'funds': [
+                    {
+                        **(row.payload or {}),
+                        'evidence_completeness': (summaries.get(_code6(row.fund_code)) or {}).get(
+                            'evidence_completeness'
+                        ),
+                    }
+                    for row in ordered
+                ],
             }
         )
 

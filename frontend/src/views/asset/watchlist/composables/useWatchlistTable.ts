@@ -21,6 +21,7 @@ import {
   type ClientSortKey
 } from "@/views/asset/watchlist/clientSort";
 import { pickSortMetric } from "@/views/asset/watchlist/sortMetric";
+import { resolveReportMgrCode } from "@/views/asset/watchlist/evidenceAlignment";
 
 interface TableRenderOptions {
   groups: ReturnType<typeof useWatchlistGroups>;
@@ -276,6 +277,12 @@ export function useWatchlistTable(options: TableRenderOptions) {
             from: "watchlist"
           })
         });
+      },
+      // P6-3 #4196：自选行直达经理研究报告（用 name 跳转，避免字面量路径守卫误判）
+      openManagerReport: row => {
+        const mgrCode = resolveReportMgrCode(row);
+        if (!mgrCode) return;
+        router.push({ name: "ManagerReport", params: { mgrCode } });
       }
     },
     trends: trendMap.value,

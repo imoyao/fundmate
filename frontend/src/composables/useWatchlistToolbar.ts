@@ -18,6 +18,8 @@ export function useWatchlistToolbar() {
   // 与 venue 维度正交，可组合使用（如「场内 + 股票/ETF」）。
   // 存 asset_type 小写枚举，空数组 = 不过滤
   const selectedAssetTypes = ref<string[]>([]);
+  // P6-3 #4196：仅看「经理自持区间已披露」的自选基金（利益一致性事实筛选）
+  const alignmentOnly = ref(false);
   // 批量选择模式
   const batchMode = ref(false);
   const selectedItems = ref<WatchlistItem[]>([]);
@@ -58,6 +60,7 @@ export function useWatchlistToolbar() {
     searchKeyword,
     currentView,
     selectedAssetTypes,
+    alignmentOnly,
     batchMode,
     selectedItems,
     batchMoveGroupId,

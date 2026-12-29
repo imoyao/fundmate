@@ -44,6 +44,15 @@
       @toggle-tag="toggleDraftTag"
     >
       <template #footer>
+        <!-- P6-3 #4196：利益一致性事实筛选（仅看定期报告已披露经理自持份额区间的基金） -->
+        <div class="filter-panel__alignment">
+          <el-checkbox v-model="draftAlignmentOnly">
+            仅看经理自持已披露（利益一致性）
+          </el-checkbox>
+          <span class="filter-panel__alignment-hint">
+            仅按披露事实筛选，不评价利益是否一致
+          </span>
+        </div>
         <!-- 底部固定操作栏：重置 / 自定义快捷筛选 / 已选计数 / 取消 / 确定 永远可见 -->
         <div class="filter-panel__footer">
           <div class="filter-panel__left">
@@ -144,6 +153,12 @@ const selectedAssetTypesModel = computed({
     props.toolbar.selectedAssetTypes.value = value;
   }
 });
+const alignmentModel = computed({
+  get: () => props.toolbar.alignmentOnly?.value ?? false,
+  set: (value: boolean) => {
+    if (props.toolbar.alignmentOnly) props.toolbar.alignmentOnly.value = value;
+  }
+});
 
 // Popover 内当前激活的分类面板：产品类型 / 资产标签
 const activePanel = ref<"type" | "tag">("type");
@@ -151,6 +166,7 @@ const activePanel = ref<"type" | "tag">("type");
 // 类型草稿。与标签草稿同一节奏：打开「筛选」面板时同步已生效筛选，点「确定」才提交。
 // 面板开合统一由 visibleModel 承担（类型与标签本就是同一个面板，见下方 watch）。
 const draftAssetTypes = ref<string[]>([]);
+const draftAlignmentOnly = ref(false);
 
 function toggleDraftType(type: string) {
   const idx = draftAssetTypes.value.indexOf(type);
@@ -165,14 +181,20 @@ function toggleDraftTag(id: number) {
   else draftFilterTagIdsModel.value.push(id);
 }
 
-/** 已生效的筛选条件数（类型 + 标签）：用于筛选入口按钮的角标 */
+/** 已生效的筛选条件数（类型 + 标签 + 利益一致性）：用于筛选入口按钮的角标 */
 const activeFilterCount = computed(
-  () => selectedAssetTypesModel.value.length + selectedTagCount.value
+  () =>
+    selectedAssetTypesModel.value.length +
+    selectedTagCount.value +
+    (alignmentModel.value ? 1 : 0)
 );
 
 /** Popover 内草稿状态的已选计数：用于底部操作栏实时反馈 */
 const draftFilterCount = computed(
-  () => draftAssetTypes.value.length + draftFilterTagIdsModel.value.length
+  () =>
+    draftAssetTypes.value.length +
+    draftFilterTagIdsModel.value.length +
+    (draftAlignmentOnly.value ? 1 : 0)
 );
 
 /** 是否有「已生效」或「草稿中」的条件：决定面板内「重置」是否可用 */
@@ -180,7 +202,8 @@ const hasAnyFilter = computed(
   () =>
     activeFilterCount.value > 0 ||
     draftAssetTypes.value.length > 0 ||
-    draftFilterTagIdsModel.value.length > 0
+    draftFilterTagIdsModel.value.length > 0 ||
+    draftAlignmentOnly.value
 );
 
 // 打开「筛选」面板时把已生效筛选同步到两组草稿（类型 + 标签）。
@@ -191,6 +214,7 @@ watch(visibleModel, visible => {
   activePanel.value = "type";
   props.tags.onTagFilterShow();
   draftAssetTypes.value = [...selectedAssetTypesModel.value];
+  draftAlignmentOnly.value = alignmentModel.value;
 });
 
 /**
@@ -207,22 +231,26 @@ function applyFilters() {
     .sort()
     .join(",");
   const beforeTypes = [...selectedAssetTypesModel.value].sort().join(",");
+  const beforeAlignment = alignmentModel.value;
 
   selectedAssetTypesModel.value = [...draftAssetTypes.value];
   props.tags.selectedFilterTagIds.value = [...draftFilterTagIdsModel.value];
+  alignmentModel.value = draftAlignmentOnly.value;
   visibleModel.value = false;
 
   const tagsChanged =
     [...props.tags.selectedFilterTagIds.value].sort().join(",") !== beforeTags;
   const typesChanged =
     [...selectedAssetTypesModel.value].sort().join(",") !== beforeTypes;
-  if (!tagsChanged && typesChanged) emit("filter-apply");
+  const alignmentChanged = alignmentModel.value !== beforeAlignment;
+  if (!tagsChanged && (typesChanged || alignmentChanged)) emit("filter-apply");
 }
 
 /** 一键重置：清空两组草稿后走同一条提交路径（清空即清除筛选），并关闭面板 */
 function resetAllFilters() {
   draftAssetTypes.value = [];
   draftFilterTagIdsModel.value = [];
+  draftAlignmentOnly.value = false;
   applyFilters();
 }
 </script>
@@ -348,5 +376,20 @@ function resetAllFilters() {
 
 .quick-filter-manage:hover {
   color: var(--text-primary);
+}
+
+/* P6-3 利益一致性事实筛选：与底部操作栏同区、独立一行，不与三组按钮抢宽度 */
+.filter-panel__alignment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-label);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.filter-panel__alignment-hint {
+  color: var(--text-tertiary-ink);
 }
 </style>

@@ -16,6 +16,7 @@ import {
   tagList,
   useFundPool
 } from "./useFundPool";
+import { completenessOf } from "./fundPoolFacts";
 
 defineOptions({ name: "ExploreFundPoolPanel" });
 
@@ -81,6 +82,7 @@ const {
               <tr>
                 <th class="fp-table__rank" scope="col">#</th>
                 <th class="fp-table__fund" scope="col">基金</th>
+                <th class="fp-table__metric" scope="col">证据完备度</th>
                 <th
                   v-for="column in columns"
                   :key="column.field"
@@ -112,6 +114,12 @@ const {
                       :symbol="bareFundCode(row.fund_code)"
                     />
                   </button>
+                </td>
+                <td
+                  class="fp-table__metric fp-num"
+                  :title="completenessOf(row).title"
+                >
+                  {{ completenessOf(row).text }}
                 </td>
                 <template v-for="column in columns" :key="column.field">
                   <td v-if="column.kind === 'tags'" class="fp-table__left">

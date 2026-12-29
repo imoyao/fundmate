@@ -3,11 +3,14 @@ import { ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import {
+  getManagerEvidence,
   getManagerHoldings,
   getManagerProfile,
+  type ManagerEvidenceReuseResult,
   type ManagerHoldingsResult,
   type ManagerProfileResult
 } from "@/api/products";
+import ManagerEvidenceMatrix from "./mgrSection/ManagerEvidenceMatrix.vue";
 import ManagerFundList from "./mgrSection/ManagerFundList.vue";
 import ManagerHoldings from "./mgrSection/ManagerHoldings.vue";
 import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
@@ -61,16 +64,18 @@ const failed = ref(false);
 
 const holdings = ref<ManagerHoldingsResult | null>(null);
 const holdingsFailed = ref(false);
+const evidence = ref<ManagerEvidenceReuseResult | null>(null);
 
 async function load() {
   if (!props.mgrCode) return;
   loading.value = true;
   failed.value = false;
   holdingsFailed.value = false;
-  // 两个端点并发：档案失败不牵连重仓，反之亦然
-  const [profileRes, holdingsRes] = await Promise.allSettled([
+  // 三个端点并发：档案 / 重仓 / 证据矩阵互不阻塞
+  const [profileRes, holdingsRes, evidenceRes] = await Promise.allSettled([
     getManagerProfile({ mgr_code: props.mgrCode }),
-    getManagerHoldings({ mgr_code: props.mgrCode })
+    getManagerHoldings({ mgr_code: props.mgrCode }),
+    getManagerEvidence(props.mgrCode)
   ]);
 
   if (profileRes.status === "fulfilled") {
@@ -88,6 +93,8 @@ async function load() {
     holdingsFailed.value = true;
   }
 
+  evidence.value =
+    evidenceRes.status === "fulfilled" ? evidenceRes.value.data : null;
   loading.value = false;
 }
 
@@ -117,6 +124,7 @@ watch(() => props.mgrCode, load, { immediate: true });
       <ManagerScore :mgr-code="props.mgrCode" />
       <ManagerRepresentative :representative="profile.representative ?? null" />
       <ManagerFundList :profile="profile" />
+      <ManagerEvidenceMatrix :evidence="evidence" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />
     </template>
   </CardBlock>
