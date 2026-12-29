@@ -33,6 +33,7 @@ class ResumeRunnerTests(unittest.TestCase):
         self.parsed: list[str] = []
         self.fail_pages: set[int] = set()
         self.complete_dates: set[str] = set()
+        self.sleeps: list[float] = []
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -74,7 +75,8 @@ class ResumeRunnerTests(unittest.TestCase):
             pace=0.0,
             jitter=0.0,
             cooldown=0.0,
-            sleep=lambda _s: None,
+            backoff_sec=12.0,
+            sleep=self.sleeps.append,
             now=lambda: 1_000_000.0,
         )
         defaults.update(kwargs)
@@ -112,6 +114,9 @@ class ResumeRunnerTests(unittest.TestCase):
         self.assertEqual(outcome['status'], 'circuit_open')
         self.assertEqual(outcome['stats']['network_failures'], 2)
         self.assertEqual(self.saved, [])
+        self.assertIn(12.0, self.sleeps)  # 两次尝试之间退避，而非 0.7s 硬撞
+        self.assertEqual(self.state.trip_count, 1)
+        self.assertEqual(self.state.suggested_cooldown_sec, 180)
 
         before = len(self.calls)
         cooled = self._runner(page_budget=30).run(['001217'])
@@ -155,6 +160,29 @@ class ResumeRunnerTests(unittest.TestCase):
         self.assertEqual(outcome['status'], 'success')
         self.assertEqual(outcome['stats']['network_failures'], 1)
         self.assertEqual(self.saved, [('001217', '2025-12-31')])
+
+    def test_escalating_cooldown_on_repeated_trips(self) -> None:
+        self.fail_pages = {1}
+        first = self._runner(page_budget=30).run(['001217'])
+        self.assertEqual(first['status'], 'circuit_open')
+        self.assertEqual(ResumeState(self.root / 'state.json').suggested_cooldown_sec, 180)
+
+        second = self._runner(page_budget=30).run(['001217'], force=True)
+        self.assertEqual(second['status'], 'circuit_open')
+        self.assertEqual(ResumeState(self.root / 'state.json').suggested_cooldown_sec, 360)
+        self.assertEqual(ResumeState(self.root / 'state.json').trip_count, 2)
+
+    def test_done_report_not_rewritten_when_core_fields_missing(self) -> None:
+        first = self._runner(page_budget=30).run(['001217'])
+        self.assertEqual(first['status'], 'success')
+        self.assertEqual(len(self.saved), 1)
+        calls_after_first = len(self.calls)
+
+        second = self._runner(page_budget=30).run(['001217'])
+        self.assertEqual(second['stats']['complete_skipped'], 1)
+        self.assertEqual(second['stats']['pages_fetched'], 0)
+        self.assertEqual(len(self.saved), 1)
+        self.assertEqual(len(self.calls), calls_after_first + 1)  # 仅 JJGG 列表
 
     def test_illegal_art_code_rejected(self) -> None:
         with self.assertRaises(ValueError):

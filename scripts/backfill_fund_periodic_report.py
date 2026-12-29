@@ -41,8 +41,11 @@ def _load_env() -> None:
 
 
 def _lite_fetch_json(url: str, params: dict, timeout: int = 15) -> dict:
-    """回填专用单次取数：禁用全局 requests_patch 的 urllib3 Retry，一次断连只发一次请求。
+    """回填专用单次取数：绕开全局 requests_patch 的伪造 nid cookie 与 urllib3 Retry。
 
+    实测 `np-cnotice-fund.eastmoney.com/api/content/ann` 对 patch 注入的随机
+    `Cookie: nid=...` 连续请求会主动断连；用 `Session.send(prepared)` 直发干净
+    浏览器头 + 零重试 adapter，连续请求稳定 200，一次断连只发一次请求。
     连接类异常统一抛 `ConnectionError`，由 `ResumeRunner` 计为背压信号并触发熔断。
     """
     import requests  # noqa: PLC0415
@@ -58,8 +61,9 @@ def _lite_fetch_json(url: str, params: dict, timeout: int = 15) -> dict:
         no_retry = HTTPAdapter(max_retries=0)
         session.mount('https://', no_retry)
         session.mount('http://', no_retry)
+        prepared = requests.Request('GET', url, params=params, headers=headers).prepare()
         try:
-            resp = session.get(url, params=params, headers=headers, timeout=timeout)
+            resp = session.send(prepared, timeout=timeout)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as exc:
@@ -76,7 +80,10 @@ def main() -> int:
     parser.add_argument('--resumable', action='store_true', help='启用可断点续跑入口（页级缓存 + 页数预算 + 熔断）')
     parser.add_argument('--pages-dir', default='', help='原始公告页缓存目录（默认 <repo>/data/periodic_report_pages）')
     parser.add_argument('--state-file', default='', help='断点状态文件（默认 <repo>/data/periodic_report_state.json）')
-    parser.add_argument('--page-budget', type=int, default=30, help='单批最多请求的公告正文页数（默认 30）')
+    parser.add_argument(
+        '--page-budget', type=int, default=16, help='单批最多请求的公告正文页数（默认 16，低于上游单窗口上限）'
+    )
+    parser.add_argument('--backoff', type=float, default=12.0, help='断连后重试前的退避秒数（默认 12.0）')
     parser.add_argument('--force', action='store_true', help='忽略熔断后的冷却窗口，强制发起下一批')
     args = parser.parse_args()
 
@@ -157,6 +164,7 @@ def main() -> int:
                 page_budget=args.page_budget,
                 pace=args.pace,
                 jitter=0.8,
+                backoff_sec=args.backoff,
                 cooldown=max(args.cooldown, 2.0),
                 on_event=lambda event, detail: print(f'  [{event}] {detail}', flush=True),
             )
