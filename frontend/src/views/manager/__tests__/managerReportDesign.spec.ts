@@ -19,6 +19,7 @@ const read = (rel: string) =>
 const reportSource = read("../report.vue");
 const viewSource = read("../composables/useManagerReportView.ts");
 const chartSource = read("../components/ReportChart.vue");
+const miniBoxSource = read("../components/ReportMiniBox.vue");
 const scssSource = read("../report.scss");
 
 describe("四段式 IA 与双模式导航", () => {
@@ -66,6 +67,17 @@ describe("四段式 IA 与双模式导航", () => {
     expect(codeOnly).not.toMatch(/location\.hash\s*=/);
     expect(reportSource).toContain("useManagerReportNav");
     expect(viewSource).not.toContain("scrollIntoView");
+  });
+
+  it("ReportMiniBox 的 windows 是可选 prop，模板与默认值都容忍缺省", () => {
+    // #4167 引入时 windows?: 可选却在模板里裸 windows.length，
+    // timing / source 段不传 windows 即抛 TypeError，连带整棵报告渲染树崩溃
+    // （图表白屏、叙事块不渲染、按钮失效）。两道防线缺一不可：
+    // 1. withDefaults 给空数组默认值；2. 模板用可选链。
+    expect(miniBoxSource).toContain("windows?:");
+    expect(miniBoxSource).toContain("windows: () => []");
+    expect(miniBoxSource).toContain('v-if="windows?.length"');
+    expect(miniBoxSource).not.toContain('v-if="windows.length"');
   });
 
   it("时间窗口切片只裁剪可见点，不重算数值", () => {
