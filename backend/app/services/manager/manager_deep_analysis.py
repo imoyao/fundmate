@@ -110,7 +110,8 @@ class AnalysisInputs:
     subject_fund_code: Optional[str]
     window_start: date
     window_end: date
-    #: 各数据源最新日期（code → ISO 日期）；缺源为 None
+    #: 各数据源指纹原料（key → 字符串）。行情/净值是纯 ISO 日期；fact 维度是复合指纹串
+    #: （如 `|` 拼接的 `matrix` / 带 `|n=` 计数的 `peer_risk`），**不可当日期读**。缺源为 None
     marks: Dict[str, Optional[str]]
     #: 用户对市值档的人工认定 `(tier, updated_at_iso)`；无认定为 None。
     #: **必须进指纹**：档位参与结论层，改了不重算就是拿旧档位冒充新档位。
@@ -121,6 +122,11 @@ class AnalysisInputs:
     #: 经理在管 / 曾管基金事实块（#4157，代表作在线核对的唯一真相源）。**必须进指纹**：
     #: 任期回填或卸任变动会改变在管集合，旧结论不能冒充新口径。
     manager_funds: Optional[Dict[str, Any]] = None
+    #: 界面「数据截至」用的纯日期：只取行情/净值两类纯日期 marks 的最大值。
+    #: 不能对 `marks` 整体取 max——fact marks 是含 `|` 的复合指纹串，ASCII `|`（124）
+    #: 大于数字，任何含 `matrix` / `career` mark 的经理都会把它当日期显示成
+    #: `||2026-09-30|…`。
+    as_of: Optional[str] = None
 
 
 def _sha(payload: Any) -> str:
@@ -251,11 +257,20 @@ def _collect_inputs(
     window_start = date(window_end.year - WINDOW_YEARS, window_end.month, window_end.day)
     subject = _pick_subject(db, manager.id, fund_codes, window_start)
     marks: Dict[str, Optional[str]] = {}
+    # 行情/净值两类 marks 是纯 ISO 日期，也是「数据截至」的唯一候选；
+    # fact marks 是复合指纹串（`|` 拼接 / 带计数），不得参与 as_of 取值。
+    date_marks: List[str] = []
     # 截止日按**这一套腿用到的指数**取：换腿后 marks 的 key 集合随之变化，
     # 这也是 `legs` 仍要单独进指纹的原因（两套腿恰好同日截止时不能只靠 marks 区分）。
     for code in manager_legs.index_codes(preset):
-        marks[code] = _latest_mark(db, 'index_daily', code, None)
-    marks[subject or ''] = _latest_mark(db, 'daily_worth', subject, None) if subject else None
+        mark = _latest_mark(db, 'index_daily', code, None)
+        marks[code] = mark
+        if mark:
+            date_marks.append(mark)
+    nav_mark = _latest_mark(db, 'daily_worth', subject, None) if subject else None
+    marks[subject or ''] = nav_mark
+    if nav_mark:
+        date_marks.append(nav_mark)
     # 新维度数据源（#4165）：持仓/行业/规模/同类风险/季报快照/费率的最新状态进指纹
     marks.update(collect_fact_marks(db, manager.mgr_code, subject))
     override_pair = (tier_override['tier'], tier_override.get('updated_at')) if tier_override else None
@@ -268,6 +283,7 @@ def _collect_inputs(
         tier_override=override_pair,
         legs=preset.key,
         manager_funds=build_manager_funds_fact(db, manager),
+        as_of=max(date_marks) if date_marks else None,
     )
 
 
@@ -596,7 +612,7 @@ def _assemble(
         'name': manager.name,
         'company': getattr(getattr(manager, 'company', None), 'name', None),
         'algo_version': ALGO_VERSION,
-        'as_of': max([m for m in inputs.marks.values() if m] or [None]) if any(inputs.marks.values()) else None,
+        'as_of': inputs.as_of,
         'window': {'start': window_start.isoformat(), 'end': inputs.window_end.isoformat(), 'years': WINDOW_YEARS},
         'subject': {
             'fund_code': inputs.subject_fund_code,
@@ -686,6 +702,9 @@ def build_manager_deep_analysis(
         payload['cached'] = True
         payload['fact_fingerprint'] = fingerprint
         payload['computed_at'] = existing.computed_at.isoformat() if existing.computed_at else None
+        # 旧缓存行把复合指纹串（含 `|`）当 as_of 存了进来（见 AnalysisInputs.as_of 注释）：
+        # 指纹没变，缓存照命中也该用本次重算出的纯日期覆盖，否则旧污染永远显示在页面上
+        payload['as_of'] = inputs.as_of
         # 旧缓存行可能没有 fund_names：读缓存时补一次，不因此重算整份分析
         return attach_fund_names(db, payload)
 
@@ -730,6 +749,7 @@ def build_manager_deep_analysis(
             payload = dict(cached.payload_json)
             payload['cached'] = True
             payload['fact_fingerprint'] = fingerprint
+            payload['as_of'] = inputs.as_of
             return attach_fund_names(db, payload)
         raise
 
