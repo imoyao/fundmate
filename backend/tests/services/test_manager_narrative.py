@@ -7,6 +7,7 @@ import json
 import pytest
 
 from app.services.manager import manager_narrative as mn
+from app.services.manager import manager_narrative_prompt as mn_prompt
 
 FINGERPRINT = 'f' * 64
 
@@ -55,7 +56,7 @@ BUNDLE = {
 def _payload() -> dict:
     return {
         'contract_version': 'v2',
-        'prompt_version': 'lm-v4',
+        'prompt_version': mn.PROMPT_VERSION,
         'mgr_code': 'abcdef123456',
         'legs': 'default',
         'fact_fingerprint': FINGERPRINT,
@@ -492,3 +493,43 @@ def test_objective_mention_cannot_hide_later_instruction():
     report = _validate(payload)
     assert not report.ok
     assert any('禁用措辞' in v and '加仓' in v for v in report.violations)
+
+
+# ── #4208：_Block 被输出成字符串（schema 类型错）────────────────────────
+def test_prompt_defines_block_shape_and_forbids_string_blocks():
+    """根因在提示词未定义 block 形态：须显式给出对象形态并禁止纯字符串。"""
+    prompt = mn_prompt.SYSTEM_PROMPT
+    assert '`block` 统一形态' in prompt
+    assert '禁止把 block 写成纯字符串' in prompt
+    assert mn_prompt.PROMPT_VERSION == mn.PROMPT_VERSION == 'lm-v5'
+
+
+def test_parse_narrative_normalizes_json_string_block():
+    """字符串内是完整 block JSON 时可无损归一；直接 validate 仍按原契约拒绝。"""
+    payload = _payload()
+    payload['dimension_judgements'][0]['why_include'] = json.dumps(
+        {'text': '超额有显著性且风格暴露清晰。', 'fact_refs': ['attribution.alpha_t']},
+        ensure_ascii=False,
+    )
+    corrections = []
+    parsed = mn.parse_narrative(json.dumps(payload, ensure_ascii=False), BUNDLE, corrections_out=corrections)
+    assert parsed.dimension_judgements[0].why_include.text == '超额有显著性且风格暴露清晰。'
+    assert parsed.dimension_judgements[0].why_include.fact_refs == ['attribution.alpha_t']
+    assert any('block 形状归一' in c for c in corrections)
+
+    report = mn.validate_narrative(payload, BUNDLE)
+    assert not report.ok
+    assert any('schema' in v for v in report.violations)
+
+
+def test_plain_string_block_still_rejected():
+    """纯字符串 block 缺 fact_refs，属不可无损恢复：原样拒绝，不编造证据锚点。"""
+    payload = _payload()
+    payload['dimension_judgements'][0]['why_include'] = '超额有显著性且风格暴露清晰。'
+    payload['dimension_judgements'][0]['why_limit'] = '规模分位偏高，容量约束限制可承载体量。'
+    payload['dimension_judgements'][0]['when_adjust'] = '连续两季跑输基准时下调判断。'
+    with pytest.raises(mn.NarrativeQCError) as exc:
+        mn.parse_narrative(json.dumps(payload, ensure_ascii=False), BUNDLE)
+    joined = '\n'.join(exc.value.violations)
+    assert 'schema' in joined
+    assert 'why_include' in joined and '_Block' in joined

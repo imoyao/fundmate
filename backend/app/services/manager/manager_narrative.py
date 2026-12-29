@@ -28,8 +28,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.services.manager.manager_narrative_blocks import normalize_payload_blocks
+
 CONTRACT_VERSION = 'v2'
-PROMPT_VERSION = 'lm-v4'
+PROMPT_VERSION = 'lm-v5'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -734,8 +736,9 @@ def parse_narrative(
 ) -> NarrativePayload:
     """从模型原文提取首个 JSON 对象并校验；解析或 QC 不过抛 ``NarrativeQCError``。
 
-    解析后先对 ``fact_refs`` 做保守纠偏（仅纠明显笔误、不放宽 QC），再跑完整质检；
-    ``corrections_out`` 可供调试期记录路径纠偏轨迹。
+    解析后先做两件不放宽 QC 的预处理：① 对 ``_Block`` 槽位的「JSON 字符串」形态做无损归一
+    （#4208）；② 对 ``fact_refs`` 做保守纠偏（仅纠明显笔误）。随后仍跑完整质检；
+    ``corrections_out`` 可供调试期记录归一/路径纠偏轨迹。
     """
     text = (raw or '').strip()
     match = re.search(r'\{[\s\S]*\}', text)
@@ -745,7 +748,9 @@ def parse_narrative(
         data = json.loads(match.group(0))
     except (TypeError, ValueError) as exc:
         raise NarrativeQCError([f'json: {exc}']) from exc
-    _correct_payload_fact_refs(data, fact_bundle, corrections_out)
+    corrections = corrections_out if corrections_out is not None else []
+    data = normalize_payload_blocks(data, corrections)
+    _correct_payload_fact_refs(data, fact_bundle, corrections)
     report = validate_narrative(
         data,
         fact_bundle,

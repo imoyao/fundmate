@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""经理研究报告 LM 判断层提示词正文（契约 v2 / lm-v4，#4166 / #4205）。
+"""经理研究报告 LM 判断层提示词正文（契约 v2 / lm-v5，#4166 / #4205 / #4208）。
 
 提示词与 ``manager_narrative.PROMPT_VERSION`` 单一绑定：改正文、改字段或改质检
 红线任一必须 bump ``PROMPT_VERSION``，否则旧叙事缓存会冒充新口径。
@@ -40,6 +40,7 @@ SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会
 - `contract_version`: 固定 "v2"
 - `prompt_version`: 固定 "{PROMPT_VERSION}"
 - `mgr_code` / `legs` / `fact_fingerprint`: 原样回显输入中的三个标识
+- **`block` 统一形态（下文引用 `block` 即指它）**：`{{"text": "结论文字", "fact_refs": ["合法路径", ...]}}`，**必须是 JSON 对象**；禁止把 block 写成纯字符串（如 `"why_include": "一段文字"`），也禁止写未闭合的对象字符串。
 - `thesis`: {{"text": 我的思路（研究视角与取舍逻辑）, "fact_refs": [路径]}}
 - `verdict`: {{"manager_ability": block, "entry_timing": block, "overall": block}}
   - `manager_ability`（经理能力层）：超额、显著性、回撤、持仓/风格等能力证据；
