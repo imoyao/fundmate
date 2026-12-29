@@ -41,8 +41,11 @@ def _load_env() -> None:
 
 
 def _lite_fetch_json(url: str, params: dict, timeout: int = 15) -> dict:
-    """回填专用单次取数：禁用全局 requests_patch 的 urllib3 Retry，一次断连只发一次请求。
+    """回填专用单次取数：绕开全局 requests_patch 的伪造 nid cookie 与 urllib3 Retry。
 
+    实测 `np-cnotice-fund.eastmoney.com/api/content/ann` 对 patch 注入的随机
+    `Cookie: nid=...` 连续请求会主动断连；用 `Session.send(prepared)` 直发干净
+    浏览器头 + 零重试 adapter，连续请求稳定 200，一次断连只发一次请求。
     连接类异常统一抛 `ConnectionError`，由 `ResumeRunner` 计为背压信号并触发熔断。
     """
     import requests  # noqa: PLC0415
@@ -58,8 +61,9 @@ def _lite_fetch_json(url: str, params: dict, timeout: int = 15) -> dict:
         no_retry = HTTPAdapter(max_retries=0)
         session.mount('https://', no_retry)
         session.mount('http://', no_retry)
+        prepared = requests.Request('GET', url, params=params, headers=headers).prepare()
         try:
-            resp = session.get(url, params=params, headers=headers, timeout=timeout)
+            resp = session.send(prepared, timeout=timeout)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as exc:
