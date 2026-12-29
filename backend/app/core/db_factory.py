@@ -470,6 +470,13 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'managers': DOMAIN_MARKET,  # 基金管理人（被 funds 引用）
     'fund_managers': DOMAIN_MARKET,  # 基金-经理关联（被 funds 引用）
     'manager_tenures': DOMAIN_MARKET,  # 基金-经理任期分段（#2239 从 fund_managers 拆出）
+    # 经理职业生涯身份层（#4197）：自然人 / 公司级任职段 / 历任基金明细 / 同名候选与裁决留痕。
+    # 均无 user_id/family_id，被 market 域 managers 关联、同源同写方（SyncJob + 人工 CLI）⇒ market 域。
+    'manager_persons': DOMAIN_MARKET,
+    'manager_stints': DOMAIN_MARKET,
+    'manager_fund_history': DOMAIN_MARKET,
+    'manager_identity_candidates': DOMAIN_MARKET,
+    'manager_identity_audits': DOMAIN_MARKET,
     'advisor_portfolios': DOMAIN_MARKET,  # 投顾/基金组合公开参照（且慢/蛋卷/中欧财富/天天基金）
     'index_constituents': DOMAIN_MARKET,  # 指数成分股（#1286 品种差异化维度：指数→成分）
     'index_catalog': DOMAIN_MARKET,  # 指数名录（#1286 聚合搜索可搜索的指数条目）

@@ -41,6 +41,7 @@ from app.services.adapters.eastmoney_security_lookup import EastmoneySecurityLoo
 from app.services.adapters.em_f10_scale import ScaleHistoryAdapter
 from app.services.adapters.jiucaishuo_adapter import JiucaishuoAdapter
 from app.services.adapters.jsl_bond_adjust_adapter import JslBondAdjustAdapter
+from app.services.adapters.manager_history import ManagerHistoryAdapter
 from app.services.adapters.manager_tenure import ManagerTenureAdapter
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.adapters.xalpha_adapter import XalphaAdapter
@@ -89,6 +90,7 @@ from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
 from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
+from app.services.sync.jobs.manager_history_job import ManagerHistorySyncJob
 from app.services.sync.jobs.manager_report_hotset_job import ManagerReportHotsetJob
 from app.services.sync.jobs.manager_score_prefetch_job import ManagerScorePrefetchJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
@@ -144,6 +146,9 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         # #1941：季频规模史也是**逐只一次 HTTP**（F10 gmbd）。全库 3 万只 ≈ 3 万次请求，
         # 与 fund_position 同量级 ⇒ 必须按目标池限量，裸 --full-sync 直接拒。
         'fund_scale_history',
+        # #4197：历任基金表 B 逐只一次 HTTP（与 manager_tenure 同一出口），全库 26470 只
+        # ≈ 7–15 小时且触东财限流；裸 --full-sync 必须拒，按热基金 / 显式 targets 限量。
+        'manager_history',
     }
 )
 # 注意：`fund_leaderboard` 刻意**不在**本集合——它一次 HTTP 整体拉取 13 榜（约 24KB），
@@ -367,6 +372,9 @@ class DataSyncOrchestrator:
         # adapter 用 ManagerTenureAdapter 而不是 NullAdapter：它确实在抓上游，
         # sync_logs.data_source 得如实写成 tiantian_f10。
         self.jobs['manager_tenure'] = ManagerTenureSyncJob(ManagerTenureAdapter(), self.db)
+        # #4197：F10 表 B（历任基金 × 现任经理）+ 派生公司任职段；同样逐只 HTTP、按目标池限量，
+        # 未给 targets 时默认热基金池（不放大全库，见 manager_history_job 模块 docstring）。
+        self.jobs['manager_history'] = ManagerHistorySyncJob(ManagerHistoryAdapter(), self.db)
         # 消费导入侧观察值（user 域 fund_company_observations）补 funds.company_id：
         # 纯本地解析、不联网，故 NullAdapter 占位（同 amac_institution 的处理）。
         self.jobs['fund_company_backfill'] = FundCompanyBackfillJob(NullAdapter(), self.db)
