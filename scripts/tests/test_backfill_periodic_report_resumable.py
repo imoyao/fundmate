@@ -172,6 +172,18 @@ class ResumeRunnerTests(unittest.TestCase):
         self.assertEqual(ResumeState(self.root / 'state.json').suggested_cooldown_sec, 360)
         self.assertEqual(ResumeState(self.root / 'state.json').trip_count, 2)
 
+    def test_done_report_not_rewritten_when_core_fields_missing(self) -> None:
+        first = self._runner(page_budget=30).run(['001217'])
+        self.assertEqual(first['status'], 'success')
+        self.assertEqual(len(self.saved), 1)
+        calls_after_first = len(self.calls)
+
+        second = self._runner(page_budget=30).run(['001217'])
+        self.assertEqual(second['stats']['complete_skipped'], 1)
+        self.assertEqual(second['stats']['pages_fetched'], 0)
+        self.assertEqual(len(self.saved), 1)
+        self.assertEqual(len(self.calls), calls_after_first + 1)  # 仅 JJGG 列表
+
     def test_illegal_art_code_rejected(self) -> None:
         with self.assertRaises(ValueError):
             self.store.page_path('../escape', 1)

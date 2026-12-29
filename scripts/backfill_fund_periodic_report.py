@@ -80,7 +80,9 @@ def main() -> int:
     parser.add_argument('--resumable', action='store_true', help='启用可断点续跑入口（页级缓存 + 页数预算 + 熔断）')
     parser.add_argument('--pages-dir', default='', help='原始公告页缓存目录（默认 <repo>/data/periodic_report_pages）')
     parser.add_argument('--state-file', default='', help='断点状态文件（默认 <repo>/data/periodic_report_state.json）')
-    parser.add_argument('--page-budget', type=int, default=30, help='单批最多请求的公告正文页数（默认 30）')
+    parser.add_argument(
+        '--page-budget', type=int, default=16, help='单批最多请求的公告正文页数（默认 16，低于上游单窗口上限）'
+    )
     parser.add_argument('--backoff', type=float, default=12.0, help='断连后重试前的退避秒数（默认 12.0）')
     parser.add_argument('--force', action='store_true', help='忽略熔断后的冷却窗口，强制发起下一批')
     args = parser.parse_args()

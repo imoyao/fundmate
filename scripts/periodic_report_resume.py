@@ -157,7 +157,7 @@ class ResumeRunner:
     is_complete: Callable[[str, str], bool]
     jjgg_url: str
     ann_url: str
-    page_budget: int = 30
+    page_budget: int = 16
     pace: float = 2.5
     jitter: float = 0.8
     backoff_sec: float = 12.0
@@ -218,12 +218,12 @@ class ResumeRunner:
         if not art_code or not report_date:
             return 'parse_failed'
 
-        if self.is_complete(code, report_date):
+        meta = self.store.load_meta(art_code)
+        if self.is_complete(code, report_date) or meta.get('done'):
             stats['complete_skipped'] += 1
             self.on_event('complete_skipped', {'code': code, 'report_date': report_date})
             return 'complete'
 
-        meta = self.store.load_meta(art_code)
         page_size = int(meta.get('page_size') or 0)
         if page_size <= 0:
             if stats['pages_fetched'] >= self.page_budget:
