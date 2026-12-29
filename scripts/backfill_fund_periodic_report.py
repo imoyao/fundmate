@@ -89,24 +89,24 @@ def main() -> int:
                 tables=[FundPeriodicReportMetrics.__table__],
             )
 
-        job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
         if args.cooldown > 0 and len(codes) > 1:
             # 东财公告接口按 IP 突发限流，分批回填时让上游冷却窗口过去
             import time  # noqa: PLC0415
 
             total_ins = total_upd = 0
             skipped: list[str] = []
+            errors: list[dict] = []
             for idx, code in enumerate(codes):
                 if idx:
                     time.sleep(args.cooldown)
-                # SyncJob.stats 跨 run 不会清空 periodic_report / skipped_targets；
-                # 逐只运行时清零本轮键，避免上一轮的写入统计被重复累计成假绿。
-                job.stats.pop("periodic_report", None)
-                job.stats.pop("skipped_targets", None)
+                # SyncJob 单次 run() 成功后 status=SUCCESS，复用实例会直接空转跳过抓取；
+                # stats 亦跨 run 不清空。逐只新建实例，保证真抓取与本轮真实统计。
+                job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
                 result = job.run(full_sync=False, targets=[code])
                 stat = job.stats.get("periodic_report") or {}
                 this_skipped = job.stats.get("skipped_targets") or []
                 skipped.extend(this_skipped)
+                errors.extend(job.stats.get("errors") or [])
                 total_ins += stat.get("inserted", 0)
                 total_upd += stat.get("updated", 0)
                 print(
@@ -123,12 +123,11 @@ def main() -> int:
                 print(
                     f"跳过 {len(skipped)} 只（正文分页/公告接口限流）: {', '.join(skipped)}"
                 )
-            if job.stats.get("errors"):
-                print(
-                    f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}"
-                )
+            if errors:
+                print(f"失败 {len(errors)} 条，首条: {errors[0]}")
             return 0 if result.get("status") == "success" else 1
 
+        job = FundPeriodicReportJob(PeriodicReportAdapter(), db)
         result = job.run(full_sync=False, targets=codes)
         print(f"状态: {result.get('status')}")
         print("统计:", job.stats.get("periodic_report"))
