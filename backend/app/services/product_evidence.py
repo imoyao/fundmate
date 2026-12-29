@@ -274,6 +274,7 @@ def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[s
                 'reason': '缺少经理编码',
             },
             'cross_company': {
+                'coverage': 'unavailable',
                 'company_count': 0,
                 'company_names': [],
                 'stint_count': 0,
@@ -283,7 +284,12 @@ def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[s
                 'narrative': '无经理编码，无法汇总跨公司任职事实',
                 'disclaimer': '跨公司稳定性仅为可核验任职事实汇总，不是投资评分或建议',
             },
-            'career_window': {'default': '5y', 'options': ['3y', '5y', 'all'], 'benchmark_code': '885001.WI'},
+            'career_window': {
+                'coverage': 'unavailable',
+                'default': '5y',
+                'options': ['3y', '5y', 'all'],
+                'benchmark_code': '885001.WI',
+            },
         }
     )
     return {

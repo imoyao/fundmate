@@ -50,6 +50,7 @@ export interface CareerBreakpoint {
 }
 
 export interface CareerStability {
+  coverage: string;
   company_count: number;
   company_names: string[];
   stint_count: number;

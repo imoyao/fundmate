@@ -470,8 +470,12 @@ def build_career_fact_blocks(db: Session, mgr_code: str) -> Dict[str, Any]:
             'benchmark_code': result['benchmark_code'],
             'reason': result['reason'],
         },
-        'cross_company': result['stability'],
+        'cross_company': {
+            'coverage': 'available' if result['stability']['stint_count'] else 'unavailable',
+            **result['stability'],
+        },
         'career_window': {
+            'coverage': result['coverage'],
             'default': DEFAULT_WINDOW,
             'options': list(WINDOW_YEARS),
             'benchmark_code': result['benchmark_code'],
