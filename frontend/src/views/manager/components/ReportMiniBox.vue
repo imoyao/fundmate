@@ -6,7 +6,7 @@
   <div class="rmb">
     <h3 class="rmb__title">{{ title }}</h3>
     <p v-if="sub" class="rmb__sub">{{ sub }}</p>
-    <div v-if="windows.length" class="rmb__ctrl">
+    <div v-if="windows?.length" class="rmb__ctrl">
       <span class="rmb__lbl">时间</span>
       <div class="rmb__seg" role="group" :aria-label="`${title} 时间窗口`">
         <button
@@ -32,14 +32,17 @@ import type { ReportWindowKey } from "../composables/useManagerReportView";
 
 defineOptions({ name: "ReportMiniBox" });
 
-defineProps<{
-  title: string;
-  sub?: string;
-  src?: string;
-  mini?: string;
-  windows?: Array<{ key: ReportWindowKey; label: string }>;
-  activeWindow?: ReportWindowKey;
-}>();
+withDefaults(
+  defineProps<{
+    title: string;
+    sub?: string;
+    src?: string;
+    mini?: string;
+    windows?: Array<{ key: ReportWindowKey; label: string }>;
+    activeWindow?: ReportWindowKey;
+  }>(),
+  { windows: () => [] }
+);
 
 const emit = defineEmits<{
   (e: "update:activeWindow", key: ReportWindowKey): void;
