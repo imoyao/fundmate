@@ -95,18 +95,38 @@ def main() -> int:
             import time  # noqa: PLC0415
 
             total_ins = total_upd = 0
+            skipped: list[str] = []
             for idx, code in enumerate(codes):
                 if idx:
                     time.sleep(args.cooldown)
+                # SyncJob.stats 跨 run 不会清空 periodic_report / skipped_targets；
+                # 逐只运行时清零本轮键，避免上一轮的写入统计被重复累计成假绿。
+                job.stats.pop("periodic_report", None)
+                job.stats.pop("skipped_targets", None)
                 result = job.run(full_sync=False, targets=[code])
                 stat = job.stats.get("periodic_report") or {}
+                this_skipped = job.stats.get("skipped_targets") or []
+                skipped.extend(this_skipped)
                 total_ins += stat.get("inserted", 0)
                 total_upd += stat.get("updated", 0)
-                print(f"[{idx + 1}/{len(codes)}] {code}: {stat}", flush=True)
+                print(
+                    f"[{idx + 1}/{len(codes)}] {code}: {stat}"
+                    + (f" skipped={this_skipped}" if this_skipped else ""),
+                    flush=True,
+                )
             print(f"状态: {result.get('status')}")
-            print("统计:", {"inserted": total_ins, "updated": total_upd})
+            print(
+                "统计:",
+                {"inserted": total_ins, "updated": total_upd, "skipped": len(skipped)},
+            )
+            if skipped:
+                print(
+                    f"跳过 {len(skipped)} 只（正文分页/公告接口限流）: {', '.join(skipped)}"
+                )
             if job.stats.get("errors"):
-                print(f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}")
+                print(
+                    f"失败 {len(job.stats['errors'])} 条，首条: {job.stats['errors'][0]}"
+                )
             return 0 if result.get("status") == "success" else 1
 
         result = job.run(full_sync=False, targets=codes)
