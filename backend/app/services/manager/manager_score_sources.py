@@ -23,7 +23,7 @@
 - 交互查看带 ``user_id``：走用户自己的 Key / 登录态，**绝不回退平台额度**；
   未连接由编排层（``manager_score``）拦截，本模块不发请求。
 - 批量预取带 ``user_id=None``：走系统 Key（公开市场数据；``etf_connectors/service.py``
-  的凭据路由），调用次数经 ``usage_ledger`` 记入观测台账（不限额）。
+  的凭据路由），额度经 ``usage_ledger`` 记入 500/日台账。
 """
 
 from __future__ import annotations

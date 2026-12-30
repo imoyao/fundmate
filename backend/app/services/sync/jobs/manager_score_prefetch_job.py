@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""华泰经理评分批量预取 job（系统 Key，月度滚动，无每日调用上限）。
+"""华泰经理评分批量预取 job（系统 Key，每日限额 300 次，月度滚动）。
 
 逻辑本体在 ``services/manager/manager_score_prefetch.py``；本文件只做 SyncJob 壳
 （注册进编排器 → ``pdm run sync --job manager_score_prefetch`` 与每日调度均可达）。
@@ -42,8 +42,7 @@ class ManagerScorePrefetchJob(SyncJob):
     def run(self, full_sync: bool = False, targets: Optional[List[str]] = None) -> Dict[str, Any]:
         self._full_sync_flag = full_sync
         self.snapshot_time = now_shanghai()
-        cap_desc = '无每日上限' if BATCH_DAILY_CAP is None else f'每日上限 {BATCH_DAILY_CAP} 次'
-        self.logger.info(f'开始经理评分批量预取（{cap_desc}）')
+        self.logger.info(f'开始经理评分批量预取（每日上限 {BATCH_DAILY_CAP} 次）')
         errors: List[str] = []
         try:
             raw = run_prefetch(self.db, daily_cap=BATCH_DAILY_CAP)

@@ -115,7 +115,7 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
-            # 2026-12-27 经理评分月度预取（华泰系统 Key，无每日上限，排快照之前）
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤400 次，排快照之前）
             'manager_score_prefetch',
             # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
             'manager_report_hotset',
@@ -292,7 +292,7 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
-            # 2026-12-27 经理评分月度预取（华泰系统 Key，无每日上限，排快照之前）
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤400 次，排快照之前）
             'manager_score_prefetch',
             # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
             'manager_report_hotset',
@@ -370,7 +370,7 @@ class TestLoadConfig:
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
-            # 2026-12-27 经理评分月度预取（华泰系统 Key，无每日上限，排快照之前）
+            # 2026-12-27 经理评分月度预取（华泰系统 Key，每日≤400 次，排快照之前）
             'manager_score_prefetch',
             # #4150 经理报告热集周重算 + 离线预生成（动态表，系统 Key 预算受限）
             'manager_report_hotset',

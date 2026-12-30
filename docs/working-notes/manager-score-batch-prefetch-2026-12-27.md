@@ -4,20 +4,16 @@
 > 目标：把华泰基金经理评分**渐进式落库**，此后前端直接读库（零上游调用），
 > 并为「择时好 / 总分高 / 个人能力强」等多维分析提供本地数据底座。
 
-## 2026-12-30 更新：每日上限已取消
+## 2026-12-30 修正：上游实测仍为 500/日，批量预算调整为 400
 
-用户 2026-12-30 当场确认：华泰柏瑞 ETF Skill（`htbr`）**现在没有每日调用次数限制**，
-本文中「500 次/日配额」「每日 ≤300 次批量预取」「交互预留 100」的口径**全部作废**
-（下文保留为历史设计记录，不再代表现行行为）：
-
-- `usage_ledger.DAILY_LIMITS = {}`（无 provider 有已知日硬上限，结构保留）；
-  `INTERACTIVE_RESERVE` 已删除；台账拆成「只记账不限额」——
-  `METERED_PROVIDERS = frozenset({'htbr'})` 仍记 `provider_daily_usage`（纯观测），
-  `remaining_budget(daily_cap=None)` 返回 `None`（= 无限额）。
-- `manager_score_prefetch.BATCH_DAILY_CAP = None` ⇒ 一轮可把全部到期候选（4,452 位）铺满；
-  显式传 `daily_cap=int` 时旧行为不变。
-- **保留**：`etf_connectors/base.py` 的 3 秒调用间隔（上游节奏要求）；冷却状态机 /
-  30 天刷新 / 候选排序逻辑一概不变。
+> 早上按「华泰已无每日调用上限」的口径合并过 #4227，但同日实测证伪：上游返回
+> `QUOTA_EXCEEDED`「今日调用配额已用尽（每日 500 次）」，`limitType=dailyQuota`，
+> `Retry-After` 指向次日 00:00（CST）；`fund-manager-image` / `fund-manager-resolve` /
+> `fund-resolve` 三个业务接口均 429（`/auth/token` 仍 200）。
+>
+> 据此撤回「无每日上限」，把 `BATCH_DAILY_CAP` 从 300 调到 **400**（500 日配额里留 100
+> 给其它共用系统 Key 的华泰 job），`DAILY_LIMITS['htbr']=500` 与交互预留 100 保留；
+> 已有 `manager_score` / `manager_score_fetch_state` 数据不动。
 
 ---
 
@@ -31,19 +27,19 @@
 | 华泰单条 payload | 均值 ~964 B、最大 1,000 B（7 维度 × percent/rank/peer_count） |
 | 全量快照体积 | ~4.5 MB；`manager_score_history` 变化才追加，月度一轮约 53 MB/年 |
 
-**调用次数账**（华泰：调用间隔 ≥3 秒 — `base.py:46`；每日配额已于 2026-12-30 确认取消）：
+**调用次数账**（华泰：500 次/日、调用间隔 ≥3 秒 — `htbr.py:8`、`base.py:46`）：
 
 - 首轮铺全量：每人 `resolve`（姓名→personalCode）+ `image`（评分）≈ 2 次 ⇒ 4,452 × 2 ≈ **8,904 次**。
-  - 按日限额 300 次 ⇒ **约 30 天**；400 次/天 ⇒ 约 22 天。
+  - 按日预算 400 次（2026-12-30 修正后）⇒ **约 22 天**。
 - 后续每轮刷新：`personal_code` 已随快照落库（`payload_json`）或记在抓取状态里 ⇒ 每人 **1 次** = 4,452 次。
-  - 300 次/天 ⇒ **约 15 天**一轮；30 天月度滚动绰绰有余（占 ~50%），季度则更宽裕。
-- 单日耗时：300 次 × 3 秒节流 ≈ 15 分钟纯等待 + 响应 ⇒ **约 20~40 分钟**（独立 job，不进 HTTP 请求）。
+  - 400 次/天 ⇒ **约 12 天**一轮；30 天月度滚动绰绰有余（占 ~40%），季度则更宽裕。
+- 单日耗时：400 次 × 3 秒节流 ≈ 20 分钟纯等待 + 响应 ⇒ **约 25~45 分钟**（独立 job，不进 HTTP 请求）。
 
 ## 2. 拍板口径（2026-12-27）
 
 1. **整把 Key 每日 500 次共享**（其它华泰 job：`etf_pcf_daily` / `etf_index_valuation` /
    `index_earning_forecast` 等也在烧同把 Key）⇒ 需要**统一配额台账**，批量只花
-   `min(批量日上限 300, 500 − 今日已用 − 交互预留 100)`。
+   `min(批量日上限 400, 500 − 今日已用 − 交互预留 100)`。
 2. **系统 Key**（`user_id=None` 走 `HTBR_ETF_API_KEY`，`etf_connectors/service.py:5-8`）。
    由此推导：**读取门控放宽**——库里有快照即可展示（不再要求每个用户连接自己的华泰 Key）；
    仅用户主动 `refresh` 才回落到「已连接 → 用用户凭据；未连接 → 不发请求」。
@@ -81,8 +77,7 @@
 
 **唯一收口**：`etf_connectors/service.py::invoke_etf` —— 已解析 token 之后、
 调用 connector 之前（失败也记账，因为尝试已发生；账本自身失败只告警不阻断，避免记账故障拖垮上游调用）。
-仅当 `user_id is None` 且 `provider` 在 `usage_ledger.METERED_PROVIDERS`（当前 `{'htbr'}`，
-2026-12-30 起只记账不限额）时 +1。
+仅当 `user_id is None` 且 `provider` 在 `usage_ledger.DAILY_LIMITS`（当前 `{'htbr': 500}`）时 +1。
 
 - 预取 job 每轮开始与每个候选前，从台账读 `calls_today`，算剩余预算；
   读台账失败直接停手（**拿不到配额数据不得继续烧**）。
@@ -123,7 +118,7 @@ Job 壳：`services/sync/jobs/manager_score_prefetch_job.py`（`SyncJob`，覆�
 4. 写回状态行并 `commit()`（每候选一提交：既保进度，也让下一次读数拿到台账最新值）。
 
 预算控制：循环前/每候选前读 `calls_today`：
-`剩余 = min(300, 500 − calls_today − 100)`；若 `剩余 <= 0` 或不足本次所需（已知内码 1 次、
+`剩余 = min(400, 500 − calls_today − 100)`；若 `剩余 <= 0` 或不足本次所需（已知内码 1 次、
 未知 2 次）则停止本轮（未处理完的下次继续）。结果 stats 记录
 `budget / attempted / ok / empty / ambiguous / error / skipped`。
 

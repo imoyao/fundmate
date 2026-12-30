@@ -6,7 +6,7 @@
 15 字段，一只 ETF 对应跟踪指数的多年度预测（实际 + 未来 3 年），按 ``enddate``
 逐日滚动。本 job 只取 8 列宽口径，按 (fund_code, forecast_year, enddate) upsert。
 
-调用节奏：华泰无每日配额（2026-12-30 确认），本 job 每只 ETF 一次调用、目标池限量；单只失败记
+额度红线：华泰 500 次/日，本 job 每只 ETF 一次调用、目标池限量；单只失败记
 stats.errors 后继续。``innerCode`` 优先走 ``external_id_mapping`` 缓存 / 华泰
 ``fund-resolve``（系统 Key），下面的 ``INNER_CODE_BY_FUND`` 仅作策展种子兜底。
 """
