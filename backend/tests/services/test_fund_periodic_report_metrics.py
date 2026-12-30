@@ -237,7 +237,7 @@ _REAL_ANNUAL_SPLIT_LABEL_INNER = (
 
 class TestRealNoticeLayouts:
     def test_parse_version_bumped(self):
-        assert PARSE_VERSION == 'em-notice-periodic-v4'
+        assert PARSE_VERSION == 'em-notice-periodic-v5'
 
     def test_pdf_no_total_row_holder_table(self):
         """易方达亚洲精选 2026 中报：§8.1 无「合计」行，仅单表数据行。"""
@@ -287,6 +287,33 @@ class TestRealNoticeLayouts:
         assert row is not None
         assert row['weighted_avg_nav_profit_rate'] == 18.75
         assert row['nav_growth_rate'] == 20.71
+
+    def test_pdf_label_wrapped_three_lines(self):
+        """嘉实新消费 2025 年报：§3.1.1 标签三行折行，末字「率」被甩到百分比序列之后。"""
+        body = (
+            '3.1.1 期间数据和指标 本期已实现收益 41,840,833.85 4,109.56 '
+            '本期加权平\n\n均净值利润\n\n -6.03% -5.85% 12.96% -0.19%\n率 '
+            '本期基金份\n\n额净值增长\n\n -5.28% -2.09% 14.83% 1.68%\n率 '
+            '3.1.2 期末数据和指标 期末基金资产净值 1,525,558,846.32 51,252,933.17 ' + '正文填充 ' * 400
+        )
+        row = parse_periodic_report(body, '嘉实新消费股票型证券投资基金2025年年度报告', 'AN202603301820843926')
+        assert row is not None
+        assert row['weighted_avg_nav_profit_rate'] == -6.03
+        assert row['nav_growth_rate'] == -5.28
+
+    def test_pdf_label_wrapped_at_last_line(self):
+        """易方达亚洲精选 2025 年报：§3.1.1 标签末尾单字折行（「净值利润 / 率 35.38%」）。"""
+        body = (
+            '3.1.1 期间数据和指标 2025年 2024年 2023年 '
+            '本期已实现收益 472,925,230.94 -629,317,438.51 -142,751,602.08 '
+            '本期加权平均净值利润\n率 35.38% 12.56% -8.24% '
+            '本期基金份额净值增长\n率 41.87% 12.00% -9.09% '
+            '3.1.2 期末数据和指标 期末基金资产净值 3,392,387,554.70 ' + '正文填充 ' * 400
+        )
+        row = parse_periodic_report(body, '易方达亚洲精选股票型证券投资基金2025年年度报告', 'CSRC1458119')
+        assert row is not None
+        assert row['weighted_avg_nav_profit_rate'] == 35.38
+        assert row['nav_growth_rate'] == 41.87
 
     def test_annual_split_table_head(self):
         row = parse_periodic_report(_REAL_ANNUAL_SPLIT, '易方达新收益混合2025年年度报告', 'AN202603311820890817')

@@ -5,7 +5,7 @@
 
 东财公告正文接口存在窗口限制时，证监会电子披露站提供同一份定期报告的原生文本
 PDF。本脚本在**内存**中完成「取 PDF 字节 → pdfplumber 抽取文本 → 共用
-`em-notice-periodic-v4` 解析器 → 补空式写库」，PDF 与文本均不落盘、不进对象存储。
+`em-notice-periodic-v5` 解析器 → 补空式写库」，PDF 与文本均不落盘、不进对象存储。
 写入口 `save_csrc_periodic_report_metrics` 只补 `None` 位，不覆盖东财正文解析值；
 同花顺占比占位行会升级为完整正文指标行。
 
