@@ -54,6 +54,7 @@
           :mgr-code="report.mgr_code"
           @toggle-archive="archiveOpen = !archiveOpen"
         />
+        <ManagerIdentityDecisionDialog />
       </template>
     </PageHeaderBar>
 
@@ -313,6 +314,7 @@ import { useRoute } from "vue-router";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import FundRef from "./components/FundRef.vue";
+import ManagerIdentityDecisionDialog from "./components/ManagerIdentityDecisionDialog.vue";
 import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";
 import ReportAnalysisContent from "./components/ReportAnalysisContent.vue";
