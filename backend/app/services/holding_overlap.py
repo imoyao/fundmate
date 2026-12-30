@@ -97,7 +97,7 @@ from app.services.matrix_members import (
     select_matrix_members,
 )
 from app.services.penetration import BASIS_FULL, BASIS_TOP10, _load_holding_map
-from app.services.position_aggregation import get_fund_aggregation
+from app.services.position.position_aggregation import get_fund_aggregation
 
 #: 数据来源标识（前端据此标注「东财基金档案」）。
 SOURCE = 'fund_holdings'

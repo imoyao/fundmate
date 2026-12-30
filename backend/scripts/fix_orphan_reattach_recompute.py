@@ -99,8 +99,8 @@ def main() -> int:
     from app.domains.positions.models import Position
     from app.domains.transactions.models import Transaction
     from app.main import create_app
-    from app.services.position_recompute_entry import recompute_with_audit
-    from app.services.position_service import compute_anchored_state
+    from app.services.position.position_recompute_entry import recompute_with_audit
+    from app.services.position.position_service import compute_anchored_state
 
     print(f'代码来源: {__import__("app").__file__}')
     print(f'目标库  : {app_database_url()}')

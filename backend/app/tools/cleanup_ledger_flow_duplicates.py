@@ -173,7 +173,7 @@ def apply_cleanup(
     from sqlalchemy.orm import sessionmaker
 
     from app.domains.transactions.models import Transaction
-    from app.services.position_service import PositionService
+    from app.services.position.position_service import PositionService
 
     drop_ids = sorted({int(row['id']) for _, drops in groups for row in drops})
     affected = sorted({int(row['position_id']) for _, drops in groups for row in drops if row['position_id']})

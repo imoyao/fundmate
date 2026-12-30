@@ -15,7 +15,7 @@
 import pytest
 
 from app.services.fund_utils import is_money_fund_symbol, normalize_fund_code
-from app.services.position_service import _resolve_money_fund_flag
+from app.services.position.position_service import _resolve_money_fund_flag
 
 pytestmark = pytest.mark.usefixtures('app')
 

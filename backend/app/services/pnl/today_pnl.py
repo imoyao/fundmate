@@ -111,7 +111,7 @@ from app.services.pnl.pnl_calendar import (
     _positions,
     _price_presence,
 )
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope, resolve_scope_label
 
 # 家庭口径（总资产 / 总负债 / 净资产）与占比口径的唯一出口。

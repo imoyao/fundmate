@@ -18,7 +18,7 @@ _SERVICE = Path(__file__).resolve().parents[2] / 'app' / 'services' / 'position_
 
 def test_explicit_family_id_wins(app) -> None:
     """显式入参优先于上下文（视图层已注入，见 positions/views.py）。"""
-    from app.services.position_service import _resolve_family_id
+    from app.services.position.position_service import _resolve_family_id
 
     with app.test_request_context():
         g.family_id = 9
@@ -30,7 +30,7 @@ def test_missing_family_id_falls_back_to_request_context(app) -> None:
 
     改回 `data.get('family_id', 1)` 这条会立刻翻红。
     """
-    from app.services.position_service import _resolve_family_id
+    from app.services.position.position_service import _resolve_family_id
 
     with app.test_request_context():
         g.family_id = 9
@@ -44,7 +44,7 @@ def test_legacy_default_without_request_context() -> None:
     关键是**不能抛异常**：`getattr(g, 'family_id', ...)` 在上下文外会 RuntimeError，
     所以实现里必须先 `has_app_context()` 判一下。
     """
-    from app.services.position_service import _resolve_family_id
+    from app.services.position.position_service import _resolve_family_id
 
     assert _resolve_family_id({}) == 1
 

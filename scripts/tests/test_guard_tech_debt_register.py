@@ -46,7 +46,7 @@ CLONE_FILES = (
     'backend/app/services/money_fund_income.py',
     'frontend/src/style/dark.scss',
     'backend/app/services/pnl/today_pnl.py',
-    'backend/app/services/position_display.py',
+    'backend/app/services/position/position_display.py',
     'backend/app/services/ledger/ledger_service.py',
     'frontend/src/api/summary.ts',
     # TD-012 的 done 判据是 guard 类型，会在最小仓库里真跑一遍接线守卫；
@@ -58,7 +58,7 @@ CLONE_FILES = (
     # 该脚本静态 grep 这三份源码，缺任一即 InputError → 克隆不绿（exit 2）。
     'scripts/guard_basis_unification.py',
     'backend/app/services/summary_service.py',
-    'backend/app/services/position_aggregation.py',
+    'backend/app/services/position/position_aggregation.py',
     'backend/app/domains/summary/models.py',
     # P1 三卡判据纠偏后新增的 grep 目标 / doc_ref 依赖：grep 判据的文件缺失会抛
     # InputError（exit 2），doc_ref 指向的文件缺失 R1 也会判红，缺任一克隆都不绿。

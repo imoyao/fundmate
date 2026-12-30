@@ -58,7 +58,7 @@ from app.services.pnl.pnl_service import (
     position_pnl_cents,
     realized_pnl_by_position,
 )
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import ensure_portfolio
 
 # ---------------------------------------------------------------------------

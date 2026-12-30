@@ -50,7 +50,7 @@ from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from app.domains.positions.models import Position  # noqa: E402
 from app.services.fund_utils import normalize_fund_code  # noqa: E402
-from app.services.position_service import (  # noqa: E402
+from app.services.position.position_service import (  # noqa: E402
     _reattach_orphan_flows,
     find_orphan_cash_flows,
 )

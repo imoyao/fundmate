@@ -20,11 +20,11 @@ title: 银行理财二期：市值与结清口径（#931 续）
 
 | 能力 | 状态 | 证据 |
 |---|---|---|
-| 买入落市值 | ✅ | `services/position_buy_command.py:464`（合并时累加 `market_value_override`）、`:534` / `:569`（新建时写初始值） |
+| 买入落市值 | ✅ | `services/position/position_buy_command.py:464`（合并时累加 `market_value_override`）、`:534` / `:569`（新建时写初始值） |
 | 买入流水带金额 | ✅ | 同文件 `:639-643`：balance 分支 `amount` 直接取录入金额，`quantity` / `price` 恒 0 |
 | 手动改市值（后端） | ✅ | `PATCH /api/positions/<id>/` 收 `market_value_override`（`domains/positions/schemas.py:155`）；`POST /api/positions/allocate-value/`（`views.py:278`）按占比分摊 |
 | 手动改市值（前端入口） | ❌ 银行理财没有 | `allocateValue` 全仓只有一处调用：`components/Aggregation/aggregationProductDetail/AggregationAmountAnchor.vue`（产品聚合抽屉），记账页 / 持仓明细页无入口 |
-| 卖出 / 结清出口 | ❌ 走不通 | `services/position_sell_command.py:131` 要求「操作数量必须大于 0」，而 balance 品类 `quantity` 恒 0 ⇒ 永远进不了卖出分支 |
+| 卖出 / 结清出口 | ❌ 走不通 | `services/position/position_sell_command.py:131` 要求「操作数量必须大于 0」，而 balance 品类 `quantity` 恒 0 ⇒ 永远进不了卖出分支 |
 | 到期对资产口径的影响 | ❌ 刻意不做 | `services/fund_utils.py:328` `effective_count_as_investment` 只对 `reverse_repo` 做「已到期 → 转现金」；`bank_wealth` 落到「非类现金 → 永远算投资」。前端 `positionMaturity.ts:55` 已写明「银行理财不影响（只记录）」 |
 | 参考的结清范式 | ✅ 逆回购已有 | `POST /api/ledgers/<id>/cash-like/reverse-repo/settle/`（D114）：整笔结清，**本金与利息分成两条流水**，利息单独成收益行 |
 

@@ -20,12 +20,13 @@ from sqlalchemy.orm import Session
 
 from app.core import database
 from app.models.sync_log import SyncLog
-from app.services import cold_set_check, index_daily_outlier_check, local_checks, position_share_audit
+from app.services import cold_set_check, index_daily_outlier_check, local_checks
 from app.services.cold_set_check import CheckOutcome
 from app.services.common import cold_set_guard
 from app.services.common.cold_set_guard import GuardReport
 from app.services.daily_scheduler import _JOB_TEMPLATES, load_config
 from app.services.manager import manager_cache_prune
+from app.services.position import position_share_audit
 
 _DDL = """
 CREATE TABLE sync_logs (

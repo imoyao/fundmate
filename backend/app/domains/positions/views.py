@@ -26,15 +26,15 @@ from app.domains.positions.schemas import (
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
 from app.services.common.position_presenter import enrich_position_dict
 from app.services.conversion_service import ConversionService
-from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
-from app.services.position_preview import build_preview
-from app.services.position_service import (
+from app.services.position.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
+from app.services.position.position_preview import build_preview
+from app.services.position.position_service import (
     PositionService,
     resolve_ledger_change,
     resolve_portfolio_change,
 )
-from app.services.position_txn_read import serialize_position_transactions
-from app.services.position_valuation import allocate_value
+from app.services.position.position_txn_read import serialize_position_transactions
+from app.services.position.position_valuation import allocate_value
 from app.services.price_range_service import validate_trade_price_within_range
 from app.services.trading import TradeService
 from app.services.transfer_group_service import delete_position_transactions
@@ -120,7 +120,7 @@ def preview_position():
     """持仓变更**预演**（只读，不落库）：记账页「本次变更」条的取数口。
 
     入参与 `POST /api/positions/` 同构（同一个 `PositionCreate`、同一份前置归一）。
-    实现在 `services/position_preview`——不另算一套，而是真跑一遍写路径再整体回滚，
+    实现在 `services/position/position_preview`——不另算一套，而是真跑一遍写路径再整体回滚，
     故口径与提交逐字一致；业务校验失败一律 200 + `valid:false` + `error`。
     """
     payload = parse_body(PositionCreate)

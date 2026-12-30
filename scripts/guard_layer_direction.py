@@ -22,7 +22,7 @@
 **不判的（刻意）**：`views → services`、`services → domains.models/schemas`、
 `domains.A.models ↔ domains.B.models`、`家族包 → 共享件` 等**合法边**；
 以及「包级双向依赖对」——它多数由 `views→services` 与 `services→models` 两条合法边叠加而成
-（如 `domains.positions` ↔ `services.position_service`），不构成违规。
+（如 `domains.positions` ↔ `services.position.position_service`），不构成违规。
 `services` 内部方向（编排层 vs 领域服务）由 **R6** 机器化（#1607 批次 5，`decisions.md` D25 定调 / D32 落地）。
 MCP 接入层（`app.services.mcp`）与业务适配器的方向由 **R7** 机器化（#2488，MCP S1）。
 

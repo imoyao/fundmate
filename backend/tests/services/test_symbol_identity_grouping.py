@@ -128,7 +128,7 @@ class TestDividendTaxGroupsByIdentity:
         为什么用股票而不是基金：基金分红对个人持有人免税（财税〔2002〕128 号），
         压根不进待办；而写法变体在场内同样存在（带前缀 / 带点号 / 裸码）。
         """
-        from app.services.dividend_tax_service import scan_pending_tax
+        from app.services.dividend.dividend_tax_service import scan_pending_tax
 
         pos = make_position(
             symbol='600519', name='测试股票', asset_type='stock', account_name='测试账户', quantity=1000, avg_price=10.0

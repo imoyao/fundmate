@@ -31,7 +31,7 @@ CHECKS: list[tuple[str, str, str]] = [
         "TD-010: 家庭总资产走 T 日最新净值（effective_nav 注入 market_value_cents）",
     ),
     (
-        "backend/app/services/position_aggregation.py",
+        "backend/app/services/position/position_aggregation.py",
         r"effective_nav_yuan=effective_nav",
         "TD-010: 品类聚合走 T 日最新净值（与 summary 同源）",
     ),

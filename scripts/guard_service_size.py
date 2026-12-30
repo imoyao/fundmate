@@ -302,7 +302,7 @@ NEW_FILE_LIMITS = {
 # 避免两处各写一遍必然漂移。`max_func` 152 / `max_cc` 48 均未变（`create_ledger` 仍 105 行，
 # 最大值仍是 `update_ledger`）。这是真实接口增长，不是放宽阈值。
 # 2026-11-23 账户可见性读路径（#3246 第三段）按 `--report` 放宽一项，理由留痕：
-# `services/position_service.py` 638→639。`PositionService.build_position_list` 这个
+# `services/position/position_service.py` 638→639。`PositionService.build_position_list` 这个
 # **facade 转发壳**新增 `visible_ids` 入参（签名 +1 行），实现全在
 # `position_display.build_position_list_impl` 与 `domains/ledgers/visibility.restrict_visible`
 # 里；`max_func` 61 / `max_cc` 13 未变。`position_display.py` 仍 248（删掉与
@@ -511,7 +511,7 @@ NEW_FILE_LIMITS = {
 #   （120/96/7，走 NEW_FILE_LIMITS 并登记基线）；`_filtered_transaction_query` 改为公开
 #   `filtered_transaction_query`（唯一 WHERE 出口，列表 / 汇总 / CSV 共用，两模块各持一份
 #   必然漂）。行数与最大函数同时下降，是拆分结果，不是放宽。
-# - `services/ledger_service.py` 699→697、`services/position_display.py` 257 持平：
+# - `services/ledger_service.py` 699→697、`services/position/position_display.py` 257 持平：
 #   两个序列化器要下发 `display_type` / `conversion`，改为展开
 #   `conversion_fields(txn)`（一行），并顺手删掉重复的 `# -*- coding: utf-8 -*-`
 #   与只含单名的括号 import——净减，不比基线厚。
@@ -617,7 +617,7 @@ NEW_FILE_LIMITS = {
 #   `migrate_portfolios_unique_name` 目前只在单库路径登记（`_migrate_user_schema_split`
 #   docstring 已注明），收敛它们是行为变更，留待单独决策。
 # 2026-12-14 场外基金分红品种（#3627）按 `--report` 回写两条，理由留痕：
-# - `services/position_service.py` 650→652 / max_func 61 / max_cc 13（均不变）：
+# - `services/position/position_service.py` 650→652 / max_func 61 / max_cc 13（均不变）：
 #   两处分红落库的 `_get_asset_type(data)` 换成 `_get_asset_type(data, fallback=<持仓品种>)`
 #   （`_create_dividend_cash_txn` 与 `PositionService.process_dividend` 的既有持仓分支），
 #   每个调用点各带一行「为什么以持仓为准」注释（口径只在 `_get_asset_type` docstring 写全）。
@@ -968,11 +968,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 `candidates` 裸传 ORM 导致端点 500（真机实测）：改走 `_pos_brief`
     # 序列化，顺带把 5 行的 import 折成 1 行 ⇒ 174→172，按 `--report` 实测收紧。
     "backend/app/services/dangling_ref_unowned_service.py": {'lines': 171, 'max_func': 53, 'max_cc': 12},
-    "backend/app/services/dividend_service.py": {'lines': 465, 'max_func': 112, 'max_cc': 25},
+    "backend/app/services/dividend/dividend_service.py": {'lines': 465, 'max_func': 112, 'max_cc': 25},
     # 2026-11-08：货基免税判定（#1661）曾把服务推到 662 行 / cc 34，触发本守卫。
-    #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
+    #   纯规则拆到 `services/dividend/dividend_tax_rules.py`（`is_dividend_income` /
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
-    "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
+    "backend/app/services/dividend/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
     # 2026-12-23 109→75 / max_func 45→23 / max_cc 7→2：Pro 单档继承判据（源 #1941，
     # D196）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
     # 不许两边各判一套）。原文件只留白名单 + 薄委托，三项**全部收紧**。
@@ -1353,17 +1353,17 @@ BASELINE: dict[str, dict[str, int]] = {
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
     # 同日 Ruff 格式化后按 --report 再收紧：610→607 / 163→160（签名保持 Ruff 单行
     # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
-    "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
+    "backend/app/services/position/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
     # 2026-12-23 转托管生命周期修订：历史回填已清仓目标时锚点前移（分支与日志），
     # 665→678；max_func 79 / max_cc 11 未变。
-    "backend/app/services/position_buy_command.py": {'lines': 678, 'max_func': 79, 'max_cc': 11},
+    "backend/app/services/position/position_buy_command.py": {'lines': 678, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
     # 2026-12-24 编辑交易分红方式：持仓抽屉行补 position_id（判断能否再投），
     # 分红方式本身由 position_txn_read 批量回填，本文件只 +2 行。
-    "backend/app/services/position_display.py": {'lines': 259, 'max_func': 135, 'max_cc': 19},
+    "backend/app/services/position/position_display.py": {'lines': 259, 'max_func': 135, 'max_cc': 19},
     "backend/app/services/common/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
     "backend/app/services/common/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
     # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
@@ -1371,12 +1371,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 职责未增，仍只是「一笔现金转移流水怎么落库」。
     # 同日晚 #3384：`_reattach_orphan_flows` 的手写循环换成 log_auto_reattach 一行调用
     # （清 entry_status + 写自动挂回审计），436→435。
-    "backend/app/services/position_orphan_flows.py": {'lines': 435, 'max_func': 81, 'max_cc': 14},
+    "backend/app/services/position/position_orphan_flows.py": {'lines': 435, 'max_func': 81, 'max_cc': 14},
     # 2026-12-02 #3384 新增：挂回后的份额对齐与自动挂回留痕（两条挂回路径复用）。
     # 登记即生效「只减不增」，不靠默认 800 行余量给未来堆职责。
     "backend/app/services/reattach_recompute.py": {'lines': 250, 'max_func': 54, 'max_cc': 14},
-    "backend/app/services/position_sell_command.py": {'lines': 362, 'max_func': 96, 'max_cc': 17},
-    "backend/app/services/position_bond_command.py": {'lines': 269, 'max_func': 69, 'max_cc': 16},
+    "backend/app/services/position/position_sell_command.py": {'lines': 362, 'max_func': 96, 'max_cc': 17},
+    "backend/app/services/position/position_bond_command.py": {'lines': 269, 'max_func': 69, 'max_cc': 16},
     # 2026-12-04 按 --report 实测回写（200→204 / 44→46，真实代码增长、非放宽阈值）：
     # `_settle_non_positive` 补清仓日参数——份额归零时取「最后一笔流水确认日」，
     # 不再退墙钟。否则补录历史后重算会把已清仓的标的改成「今天清仓」（007450 实测：
@@ -1386,18 +1386,18 @@ BASELINE: dict[str, dict[str, int]] = {
     # `011341` / `SZ011341` 不再把最前一条的脏写法复制进新持仓。max_func/max_cc 未变。
     # 2026-12-20 #3813 修 ruff I001：两个函数内导入按字母序排、去掉中间空行，
     # 212→211（只减不增）；max_func/max_cc 未变。
-    "backend/app/services/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
+    "backend/app/services/position/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     # 2026-12-21 #3855 停用「持仓即自选」：两个静默副作用 helper 各加一行特征开关守卫、
     # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist_auto_join.py`
     # （走 NEW_FILE_LIMITS），本文件净减 2 行 → 652→650。基线下调是收紧，不是放宽。
-    "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
-    "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
+    "backend/app/services/position/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
+    "backend/app/services/position/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
     # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
     # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
-    "backend/app/services/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
-    "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
-    "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
+    "backend/app/services/position/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
+    "backend/app/services/position/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
+    "backend/app/services/position/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
     # 2026-12-27 按 --report 收紧：217→214 / max_func 72→69（三 venue 手写循环改调
     # `symbol_identity_candidates`），max_cc 未变。
     "backend/app/services/price_depth.py": {'lines': 214, 'max_func': 69, 'max_cc': 18},
@@ -1421,7 +1421,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-21 386→388（#1864）：场外前缀剥离改走唯一入口 strip_exchange_prefix
     # （import + 一处调用）；max_func / max_cc 未动。
     "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
-    "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
+    "backend/app/services/reconciliation/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
     # `services/channel_link_types.py`（走 NEW_FILE_LIMITS），本文件只做编排；

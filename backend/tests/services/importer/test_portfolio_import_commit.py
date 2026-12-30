@@ -29,7 +29,7 @@ from app.domains.transactions import ledger_guard
 from app.domains.transactions.models import Transaction
 from app.services.import_records import StandardTransactionRecord
 from app.services.importer.orchestrator import ImportOrchestrator
-from app.services.position_sell_import import process_sell_or_withdraw_import
+from app.services.position.position_sell_import import process_sell_or_withdraw_import
 
 
 def _ledger(db) -> Ledger:

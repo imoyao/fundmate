@@ -15,7 +15,7 @@ from app.core.money import Money
 from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 TRADE_DATE = date(2026, 8, 1)
 

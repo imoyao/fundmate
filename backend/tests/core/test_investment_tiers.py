@@ -30,7 +30,7 @@ from app.core.investment_tiers import (
 )
 from app.core.venues import NO_VENUE, venue_of_asset_type
 from app.domains.positions.models import Position
-from app.services.position_service import _SPECIFIC_ASSET_TYPES, PositionService
+from app.services.position.position_service import _SPECIFIC_ASSET_TYPES, PositionService
 
 
 # ───────────────────────── 完备性与互斥性 ─────────────────────────

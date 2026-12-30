@@ -7,7 +7,7 @@
 - ``PUT    /api/dividends/target/``  设置或更新家庭股息目标
 - ``DELETE /api/dividends/target/``  清除股息目标
 
-视图只做参数校验与编排，所有统计口径在 `services/dividend_service.py`（不在此重算）。
+视图只做参数校验与编排，所有统计口径在 `services/dividend/dividend_service.py`（不在此重算）。
 """
 
 from apiflask import APIBlueprint
@@ -17,7 +17,7 @@ from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.core.validation import parse_body
 from app.domains.dividends.schemas import DividendTargetUpdate
-from app.services.dividend_service import (
+from app.services.dividend.dividend_service import (
     MONTHS_MAX,
     MONTHS_MIN,
     YEARS_MAX,

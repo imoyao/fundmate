@@ -84,8 +84,8 @@ from app.services.dangling_ref_service import (
     _normalize_ids,
     scan_dangling_refs,
 )
-from app.services.position_recompute import rebuild_position_from_txns
-from app.services.position_write_support import _find_existing_position
+from app.services.position.position_recompute import rebuild_position_from_txns
+from app.services.position.position_write_support import _find_existing_position
 
 ACTION_REBUILD = 'dangling_ref_rebuild'
 ACTION_REBUILD_UNDO = 'dangling_ref_rebuild_undo'

@@ -37,7 +37,7 @@ from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.services.nav_service import NavService
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import ERR_MUTEX, filter_positions_by_scope
 
 #: 需要注入「库内最新净值」的资产类型（与 `summary_service._per_ledger_buckets` 同源）

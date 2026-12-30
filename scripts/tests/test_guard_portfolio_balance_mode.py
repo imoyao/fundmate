@@ -32,7 +32,7 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 GUARD = REPO / 'scripts' / 'guard_portfolio_balance_mode.py'
 
-SERVICE_REL = 'backend/app/services/position_buy_command.py'
+SERVICE_REL = 'backend/app/services/position/position_buy_command.py'
 ASSET_TYPES_REL = 'backend/app/core/asset_types.py'
 DECISIONS_REL = 'docs/spec/decisions.md'
 

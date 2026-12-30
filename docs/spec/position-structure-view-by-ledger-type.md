@@ -104,7 +104,7 @@ channel_category 分布：fund_platform 8 / bank 4 / securities 1 / other 1 / NU
 
 ## 4. 实现
 
-### 4.1 后端 `backend/app/services/position_structure.py`
+### 4.1 后端 `backend/app/services/position/position_structure.py`
 
 - 新增 `_LEDGER_TYPE_VIEW`：`stock→stock`、`fund/bank/e_account→fund`。
   `property` / `family` 不在表内（不持有可排名的持仓）⇒ 返回 `None`（无固定视角）。

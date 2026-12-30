@@ -68,8 +68,8 @@ priority = "P2"
 doc_ref = "docs/spec/tech-debt.md:81"
 issue = 0
 verified_at = "2026-11-10"
-evidence = "已下沉 backend/app/services/position_display.py::build_position_list_impl（#1642 B 块）；views.py 只传 q.group_by，不再手写字典"
-criterion = { type = "file", path = "backend/app/services/position_display.py", present = true }
+evidence = "已下沉 backend/app/services/position/position_display.py::build_position_list_impl（#1642 B 块）；views.py 只传 q.group_by，不再手写字典"
+criterion = { type = "file", path = "backend/app/services/position/position_display.py", present = true }
 
 [[debt]]
 id = "TD-006"

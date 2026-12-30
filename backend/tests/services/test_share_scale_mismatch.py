@@ -15,7 +15,7 @@
 
 from types import SimpleNamespace
 
-from app.services.reconciliation_theory import (
+from app.services.reconciliation.reconciliation_theory import (
     SHARE_SCALE_MISMATCH_RATIO,
     flow_disproves_position,
     share_scale_mismatch,

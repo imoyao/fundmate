@@ -34,7 +34,8 @@ from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
 from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
-from app.services import dividend_pair, transaction_edit
+from app.services import transaction_edit
+from app.services.dividend import dividend_pair
 from app.services.family_member_service import (
     FamilyMemberError,
     get_member,
@@ -43,7 +44,7 @@ from app.services.family_member_service import (
 from app.services.fund_service import FundService
 from app.services.ledger import ledger_category_guard as guard
 from app.services.ledger.ledger_fund_swap import swap_linked_money_fund
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 from app.services.transfer_group_service import transfer_edit_block_message
 
 
@@ -170,7 +171,6 @@ def create_ledger(
     if not name:
         # 与下沉前 ``abort(400, '账户名称不能为空')`` 一致（响应体不含 error_code）
         raise LedgerWriteError('账户名称不能为空', 400, None)
-
     ledger_type = data.get('ledger_type', 'bank')
     channel_category = data.get('channel_category')
     linked_cash_id = data.get('linked_cash_ledger_id')

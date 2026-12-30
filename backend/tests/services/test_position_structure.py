@@ -11,7 +11,7 @@
 import pytest
 
 from app.domains.ledgers.models import Ledger
-from app.services.position_structure import build_position_structure
+from app.services.position.position_structure import build_position_structure
 
 
 def _pos(

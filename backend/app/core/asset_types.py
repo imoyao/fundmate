@@ -42,7 +42,7 @@ ASSET_TYPE_LABELS: dict[str, str] = {
     # - portfolio：**进 positions，且必须 `valuation_mode='balance'`**——投顾组合是用户
     #   真实付钱买的一篮子产品，只是没有份额 / 净值，市值靠人工录入（D2 双态计价）。
     #   旧表述「不进 positions」从未被代码执行，副作用是落成 nav 模式后市值恒为 0
-    #   （`services/position_service` 的写入约束现在会显式拒绝，见 D70）。
+    #   （`services/position/position_service` 的写入约束现在会显式拒绝，见 D70）。
     'manager': '基金经理',
     'portfolio': '投顾组合',
     'money_fund': '货币基金',
@@ -58,7 +58,7 @@ ASSET_TYPE_LABELS: dict[str, str] = {
     #
     # 估值必须 `valuation_mode='balance'`（同 portfolio / D70）：银行理财不在公开基金
     # 名录里，拿不到净值，落成 nav 模式会静默算成 0 元。写入侧已显式拒绝（见
-    # `services/position_service`）。
+    # `services/position/position_service`）。
     'bank_wealth': '银行理财',
     'cash': '现金',
     # bank：**银行存款**（活期 / 定期 / 大额存单 / 结构性存款），不是「银行机构」。

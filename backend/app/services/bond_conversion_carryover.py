@@ -303,7 +303,7 @@ def _restate_position_state(db: Session, position_id: int | None) -> None:
     if not position_id:
         return
     from app.domains.positions.models import Position  # noqa: PLC0415
-    from app.services.position_recompute import recompute_from_transactions  # noqa: PLC0415
+    from app.services.position.position_recompute import recompute_from_transactions  # noqa: PLC0415
 
     pos = db.query(Position).filter_by(id=position_id).first()
     if pos is None or int(pos.quantity or 0) <= 0:

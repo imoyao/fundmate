@@ -16,14 +16,15 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services import dividend_pair, money_fund_pending
+from app.services import money_fund_pending
 from app.services.common.position_scope import active_holdings, exclude_cleared
 from app.services.conversion_meta import group_fields
+from app.services.dividend import dividend_pair
 from app.services.fund_utils import should_exclude_from_investment
 from app.services.ledger import ledger_position_metrics
 from app.services.nav_service import NavService
 from app.services.pnl.pnl_settle import is_settled_today
-from app.services.position_diluted_cost import attach_diluted_cost
+from app.services.position.position_diluted_cost import attach_diluted_cost
 from app.services.summary_service import orphan_cash_like_breakdown, orphan_money_fund_totals_by_ledger
 from app.services.transaction_service import order_by_effective_day
 from app.services.txn_name_resolver import (
@@ -167,7 +168,6 @@ class LedgerService:
         # 负债总额（分 → 元）
         liability_cents = sum(amount for _, amount, major_category in all_assets if major_category == 'liability')
         liability_yuan = Money.cents_to_yuan(liability_cents)
-
         total_assets = sum(g['total'] for g in type_groups.values())
         net_worth = round(total_assets - liability_yuan, 2)
 

@@ -63,7 +63,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import venue_compatible
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
-from app.services.position_sell_oversell import recompute_after_attach
+from app.services.position.position_sell_oversell import recompute_after_attach
 
 # ledger_id 可为 NULL，而 `NULL == NULL` 在 SQL 里为假——索引键统一用哨兵 -1，
 # 与 `transactions` 上那个 `COALESCE(ledger_id, -1)` 函数式唯一索引同一套约定。

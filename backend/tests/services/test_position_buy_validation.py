@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from app.services.position_buy_command import _validate_buy_inputs
+from app.services.position.position_buy_command import _validate_buy_inputs
 
 
 def test_subscription_code_lot_failure_names_the_real_problem():

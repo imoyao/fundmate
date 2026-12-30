@@ -203,7 +203,7 @@ def test_cli_missing_tables_returns_1(tmp_path, monkeypatch, capsys):
 
 def test_constants_match_application_truth_source():
     from app.core.money import Money
-    from app.services.reconciliation_theory import (
+    from app.services.reconciliation.reconciliation_theory import (
         _ADD_TYPES,
         _SELL_TYPES,
         EXCHANGE_TOL_UNITS,

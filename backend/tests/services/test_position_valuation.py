@@ -19,7 +19,7 @@
 from types import SimpleNamespace
 
 from app.core.constants import ValuationMode
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 
 
 def _nav_position(quantity: int = 1000000, current_price: int = 15000, currency: str = 'CNY'):

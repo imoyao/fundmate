@@ -44,7 +44,7 @@ from pathlib import Path
 
 DEFAULT_DB = 'invest.db'
 
-# 与 app/services/reconciliation_theory.py 同一份流水类型口径（测试里对拍）
+# 与 app/services/reconciliation/reconciliation_theory.py 同一份流水类型口径（测试里对拍）
 ADD_TYPES = ('buy', 'deposit', 'split')
 SELL_TYPES = ('sell', 'withdraw')
 # 只参与份额轧差的流水类型（quantity > 0 才算一笔有效流水）

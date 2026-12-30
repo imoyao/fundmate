@@ -45,7 +45,7 @@ from app.services.pnl.pnl_service import compute_sell_realized_cents
 
 # 同一 services 层内复用：净值查询是「净值缺失先记账」链路的既定入口，
 # 转换试算与它必须同源（同一函数、同一兜底语义），不另写一份查询。
-from app.services.position_service import PositionService, _lookup_unit_nav
+from app.services.position.position_service import PositionService, _lookup_unit_nav
 from app.services.trading import TransactionService
 
 # 申购费折扣缺省值（账户 fee_config 未配置时）：1 折

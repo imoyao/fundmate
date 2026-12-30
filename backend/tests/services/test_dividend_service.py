@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """分红与股息统计口径回归（#872）。
 
-覆盖的判据（都被文档化为口径，改实现前先看 `services/dividend_service.py` 的模块 docstring）：
+覆盖的判据（都被文档化为口径，改实现前先看 `services/dividend/dividend_service.py` 的模块 docstring）：
 
 1. 事件分类：现金分红 / 红利再投（同 `link_group_id` 有 buy 流水）/ 红利税 / 送股；
 2. 债券兑付**不入**分红统计（还本付息不是股息收入）；
@@ -17,7 +17,7 @@ from datetime import date
 import pytest
 
 from app.core.money import Money
-from app.services.dividend_service import (
+from app.services.dividend.dividend_service import (
     KIND_CASH,
     KIND_REINVEST,
     KIND_SPLIT,

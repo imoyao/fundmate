@@ -461,7 +461,7 @@ class TestOrphanFlowReattach:
         from app.domains.ledgers.models import Ledger
         from app.domains.positions.models import Position
         from app.domains.transactions.models import Transaction
-        from app.services.position_service import _reattach_orphan_flows
+        from app.services.position.position_service import _reattach_orphan_flows
 
         ledger = Ledger(name='货基账户', ledger_type='fund', family_id=1)
         db.add(ledger)
@@ -506,7 +506,7 @@ class TestOrphanFlowReattach:
         from app.domains.ledgers.models import Ledger
         from app.domains.positions.models import Position
         from app.domains.transactions.models import Transaction
-        from app.services.position_service import _reattach_orphan_flows
+        from app.services.position.position_service import _reattach_orphan_flows
 
         ledger = Ledger(name='货基账户', ledger_type='fund', family_id=1)
         db.add(ledger)

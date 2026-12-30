@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """编辑交易：分红方式（现金 ↔ 红利再投资）与份额重算。
 
-判据（与 `services/dividend_pair.py` 的 docstring 同源）：
+判据（与 `services/dividend/dividend_pair.py` 的 docstring 同源）：
 
 - 现金分红 = `dividend` 行无所属组，或同组无 `buy`；
 - 红利再投资 = 同组存在 `buy`（分红行 + 申购行两笔）；
@@ -141,7 +141,7 @@ def test_cash_to_reinvest_creates_pair_and_recomputes_shares(db, make_position):
     assert payload['reinvest_shares'] == 707.79
 
     # 持仓抽屉的列表行同样要带分红方式（编辑弹窗从行上回显）
-    from app.services.position_txn_read import serialize_position_transactions
+    from app.services.position.position_txn_read import serialize_position_transactions
 
     rows = serialize_position_transactions(db, position)
     dividend_row = next(row for row in rows if row['id'] == dividend.id)

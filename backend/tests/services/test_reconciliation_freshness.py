@@ -14,8 +14,8 @@
 from datetime import date, datetime
 
 from app.domains.positions.models import PositionImportMeta
-from app.services.reconciliation_freshness import get_freshness
-from app.services.reconciliation_service import run_reconciliation
+from app.services.reconciliation.reconciliation_freshness import get_freshness
+from app.services.reconciliation.reconciliation_service import run_reconciliation
 
 
 def _seed_position(make_position, symbol='SH688223'):

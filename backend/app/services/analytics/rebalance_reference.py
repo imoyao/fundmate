@@ -28,7 +28,7 @@ from app.services.analytics.rebalance_reference_v2 import (
     build_industry_fact,
 )
 from app.services.common.position_scope import active_holdings
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.thermometer.wind_valuation import BROAD_INDEX_TARGETS, WIND_VALUATION_SOURCE
 
 DEFAULT_BENCHMARK = '000300.SH'

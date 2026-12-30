@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import ValuationMode
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 
 # 投入（+）与回款（−）的流水类型；分红/送股不参与成本基数（分红记 realized，送股只稀释均价）
 _INVEST_TXN_TYPES = ('buy', 'deposit')

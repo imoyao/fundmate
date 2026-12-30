@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """红利税「待补记」识别回归（#541）。
 
-判据（改实现前先看 `services/dividend_tax_service.py` 模块 docstring）：
+判据（改实现前先看 `services/dividend/dividend_tax_service.py` 模块 docstring）：
 
 1. 一笔现金分红**没有**配到扣税流水 ⇒ 报出来；
 2. 配到了（同标的同账户、扣税日在分红日之后 N 天内）⇒ 不报；
@@ -20,12 +20,12 @@ from datetime import date, timedelta
 import pytest
 
 from app.domains.transactions.models import Transaction
-from app.services.dividend_tax_scan import (
+from app.services.dividend.dividend_tax_scan import (
     STATUS_DEFERRED,
     STATUS_EXEMPT,
     scan_dividend_tax,
 )
-from app.services.dividend_tax_service import (
+from app.services.dividend.dividend_tax_service import (
     SOURCE_TYPE,
     SOURCE_TYPE_SUSPECT,
     STATUS_PENDING,

@@ -67,7 +67,7 @@ def main() -> int:
     from app.core.database import get_db
     from app.core.db_factory import app_database_url
     from app.main import create_app
-    from app.services.position_share_audit import scan_disproved_shares
+    from app.services.position.position_share_audit import scan_disproved_shares
 
     app = create_app()
     with app.app_context(), get_db() as db:

@@ -29,8 +29,8 @@ from app.services.importer.name_alias import record_import_aliases
 from app.services.importer.near_duplicate import drop_confirmed_duplicates
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
-from app.services.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
-from app.services.position_service import PositionService
+from app.services.position.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
+from app.services.position.position_service import PositionService
 from app.services.sync.jobs.position_price_job import refresh_position_prices_after_import
 from app.services.trading import TransactionService
 
@@ -111,7 +111,6 @@ class CommitMixin:
         # ---- 银证转账闭环（#1010）：已关联现金账户时生成反向现金侧记录 ----
         cash_transfers_created, transfer_skipped = self._commit_transfer_rows(transfer_rows)
         filter_skipped += transfer_skipped
-
         if not invest_rows:
             # 纯转账批次也要落库：commit() 的收尾提交只在有投资行时才会走到
             self._safe_commit()
@@ -575,7 +574,8 @@ class CommitMixin:
         - **本批自己就带了扣税行的标的跳过**：用户刚导入的正是那笔税，
           「刚记完就说你没记」比不提醒更伤人。
         """
-        from app.services import dividend_tax_service, notification_service  # noqa: PLC0415
+        from app.services import notification_service  # noqa: PLC0415
+        from app.services.dividend import dividend_tax_service
 
         if not records:
             return

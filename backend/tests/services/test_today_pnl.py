@@ -358,7 +358,7 @@ def test_家庭聚合失败只降级占比不拖垮整卡(db, make_position, mak
 
 def test_首页市值与两张账户页同函数同值(db, make_position, make_transaction, frozen_today):
     """`/stocks` + `/funds` 的总市值 = 首页「投资类资产」，逐类也要相等。"""
-    from app.services.position_aggregation import (
+    from app.services.position.position_aggregation import (
         get_fund_aggregation,
         get_securities_aggregation,
     )

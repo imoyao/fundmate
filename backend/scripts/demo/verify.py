@@ -20,8 +20,8 @@ from app.core.time_utils import today_shanghai
 from app.domains.families.models import Family
 from app.domains.positions.models import Position
 from app.services.entitlement_check import PRO_FEATURES, check_entitlement
-from app.services.position_service import compute_anchored_state
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_service import compute_anchored_state
+from app.services.position.position_valuation import market_value_cents
 from app.services.summary_service import get_summary_data
 from scripts.demo import reset, spec
 

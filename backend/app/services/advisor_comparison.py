@@ -137,7 +137,7 @@ def _load_my_account_set(db: Session, family_id: int) -> tuple[bool, List[Dict[s
         logger.warning(f'advisor_comparison：账户集持仓查询失败（降级）: {exc}')
         return True, []
 
-    from app.services.position_valuation import market_value_cents
+    from app.services.position.position_valuation import market_value_cents
 
     merged: Dict[str, Dict[str, Any]] = {}
     for p in rows:

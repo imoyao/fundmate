@@ -67,14 +67,14 @@ from app.services.dangling_ref_service import (
     scan_dangling_refs,
     undo_reattach,
 )
-from app.services.dividend_evidence_audit import (
+from app.services.dividend.dividend_evidence_audit import (
     preview_recompute as preview_dividend_recompute_svc,
 )
-from app.services.dividend_evidence_audit import (
+from app.services.dividend.dividend_evidence_audit import (
     recompute_dividends,
     scan_dividend_evidence_gaps,
 )
-from app.services.dividend_evidence_audit import (
+from app.services.dividend.dividend_evidence_audit import (
     undo_recompute as undo_dividend_recompute,
 )
 from app.services.orphan_ledger_service import (
@@ -82,7 +82,7 @@ from app.services.orphan_ledger_service import (
     scan_orphan_ledgers,
     undo_backfill,
 )
-from app.services.position_share_audit import scan_disproved_shares
+from app.services.position.position_share_audit import scan_disproved_shares
 
 bp = APIBlueprint('reconciliation_integrity', __name__, url_prefix='/api/reconciliation')
 

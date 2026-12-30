@@ -146,7 +146,7 @@ class DividendTaxAck(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
 
     WHY 单独一张表，而不是复用 `discrepancies` 或 `notifications`：
 
-    - 域 E 的行是**实时派生**（`services.dividend_tax_service` 现算），没有「本期 run
+    - 域 E 的行是**实时派生**（`services.dividend.dividend_tax_service` 现算），没有「本期 run
       重建」这一步，`discrepancies` 的业务键与状态机都用不上；硬塞还会造出一列假的
       「应有税额」——那正是域 E 刻意不做的事。
     - 「用户看过通知」不等于「账务上确认无需记账」：通知会被清理、会按新 dedup_key

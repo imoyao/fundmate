@@ -7,7 +7,7 @@
 （真库 2026-11-15 实测 104 条，95 条由重建 + 回补造出，虚增账面市值 ≈64 万元）。
 
 本模块只做 HTTP 编排：归属校验 → 调服务 → jsonify。份额派生、清仓 / 删行判据全在
-``services.position_recompute.recompute_from_transactions``（锚点唯一入口），审计在
+``services.position.position_recompute.recompute_from_transactions``（锚点唯一入口），审计在
 ``recompute_with_audit``。
 """
 
@@ -18,7 +18,7 @@ from app.core.auth import get_family_id, get_owned_or_404
 from app.core.database import get_db
 from app.core.retry import retry_on_db_locked
 from app.domains.positions.models import Position
-from app.services.position_recompute_entry import recompute_with_audit
+from app.services.position.position_recompute_entry import recompute_with_audit
 
 bp = APIBlueprint('positions_recompute', __name__, url_prefix='/api/positions/')
 

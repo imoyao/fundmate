@@ -289,7 +289,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （与 #2481 / #2616 / #2685 同先例：新增纯编排端点只重取 lines）。
     # 2026-11-19 收紧（#931，**加字段反而不涨**）：`PATCH /positions/<pid>/` 加到期日时
     # 把「五笔钱白名单 / 金额换算 / 到期日解析」整块下沉到
-    # `services/position_edit_service.py`（`apply_position_edit`），端点只剩
+    # `services/position/position_edit_service.py`（`apply_position_edit`），端点只剩
     # 「取参 → 调服务 → 组信封」，656 → 651。`orm_queries` 10 / `commits` 0 /
     # `max_func` 42 三项不动。按 `--report` 实测收紧。
     # 2026-11-22 重取（#3115 D1，**修复分支接线**，非放宽）：`GET /ledgers/<id>/summary/`
@@ -421,16 +421,16 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-23 账户可见性读路径（#3246 第三段）：281 → 298。**不是新增业务规则**，
     # 而是给列表端点传 `visible_ledger_id_set(db)`（9 参 facade 被 ruff 拆成一行一参 = +8）
     # 并给两个单行端点补 `assert_ledger_visible`（+2）。判定与过滤全在
-    # `domains/ledgers/visibility` 与 `services/position_display`，视图仍是纯编排；
+    # `domains/ledgers/visibility` 与 `services/position/position_display`，视图仍是纯编排；
     # orm_queries / commits / max_func 三维实测不动（1 / 0 / 57）。
     # 三期 D（给既有端点补作用域，非放宽）：298 → 303。列表端点多传一个 `q.portfolio_id`
     # 实参（+1），并把 `ValueError`（组合不存在 / 与 ledger_id 互斥）映射成 400（+4）——
     # 归属解析在 portfolio_service / position_display，视图仍零业务规则。
     # 2026-12-07 重取（记账页「本次变更」，**新增端点，非放宽**）：新增
     # `POST /api/positions/preview/`（持仓变更预演，只读）。端点体只做「解析 + op_type
-    # 白名单 + 调 `services/position_preview` + 信封」，预演本身是「真跑一遍写路径再整体
+    # 白名单 + 调 `services/position/position_preview` + 信封」，预演本身是「真跑一遍写路径再整体
     # 回滚」——服务层实现，视图无算法。同 PR 把这段前端提的两个前置（`op_type` 白名单、
-    # 货基 type 归一）从视图下沉到新模块 `services/position_entry_normalize.py`
+    # 货基 type 归一）从视图下沉到新模块 `services/position/position_entry_normalize.py`
     # （预览与提交必须同口径，留在视图则要复制一份），视图因此 −25 行；净 lines 303 → 311
     # （**+8 = 端点编排 +18 − 下沉 −25 + 净空行**），orm_queries 1 / commits 0 不动，
     # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
@@ -532,10 +532,10 @@ BASELINE: dict[str, dict[str, int]] = {
     #   `services/dividend_tax_service.record_tax_from_payload`，视图只剩参数校验与组响应。
     #   增量是**两个新端点**（GET 扩字段 + POST 补记）的拆包与注释，不是业务规则回流。
     # 2026-11-08：第二轮补产品名时把「批量查名 + 差异列表取数口径」写进了视图，
-    #   触发本守卫红线。按正解下沉到 `services/reconciliation_query.py`（视图只留
+    #   触发本守卫红线。按正解下沉到 `services/reconciliation/reconciliation_query.py`（视图只留
     #   入参解析 + 调服务 + 组响应），实测回写 390/2 → 381/1（只减不增）。
-    # 2026-11-12：`get_ledger_snapshot_consistency` 下沉到 `services/reconciliation_consistency.py`
-    #   （`services/reconciliation_service.py` 已顶 `guard_service_size` 冻结基线，新增 helper 无处可放）。
+    # 2026-11-12：`get_ledger_snapshot_consistency` 下沉到 `services/reconciliation/reconciliation_consistency.py`
+    #   （`services/reconciliation/reconciliation_service.py` 已顶 `guard_service_size` 冻结基线，新增 helper 无处可放）。
     #   视图因此多一行 import；同块内 `dividend_tax_service` 三个名字本是单行可容纳，
     #   现合并为一行（106 列），净减 3 行 ⇒ 379→378，仍只减不增。
     # 2026-11-15：差异出参加 `asset_type`（补录表单要判「能不能按金额 + 当日净值填」）。
@@ -544,7 +544,7 @@ BASELINE: dict[str, dict[str, int]] = {
     #   实测回写 378→358，其余三维不动（只减不增）。
     # 2026-12-22 #3872：新增 `DELETE /discrepancies/<id>/ignore/`（撤销忽略）。为不撑厚视图，
     #   顺带把「忽略」的状态写入 + 审计（原在视图里直接掌 ORM）下沉到新文件
-    #   `services/reconciliation_ignore.py`，两个 handler 只留入参解析 + 调服务 + 404；
+    #   `services/reconciliation/reconciliation_ignore.py`，两个 handler 只留入参解析 + 调服务 + 404；
     #   另抽 `_json_body()` 收掉四处重复的判空。实测 358→342、query 1→0、max_func 48→30。
     "backend/app/domains/reconciliation/views.py": {
         "lines": 342,
@@ -621,7 +621,7 @@ BASELINE: dict[str, dict[str, int]] = {
         # docstring 互斥说明 +2）；成员 / 归属解析全在 services，视图仍零查询、零事务。
         # #2617 新增 GET /summary/position-structure/（持仓结构）后 346 → 379：
         # 该端点只做入参解析 + 调 services，无 ORM 查询、无 commit；
-        # 业务口径全部在 services/position_structure.py，故只重取 lines。
+        # 业务口径全部在 services/position/position_structure.py，故只重取 lines。
         # 2026-10-26 重取（#2616，**新增端点**，非放宽）：379 → 403。新增
         # `GET /summary/cash-flow/`——`ledger_id` 必填校验、异常→HTTP 信封，业务口径
         # 全在 `services/cash_flow_service.py`；`orm_queries` / `commits` 仍为 0，

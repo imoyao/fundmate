@@ -4,7 +4,7 @@
 ## 为什么单独一个 blueprint
 
 `views.py` 在 `scripts/check_view_thickness.py` 的基线里冻结为 358 行（只减不增）。
-本端点只有 HTTP 编排，判定逻辑全在 `services/reconciliation_freshness.py`，
+本端点只有 HTTP 编排，判定逻辑全在 `services/reconciliation/reconciliation_freshness.py`，
 与域 B/C/D/E 的既有端点没有共享状态，故按 `integrity_views.py` 的同一先例
 拆成独立 blueprint，而不是把既有视图压榨到基线以下、也不是重取基线。
 `VIEWS_GLOB = backend/app/domains/*/views.py` 不匹配本文件是守卫的既有口径，
@@ -23,7 +23,7 @@ from flask import jsonify
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.services.reconciliation_freshness import get_freshness
+from app.services.reconciliation.reconciliation_freshness import get_freshness
 
 bp = APIBlueprint('reconciliation_freshness', __name__, url_prefix='/api/reconciliation')
 

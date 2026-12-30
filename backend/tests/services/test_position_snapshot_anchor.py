@@ -32,7 +32,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService, compute_anchored_state
+from app.services.position.position_service import PositionService, compute_anchored_state
 
 SNAP_DATE = date(2026, 8, 12)
 

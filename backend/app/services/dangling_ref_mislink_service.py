@@ -82,7 +82,7 @@ from app.services.dangling_ref_service import (
     _shares,
     _txn_brief,
 )
-from app.services.position_recompute import rebuild_position_from_txns, recompute_from_transactions
+from app.services.position.position_recompute import rebuild_position_from_txns, recompute_from_transactions
 
 ACTION_MISLINK = 'dangling_ref_mislink'
 ACTION_MISLINK_UNDO = 'dangling_ref_mislink_undo'

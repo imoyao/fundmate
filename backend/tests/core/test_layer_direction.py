@@ -60,8 +60,8 @@ _PROBES = [
     ),
     ('services/probe_src.py', 'import app.domains.importers.e_account_views\n', 'R2'),
     # ── R3：domains 的 models / schemas 反向依赖 services ──
-    ('domains/positions/models.py', 'from app.services.position_valuation import market_value_cents\n', 'R3'),
-    ('domains/positions/schemas.py', 'import app.services.position_service\n', 'R3'),
+    ('domains/positions/models.py', 'from app.services.position.position_valuation import market_value_cents\n', 'R3'),
+    ('domains/positions/schemas.py', 'import app.services.position.position_service\n', 'R3'),
     # ── R4：跨域引用对方 views ──
     ('domains/ledgers/views.py', 'from app.domains.positions.views import enrich_position_dict\n', 'R4'),
     ('domains/ledgers/views.py', 'import app.domains.importers.e_account_views\n', 'R4'),
@@ -113,7 +113,7 @@ _PROBES = [
     ('services/thermometer/jobs.py', 'from app.services.thermometer.service import TemperatureService\n', None),
     ('services/bias/job.py', 'from app.services.thermometer.service import TemperatureService\n', None),
     # 领域服务之间互引与「领域服务 → 共享件」不受 R6 约束
-    ('services/fund_service.py', 'from app.services.position_service import PositionService\n', None),
+    ('services/fund_service.py', 'from app.services.position.position_service import PositionService\n', None),
     ('services/fund_service.py', 'from app.services.adapters.akshare_adapter import AkshareAdapter\n', None),
     # R7 合法边（反向保护）：MCP 层依赖 core / 自身子包、以及 adapters → mcp 都是正确方向
     ('services/mcp/transport.py', 'from app.core.constants import DEFAULT_REQUEST_TIMEOUT\n', None),

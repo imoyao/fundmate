@@ -30,8 +30,7 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.services import reconciliation_ignore
-from app.services.dividend_tax_service import ack_from_payload, record_tax_from_payload, revoke_from_payload
+from app.services.dividend.dividend_tax_service import ack_from_payload, record_tax_from_payload, revoke_from_payload
 from app.services.ghost_duplicate_service import (
     ignore_group,
     list_ignores,
@@ -39,15 +38,16 @@ from app.services.ghost_duplicate_service import (
     undo_ignore,
     undo_ignore_by_id,
 )
-from app.services.reconciliation_consistency import get_ledger_snapshot_consistency
-from app.services.reconciliation_ignore import undo_ignore_discrepancy
-from app.services.reconciliation_query import (
+from app.services.reconciliation import reconciliation_ignore
+from app.services.reconciliation.reconciliation_consistency import get_ledger_snapshot_consistency
+from app.services.reconciliation.reconciliation_ignore import undo_ignore_discrepancy
+from app.services.reconciliation.reconciliation_query import (
     list_active_discrepancies,
     list_dividend_tax_payload,
     serialize_discrepancies,
 )
-from app.services.reconciliation_service import apply_decision
-from app.services.reconciliation_service import run_reconciliation as run_reconciliation_service
+from app.services.reconciliation.reconciliation_service import apply_decision
+from app.services.reconciliation.reconciliation_service import run_reconciliation as run_reconciliation_service
 
 bp = APIBlueprint('reconciliation', __name__, url_prefix='/api/reconciliation')
 
@@ -142,7 +142,7 @@ def ignore_discrepancy(discrepancy_id: int):
 
     body: { permanent: bool, reason: str? }
     permanent=false（默认）下期 run 会把状态重置回 pending；true 则长期静默（可撤销）。
-    状态写入与审计都在 `services/reconciliation_ignore.py`（视图只做编排，§5.5）。
+    状态写入与审计都在 `services/reconciliation/reconciliation_ignore.py`（视图只做编排，§5.5）。
     """
     body = _json_body()
     with user_session() as db:
@@ -273,7 +273,7 @@ def list_dividend_tax_pending():
     - `暂不扣税`：分红日之后还没卖出过——101 号文派息时暂不扣缴，此刻无税是法定的；
     - `依法免税`：已卖出，但持股明显超过 1 年。
 
-    口径与制度依据见 `services/dividend_tax_scan` 与 `dividend_tax_service`。
+    口径与制度依据见 `services/dividend/dividend_tax_scan` 与 `dividend_tax_service`。
     """
     with user_session() as db:
         data = list_dividend_tax_payload(db, get_family_id())
