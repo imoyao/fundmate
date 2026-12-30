@@ -1,6 +1,7 @@
 <!--
-  P4 证据核对页正文（#4177）：把 P0 #4165 的六个事实维度逐项呈现，
-  与单文件 HTML 的「证据核对」页同口径、同顺序。
+  P4 证据核对页正文（#4177）：把 P0 #4165 的五个事实维度逐项呈现，
+  与单文件 HTML 的「证据核对」页同口径、同顺序；言行一致归基金详情页展示，
+  深度报告事实层仍保留季报原文锚点供叙事引用。
 
   纪律：只读展示，不做二次计算；缺值一律「—」+ reason，不填 0、不估算；
   同类分位只给数值不做好坏染色，运作费率快照不等同本期实际计提。
@@ -214,55 +215,12 @@
       </p>
     </section>
 
-    <section class="rev__card" data-evidence="evidence_anchors">
-      <div class="rev__head">
-        <h3>⑥ 季报原文证据锚点</h3>
-        <span class="rev__cov" :class="covClass(anchors)">{{
-          covLabel(anchors)
-        }}</span>
-      </div>
-      <template v-if="anchors?.available">
-        <p class="rev__mini">
-          摘录自季报原文的可定位引句，共
-          {{ anchors.anchors?.length || 0 }} 条；公告标题上游未提供时如实留空。
-        </p>
-        <p class="rev__meta">
-          来源：{{ anchors.source?.report_date || "—" }} ·
-          {{ anchors.source?.report_type || "—" }} ·
-          {{ anchors.source?.fund_name || anchors.source?.fund_code || "—" }} ·
-          {{ anchors.source?.data_source || "—" }}
-          <template v-if="anchors.source?.title_note">
-            · {{ anchors.source.title_note }}</template
-          >
-        </p>
-        <div
-          v-for="(item, idx) in anchors.anchors || []"
-          :key="idx"
-          class="rev__quote"
-        >
-          <p class="rev__meta">
-            {{ item.industry || item.node_type || "原文摘录" }} ·
-            {{ item.quote_matched ? "引句已定位" : "引句未定位" }}
-          </p>
-          <blockquote>{{ item.quote }}</blockquote>
-        </div>
-        <p v-if="!anchors.anchors?.length" class="rev__miss">
-          {{ anchors.reason || "快照可用但无可定位引句" }}
-        </p>
-      </template>
-      <p v-else class="rev__miss">{{ missingReason(anchors) }}</p>
-      <p class="rev__src">
-        来源：{{ anchors?.basis_note || "P0 事实层 · manager_say_do_cache" }}
-      </p>
-    </section>
-
     <ReportReturnCaliber
       :fund="report.fund_return_caliber"
       :account="report.account_return_caliber"
     />
     <ReportEvidenceDeep
       :matrix="report.product_matrix"
-      :verdicts="report.say_do_verdicts"
       :layers="report.holding_layers"
     />
   </div>
@@ -285,7 +243,6 @@ import {
   tone
 } from "../composables/useManagerReportEvidence";
 import type {
-  EvidenceAnchors,
   EvidenceCoverage,
   EvidenceHolderStructure,
   EvidenceHoldingsDetail,
@@ -306,21 +263,19 @@ const scale = computed(() => props.report.scale_capacity);
 const holder = computed(() => props.report.holder_structure);
 const profit = computed(() => props.report.profit_fees);
 const peer = computed(() => props.report.peer_quantiles);
-const anchors = computed(() => props.report.evidence_anchors);
 
 const blocks = computed(() => [
   holdings.value,
   scale.value,
   holder.value,
   profit.value,
-  peer.value,
-  anchors.value
+  peer.value
 ]);
 const coverageSummary = computed(() => {
   const list = blocks.value.map(b => b?.coverage || "unavailable");
   const avail = list.filter(c => c === "available").length;
   const part = list.filter(c => c === "partial").length;
-  return `六项证据中 ${avail} 项可核对、${part} 项部分可核对、${
+  return `五项证据中 ${avail} 项可核对、${part} 项部分可核对、${
     list.length - avail - part
   } 项无数据；缺失项保留原因，不以 0 或估算值补齐。`;
 });

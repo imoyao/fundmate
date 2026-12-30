@@ -411,8 +411,9 @@ class TestHoldingLayersAndFingerprint:
             '⑦ 在管产品横向矩阵',
             '⑧ 基金层面收益口径',
             '⑨ 用户账户 XIRR',
-            '⑩ 言行一致性判定表',
             '⑪ 持仓分层与交易纪律',
         ):
             assert title in html
+        # 言行一致归基金详情页展示，事实层仍保留 say_do_verdicts
+        assert '⑩ 言行一致性判定表' not in html
         assert 'A/C 份额不合并' in html

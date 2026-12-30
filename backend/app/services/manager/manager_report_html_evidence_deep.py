@@ -151,30 +151,6 @@ def render_account_return_caliber(fact: Dict[str, Any]) -> str:
     return _panel('⑨ 用户账户 XIRR', block, mini, source, _kv_table(['项目', '数值'], rows))
 
 
-def render_say_do_verdicts(fact: Dict[str, Any]) -> str:
-    block = _as_dict(fact.get('say_do_verdicts'))
-    source = 'P6-2 事实层 · ' + _e(block.get('basis'))
-    rows_in = block.get('rows') or []
-    if not rows_in:
-        return _panel('⑩ 言行一致性判定表', block, '无季报原文对账快照，不臆造判定。', source, _missing(block, source))
-    rows = [
-        [
-            _e(r.get('industry') or '—'),
-            _e(r.get('verdict') or '未验证'),
-            _e(r.get('reason') or '—'),
-            _e((r.get('quote') or '')[:160]),
-        ]
-        for r in rows_in
-    ]
-    mini = (
-        f'逐条判定 {len(rows_in)} 条季报原文锚点：'
-        '已验证 / 部分成立 / 报告有数字正文未解释 / 未验证；'
-        '判定来自确定性规则，引句原文随行可回溯。'
-    )
-    body = _kv_table(['行业 / 节点', '判定', '依据', '原文引句'], rows, numeric_from=99)
-    return _panel('⑩ 言行一致性判定表', block, mini, source, body)
-
-
 def render_holding_layers(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holding_layers'))
     source = 'P6-2 事实层 · ' + _e(block.get('basis'))
@@ -213,13 +189,12 @@ _RENDERERS = (
     render_product_matrix,
     render_fund_return_caliber,
     render_account_return_caliber,
-    render_say_do_verdicts,
     render_holding_layers,
 )
 
 
 def render_evidence_deep_section(fact: Dict[str, Any]) -> str:
-    """装配 P6-2 的五块（含两块独立收益口径卡片），缺失块也如实占位。"""
+    """装配 P6-2 的四块（含两块独立收益口径卡片），缺失块也如实占位。"""
     return ''.join(renderer(fact) for renderer in _RENDERERS)
 
 
@@ -229,5 +204,4 @@ __all__ = [
     'render_fund_return_caliber',
     'render_holding_layers',
     'render_product_matrix',
-    'render_say_do_verdicts',
 ]

@@ -1,7 +1,7 @@
 <!--
-  P6-2 证据深化页（#4195）：⑦ 在管产品横向矩阵 / ⑩ 言行一致性判定表 / ⑪ 持仓分层与交易纪律。
+  P6-2 证据深化页（#4195）：⑦ 在管产品横向矩阵 / ⑪ 持仓分层与交易纪律。
   只读展示，缺失显式「—」+ reason，不填 0、不估算；分位只给数值不做好坏染色；
-  判定表四档枚举来自确定性规则，引句原文随行可回溯；公开态不引入买卖口吻。
+  言行一致性归基金详情页展示，事实层仍保留四档判定供数据复用；公开态不引入买卖口吻。
 -->
 <template>
   <section class="rev__card" data-evidence="product_matrix">
@@ -66,46 +66,6 @@
     </p>
   </section>
 
-  <section class="rev__card" data-evidence="say_do_verdicts">
-    <div class="rev__head">
-      <h3>⑩ 言行一致性判定表</h3>
-      <span class="rev__cov" :class="covClass(verdicts)">{{
-        covLabel(verdicts)
-      }}</span>
-    </div>
-    <template v-if="verdicts?.available && verdicts.rows?.length">
-      <p class="rev__mini">
-        逐条判定 {{ verdicts.rows.length }} 条季报原文锚点：已验证 / 部分成立 /
-        报告有数字正文未解释 / 未验证；判定来自确定性规则，引句原文随行可回溯。
-      </p>
-      <table class="rev__table">
-        <thead>
-          <tr>
-            <th>行业 / 节点</th>
-            <th>判定</th>
-            <th>依据</th>
-            <th>原文引句</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(row, idx) in verdicts.rows" :key="idx">
-            <td>{{ row.industry || row.node_type || "—" }}</td>
-            <td>{{ row.verdict || "未验证" }}</td>
-            <td>{{ row.reason || "—" }}</td>
-            <td>{{ (row.quote || "").slice(0, 160) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </template>
-    <template v-else>
-      <p class="rev__mini">无季报原文对账快照，不臆造判定。</p>
-      <p class="rev__miss">{{ missingReason(verdicts) }}</p>
-    </template>
-    <p class="rev__src">
-      来源：{{ verdicts?.basis || "P6-2 事实层 · manager_say_do_cache" }}
-    </p>
-  </section>
-
   <section class="rev__card" data-evidence="holding_layers">
     <div class="rev__head">
       <h3>⑪ 持仓分层与交易纪律</h3>
@@ -167,20 +127,17 @@ import {
 } from "../composables/useManagerReportEvidence";
 import type {
   EvidenceHoldingLayers,
-  EvidenceProductMatrix,
-  EvidenceSayDoVerdicts
+  EvidenceProductMatrix
 } from "@/api/products/managerEvidence";
 
 defineOptions({ name: "ReportEvidenceDeep" });
 
 const props = defineProps<{
   matrix?: EvidenceProductMatrix;
-  verdicts?: EvidenceSayDoVerdicts;
   layers?: EvidenceHoldingLayers;
 }>();
 
 const matrix = computed(() => props.matrix);
-const verdicts = computed(() => props.verdicts);
 const layers = computed(() => props.layers);
 const layerRows = computed(() => {
   const l = layers.value;

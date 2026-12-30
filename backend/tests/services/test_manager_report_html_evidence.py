@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""P4 证据核对页渲染（#4177）：六维度可核对呈现与缺失语义。"""
+"""P4 证据核对页渲染（#4177）：五维度可核对呈现与缺失语义；言行一致不在深度报告渲染。"""
 
 import json
 import re
@@ -149,7 +149,7 @@ def _evidence_fact():
     )
 
 
-def test_evidence_section_renders_all_six_dimensions():
+def test_evidence_section_renders_five_dimensions_without_say_do():
     html_text = manager_report_html.render_manager_report_html(_evidence_fact(), _series(), _payload())
     assert 'id="nav-evidence"' in html_text
     assert 'data-go="nav-evidence"' in html_text
@@ -158,14 +158,17 @@ def test_evidence_section_renders_all_six_dimensions():
     assert '③ 持有人结构' in html_text
     assert '④ 财务利润与费用' in html_text
     assert '⑤ 同类参照系分位' in html_text
-    assert '⑥ 季报原文证据锚点' in html_text
+    # 言行一致归基金详情页展示，深度报告不渲染对应两张卡
+    assert '⑥ 季报原文证据锚点' not in html_text
+    assert '⑩ 言行一致性判定表' not in html_text
+    assert '五项证据中' in html_text
     # 具体数值与读图卡 / 来源行
     assert '贵州茅台' in html_text
     assert 'CR3 60.10%' in html_text
     assert '88.1234' in html_text
     assert '规模快速膨胀' in html_text
     assert '72.50%' in html_text
-    assert '引句已定位' in html_text
+    assert '引句已定位' not in html_text
     assert 'class="mini"' in html_text
     assert 'class="src">来源：' in html_text
     assert 'class="cov is-avail"' in html_text
@@ -185,8 +188,10 @@ def test_missing_evidence_never_fills_zero_or_estimates():
     assert '费率快照' in html_text
 
 
-def test_evidence_quote_is_escaped_and_embedded_contract_unchanged():
+def test_evidence_text_is_escaped_and_embedded_contract_unchanged():
     fact = _evidence_fact()
+    # 言行一致已移出深度报告展示层，XSS 探针改挂在仍渲染的持有人结构缺失原因上
+    fact['holder_structure']['reason'] = '本地无数据源<script>alert(1)</script>'
     html_text = manager_report_html.render_manager_report_html(fact, _series(), _payload(), audience='private')
     assert '<script>alert(1)</script>' not in html_text
     assert '&lt;script&gt;alert(1)&lt;/script&gt;' in html_text

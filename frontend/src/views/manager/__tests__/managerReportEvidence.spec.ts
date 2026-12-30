@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * P4 证据核对页契约（#4177）：Vue 在线页与单文件 HTML 同六维度、同缺失语义。
+ * P4 证据核对页契约（#4177）：Vue 在线页与单文件 HTML 同五维度、同缺失语义；
+ * 言行一致归基金详情页展示，事实层契约保留。
  * 只读源码断言，不渲染 DOM；数值口径唯一真相源仍是后端事实层。
  */
 const read = (rel: string) =>
@@ -24,14 +25,17 @@ const deepTypesSource = read("../../../api/products/managerDeep.ts");
 const evidenceTypesSource = read("../../../api/products/managerEvidence.ts");
 
 describe("P4 证据核对页", () => {
-  it("六维度按固定顺序渲染，且与单文件 HTML 共用 nav-evidence 页签", () => {
+  it("五维度按固定顺序渲染，且与单文件 HTML 共用 nav-evidence 页签", () => {
     expect(backendHtmlSource).toContain("('nav-evidence', '证据核对')");
     expect(evidenceSource).toContain('data-evidence="holdings_detail"');
     expect(evidenceSource).toContain('data-evidence="scale_capacity"');
     expect(allEvidenceSource).toContain('data-evidence="holder_structure"');
     expect(allEvidenceSource).toContain('data-evidence="profit_fees"');
     expect(evidenceSource).toContain('data-evidence="peer_quantiles"');
-    expect(evidenceSource).toContain('data-evidence="evidence_anchors"');
+    expect(evidenceSource).toContain("五项证据中");
+    // 言行一致归基金详情页展示，深度报告不渲染对应两张卡
+    expect(evidenceSource).not.toContain('data-evidence="evidence_anchors"');
+    expect(evidenceSource).not.toContain("⑥ 季报原文证据锚点");
   });
 
   it("缺失显式留空，不填 0、不估算；费率快照与实际计提不混用", () => {
@@ -41,7 +45,7 @@ describe("P4 证据核对页", () => {
       "仅展示费率快照，不等同本期实际计提金额"
     );
     expect(evidenceSource).toContain("只给数值不做好坏染色");
-    expect(evidenceSource).toContain("引句已定位");
+    expect(evidenceSource).not.toContain("引句已定位");
   });
 
   it("coverage 徽标与前端类型覆盖三档", () => {
@@ -105,13 +109,14 @@ describe("P4 证据核对页", () => {
     expect(backendDeep).toContain("⑨ 用户账户 XIRR");
   });
 
-  it("P6-2 四块证据：矩阵 / 言行判定 / 持仓分层与后端事实键同步", () => {
+  it("P6-2 展示层只渲染矩阵与持仓分层，言行判定仅保留事实层契约", () => {
     expect(evidenceSource).toContain("<ReportEvidenceDeep");
     expect(evidenceDeepSource).toContain('data-evidence="product_matrix"');
-    expect(evidenceDeepSource).toContain('data-evidence="say_do_verdicts"');
     expect(evidenceDeepSource).toContain('data-evidence="holding_layers"');
+    expect(evidenceDeepSource).not.toContain('data-evidence="say_do_verdicts"');
+    expect(evidenceDeepSource).not.toContain("⑩ 言行一致性判定表");
+    expect(evidenceDeepSource).not.toContain("报告有数字正文未解释");
     expect(evidenceDeepSource).toContain("A/C 份额按独立代码列示、不合并");
-    expect(evidenceDeepSource).toContain("报告有数字正文未解释");
     expect(evidenceDeepSource).toContain("疑似打新碎股");
     expect(evidenceTypesSource).toContain(
       "product_matrix?: EvidenceProductMatrix"
