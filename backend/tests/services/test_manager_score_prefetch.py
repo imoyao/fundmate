@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""经理评分批量预取（华泰，系统 Key，月度滚动）与每日配额台账判据。
+"""经理评分批量预取（华泰，系统 Key，月度滚动）与调用台账判据。
 
 覆盖：
-1. 配额台账：系统 Key 调用计数原子累加、``remaining_budget`` 扣交互预留 100、
-   剩余不足不烧（``calls_today=500`` → 预算 0）；
+1. 调用台账（2026-12-30 起只记账不限额）：系统 Key 调用计数原子累加；
+   ``remaining_budget`` 无硬上限（``daily_cap=300`` → 恒 300、``daily_cap=None`` → None）；
+   未记账 provider 不计数；
 2. 预取主路径：成功写快照 + 历史 + 状态 ``ok``；30 天内不重复（第二天不跑）；
    ``last_personal_code`` 复用（到期重跑不再 resolve）；
 3. 冷却：``empty``/``ambiguous`` 7 天、``error`` 1 天；冷却内跳过、到期重试；
    **公司变更立即解除冷却**（经理换公司后可重试）；
 4. 排序与预算：从未抓（组 0）先于到期刷新（组 1）；规模大优先、NULL 排最后；
-   ``daily_cap`` 到顶即停（未知内码需 2 次预算，剩 1 次不发起半个候选）；
+   默认（不传 ``daily_cap``）无上限、一轮跑完全部到期候选（台账计数再大也不截断）；
+   显式 ``daily_cap`` 到顶即停（未知内码需 2 次预算，剩 1 次不发起半个候选）；
 5. 历史幂等：同 ``as_of`` 重跑不增行；同 ``as_of`` 改值更新该行；新 ``as_of`` 追加；
 6. job 壳：成功 / 全失败 / 异常三种终态。
 """
@@ -89,39 +91,74 @@ def _state(db, code='aaaa00000001'):
     return db.query(ManagerScoreFetchState).filter_by(mgr_code=code, provider='htbr').first()
 
 
-# ── 1. 配额台账 ──
+# ── 1. 调用台账（只记账不限额）──
 
 
 def test_usage_ledger_records_and_budget(db):
     on = today_shanghai()
     assert usage_ledger.calls_today(db, 'htbr', on=on) == 0
+    assert usage_ledger.metered('htbr') is True
+    assert usage_ledger.metered('other') is False
     usage_ledger.record_system_call('htbr', on=on)
     usage_ledger.record_system_call('htbr', on=on)
     db.commit()
     assert usage_ledger.calls_today(db, 'htbr', on=on) == 2
+
+    # 2026-12-30：华泰已确认无每日配额 ⇒ 只记账不限额；daily_cap 显式传入时原样返回
     assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=300, on=on) == 300
+    assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=None, on=on) is None
 
     row = db.query(ProviderDailyUsage).filter_by(provider='htbr', usage_date=on).first()
-    row.count = 250
-    db.commit()
-    assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=300, on=on) == 150
-
     row.count = 450
     db.commit()
-    assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=300, on=on) == 0
+    assert usage_ledger.calls_today(db, 'htbr', on=on) == 450
+    assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=300, on=on) == 300
+    assert usage_ledger.remaining_budget(db, 'htbr', daily_cap=None, on=on) is None
 
-    # 未登记硬上限的 provider 只受 daily_cap 约束
-    assert usage_ledger.remaining_budget(db, 'other', daily_cap=300, on=on) == 300
-
-
-def test_prefetch_budget_zero_when_ledger_used_up(monkeypatch, db):
-    _seed(db)
-    _patch_flow(monkeypatch)
-    db.add(ProviderDailyUsage(provider='htbr', usage_date=today_shanghai(), count=500))
+    # 未登记硬上限的 provider 不记账，预算只受 daily_cap 约束（None 仍为无限额）
+    usage_ledger.record_system_call('other', on=on)
     db.commit()
-    stats = prefetch.run_prefetch(db, daily_cap=10)
-    assert stats['attempted'] == 0
+    assert usage_ledger.calls_today(db, 'other', on=on) == 0
+    assert usage_ledger.remaining_budget(db, 'other', daily_cap=300, on=on) == 300
+    assert usage_ledger.remaining_budget(db, 'other', daily_cap=None, on=on) is None
+
+
+def test_prefetch_explicit_cap_stops_when_spent_reaches_cap(monkeypatch, db):
+    _seed(db, code='aaaa00000001', name='甲', scale=5.0)
+    _seed(db, code='aaaa00000002', name='乙', scale=1.0)
+    seen: list = []
+    _patch_flow(monkeypatch, resolve_calls=seen)
+    # 每人未知内码需 2 次；cap=2 ⇒ 跑完第一位即到顶，第二位不发起
+    stats = prefetch.run_prefetch(db, daily_cap=2, now=NOW)
+    assert seen == ['甲']
+    assert stats['attempted'] == 1
     assert stats['budget'] == 0
+
+
+def test_prefetch_one_call_left_does_not_half_start(monkeypatch, db):
+    _seed(db, code='aaaa00000001', name='甲', scale=5.0)
+    _seed(db, code='aaaa00000002', name='乙', scale=1.0)
+    seen: list = []
+    _patch_flow(monkeypatch, resolve_calls=seen)
+    # cap=3 ⇒ 第一位花 2 次后剩 1 次，第二位未知内码需 2 次 ⇒ 不发起半个候选
+    stats = prefetch.run_prefetch(db, daily_cap=3, now=NOW)
+    assert seen == ['甲']
+    assert stats['attempted'] == 1
+    assert stats['budget'] == 1
+
+
+def test_prefetch_default_no_daily_cap_runs_all_due(monkeypatch, db):
+    for i in range(5):
+        _seed(db, code=f'aaaa0000000{i}', name=f'经理{i}', scale=float(5 - i))
+    _patch_flow(monkeypatch)
+    # 台账计数很大也不截断：默认无每日上限（BATCH_DAILY_CAP=None）
+    db.add(ProviderDailyUsage(provider='htbr', usage_date=today_shanghai(), count=5000))
+    db.commit()
+    assert prefetch.BATCH_DAILY_CAP is None
+    stats = prefetch.run_prefetch(db, now=NOW)
+    assert stats['attempted'] == 5
+    assert stats['ok'] == 5
+    assert stats['budget'] is None
 
 
 # ── 2. 主路径 / 30 天滚动 ──
