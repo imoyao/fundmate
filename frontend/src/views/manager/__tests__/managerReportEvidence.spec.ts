@@ -81,32 +81,33 @@ describe("P4 证据核对页", () => {
     expect(evidenceTypesSource).toContain("scale_decomposition?:");
   });
 
-  it("P6-2 收益口径：基金层面资金加权与用户账户 XIRR 为两块独立卡片，口径说明分开", () => {
+  it("P6-2 收益口径只保留基金层面单卡，账户 XIRR 归基金详情页「持有年化」", () => {
     expect(returnCaliberSource).toContain(
       'data-evidence="fund_return_caliber"'
     );
-    expect(returnCaliberSource).toContain(
+    expect(returnCaliberSource).toContain("基金持有人整体");
+    expect(returnCaliberSource).not.toContain(
       'data-evidence="account_return_caliber"'
     );
-    expect(returnCaliberSource).toContain("基金持有人整体");
-    expect(returnCaliberSource).toContain("本家庭账户");
-    expect(returnCaliberSource).toContain("不以 0 冒充");
+    expect(returnCaliberSource).not.toContain("⑨ 用户账户 XIRR");
+    expect(returnCaliberSource).not.toContain("本家庭账户");
     expect(evidenceSource).toContain("<ReportReturnCaliber");
+    expect(evidenceSource).not.toContain("account_return_caliber");
     expect(evidenceTypesSource).toContain(
       "export interface EvidenceFundReturnCaliber"
     );
-    expect(evidenceTypesSource).toContain(
-      "export interface EvidenceAccountReturnCaliber"
-    );
-    expect(evidenceTypesSource).toContain(
-      "account_return_caliber?: EvidenceAccountReturnCaliber"
-    );
+    expect(evidenceTypesSource).not.toContain("EvidenceAccountReturnCaliber");
     expect(deepTypesSource).toContain("extends ManagerEvidenceBundle");
     const backendDeep = read(
       "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
     );
     expect(backendDeep).toContain("⑧ 基金层面收益口径");
-    expect(backendDeep).toContain("⑨ 用户账户 XIRR");
+    expect(backendDeep).not.toContain("⑨ 用户账户 XIRR");
+    const quota = read(
+      "../../../../../backend/app/services/manager/manager_deep_quota.py"
+    );
+    expect(quota).not.toContain("attach_account_return");
+    expect(quota).toContain("不注入经理深度分析响应");
   });
 
   it("P6-2 展示层只渲染矩阵与持仓分层，言行判定仅保留事实层契约", () => {
@@ -138,11 +139,6 @@ describe("P4 证据核对页", () => {
     ]) {
       expect(factDim).toContain(key);
     }
-    const account = read(
-      "../../../../../backend/app/services/manager/manager_evidence_account.py"
-    );
-    expect(account).toContain("attach_account_return");
-    expect(account).toContain("不写 `manager_analysis_cache`");
   });
 
   it("持有人收益差额与超额形态卡在 Vue、单文件 HTML 与类型三处同步", () => {

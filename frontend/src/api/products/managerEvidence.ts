@@ -260,19 +260,6 @@ export interface EvidenceFundReturnCaliber {
   reason?: string | null;
 }
 
-/** P6-2 #4195：用户账户层面 XIRR 卡片（不进共享缓存） */
-export interface EvidenceAccountReturnCaliber {
-  coverage?: EvidenceCoverage;
-  available?: boolean;
-  scope?: "user_account";
-  symbol?: string | null;
-  xirr?: number | null;
-  method?: string | null;
-  cashflow_count?: number | null;
-  basis?: string | null;
-  reason?: string | null;
-}
-
 /** P6-2 #4195：言行一致性判定表 */
 export interface EvidenceSayDoVerdicts {
   coverage?: EvidenceCoverage;
@@ -353,7 +340,6 @@ export interface ManagerEvidenceBundle {
   evidence_anchors?: EvidenceAnchors;
   product_matrix?: EvidenceProductMatrix;
   fund_return_caliber?: EvidenceFundReturnCaliber;
-  account_return_caliber?: EvidenceAccountReturnCaliber;
   say_do_verdicts?: EvidenceSayDoVerdicts;
   holding_layers?: EvidenceHoldingLayers;
 }

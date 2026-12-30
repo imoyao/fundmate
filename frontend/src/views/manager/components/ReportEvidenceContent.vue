@@ -215,10 +215,7 @@
       </p>
     </section>
 
-    <ReportReturnCaliber
-      :fund="report.fund_return_caliber"
-      :account="report.account_return_caliber"
-    />
+    <ReportReturnCaliber :fund="report.fund_return_caliber" />
     <ReportEvidenceDeep
       :matrix="report.product_matrix"
       :layers="report.holding_layers"

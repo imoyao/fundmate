@@ -191,10 +191,9 @@ def build_with_quota(
         # 因子腿预设（#4042）原样透传：解析与校验在 `manager_legs`，本层不掺口径
         legs=legs,
     )
-    # 账户层面 XIRR 属 user 域私有数据，只在返回前注入，不写 market 域共享缓存（#4195）
-    from app.services.manager.manager_evidence_account import attach_account_return  # noqa: PLC0415
-
-    return attach_account_return(user_db, family_id, data)
+    # 用户账户 XIRR 归基金详情页「持有年化」唯一出口，不注入经理深度分析响应，
+    # 避免个人现金流进入可导出/归档/跨家庭共享的经理事实层
+    return data
 
 
 __all__ = [
