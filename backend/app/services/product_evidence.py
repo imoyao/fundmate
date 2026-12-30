@@ -220,6 +220,9 @@ def build_fund_holder_profit(db: Session, fund_code: Optional[str]) -> Dict[str,
             'institution_trend': [],
             'account_caliber_note': _EVIDENCE_BASIS,
         }
+    from app.services.manager.manager_evidence_on_demand import ensure_periodic_report  # noqa: PLC0415
+
+    ensure_periodic_report(db, fund_code)
     holder = build_holder_structure(db, fund_code)
     profit = build_profit_fees(db, fund_code)
     fact = {'holder_structure': holder, 'profit_fees': profit}
@@ -244,6 +247,9 @@ def build_manager_evidence_reuse(db: Session, mgr_code: Optional[str]) -> Dict[s
     from app.services.manager.manager_representative import _candidates  # noqa: PLC0415
 
     code = bare_manager_code(mgr_code) if mgr_code else None
+    from app.services.manager.manager_evidence_on_demand import ensure_manager_history  # noqa: PLC0415
+
+    ensure_manager_history(db, code or '')
     mgr = db.query(Manager).filter(Manager.mgr_code == code).first() if code else None
     matrix = build_product_matrix(db, code, mgr.id if mgr else None)
     rep_holding = None
