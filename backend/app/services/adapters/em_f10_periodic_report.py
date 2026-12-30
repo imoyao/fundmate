@@ -31,7 +31,7 @@ _MAX_PAGES = 40
 #: 分页礼貌限速（秒）；批量回填遇上游限流时可由脚本调大
 PAGE_INTERVAL = 1.0
 
-PARSE_VERSION = 'em-notice-periodic-v3'
+PARSE_VERSION = 'em-notice-periodic-v4'
 
 #: 所有可空指标字段统一预置 `None`，缺失显式留空，不靠缺键暗示
 _METRIC_FIELDS = (
@@ -65,6 +65,9 @@ _RANGE = r'([0-9]+(?:\.[0-9]+)?(?:\s*[~～\-—]\s*[0-9]+(?:\.[0-9]+)?)?|>\s*[0-
 
 _PERIOD_RE = re.compile(r'(\d{4})\s*年\s*(中期报告|年度报告|中期年度报告|半年度报告|年报|中报)')
 _SECTION_RE = re.compile(r'§\s*\d+\s*')
+# PDF 分页抽取会在跨页表格中间插入「第 N页 共 M页 <基金名><报告名>」页脚，
+# 把 §3.1.1 的标签劈成「本期加权平均净 … 值利润率」。归一化前先整段剔除。
+_PAGE_FOOTER_RE = re.compile(r'第\s*\d+\s*页\s*共\s*\d+\s*页\s+.*?(?:年度报告|中期报告|半年度报告)', re.S)
 
 #: v2：公告纯文本里的真实版式变体
 # ① §8.1「合计」行先定位户数 + 户均份额；PDF 跨列折行可能把合计份额甩到「合计」之后，
@@ -100,7 +103,7 @@ def _num(raw: Optional[str]) -> Optional[float]:
 
 
 def _norm(text: str) -> str:
-    return re.sub(r'\s+', ' ', text or '')
+    return re.sub(r'\s+', ' ', _PAGE_FOOTER_RE.sub(' ', text or ''))
 
 
 def _match(pattern: str, text: str) -> Optional[float]:
@@ -166,10 +169,16 @@ def _parse_holder_total(sec_holder: str, row: Dict[str, Any]) -> None:
     """§8.1「合计」行按列序结构化，兼容带 `%`、列头「（%）」无 `%` 与 PDF 跨列折行。
 
     表下注释也含「对合计数」，故从后往前挑**首个带户数+户均份额**的「合计」数据行，
-    不能被注释里的「合计数」抢占。
+    不能被注释里的「合计数」抢占。部分基金公司（如易方达）单份额类别表无「合计」行，
+    退化为在 §8.1 窗口内取首个「户数 + 户均份额」数据行，不跨节猜测。
     """
-    for m in reversed(list(re.finditer('合计', sec_holder))):
-        scope = sec_holder[m.start() : m.start() + 300]
+    scopes = [sec_holder[m.start() : m.start() + 300] for m in reversed(list(re.finditer('合计', sec_holder)))]
+    scopes = [scope for scope in scopes if _HOLDER_ACCOUNTS.search(scope)]
+    if not scopes:
+        accounts_any = _HOLDER_ACCOUNTS.search(sec_holder)
+        if accounts_any is not None:
+            scopes = [sec_holder[accounts_any.start() : accounts_any.start() + 300]]
+    for scope in scopes:
         accounts = _HOLDER_ACCOUNTS.search(scope)
         if accounts is None:
             continue
@@ -280,8 +289,8 @@ def parse_periodic_report(text: str, title: str, art_code: str = '') -> Optional
         '期末基金份额持有人户数及持有人结构',
         ('盈利投资者数量占比', '期末基金管理人的从业人员持有本基金的情况'),
     )
-    sec_employee = _section(body, '期末基金管理人的从业人员持有本基金的情况', '持有本开放式基金份额总量区间情况')
-    sec_exec = _section(body, '持有本开放式基金份额总量区间情况', ('开放式基金份额变动', '§9'))
+    sec_employee = _section(body, '期末基金管理人的从业人员持有本基金的情况', '持有本开放式基金份额总量区间')
+    sec_exec = _section(body, '持有本开放式基金份额总量区间', ('开放式基金份额变动', '§9'))
     sec_trade = _section(body, '买入股票的成本总额及卖出股票的收入总额', '§8')
     sec_shares = _section(body, '开放式基金份额变动', '§10')
     sec_fin = _section(body, '3.1.1', '3.1.2', max_len=2500) or body
