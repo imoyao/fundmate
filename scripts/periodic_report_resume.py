@@ -27,6 +27,41 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 _ART_CODE_RE = re.compile(r'^[A-Za-z0-9_-]{4,64}$')
 _STATE_VERSION = 1
+#: 定向取页**不依赖固定页码**：不同基金公司 / 年报与中报的 §8 位置差异很大。
+#: 采用「正文锚点动态定位 + 缺项自动回退全量」两级策略：
+#: 1. §3.1 财务指标总在开头（第 1 页恒为封面/目录，财务正文从 2 页起）；
+#: 2. §8 持有人结构 / 经理自持总在后段，从末页向前回扫至命中正文锚点，
+#:    并多取前后各 1 页防止表格跨页；
+#: 3. 解析后若四项核心字段仍缺（且非原文明确披露 `-`），自动补齐全部页重解析。
+_HEAD_PROBE_PAGES = (2, 3)
+_MAX_TAIL_SCAN = 8
+_HOLDER_ANCHORS = (
+    '期末基金份额持有人户数',
+    '持有人户数及持有人结构',
+    '本基金基金经理持有',
+    '从业人员持有本开放式基金份额总量区间',
+)
+#: 第 1 页为目录，含全部章节标题却无数值；锚点探测必须排除目录页。
+_DIRECTORY_ANCHOR = '重要提示'
+
+
+def has_holder_anchor(content: str) -> bool:
+    """正文页是否出现持有人/经理自持章节锚点（排除目录页）。"""
+    if not content or _DIRECTORY_ANCHOR in content:
+        return False
+    return any(anchor in content for anchor in _HOLDER_ANCHORS)
+
+
+def dynamic_plan(page_size: int, anchor_page: int) -> List[int]:
+    """按探测到的 §8 锚点页生成关键页集合（含前后兜底页）。"""
+    if page_size <= 0:
+        return []
+    plan = {1} | {p for p in _HEAD_PROBE_PAGES if p <= page_size}
+    if anchor_page >= 2:
+        plan.update(range(max(2, anchor_page - 1), min(page_size, anchor_page + 1) + 1))
+    else:
+        plan.update(range(max(1, page_size - _MAX_TAIL_SCAN + 1), page_size + 1))
+    return sorted(plan)
 
 
 class CircuitBreak(Exception):
@@ -98,6 +133,16 @@ class PageStore:
             return ''
         return ''.join(self.read_page(art_code, p) for p in range(1, page_size + 1))
 
+    def missing_selected_pages(self, art_code: str, pages: Iterable[int]) -> List[int]:
+        return [p for p in sorted(set(pages)) if not self.has_page(art_code, p)]
+
+    def selected_text(self, art_code: str, pages: Iterable[int]) -> str:
+        """按页序拼接所选页正文；任一页缺失返回空串，不把半截正文交给解析器。"""
+        ordered = sorted(set(pages))
+        if not ordered or self.missing_selected_pages(art_code, ordered):
+            return ''
+        return ''.join(self.read_page(art_code, p) for p in ordered)
+
 
 @dataclass
 class ResumeState:
@@ -163,6 +208,8 @@ class ResumeRunner:
     backoff_sec: float = 12.0
     max_consecutive_failures: int = 2
     report_periods: int = 2
+    targeted: bool = True
+    needs_full_fallback: Callable[[Optional[Dict[str, Any]]], bool] = lambda _row: False
     cooldown: float = 0.0
     sleep: Callable[[float], None] = time.sleep
     now: Callable[[], float] = time.time
@@ -210,6 +257,32 @@ class ResumeRunner:
             self.state.save()
             raise CircuitBreak(str(detail.get('reason') or event))
 
+    def _detect_plan(
+        self, art_code: str, page_size: int, meta: Dict[str, Any], stats: Dict[str, Any]
+    ) -> Tuple[Optional[List[int]], int, str]:
+        """从末页向前回扫 §8 正文锚点，返回 ``(关键页计划, 锚点页, 中止原因)``。"""
+        anchor_page = int(meta.get('anchor_page') or 0)
+        if not anchor_page:
+            for page in range(page_size, max(1, page_size - _MAX_TAIL_SCAN), -1):
+                content = self.store.read_page(art_code, page) if self.store.has_page(art_code, page) else ''
+                if not content:
+                    if stats['pages_fetched'] >= self.page_budget:
+                        return None, 0, 'budget_exhausted'
+                    fetched = self._fetch_page(art_code, page, stats)
+                    if fetched is None:
+                        return None, 0, 'paused'
+                    content = fetched[0]
+                    meta['pages'] = sorted(set(meta.get('pages') or []) | {page})
+                    meta['mode'] = 'targeted'
+                    self.store.save_meta(art_code, meta)
+                    self._pace_sleep()
+                if has_holder_anchor(content):
+                    anchor_page = page
+                    meta['anchor_page'] = anchor_page
+                    self.store.save_meta(art_code, meta)
+                    break
+        return dynamic_plan(page_size, anchor_page), anchor_page, ''
+
     def _consume_report(self, code: str, notice: Dict[str, Any], stats: Dict[str, Any]) -> str:
         """返回 'complete' / 'saved' / 'parse_failed' / 'budget_exhausted' / 'paused'。"""
         art_code = str(notice.get('art_code') or '')
@@ -249,7 +322,23 @@ class ResumeRunner:
             meta.setdefault('title', title)
             meta.setdefault('report_date', report_date)
 
-        for page in self.store.missing_pages(art_code, page_size):
+        if self.targeted and meta.get('mode') != 'full' and page_size > _MAX_TAIL_SCAN + 1:
+            plan, anchor_page, blocker = self._detect_plan(art_code, page_size, meta, stats)
+            if blocker:
+                if blocker == 'budget_exhausted':
+                    self.state.cursor_code = code
+                    self.state.save()
+                return blocker
+            meta['mode'] = 'targeted'
+            meta['plan'] = plan
+            meta['anchor_page'] = anchor_page
+        else:
+            plan = list(range(1, page_size + 1))
+            meta['mode'] = 'full'
+            meta['plan'] = plan
+        self.store.save_meta(art_code, meta)
+
+        for page in self.store.missing_selected_pages(art_code, plan):
             if stats['pages_fetched'] >= self.page_budget:
                 self.state.cursor_code = code
                 self.state.save()
@@ -260,10 +349,17 @@ class ResumeRunner:
             self.store.save_meta(art_code, meta)
             self._pace_sleep()
 
-        text = self.store.full_text(art_code, page_size)
+        text = self.store.selected_text(art_code, plan)
         if not text:
             return 'paused'
         row = self.parse_report(text, title, art_code)
+        # 定向页解析后核心字段仍缺（且非原文明确披露 '-'）→ 自动回退全量补齐再解析。
+        if row is not None and self.targeted and meta['mode'] == 'targeted' and self.needs_full_fallback(row):
+            self.on_event('targeted_fallback', {'code': code, 'art_code': art_code, 'anchor_page': meta.get('anchor_page')})
+            meta['mode'] = 'full'
+            meta['plan'] = list(range(1, page_size + 1))
+            self.store.save_meta(art_code, meta)
+            return self._consume_report(code, notice, stats)
         if row is None:
             stats['parse_failed'] += 1
             self.on_event('parse_failed', {'code': code, 'art_code': art_code})

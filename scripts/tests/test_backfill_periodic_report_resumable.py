@@ -15,7 +15,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from periodic_report_resume import PageStore, ResumeRunner, ResumeState  # noqa: E402
+from periodic_report_resume import (  # noqa: E402
+    PageStore,
+    ResumeRunner,
+    ResumeState,
+    dynamic_plan,
+    has_holder_anchor,
+)
 
 
 def _notice(art_code: str = 'AN202601010000000001', report_date: str = '2025-12-31') -> dict:
@@ -187,6 +193,81 @@ class ResumeRunnerTests(unittest.TestCase):
     def test_illegal_art_code_rejected(self) -> None:
         with self.assertRaises(ValueError):
             self.store.page_path('../escape', 1)
+
+    def test_anchor_excludes_directory_and_plan_uses_anchor_page(self) -> None:
+        directory = '重要提示 §8.1 期末基金份额持有人户数 8.3 从业人员持有本开放式基金份额总量区间 目录 58'
+        body = '8.1 期末基金份额持有人户数 414,306 户 本基金基金经理持有本开放式基金 10~50 万份'
+        self.assertFalse(has_holder_anchor(directory))
+        self.assertTrue(has_holder_anchor(body))
+        self.assertEqual(dynamic_plan(23, 20), [1, 2, 3, 19, 20, 21])
+        self.assertEqual(dynamic_plan(28, 25), [1, 2, 3, 24, 25, 26])
+        self.assertEqual(dynamic_plan(18, 16), [1, 2, 3, 15, 16, 17])
+
+    def test_targeted_detects_anchor_from_tail_and_skips_middle_pages(self) -> None:
+        def fetch(url: str, params: dict) -> dict:
+            self.calls.append((url, dict(params)))
+            if 'JJGG' in url:
+                return {'Data': []}
+            page = int(params['page_index'])
+            text = f'第{page}页正文｜' * 300
+            if page == 1:
+                text = '重要提示 目录 8.1 期末基金份额持有人户数 8.3 本基金基金经理持有 ' + text
+            elif page == 20:
+                text += '8.1 期末基金份额持有人户数 414,306 户 '
+            elif page == 21:
+                text += '本基金基金经理持有本开放式基金 10~50 万份 '
+            return {'data': {'page_size': 23, 'notice_content': text}}
+
+        runner = self._runner(fetch_json=fetch, page_budget=30)
+        outcome = runner.run(['001217'])
+        self.assertEqual(outcome['status'], 'success')
+        fetched = {int(p['page_index']) for _u, p in self.calls if 'page_index' in p}
+        self.assertNotIn(10, fetched)
+        self.assertNotIn(15, fetched)
+        self.assertIn(1, fetched)
+        self.assertIn(20, fetched)
+        self.assertIn(21, fetched)
+        self.assertLessEqual(len(fetched), 10)
+        self.assertEqual(self.saved, [('001217', '2025-12-31')])
+        meta = self.store.load_meta('AN202601010000000001')
+        self.assertEqual(meta['anchor_page'], 21)
+        self.assertEqual(meta['mode'], 'targeted')
+
+    def test_targeted_falls_back_to_full_when_core_field_missing(self) -> None:
+        def fetch(url: str, params: dict) -> dict:
+            self.calls.append((url, dict(params)))
+            if 'JJGG' in url:
+                return {'Data': []}
+            page = int(params['page_index'])
+            text = f'第{page}页正文｜' * 300
+            if page == 1:
+                text = '重要提示 目录 8.1 期末基金份额持有人户数 ' + text
+            elif page == 20:
+                text += '8.1 期末基金份额持有人户数 414,306 户 '
+            elif page == 21:
+                text += '本基金基金经理持有本开放式基金 10~50 万份 '
+            return {'data': {'page_size': 23, 'notice_content': text}}
+
+        parses: list[str] = []
+
+        def parse(text: str, title: str, art_code: str) -> dict:
+            parses.append(text)
+            if len(parses) == 1:
+                return {'report_date': '2025-12-31', 'report_title': title, 'art_code': art_code, 'weighted_avg_nav_profit_rate': None}
+            return {'report_date': '2025-12-31', 'report_title': title, 'art_code': art_code, 'weighted_avg_nav_profit_rate': 12.34}
+
+        runner = self._runner(
+            fetch_json=fetch,
+            parse_report=parse,
+            page_budget=40,
+            needs_full_fallback=lambda row: row is None or row.get('weighted_avg_nav_profit_rate') is None,
+        )
+        outcome = runner.run(['001217'])
+        self.assertEqual(outcome['status'], 'success')
+        self.assertEqual(len(parses), 2)
+        self.assertGreater(len(parses[1]), len(parses[0]))
+        self.assertEqual(self.store.load_meta('AN202601010000000001')['mode'], 'full')
+        self.assertEqual(self.saved, [('001217', '2025-12-31')])
 
 
 if __name__ == '__main__':
