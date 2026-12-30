@@ -14,8 +14,8 @@ from app.core.db_factory import market_session_factory
 from app.domains.indices.models import IndexCatalog, IndexDaily
 from app.domains.temperature.models import MarketMultiItem
 from app.services.adapters.wind_index_profile import SOURCE as PROFILE_SOURCE
-from app.services.index_local_daily import fetch_daily_series
-from app.services.index_valuation_lookup import latest_index_valuation, latest_wind_valuation
+from app.services.index.index_local_daily import fetch_daily_series
+from app.services.index.index_valuation_lookup import latest_index_valuation, latest_wind_valuation
 from app.services.thermometer.wind_valuation import WIND_VALUATION_SOURCE
 
 _CODE_PROFILE = '881001'
@@ -143,7 +143,7 @@ def test_official_index_not_overwritten_by_profile():
 
 def test_local_daily_fallback_only_for_wind_catalog(monkeypatch):
     """万得码两路直连空时读本地 index_daily；非 wind 码不读（不跨源拼接）。"""
-    import app.services.index_local_daily as ild
+    import app.services.index.index_local_daily as ild
 
     # 两路直连一律空：只验证兜底分支，不打真实上游（项目测试纪律）。
     monkeypatch.setattr(ild.direct_feeds, 'fetch_daily_csindex', lambda code: [])

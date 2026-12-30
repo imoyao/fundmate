@@ -53,15 +53,15 @@ _IDENTITY = re.compile(r"(symbol_norm|transaction_identity|symbol_key)")
 #: 白名单：相对仓库根的路径 → 理由（≥6 字，说清为什么不切）。
 #: 新增条目必须先回答「这个对象是流水吗？拿得到 asset_type 吗？」——答不上就别加。
 ALLOW: dict[str, str] = {
-    "backend/app/services/asset_metadata.py": "对象是证券名录行（securities），symbol 已是规范形态，非流水",
-    "backend/app/services/dividend_tax_scan.py": (
+    "backend/app/services/asset/asset_metadata.py": "对象是证券名录行（securities），symbol 已是规范形态，非流水",
+    "backend/app/services/dividend/dividend_tax_scan.py": (
         "仅 ack_key 一行：用户「这笔无税」的确认已按字面量持久化在 dividend_tax_acks 表，"
         "切身份键需数据迁移（另立单）；分红↔扣税配对本身已用 transaction_identity"
     ),
     "backend/app/services/importer/nav_fill.py": "对象是待补净值的导入记录（写入前），symbol 尚未落库归一",
     "backend/app/services/importer/orchestrator_commit.py": "对象是待导入记录集合（写入前），用途是按代码批量取净值",
     "backend/app/services/notification/notification_context.py": "对象是自选提醒行（watchlist_alert），symbol 已是规范形态",
-    "backend/app/services/reconciliation_service.py": (
+    "backend/app/services/reconciliation/reconciliation_service.py": (
         "对账差异行（reconciliation_discrepancies）表上没有 asset_type / venue 列，"
         "无法判身份；升级需加列（D193 已知边界）"
     ),

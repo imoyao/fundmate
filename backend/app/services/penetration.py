@@ -64,7 +64,7 @@ from app.services.fund.fund_utils import (
     normalize_business_code,
     resolve_money_fund_flags_strict,
 )
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope, resolve_scope_label
 
 # 复用 summary_service 的持仓加载器（同一过滤口径：active only）。

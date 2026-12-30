@@ -32,7 +32,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_service import apply_decision, run_reconciliation
+from app.services.reconciliation.reconciliation_service import apply_decision, run_reconciliation
 
 _DAY = date(2024, 6, 12)
 _SYMBOL = 'SH600027'

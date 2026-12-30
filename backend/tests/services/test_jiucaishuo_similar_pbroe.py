@@ -26,7 +26,7 @@ from app.services.adapters.jiucaishuo_adapter import (
     SIMILAR_SOURCE,
     JiucaishuoAdapter,
 )
-from app.services.industry_pbroe_service import get_latest_industry_pbroe
+from app.services.industry.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.similar_fund_service import get_similar_funds
 
 # ── 模拟响应（结构对齐 2026-10-21 实测样本，数值同） ──

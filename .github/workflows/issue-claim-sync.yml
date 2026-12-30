@@ -7,7 +7,7 @@
 #
 #   1. `pr-overlap-guard.yml` **只守 4 类治理文件**（`scripts/bridge/`、
 #      `scripts/check_*.py`、`.cnb.yml`、`AGENTS.md`）；#2415 改的是
-#      `backend/app/services/conversion_service.py` —— 业务代码不在它视野里；
+#      `backend/app/services/conversion/conversion_service.py` —— 业务代码不在它视野里；
 #   2. `claim-sync.yml` 同步的是 **CNB 侧**在做什么（`CNB 处理中`），方向 CNB → GitHub。
 #      **GitHub 自己这侧的 PR 不会给自己的卡打任何标记**；
 #   3. `#2406` 当时标签只有 `bug, Q1-RED`，**没有任何「有人在做」的信号**。

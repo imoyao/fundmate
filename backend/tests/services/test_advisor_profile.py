@@ -23,7 +23,7 @@ from datetime import date
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import AdvisorAdjustHistory, AdvisorHolding, AdvisorPortfolio
-from app.services.advisor_profile import build_advisor_profile
+from app.services.advisor.advisor_profile import build_advisor_profile
 
 PROFILE_URL = '/api/products/advisor-profile/?code='
 

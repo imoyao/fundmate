@@ -19,7 +19,7 @@ from app.core.database import get_db
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.portfolios.schemas import PortfolioCreate, PortfolioUpdate
-from app.services.portfolio_service import (
+from app.services.portfolio.portfolio_service import (
     PortfolioNameConflict,
     PortfolioNameEmpty,
     build_portfolio_holdings,

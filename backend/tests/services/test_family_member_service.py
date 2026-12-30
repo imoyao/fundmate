@@ -3,7 +3,7 @@
 
 ## 锁的是什么
 
-1. **成员档案 CRUD 的业务规则**（`services/family_member_service.py`）：
+1. **成员档案 CRUD 的业务规则**（`services/family/family_member_service.py`）：
    称谓非空/限长、角色词表校验、成员必须属同一家庭、删除是软删。
 2. **账户归属的写路径**（`services/ledger/ledger_write_service.py`）：
    `owner_member_id` 必须在白名单里显式处理——该模块用 `if 'X' in data:` 逐字段
@@ -30,7 +30,7 @@ from app.domains.families.models import (
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.family_member_service import (
+from app.services.family.family_member_service import (
     FamilyMemberError,
     create_member,
     deactivate_member,
@@ -41,7 +41,7 @@ from app.services.family_member_service import (
 )
 from app.services.ledger.ledger_write_service import LedgerWriteError, create_ledger, update_ledger
 from app.services.pnl.pnl_service import family_realized_pnl_cents, realized_pnl_by_position
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 from app.services.summary_service import family_totals, get_summary_data
 
 

@@ -2,7 +2,7 @@
 
 > 日期：2026-10-21　性质：**接口契约留档 + 实施记录**
 > 评估来源：多多贝调研成果包（2026-10-21）韭圈儿 APK 逆向盘点，能力台账裁决「✅ 第三优先」
-> 实现：`backend/app/services/adapters/jiucaishuo_adapter.py` · `sync/jobs/industry_pbroe_job.py` · `services/industry_pbroe_service.py` · `domains/market/views.py`
+> 实现：`backend/app/services/adapters/jiucaishuo_adapter.py` · `sync/jobs/industry_pbroe_job.py` · `services/industry/industry_pbroe_service.py` · `domains/market/views.py`
 > 测试：`backend/tests/services/test_jiucaishuo_similar_pbroe.py`（离线、确定性）
 
 ---

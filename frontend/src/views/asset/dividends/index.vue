@@ -1,7 +1,7 @@
 <!--
   分红与股息（Dividends）· 页面编排层（#872）
 
-  数据源只有一个：`GET /api/dividends/summary/`（后端 `services/dividend_service.py` 是
+  数据源只有一个：`GET /api/dividends/summary/`（后端 `services/dividend/dividend_service.py` 是
   「分红收益」口径的唯一出口）。本页只负责取数、分段切换与状态呈现：
 
   - 总览（金额 / 股息率 / 股息目标 / 逐年）→ `./components/DividendOverviewPanel.vue`

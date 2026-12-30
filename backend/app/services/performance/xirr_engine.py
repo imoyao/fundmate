@@ -351,7 +351,7 @@ def generate_portfolio_cashflows(
     #    **刻意不筛 quantity > 0**：已清仓持仓的买卖流水仍属本组合的历史，筛掉会让清仓
     #    即丢失整段收益（市值端由调用方只统计 quantity > 0，两端口径各自正确）。
     #    延迟导入：portfolio_service 依赖 fund_utils / pnl_settle，避免模块加载期互相拉扯。
-    from app.services.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
+    from app.services.portfolio.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
 
     ledger_ids = portfolio_ledger_ids(db_session, family_id, portfolio_id)
     position_ids = [

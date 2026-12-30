@@ -10,8 +10,8 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.stock_financial_service import get_stock_financials
-from app.services.stock_valuation_service import get_stock_valuations
+from app.services.stock.stock_financial_service import get_stock_financials
+from app.services.stock.stock_valuation_service import get_stock_valuations
 
 bp = APIBlueprint('stocks', __name__, url_prefix='/api/stocks')
 

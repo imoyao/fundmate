@@ -17,7 +17,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def test_validate_file_type_rejects_fund_in_stock_account():

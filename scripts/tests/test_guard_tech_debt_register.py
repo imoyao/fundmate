@@ -43,10 +43,10 @@ CLONE_FILES = (
     'docs/working-notes/issue-triage/auto/2026-11-06.md',
     'docs/working-notes/auto-merge-attribution-and-events-2026-11-01.md',
     'docs/working-notes/amac-encoding-incident-2026-08-17.md',
-    'backend/app/services/money_fund_income.py',
+    'backend/app/services/money_fund/money_fund_income.py',
     'frontend/src/style/dark.scss',
     'backend/app/services/pnl/today_pnl.py',
-    'backend/app/services/position_display.py',
+    'backend/app/services/position/position_display.py',
     'backend/app/services/ledger/ledger_service.py',
     'frontend/src/api/summary.ts',
     # TD-012 的 done 判据是 guard 类型，会在最小仓库里真跑一遍接线守卫；
@@ -58,7 +58,7 @@ CLONE_FILES = (
     # 该脚本静态 grep 这三份源码，缺任一即 InputError → 克隆不绿（exit 2）。
     'scripts/guard_basis_unification.py',
     'backend/app/services/summary_service.py',
-    'backend/app/services/position_aggregation.py',
+    'backend/app/services/position/position_aggregation.py',
     'backend/app/domains/summary/models.py',
     # P1 三卡判据纠偏后新增的 grep 目标 / doc_ref 依赖：grep 判据的文件缺失会抛
     # InputError（exit 2），doc_ref 指向的文件缺失 R1 也会判红，缺任一克隆都不绿。
@@ -173,7 +173,7 @@ class MutationTest(unittest.TestCase):
     def test_missing_criterion_is_red(self) -> None:
         _mutate(
             self.root,
-            'criterion = { type = "grep", path = "backend/app/services/money_fund_income.py", '
+            'criterion = { type = "grep", path = "backend/app/services/money_fund/money_fund_income.py", '
             'text = "nav_per_10k", present = true }',
             '',
         )
@@ -223,7 +223,7 @@ class MutationTest(unittest.TestCase):
     def test_criterion_missing_path_is_exit2(self) -> None:
         _mutate(
             self.root,
-            'path = "backend/app/services/money_fund_income.py"',
+            'path = "backend/app/services/money_fund/money_fund_income.py"',
             'path = "backend/app/services/no_such_file.py"',
         )
         self.assertEqual(self._run(), 2)
@@ -239,7 +239,7 @@ class MutationTest(unittest.TestCase):
 
     def test_grep_text_only_in_comment_is_red(self) -> None:
         """集成层：把判据符号只留在注释里，done 必须判「假闭环」。"""
-        target = self.root / 'backend/app/services/money_fund_income.py'
+        target = self.root / 'backend/app/services/money_fund/money_fund_income.py'
         target.write_text('# nav_per_10k 只写在注释里\n', encoding='utf-8')
         self.assertEqual(self._run(), 1)
 

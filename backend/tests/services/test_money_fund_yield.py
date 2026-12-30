@@ -18,7 +18,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.domains.funds.models import Fund, MoneyFundDailyWorth
-from app.services.money_fund_yield import (
+from app.services.money_fund.money_fund_yield import (
     annual_return_7d_at,
     compute_annual_return_7d_series,
     compute_series_from_records,
@@ -229,7 +229,7 @@ class TestReadPathCaliberMetadata:
     def test_exposes_window_samples_and_note(self, db):
         """窗口 7 自然日 + 样本数 + 口径说明三件套都要返回（端到端：算→落→读）。"""
         from app.services.fund.fund_performance import build_fund_performance
-        from app.services.money_fund_yield import recompute_annual_return_7d
+        from app.services.money_fund.money_fund_yield import recompute_annual_return_7d
 
         self._seed_fund(db)
         self._seed_rows(db, [date(2026, 10, 5) + timedelta(days=i) for i in range(7)])
@@ -245,7 +245,7 @@ class TestReadPathCaliberMetadata:
     def test_samples_counts_only_published_days(self, db):
         """节假日缺口：窗口仍 7 自然日，但样本数须如实为 6。"""
         from app.services.fund.fund_performance import build_fund_performance
-        from app.services.money_fund_yield import recompute_annual_return_7d
+        from app.services.money_fund.money_fund_yield import recompute_annual_return_7d
 
         self._seed_fund(db)
         self._seed_rows(db, [date(2026, 10, 6) + timedelta(days=i) for i in range(6)])
@@ -278,7 +278,7 @@ class TestReadPathCaliberMetadata:
 
     def test_window_days_matches_compute_module(self):
         """读侧与计算侧窗口常量必须同源，否则口径会在两处漂移。"""
-        from app.services import money_fund_yield
+        from app.services.money_fund import money_fund_yield
 
         assert money_fund_yield.WINDOW_DAYS == 7
         assert '自然日' in money_fund_yield.CALIBER_NOTE

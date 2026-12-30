@@ -6,7 +6,7 @@
 同一形态（新增视图文件上限 lines ≤ 400）。
 
 端点只做「取值 → 调 service → 组响应信封」，全部口径在
-`app/services/advisor_style_compare.py`。
+`app/services/advisor/advisor_style_compare.py`。
 """
 
 from apiflask import APIBlueprint
@@ -14,7 +14,7 @@ from flask import jsonify
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.advisor_style_compare import build_advisor_style_compare
+from app.services.advisor.advisor_style_compare import build_advisor_style_compare
 
 advisor_style_bp = APIBlueprint('advisor_style', __name__, url_prefix='/api/funds/advisors')
 

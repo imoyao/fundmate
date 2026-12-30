@@ -41,8 +41,8 @@ P0-1 单独说明：三处"收益趋势/资产分布"图是硬编码数组，比
 | ID | 事项 | 涉及文件 | 依赖 |
 |---|---|---|---|
 | P1-1 | `Position` 加 `valuation_mode` + `market_value_override` + `value_override_at`，写迁移脚本（参照 `backend/scripts/migrate_price_units.py`）；加列无需动 `db_factory.py:56-99`，若新建表须登记为 user 域 | `domains/positions/models.py`、`domains/positions/schemas.py:37-47` | D1 |
-| P1-2 | balance 模式跳过净值/份额校验的建仓分支 | `services/position_service.py:366-371`（拦截点）、`:378-384`、`:401/:454`（`total_cost/total_qty` 除零）、`:500`、`:530-531`、`:645-654`；前端 `components/QuickEntry/BuyForm.vue:490-499,548,845-846,886-887` | D2, P1-1 |
-| P1-3 | **市值口径收口**：三处派生计算抽成公共函数并同时支持 override | `services/position_aggregation.py:51-73`、`services/summary_service.py:110,291`、`domains/positions/views.py:42` | P1-1 |
+| P1-2 | balance 模式跳过净值/份额校验的建仓分支 | `services/position/position_service.py:366-371`（拦截点）、`:378-384`、`:401/:454`（`total_cost/total_qty` 除零）、`:500`、`:530-531`、`:645-654`；前端 `components/QuickEntry/BuyForm.vue:490-499,548,845-846,886-887` | D2, P1-1 |
+| P1-3 | **市值口径收口**：三处派生计算抽成公共函数并同时支持 override | `services/position/position_aggregation.py:51-73`、`services/summary_service.py:110,291`、`domains/positions/views.py:42` | P1-1 |
 | P1-4 | 新建 pro-rata 分摊服务与端点 `POST /api/positions/allocate-value/` | 新建 `services/value_allocation_service.py`；复用 `position_aggregation.py:205-244` 的 `sources[]` 作分母；整数分 + 尾差归到占比最大一笔，沿用 `:73` 的 Decimal ROUND_HALF_UP；登记 `domains/positions/views.py` | P1-1, P1-3 |
 | P1-5 | 下钻抽屉加"改总价 → 按占比分配"交互 | `components/Aggregation/AggregationProductDetail.vue:43`（`totalYuan` 只读）、`:55-57`（已识别 `multiChannel`）、`:143,:169`（各账户只读展示）；新增 `src/api/` 接口 | P1-4, P1-6 |
 | P1-6 | 无净值产品纳入产品维度聚合 | `services/fund_aggregation.py:19`、`services/securities_aggregation.py:16`；`views/asset/funds/index.vue`、`views/asset/stocks/index.vue` | D4 |
@@ -53,7 +53,7 @@ P0-1 单独说明：三处"收益趋势/资产分布"图是硬编码数组，比
 
 | ID | 事项 | 涉及文件 | 依赖 |
 |---|---|---|---|
-| P2-1 | 红利再投资接线（修"校验了却不使用"） | `services/importer/orchestrator.py:781-782` 拆分支；`services/position_service.py:700-731` 新增 `process_dividend_reinvest`；`parsers/standard.py:147-153` 已校验 shares+nav；`domains/positions/views.py:232-234` op_type 白名单 | 无 |
+| P2-1 | 红利再投资接线（修"校验了却不使用"） | `services/importer/orchestrator.py:781-782` 拆分支；`services/position/position_service.py:700-731` 新增 `process_dividend_reinvest`；`parsers/standard.py:147-153` 已校验 shares+nav；`domains/positions/views.py:232-234` op_type 白名单 | 无 |
 | P2-2 | 送股/拆分从孤儿流水改为关联持仓并计入份额 | `orchestrator.py:783-806`（现写 `position_id=None`+`orphan`）、`position_service.py:645-654`（重算未纳入 split）、`domains/transactions/views.py:189`（回滚未纳入） | 无 |
 | P2-3 | 新增分红送股抓取 Job | 新建 `services/sync/jobs/dividend_split_job.py`（akshare `fund_dividend` / `stock_history_dividend_detail` / `stock_zh_a_xdxr`）；注册进 `services/sync/orchestrator.py:107-122`。**注意**：9 个现有 Job 无一涉及分红，且无调度器（见 `nav_service.py:36-39` tech-debt），需一併解决触发 | P3-2 |
 | P2-4 | 前端分红/送股录入表单 | `views/asset/investment/manual/index.vue:221-229`（现为"功能开发中"占位）；`src/constants/index.ts:97-104` `TXN_TYPE_LABELS` 补 split 与再投资 | P2-1 |

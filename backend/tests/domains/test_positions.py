@@ -15,7 +15,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.import_records import compute_position_hash
-from app.services.position_service import PositionService, _get_asset_type
+from app.services.position.position_service import PositionService, _get_asset_type
 
 
 def test_entry_infer_asset_type_from_code():

@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core.database import SessionLocal
-from app.services.securities_type_backfill import backfill_securities_asset_type
+from app.services.securities.securities_type_backfill import backfill_securities_asset_type
 
 
 def main():

@@ -118,7 +118,7 @@ class TestCurrentHoldingViews:
         assert total == 2
 
     def test_build_position_list_hides_cleared(self, db, ledger):
-        from app.services.position_service import PositionService
+        from app.services.position.position_service import PositionService
 
         _position(db, ledger, '000001', status=OwnershipStatus.ACTIVE.value)
         _position(db, ledger, '000003', status=OwnershipStatus.CLEARED.value, quantity=0.0)
@@ -171,7 +171,7 @@ class TestPositionListHidesShadow:
     """
 
     def _build(self, db, **kwargs):
-        from app.services.position_service import PositionService
+        from app.services.position.position_service import PositionService
 
         params = dict(family_id=1, group_by='', page=1, per_page=20, ledger_id_raw='')
         params.update(kwargs)

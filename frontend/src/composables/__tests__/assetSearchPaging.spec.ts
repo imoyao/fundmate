@@ -163,7 +163,7 @@ describe("useAssetSearch 分页（#3817）", () => {
     const api = await import("@/api/search");
     const py = readFileSync(
       new URL(
-        "../../../../backend/app/services/index_search.py",
+        "../../../../backend/app/services/index/index_search.py",
         import.meta.url
       ),
       "utf8"

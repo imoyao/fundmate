@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from app.domains.funds.models import FeeRatio, Fund
-from app.services.portfolio_cost import (
+from app.services.portfolio.portfolio_cost import (
     build_portfolio_cost,
     load_operating_rates,
     total_annual_rate,
@@ -120,7 +120,7 @@ def test_build_portfolio_cost_degraded_and_value_error(db, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError('db down')
 
-    monkeypatch.setattr('app.services.portfolio_cost.get_fund_aggregation', boom)
+    monkeypatch.setattr('app.services.portfolio.portfolio_cost.get_fund_aggregation', boom)
     result = build_portfolio_cost(db, family_id=1)
     assert result['degraded'] is True
     assert result['available'] is False
@@ -129,7 +129,7 @@ def test_build_portfolio_cost_degraded_and_value_error(db, monkeypatch):
     def bad_scope(*args, **kwargs):
         raise ValueError('投资组合不存在')
 
-    monkeypatch.setattr('app.services.portfolio_cost.get_fund_aggregation', bad_scope)
+    monkeypatch.setattr('app.services.portfolio.portfolio_cost.get_fund_aggregation', bad_scope)
     try:
         build_portfolio_cost(db, family_id=1, portfolio_id=999)
     except ValueError as exc:

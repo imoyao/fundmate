@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.services.holding_industry import attach_sw1_industry
+from app.services.holding.holding_industry import attach_sw1_industry
 from app.services.penetration import BASIS_FULL
 
 #: 「持平」带宽（占净值比百分点）。低于它的变化落在披露精度噪声里：

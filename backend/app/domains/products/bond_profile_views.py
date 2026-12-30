@@ -5,7 +5,7 @@
 基线（`scripts/check_view_thickness.py`，只减不增），再加端点会被守卫拦下——与
 `fund_checkup_views.py` / `index_catalog_views.py` 同一个理由。
 
-组装全部在 ``services/bond_profile``：视图只做入参解析与信封。
+组装全部在 ``services/bond/bond_profile``：视图只做入参解析与信封。
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from flask import abort, jsonify
 from app.core import db_factory as db_f
 from app.core.validation import parse_query
 from app.domains.products.schemas import BondProfileRequest
-from app.services.bond_profile import build_bond_profile
+from app.services.bond.bond_profile import build_bond_profile
 
 bp = APIBlueprint('products_bond_profile', __name__, url_prefix='/api/products')
 

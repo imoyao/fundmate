@@ -185,7 +185,7 @@ def test_scan_handles_symbols_without_six_digit_code(db_file):
 
 def test_find_orphan_cash_flows_falls_back_to_exact_match(db_file):
     """运行时同一函数的兜底口径（脚本与写入层共用，必须一致）。"""
-    from app.services.position_service import find_orphan_cash_flows
+    from app.services.position.position_service import find_orphan_cash_flows
 
     _seed(
         db_file,

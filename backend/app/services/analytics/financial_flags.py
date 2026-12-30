@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from app.services.portfolio_structure_checklist import (
+from app.services.portfolio.portfolio_structure_checklist import (
     LEVEL_ALERT,
     LEVEL_LABELS,
     LEVEL_OK,
@@ -32,7 +32,7 @@ from app.services.portfolio_structure_checklist import (
 
 DISCLAIMER = '客观参考，非投资建议'
 
-#: 数据源说明（与 ``services/stock_financial_service`` 的 SOURCE 同源）
+#: 数据源说明（与 ``services/stock/stock_financial_service`` 的 SOURCE 同源）
 SOURCE = 'eastmoney_datacenter_financials（主要指标 / 资产负债表 / 现金流量表）'
 
 #: 经营现金流连续为负：连续「几个年报」为负才报
@@ -368,7 +368,7 @@ def build_financial_flags(records: Sequence[Mapping[str, Any]]) -> Dict[str, Any
     """财报红旗清单（纯函数）。
 
     Args:
-        records: 按任意顺序给的三表合并记录（``services/stock_financial_service``
+        records: 按任意顺序给的三表合并记录（``services/stock/stock_financial_service``
             的 ``records`` 形状）；本函数自己排序。
 
     Returns:

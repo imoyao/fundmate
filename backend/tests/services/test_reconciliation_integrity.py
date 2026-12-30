@@ -19,7 +19,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_service import DOMAIN_B, DOMAIN_C, apply_decision, run_reconciliation
+from app.services.reconciliation.reconciliation_service import DOMAIN_B, DOMAIN_C, apply_decision, run_reconciliation
 
 _DAY = date(2024, 6, 12)
 _DEAD_POSITION_ID = 999_999  # 指向不存在的持仓行 ⇒ 悬空

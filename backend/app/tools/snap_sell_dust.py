@@ -9,7 +9,7 @@
 
 那一点点不会自己消失：它让持仓停在 `active`，页面上照样显示「持有」（账本 15 实测
 `#1105` 剩 25.68 份、`#1100` 剩 6.08 份）。判据与容差依据见
-`services.position_sell_oversell.DUST_RATIO_DENOM`。
+`services.position.position_sell_oversell.DUST_RATIO_DENOM`。
 
 ## 判据（四道，全过才动手）
 
@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.position_sell_oversell import (
+from app.services.position.position_sell_oversell import (
     DUST_RATIO_DENOM,
     SELL_TYPES,
     is_full_redemption,

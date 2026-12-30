@@ -3,7 +3,7 @@
 
 独立蓝图、单独文件（``products/views.py`` 已顶在视图厚度基线上，新端点走「新增视图
 文件」通道）。视图只做三件事：**取参数 → 校验作用域 → 调 service 组信封**；
-品类闸门、人数闸门、块级降级与方向判定全在 ``services/product_compare.py``。
+品类闸门、人数闸门、块级降级与方向判定全在 ``services/product/product_compare.py``。
 
 query 参数：
 - ``type``：``fund`` / ``index`` / ``manager``（必填，品类非法 400）；
@@ -23,7 +23,7 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.product_compare import build_compare, build_compare_trend
+from app.services.product.product_compare import build_compare, build_compare_trend
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 compare_bp = APIBlueprint('product_compare', __name__, url_prefix='/api/products')

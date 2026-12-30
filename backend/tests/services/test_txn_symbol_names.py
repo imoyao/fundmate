@@ -5,7 +5,7 @@
 是「大成景阳领先混合型证券投资基金C」，流水页按交易日倒序把两笔排在一起 → 同一个
 产品代码显示成两个产品名。全库共 29 个身份键存在 2~3 种写法。
 
-口径（判据在 `services/txn_symbol_names.py`）：
+口径（判据在 `services/txn/txn_symbol_names.py`）：
 - 同一身份键只有一个写法 → **原样不动**（用户的叫法不被名录覆盖）；
 - 多个写法 → 收敛成一个：名录名**必须是已有写法之一**才采用，否则取最新一笔快照；
 - 跨页稳定：收敛依据是家庭全量，不是当前页；
@@ -18,8 +18,8 @@ from datetime import date
 from app.domains.funds.models import Fund
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.transactions.models import Transaction
-from app.services.transaction_service import build_transaction_detail, build_transaction_list
-from app.services.txn_symbol_names import unified_display_names
+from app.services.transaction.transaction_service import build_transaction_detail, build_transaction_list
+from app.services.txn.txn_symbol_names import unified_display_names
 
 TODAY = date(2026, 12, 19)
 

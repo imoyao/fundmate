@@ -15,7 +15,7 @@
 - 卖出整只卖光（清仓，#2343 行保留 + cleared）；
 - 没匹配到持仓，落的是孤儿流水。
 
-两者靠 ``is_orphan`` 区分（见 :class:`app.services.position_orphan_flows.SellOutcome`），
+两者靠 ``is_orphan`` 区分（见 :class:`app.services.position.position_orphan_flows.SellOutcome`），
 调用方不要再拿 ``position is None`` 当「孤立」判据，否则整只卖光会被错报成「没归位」。
 
 业务类型不受支持时返回 :data:`UNSUPPORTED`，调用方据此计入 ``skipped`` 并跳过。
@@ -25,9 +25,9 @@ from typing import Any, Tuple
 
 from app.core.constants import ValuationMode
 from app.services.importer.mappings import BusinessType
-from app.services.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
-from app.services.position_sell_import import process_sell_or_withdraw_import
-from app.services.position_service import PositionService
+from app.services.position.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
+from app.services.position.position_sell_import import process_sell_or_withdraw_import
+from app.services.position.position_service import PositionService
 
 UNSUPPORTED = object()
 

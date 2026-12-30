@@ -37,7 +37,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services.fund.fund_style_service import _dominant_of, _order_styles, get_fund_style_history
-from app.services.holding_overlap import _Fund, _load_fund_details, _pair_detail
+from app.services.holding.holding_overlap import _Fund, _load_fund_details, _pair_detail
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_representative import build_manager_representative

@@ -18,7 +18,7 @@ from app.domains.funds.models import DailyWorth, Fund
 from app.domains.indices.models import IndexDaily
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
-from app.services.product_trend import fetch_product_trend
+from app.services.product.product_trend import fetch_product_trend
 
 TREND_URL = '/api/products/trend/'
 

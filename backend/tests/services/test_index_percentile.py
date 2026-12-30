@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.services.index_percentile import (
+from app.services.index.index_percentile import (
     MIN_BASELINE_POINTS,
     PERCENTILE_WINDOW_DAYS,
     compute_percentile,

@@ -30,7 +30,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_service import apply_decision, run_reconciliation
+from app.services.reconciliation.reconciliation_service import apply_decision, run_reconciliation
 
 _DAY = date(2024, 6, 12)
 
@@ -343,7 +343,7 @@ def test_anchor_decision_keeps_confirm_date_and_current_price(db, ledger):
 
 def test_import_snapshot_still_writes_confirm_date_and_current_price(db, ledger):
     """反向探针：真正的快照导入仍按导入口径写这两个字段（别把守卫扩大化）。"""
-    from app.services.position_service import PositionService
+    from app.services.position.position_service import PositionService
 
     pos = _position(db, ledger.id, shares=60, anchor={'confirm_date': date(2024, 1, 2)})
     db.commit()

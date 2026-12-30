@@ -121,7 +121,7 @@
 
 ### 3A.4 A 股估值：stock-valuation-screener vs 我们 —— **后端已有接口但未产品化，不集成**
 
-- **我们已有（后端）**：`GET /api/stocks/valuation/`（`services/stock_valuation_service.py` + `adapters/wind_stock_valuation.py`）给出 **PE/PB 当前值 + 近 5 年历史分位**；Wind 股票域固定问句经真机验证、3 只/批、超界拒收、不落库、需用户配置 Wind Token；目标池严格限定 `active 持仓 ∪ 自选`（`conventions.md` §16.2 要求抓取目标池必须来自用户触达范围或核心池，禁止空 targets 静默退化为全库）。`strategy_engine/strategies/value_investing.py` 已用估值分位 30/70 档做信号。
+- **我们已有（后端）**：`GET /api/stocks/valuation/`（`services/stock/stock_valuation_service.py` + `adapters/wind_stock_valuation.py`）给出 **PE/PB 当前值 + 近 5 年历史分位**；Wind 股票域固定问句经真机验证、3 只/批、超界拒收、不落库、需用户配置 Wind Token；目标池严格限定 `active 持仓 ∪ 自选`（`conventions.md` §16.2 要求抓取目标池必须来自用户触达范围或核心池，禁止空 targets 静默退化为全库）。`strategy_engine/strategies/value_investing.py` 已用估值分位 30/70 档做信号。
 - **关键限制**：复核发现该端点目前**没有前端页面或 Agent 工具消费**（仅 API + 测试存在），属于「能力已建但未产品化」；不能直接说成「A 股估值页面已有」。
 - **对方多做**：全市场扫描、6 类估值偏离（多倍数 / 历史 PE 中位数×EPS 与两阶段 DDM 简化估值 / 价值陷阱过滤、同板块相对低估、历史分位、舆情事件、ETF 折溢价、高股息）、四件套研报与命中跟踪闭环。
 - **结论**：**估值计算能力后端已有，不集成 screener**；不做全市场扫描是有意的合规与成本边界，不是缺口。若后续要产品化，优先把现有 `/api/stocks/valuation/` 接到股票详情/自选，并只在用户触达股票上扩 PEG / 股息率 / ROE 与增速过滤。

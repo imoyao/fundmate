@@ -238,6 +238,14 @@ jobs:
       - name: 守卫:分层依赖方向
         run: python ../scripts/guard_layer_direction.py
 
+      # 守卫：services 顶层只允许冻结白名单中的跨模块共享件（2026-12-30 模块层收束）。
+      # 196 个顶层 .py 已收束进模块包，剩 44 个跨家族共享件；本守卫禁止新业务模块
+      # 继续平铺回潮，并要求白名单「收敛一个删一个」、顶层子目录是规范包。
+      # 不新增 job（同 layout_guard 的教训）：不新增 job 就不必改 gate.needs。
+      # 回归网：scripts/tests/test_guard_services_top_level.py（随 unittest discover 收进来）。
+      - name: 守卫:services 顶层白名单
+        run: python ../scripts/guard_services_top_level.py
+
       # 守卫：账户可见性判定单点（#3246 第三段）。视图层不许读账户的 visibility 列、
       # 不许拿它跟取值字面量比较——散落的判定就是未来的越权入口，且它不报错不崩，
       # 只让某人的账户出现在别人屏幕上。用 AST 而非行正则：docstring 里举例说明

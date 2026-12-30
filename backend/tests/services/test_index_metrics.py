@@ -28,8 +28,8 @@ import pytest
 from app.core.cache import CacheService
 from app.core.db_factory import market_session_factory
 from app.domains.indices.models import IndexCatalog
-from app.services import index_metrics as im
-from app.services.index_metrics import (
+from app.services.index import index_metrics as im
+from app.services.index.index_metrics import (
     _shift_months,
     build_index_returns,
     build_index_weights,

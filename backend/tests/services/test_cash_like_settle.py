@@ -17,8 +17,8 @@ import pytest
 
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services import cash_like_settle as svc
-from app.services.cash_like_lots import lot_group_id
+from app.services.cash import cash_like_settle as svc
+from app.services.cash.cash_like_lots import lot_group_id
 from app.services.summary_service import orphan_cash_like_breakdown
 
 SETTLE_DAY = datetime(2026, 11, 12)

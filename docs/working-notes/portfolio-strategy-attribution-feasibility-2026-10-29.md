@@ -225,7 +225,7 @@ pos_conds = [
 
 | 文件 | 改动 |
 |---|---|
-| `services/portfolio_service.py` | 新增 `portfolio_ledger_ids` / `portfolio_position_conditions`（**归属唯一出口**）；`build_portfolio_holdings` 移除 `if not ledger_ids: return []`，无账户时跳过资产查询 |
+| `services/portfolio/portfolio_service.py` | 新增 `portfolio_ledger_ids` / `portfolio_position_conditions`（**归属唯一出口**）；`build_portfolio_holdings` 移除 `if not ledger_ids: return []`，无账户时跳过资产查询 |
 | `services/performance/cashflow_layers.py` | `collect_flows` 增加 keyword-only `position_ids`，与 `ledger_ids` 二选一（持仓优先） |
 | `services/performance/xirr_engine.py` | `generate_portfolio_cashflows` 改按持仓集合取流水；口径恒为持仓口径；删除逐账户 `basis_by_ledger` 分支与内部划转配对（组合已不消费 L1） |
 | `services/performance/calculators.py` | `calculate_portfolio_xirr_by_id` 市值过滤改按组合持仓归属 |

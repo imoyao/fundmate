@@ -175,7 +175,7 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
   R5 `services/` 顶层共享件→家族包（**冻结基线 0 条**，批次 4 清零）/ R6 领域服务→编排注册层（批次 5）；
   配套 `tests/core/test_layer_direction.py`（逐规则灵敏度 + 合法边反向保护 + 冻结基线边界）。
   判据用「**边方向**」而不是「包级双向依赖对数量」——包级双向对多数由 `views→services` 与
-  `services→models` 两条**合法边**叠加而成（如 `domains.positions` ↔ `services.position_service`），不构成违规。
+  `services→models` 两条**合法边**叠加而成（如 `domains.positions` ↔ `services.position.position_service`），不构成违规。
 - **守卫（数据域约束）**：`scripts/check_cross_domain_query.py`（pre-commit + CI 的 backend job）——
   双库「零外键、零 SQL join」（§1.2）的**静态拦截层**。**它是这条约束唯一的机器化拦截手段**：
   门禁与全部单测跑**单库**（`tests/conftest.py` 把 `engine` / `user_engine` patch 成同一个内存引擎），

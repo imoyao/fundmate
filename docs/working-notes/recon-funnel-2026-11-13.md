@@ -122,7 +122,7 @@ export function bucketByStage(groups: DanglingRefGroup[]): Record<DanglingStage,
 
 - 判据层：`DanglingStage` 增加 `"mislink"`；`groupStage` 首行 `if (group.mislinked) return "mislink"`（后端已判定，前端不重算）；
 - 队列：`mislink` 阶段 `state = "judge"`（要人判断改成哪种），不显示批次事实，不进批量；
-- 后端：新增写路径 `POST /dangling-refs/mislink/` + 预览/撤销/列表，服务 `services/dangling_ref_mislink_service.py`。两条实现口径：同账本同身份已有持仓 ⇒ 只改指针（`remount`），否则按流水重建一行（`rebuild`）；份额一律不自动重算。
+- 后端：新增写路径 `POST /dangling-refs/mislink/` + 预览/撤销/列表，服务 `services/dangling/dangling_ref_mislink_service.py`。两条实现口径：同账本同身份已有持仓 ⇒ 只改指针（`remount`），否则按流水重建一行（`rebuild`）；份额一律不自动重算。
 
 **§5 第一条因此失效**：本节起域 F 有第四个写路径。它的写入仍走「预览 → `confirm is True` → `adjustment_logs` 可撤销」同一口径。
 
@@ -153,7 +153,7 @@ AND (asset_type IS NULL OR asset_type NOT IN ('money_fund','reverse_repo'))
 
 改动落点（与 §3 / §6 并列）：
 
-- 后端：新只读端点 `GET /api/reconciliation/dangling-refs/unowned/`（载荷与 `DanglingRefList` 结构兼容），服务 `services/dangling_ref_unowned_service.py`；写路径只放开 `enrich` 与 `delete`（`_load_dangling_by_ids(..., include_unowned=True)`，默认 `False` 即安全边界），`reattach` / `rebuild` / `mislink` 对这类行继续 400——没有指针可修、没有持仓可挂。
+- 后端：新只读端点 `GET /api/reconciliation/dangling-refs/unowned/`（载荷与 `DanglingRefList` 结构兼容），服务 `services/dangling/dangling_ref_unowned_service.py`；写路径只放开 `enrich` 与 `delete`（`_load_dangling_by_ids(..., include_unowned=True)`，默认 `False` 即安全边界），`reattach` / `rebuild` / `mislink` 对这类行继续 400——没有指针可修、没有持仓可挂。
 - 判据层：`DanglingStage` 增加 `"unowned"`，顺序 `fill → unowned → reattach → mislink → rebuild`；`groupStage` **必须短路** `if (group.unowned) return "unowned"`——不短路的话，补上代码后 `danglingNextStep` 会把它派生成 `rebuild`，而 rebuild 端点对这类行必 400。这与 §6 里 `mislinked` 的短路是同一个理由：**后端已判定的身份，前端不重算**。
 - 前端数据源：与错挂同一口径，在 `useWorkbenchDomains` 的 `Promise.all` 里第三次请求、`mergeDanglingLists` 合并；`fixable_count` 不涨（这类组恒不可回补，算进去等于宣称能处理一个只有两条路的阶段）。
 - 队列 / 抽屉：新阶段自动被 `DANGLING_STAGES` 驱动的段渲染吸收，`ReconQueueDetail.vue` 一行未改。

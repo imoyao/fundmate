@@ -132,7 +132,7 @@ def test_industry_emotion_history_accumulates(db):
 
 def test_split_emotion_name_strips_metric_suffix():
     """'军工PH值' → ('军工','PH')；解析不出后缀保留原文、不猜语义。"""
-    from app.services.industry_emotion_service import split_emotion_name
+    from app.services.industry.industry_emotion_service import split_emotion_name
 
     assert split_emotion_name('军工PH值') == ('军工', 'PH')
     assert split_emotion_name('新能源TF值') == ('新能源', 'TF')
@@ -142,14 +142,14 @@ def test_split_emotion_name_strips_metric_suffix():
 
 def test_read_service_empty_db_returns_none(db):
     """无数据 → None（前端显示「暂无数据」，不编造空快照）。"""
-    from app.services.industry_emotion_service import get_latest_industry_emotion
+    from app.services.industry.industry_emotion_service import get_latest_industry_emotion
 
     assert get_latest_industry_emotion(db) is None
 
 
 def test_read_service_returns_latest_snapshot(db):
     """最新快照 = 最新 collected_at 当日全部行；value 降序 + history_days 累积。"""
-    from app.services.industry_emotion_service import get_latest_industry_emotion
+    from app.services.industry.industry_emotion_service import get_latest_industry_emotion
 
     today = date.today()
     TemperatureService.save_singles(_emotion_records(today - timedelta(days=1)))

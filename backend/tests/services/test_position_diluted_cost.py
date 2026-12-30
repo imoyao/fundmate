@@ -12,7 +12,7 @@ from datetime import date, datetime
 import pytest
 
 from app.core.money import Money
-from app.services.position_diluted_cost import attach_diluted_cost, build_diluted_costs
+from app.services.position.position_diluted_cost import attach_diluted_cost, build_diluted_costs
 
 
 @pytest.fixture()

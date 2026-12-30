@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import Callable, Dict, List
 
 from app.core import database  # 模块级引用，禁止 from-import get_session（#1608）
-from app.services.rebalance_interpretation import build_rebalance_interpretation
+from app.services.rebalance.rebalance_interpretation import build_rebalance_interpretation
 
 # 投影上限：成分基金条数（最近一次调仓一般 ≤ 20 只，截断防 prompt 撑爆）
 _MAX_COMPONENTS = 20

@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from app.domains.transactions.models import Transaction
-from app.services.conversion_meta import transfer_meta
-from app.services.position_service import PositionService
+from app.services.conversion.conversion_meta import transfer_meta
+from app.services.position.position_service import PositionService
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ def delete_position_transactions(db: Session, position, *, ledger_id=None, fallb
         query = query.filter(Transaction.ledger_id == ledger_id)
     rows = query.all()
     if not rows and fallback_identity:
-        from app.services.position_txn_read import query_transactions_by_identity  # noqa: PLC0415
+        from app.services.position.position_txn_read import query_transactions_by_identity  # noqa: PLC0415
 
         rows = query_transactions_by_identity(db, position).all()
     if not rows:

@@ -15,7 +15,7 @@ export interface ProModuleStatus {
  * `GET /api/products/pro/` 返回（#2272 骨架；#2324 起由家庭权益驱动）。
  *
  * `paywall_required` **不再是恒量**：后端按家庭权益位现算
- * （`backend/app/services/product_pro_status.py` 的 `build_pro_status`），
+ * （`backend/app/services/product/product_pro_status.py` 的 `build_pro_status`），
  * 前端仅在 `VITE_PRO_PAYWALL_ENABLED` 未配置时采信它（三态判定见
  * `views/product/components/proEntitlement.ts` 的 `resolvePaywallEnabled`）。
  */

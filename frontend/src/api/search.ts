@@ -56,7 +56,7 @@ export interface AssetSearchResult {
   extra?: AssetSearchExtra;
 }
 
-/** 指数源每页条数（#3817）：与后端 `services/index_search.py::INDEX_PROVIDER_LIMIT`
+/** 指数源每页条数（#3817）：与后端 `services/index/index_search.py::INDEX_PROVIDER_LIMIT`
  *  必须一致——「加载更多」靠它判断「这一页是不是满的、后面还有没有」。
  *  后端改这个值时这里要同步改（改完 `pnpm test:unit` 的 assetSearchPaging.spec 会红）。 */
 export const INDEX_PAGE_SIZE = 30;

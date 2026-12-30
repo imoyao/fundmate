@@ -146,7 +146,7 @@ watch_fund = (
 
 **（b）domains 与 services 双向互引**（包级双向依赖 23 对）：
 
-- `domains.positions ↔ services.position_service`
+- `domains.positions ↔ services.position.position_service`
 - `domains.ledgers ↔ services.ledger_service / position_aggregation / sync`
 - `domains.watchlist ↔ services.watchlist.watchlist_service`（其余见附录 A）
 
@@ -237,21 +237,21 @@ app.core.database                 <-> app.models.sync_log
 app.domains.assets                <-> app.domains.ledgers
 app.domains.funds                 <-> app.services.fund.fund_service
 app.domains.ledgers               <-> app.services.ledger_service
-app.domains.ledgers               <-> app.services.position_aggregation
+app.domains.ledgers               <-> app.services.position.position_aggregation
 app.domains.ledgers               <-> app.services.sync
 app.domains.portfolios            <-> app.domains.positions
 app.domains.positions             <-> app.domains.transactions
-app.domains.positions             <-> app.services.position_service
-app.domains.positions             <-> app.services.position_valuation
-app.domains.reconciliation        <-> app.services.reconciliation_service
+app.domains.positions             <-> app.services.position.position_service
+app.domains.positions             <-> app.services.position.position_valuation
+app.domains.reconciliation        <-> app.services.reconciliation.reconciliation_service
 app.domains.summary               <-> app.services.summary_service
 app.domains.temperature           <-> app.services.thermometer
-app.domains.transactions          <-> app.services.position_service
+app.domains.transactions          <-> app.services.position.position_service
 app.domains.usage                 <-> app.services.ai_recognizer
 app.domains.watchlist             <-> app.services.watchlist.watchlist_service
 app.services.bias                 <-> app.services.thermometer
 app.services.fund.fund_service         <-> app.services.sync
-app.services.importer             <-> app.services.position_service
+app.services.importer             <-> app.services.position.position_service
 app.services.sync                 <-> app.services.thermometer
 ```
 

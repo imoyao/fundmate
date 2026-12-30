@@ -12,7 +12,7 @@
  *
  *   1. `pr-overlap-guard.yml` **只守 4 类治理文件**（`scripts/bridge/`、
  *      `scripts/check_*.py`、`.cnb.yml`、`AGENTS.md`）；`#2415` 改的是
- *      `backend/app/services/conversion_service.py` —— 业务代码根本不在它的视野里。
+ *      `backend/app/services/conversion/conversion_service.py` —— 业务代码根本不在它的视野里。
  *   2. `claim-sync.yml` 解决的是 **CNB 侧**在做什么（`CNB 处理中` 标签），
  *      方向是「CNB → GitHub」。**GitHub 自己这侧的 PR 不会给自己的卡打任何标记**——
  *      双端协作用的认领机制，反而在自己这侧缺了。

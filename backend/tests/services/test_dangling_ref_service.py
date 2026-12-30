@@ -18,7 +18,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import dangling_ref_service as svc
+from app.services.dangling import dangling_ref_service as svc
 
 _FAMILY = 1
 _OTHER_FAMILY = 2

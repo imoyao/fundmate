@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services.position_orphan_flows import _create_cash_transfer_transaction
+from app.services.position.position_orphan_flows import _create_cash_transfer_transaction
 
 
 def _ledger(db) -> Ledger:

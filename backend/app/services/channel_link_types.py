@@ -235,7 +235,7 @@ def build_link_dicts(db, picked) -> List[dict]:
     peers = [row.to_symbol for row, side, _role in picked if row.link_type == 'stock_fund']
     etf_codes = set()
     if peers:
-        from app.services.stock_fund_links import etf_peer_codes
+        from app.services.stock.stock_fund_links import etf_peer_codes
 
         etf_codes = etf_peer_codes(db, peers)
     out: List[dict] = []

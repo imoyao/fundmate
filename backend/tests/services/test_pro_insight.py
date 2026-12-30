@@ -18,8 +18,8 @@
 import math
 from datetime import date, timedelta
 
-from app.services.pro_insight import build_symbol_pro_insight
-from app.services.product_pro_status import build_pro_status
+from app.services.pro.pro_insight import build_symbol_pro_insight
+from app.services.product.product_pro_status import build_pro_status
 
 # 「持有一年」基准日：相对今天倒推，避免年份写死导致 XIRR 期望随运行日漂移
 # （test_symbol_xirr 初版踩过的坑，见其文件头注释）。

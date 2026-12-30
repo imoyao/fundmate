@@ -44,7 +44,7 @@ from app.domains.stocks.models import StockValuation
 from app.services.fund.fund_metrics import load_nav_points
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_representative import build_manager_representative
-from app.services.stock_valuation_service import _to_wind_code
+from app.services.stock.stock_valuation_service import _to_wind_code
 
 #: 基金区间收益窗口（自然日）：与 ``fund_performance._PERIODS`` 的 1m / 1y / 3y 对齐
 _RETURN_WINDOW_1M = 30

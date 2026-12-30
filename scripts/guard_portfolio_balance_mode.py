@@ -16,7 +16,7 @@ WHY（缺口是真实发生过的，不是假想）
 
 判据（三条，全部静态可判）
 --------------------------
-1. **写入侧**：`backend/app/services/position_buy_command.py` 的
+1. **写入侧**：`backend/app/services/position/position_buy_command.py` 的
    `_assert_balance_only_asset_type` 内（#2873 第四抽把买入命令从 `position_service`
    下沉到该模块，判据跟着写入路径走），必须有一个 `if` 语句，其条件同时满足——
    a) 出现 `'portfolio'` 字面量；b) 含「非 balance」判定（`not is_balance`，或
@@ -64,7 +64,7 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-POSITION_SERVICE = 'backend/app/services/position_buy_command.py'
+POSITION_SERVICE = 'backend/app/services/position/position_buy_command.py'
 ASSET_TYPES = 'backend/app/core/asset_types.py'
 DECISIONS = 'docs/spec/decisions.md'
 

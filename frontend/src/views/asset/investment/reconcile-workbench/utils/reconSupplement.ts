@@ -14,7 +14,7 @@ export type SupplementOpType = "buy" | "sell";
 /**
  * 按差异方向推断补录该填「买入」还是「卖出」。
  *
- * 口径（后端 `backend/app/services/reconciliation_service.py:171-198`）：
+ * 口径（后端 `backend/app/services/reconciliation/reconciliation_service.py:171-198`）：
  * - `expected_value` = 按流水算的份额（`theoretical_qty`）
  * - `actual_value`   = 账上记的份额（`pos.quantity`）
  * - `diff`           = `actual - expected`

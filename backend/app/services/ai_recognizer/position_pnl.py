@@ -23,7 +23,7 @@
 from typing import Any, Dict, List
 
 from app.core.money import Money
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 
 ORDER_DESC = 'desc'
 ORDER_ASC = 'asc'

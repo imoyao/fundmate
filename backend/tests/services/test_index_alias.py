@@ -11,7 +11,7 @@ import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY
 from app.domains.indices.models import IndexAlias, IndexCatalog
-from app.services.index_alias import (
+from app.services.index.index_alias import (
     STATUS_AMBIGUOUS,
     STATUS_NO_MATCH,
     STATUS_RESOLVED,
@@ -142,7 +142,7 @@ def test_like_wildcards_are_literal(seeded):
 
 def test_truncated_prefix_never_reported_as_unique(seeded, monkeypatch):
     """前缀命中上限是读取限制，不是「只剩一个」的事实（#171 同族：拿不到 ≠ 空）。"""
-    from app.services import index_alias
+    from app.services.index import index_alias
 
     monkeypatch.setattr(index_alias, '_PREFIX_SCAN_LIMIT', 1)
     got = resolve_index(seeded, '光伏产')

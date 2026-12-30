@@ -20,12 +20,12 @@ import pytest
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.dividend_buy_evidence import (
+from app.services.dividend.dividend_buy_evidence import (
     BUY_EVIDENCE_TYPES,
     dividend_shares_on,
     has_buy_flow,
 )
-from app.services.dividend_evidence_audit import (
+from app.services.dividend.dividend_evidence_audit import (
     DIVIDEND_BEFORE_BUY,
     DIVIDEND_BEFORE_BUY_MANUAL,
     NO_BUY_FLOW,

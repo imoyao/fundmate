@@ -4,7 +4,7 @@ import { http } from "@/utils/http";
 import type { ApiResponse } from "@/api/types";
 import type { AgentBlock } from "@/api/agent";
 
-/** 后端 services/product_narrative.py 出参（与账本精灵共用三小节块结构） */
+/** 后端 services/product/product_narrative.py 出参（与账本精灵共用三小节块结构） */
 export interface ProductNarrative {
   /** 固定徽标「AI 生成 · 待核对」，与「客观参考」卡区分 */
   label: string;

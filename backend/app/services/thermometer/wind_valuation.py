@@ -25,7 +25,7 @@ from loguru import logger
 from app.core.time_utils import now_shanghai
 from app.services.adapters import wind_index_valuation
 from app.services.bias.constants import SW_LEVEL1_INDUSTRIES
-from app.services.index_valuation_pool import resolve_index_valuation_targets
+from app.services.index.index_valuation_pool import resolve_index_valuation_targets
 
 #: 温度计侧数据源标识。刻意不等于适配器内的 ``SOURCE_WIND='wind'``：
 #: ``market_multi_items`` 的唯一键是 ``(source, item_type, item_code, collected_at)``，

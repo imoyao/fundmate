@@ -19,11 +19,11 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services import dangling_ref_service as svc
-from app.services.position_recompute_entry import recompute_with_audit
-from app.services.position_share_audit import VERIFY_FLOWS, report_to_summary, scan_disproved_shares
-from app.services.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation
-from app.services.reconciliation_theory import cleared_anchor_exempts_flow_check
+from app.services.dangling import dangling_ref_service as svc
+from app.services.position.position_recompute_entry import recompute_with_audit
+from app.services.position.position_share_audit import VERIFY_FLOWS, report_to_summary, scan_disproved_shares
+from app.services.reconciliation.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation
+from app.services.reconciliation.reconciliation_theory import cleared_anchor_exempts_flow_check
 
 _FAMILY = 1
 _OTHER_FAMILY = 2
@@ -315,7 +315,7 @@ def test_endpoint_lists_hits_with_envelope(client, db, ledger):
 def test_run_and_record_flags_hits_for_the_daily_check(db, ledger):
     """巡检落库：命中即 flagged（`local_checks` 会打 warning），清干净后回到 ok。"""
     from app.models.sync_log import SyncLog  # noqa: PLC0415
-    from app.services import position_share_audit as audit  # noqa: PLC0415
+    from app.services.position import position_share_audit as audit  # noqa: PLC0415
 
     pos = _ghost_after_reattach(db, ledger)
     first = audit.run_and_record(db)
@@ -345,7 +345,7 @@ def test_run_and_record_flags_hits_for_the_daily_check(db, ledger):
 
 def test_scan_all_families_covers_every_family(db, ledger):
     """巡检没有请求上下文：两个家庭的命中都要被扫到，不能只看 family 1。"""
-    from app.services.position_share_audit import scan_all_families  # noqa: PLC0415
+    from app.services.position.position_share_audit import scan_all_families  # noqa: PLC0415
 
     _ghost_after_reattach(db, ledger)
     other = _mk_pos(db, ledger.id, 'SZ159982', 2.0, family_id=_OTHER_FAMILY)
@@ -359,7 +359,7 @@ def test_scan_all_families_covers_every_family(db, ledger):
 
 def test_report_to_summary_truncates_ids(db, ledger, monkeypatch):
     """大批量脏数据不能把 run.summary_json 撑大：只留前 20 个 id，计数仍为全量。"""
-    from app.services import position_share_audit as audit  # noqa: PLC0415
+    from app.services.position import position_share_audit as audit  # noqa: PLC0415
 
     fake = [{'position_id': i} for i in range(25)]
     monkeypatch.setattr(audit, 'scan_disproved_shares', lambda db, family_id: fake)

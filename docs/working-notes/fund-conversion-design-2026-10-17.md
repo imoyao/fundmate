@@ -29,7 +29,7 @@
 ### 1.1 「转换」目前只有一个入口按钮，没有任何实现
 
 - 前端：`frontend/src/views/asset/investment/manual/index.vue` 有 `fundOpType === 'convert'` 的分支，但动态表单区落到 `else` 占位「转换 功能开发中」。
-- 后端：`backend/app/domains/positions/views.py` 的 `_KNOWN_OP_TYPES` 不含 `convert`；`backend/app/services/position_service.py` 的 `dispatch_position_op()` 对未知 op 直接 `raise ValueError`。
+- 后端：`backend/app/domains/positions/views.py` 的 `_KNOWN_OP_TYPES` 不含 `convert`；`backend/app/services/position/position_service.py` 的 `dispatch_position_op()` 对未知 op 直接 `raise ValueError`。
 - 全仓 `convert*` 命中都是**可转债**（`convertible_bond_terms` / `bond_convert_price`），与基金转换无关。
 
 ### 1.2 手动记账的写入链路（转换必须复用的那条）
@@ -38,7 +38,7 @@
 |---|---|
 | 前端提交 | `usePositionSubmit.ts` → `POST /api/positions/` |
 | 视图 | `backend/app/domains/positions/views.py` `create_position()` |
-| 分派 | `services/position_service.py` `dispatch_position_op()` |
+| 分派 | `services/position/position_service.py` `dispatch_position_op()` |
 | 落库 | `process_buy_or_deposit()`（买入合并、移动加权均价）/ `process_sell_or_withdraw()`（份额扣减、已实现盈亏） |
 
 流水与持仓的单位（`domains/transactions/models.py`、`domains/positions/models.py`）：
@@ -53,14 +53,14 @@
 
 `transactions` 有 `link_group_id String(36)`，红利再投已经用它把「分红现金 + 申购」两条流水配成一组：
 
-- `_create_dividend_cash_txn()` / `_reinvest_dual_flow()`（`services/position_service.py`）
+- `_create_dividend_cash_txn()` / `_reinvest_dual_flow()`（`services/position/position_service.py`）
 - 导入器侧也给「债券兑息 + 兑息兑付」打同一组号（`domains/importers/parser.py`）
 
 **转换 = 同一 `link_group_id` 下的 2~3 条流水**，这套机制不需要新发明。
 
 ### 1.4 类现金产品不是「持仓」，但**是真实流水**（当前有个可见性缺口）
 
-`auto_purchase_money_fund()`（`services/position_service.py`）生成的是 **`entry_status='orphan'` 的 `buy` 流水**，`asset_type='money_fund'`、`position_id IS NULL`，**不建 position**。
+`auto_purchase_money_fund()`（`services/position/position_service.py`）生成的是 **`entry_status='orphan'` 的 `buy` 流水**，`asset_type='money_fund'`、`position_id IS NULL`，**不建 position**。
 
 净额聚合的唯一口径是 `summary_service.orphan_money_fund_totals_by_ledger()`（判定用 `position_id IS NULL`，不是 `entry_status`），它已经：① 计入总资产；② 在账户详情「类现金」卡片里展示（`LedgerCashLikeCard.vue`，文案明确「不建持仓，故不在环形图内」）；③ 在交易记录列表里可见（列表只按 `family_id` 过滤，不过滤孤儿）。
 
@@ -203,7 +203,7 @@ link_group_id = <uuid hex>
 | 3 | `services/pnl_service.py` `_INVEST_TXN_TYPES` / `_DIVEST_TXN_TYPES` | **静默漏**：净投入与成本基数不算 |
 | 4 | `position_service.recompute_position_from_transactions()` | **静默漏**：删/改流水后份额原地不动 |
 | 5 | `domains/transactions/views.py` 删除后的重算白名单 | **静默不重算**：删了转换流水，持仓还是错的 |
-| 6 | `services/reconciliation_service.py` 买卖集合 | **误报**：净份额漏算 → 天天报「孤儿/差异」 |
+| 6 | `services/reconciliation/reconciliation_service.py` 买卖集合 | **误报**：净份额漏算 → 天天报「孤儿/差异」 |
 | 7 | `services/summary_service.py` 孤儿现金流集合 | **静默 continue**：类现金/现金流漏算 |
 | 8 | `domains/positions/views.py` `_KNOWN_OP_TYPES` | **硬 400**：手工录入直接拒绝 |
 | 9 | 前端 `TXN_TYPE_LABELS` / `TransactionTable.typeClass` | 显示原始英文 code + 中性色 |

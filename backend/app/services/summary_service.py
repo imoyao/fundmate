@@ -37,16 +37,16 @@ from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
 from app.services.allocation_breakdown import allocation_group_items, allocation_payload
-from app.services.cash_like_lots import build_lots, lots_payload
+from app.services.cash.cash_like_lots import build_lots, lots_payload
 from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
 from app.services.common.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
 # 成员切片的账户集合唯一出口（#1173）
-from app.services.family_member_service import ledger_ids_for_member
+from app.services.family.family_member_service import ledger_ids_for_member
 
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
-from app.services.ghost_display_name import first_display_name, ghost_display_names
+from app.services.ghost.ghost_display_name import first_display_name, ghost_display_names
 from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
 
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
@@ -58,7 +58,7 @@ from app.services.pnl.pnl_service import (
     position_pnl_cents,
     realized_pnl_by_position,
 )
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import ensure_portfolio
 
 # ---------------------------------------------------------------------------
@@ -435,7 +435,7 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
       total_amount, txn_count}`（金额均元、已 round(2)）。
       逆回购项另带 `lots`：按买入流水拆出的逐笔合约 `{id, date, amount,
       outstanding_amount}`（元）。**同标的多笔买入不再并成一行**——逆回购逐合约
-      到期，回款必须点名单笔（`services/cash_like_lots.py`）。
+      到期，回款必须点名单笔（`services/cash/cash_like_lots.py`）。
     - `net_cents` / `income_cents` 该账户的**合计**（分），与
       `orphan_money_fund_totals_by_ledger` 的本金桶 / 收益桶**同源同值**。
 
@@ -1101,7 +1101,7 @@ def _money_fund_daily_income_cents(db: Session, family_id: int, target: date, le
 
     仅作展示列写入快照，不参与 total_assets（总资产含的是渠道 is_income 收益桶）。
     """
-    from app.services.money_fund_income import calculate_money_fund_income
+    from app.services.money_fund.money_fund_income import calculate_money_fund_income
 
     result = calculate_money_fund_income(
         db,

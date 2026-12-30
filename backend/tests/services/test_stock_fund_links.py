@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""股票 → 持股基金（#2504 层 4）：按需取 + 缓存 + 降级（`services/stock_fund_links.py`）。
+"""股票 → 持股基金（#2504 层 4）：按需取 + 缓存 + 降级（`services/stock/stock_fund_links.py`）。
 
 不联网：东财取数函数 `fetch_stock_fund_holders` 全部 monkeypatch。
 """
 
 from datetime import datetime, timedelta
 
-import app.services.stock_fund_links as sfl
+import app.services.stock.stock_fund_links as sfl
 from app.domains.funds.models import ChannelLink
 from app.domains.securities.models import Security
 from app.services.adapters.eastmoney_fund_holders import _parse_holder, _quarter_ends

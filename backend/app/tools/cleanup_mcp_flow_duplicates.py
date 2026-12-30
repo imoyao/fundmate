@@ -138,7 +138,7 @@ def apply_cleanup(db_path: str, pairs: list[tuple[sqlite3.Row, sqlite3.Row]]) ->
     from sqlalchemy.orm import sessionmaker
 
     from app.domains.transactions.models import Transaction
-    from app.services.position_service import PositionService
+    from app.services.position.position_service import PositionService
 
     before_con = _connect(db_path)
     try:

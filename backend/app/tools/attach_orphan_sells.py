@@ -57,7 +57,7 @@ def scan(db, family_id: int, ledger_id: int = None) -> list[dict]:
     """
     from app.domains.positions.models import Position
     from app.domains.transactions.models import Transaction
-    from app.services.position_sell_oversell import SELL_TYPES
+    from app.services.position.position_sell_oversell import SELL_TYPES
 
     query = db.query(Transaction).filter(
         Transaction.family_id == family_id,
@@ -133,7 +133,7 @@ def apply_plans(db, family_id: int, plans: list[dict]) -> dict:
     from app.domains.positions.models import Position
     from app.domains.reconciliation.models import AdjustmentLog
     from app.domains.transactions.models import Transaction
-    from app.services.position_sell_oversell import recompute_after_attach
+    from app.services.position.position_sell_oversell import recompute_after_attach
 
     attachable = [p for p in plans if p['verdict'] == 'attach']
     by_position = defaultdict(list)

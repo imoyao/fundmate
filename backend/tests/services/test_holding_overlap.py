@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """测试组合内基金持仓重叠度分析（#2604）。
 
-覆盖的**硬口径**（每条都对应生产口径的坑，见 `services/holding_overlap.py` 模块头）：
+覆盖的**硬口径**（每条都对应生产口径的坑，见 `services/holding/holding_overlap.py` 模块头）：
 
 1. **两两配对** —— 只有持仓明细的基金之间才谈得上「重叠」；
 2. **两个口径都出** —— ``jaccard``（集合口径）与 ``weighted_overlap``（加权口径，单位
@@ -29,7 +29,7 @@ from datetime import date
 import pytest
 
 from app.domains.funds.models import FundHolding
-from app.services.holding_overlap import (
+from app.services.holding.holding_overlap import (
     MIN_OVERLAP_AMOUNT_CENTS,
     WATCH_WEIGHTED_PCT,
     _apply_amount_gate,
@@ -377,7 +377,7 @@ def test_明细查询失败时降级而不抛异常(db, make_position, monkeypat
     def _boom(*args, **kwargs):
         raise RuntimeError('模拟明细取数失败')
 
-    monkeypatch.setattr('app.services.holding_overlap._load_holding_map', _boom)
+    monkeypatch.setattr('app.services.holding.holding_overlap._load_holding_map', _boom)
 
     result = portfolio_holding_overlap(db, family_id=1)
 

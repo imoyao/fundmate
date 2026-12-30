@@ -7,8 +7,8 @@
 import pytest
 
 from app.domains.watchlist.models import WatchlistItem
-from app.services import stock_valuation_service as svc
 from app.services.adapters import wind_stock_valuation as wsv
+from app.services.stock import stock_valuation_service as svc
 
 # ── 代码归一 ────────────────────────────────────────────────────────────
 

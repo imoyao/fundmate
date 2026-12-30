@@ -20,7 +20,7 @@ from app.domains.positions.models import Position
 from app.domains.positions.schemas import PositionOut
 from app.services.fund.fund_utils import should_exclude_from_investment
 from app.services.pnl.pnl_settle import is_settled_today
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 
 
 def enrich_position_dict(p: Position) -> dict:

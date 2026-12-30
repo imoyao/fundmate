@@ -19,13 +19,13 @@ from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import (
+from app.services.dangling.dangling_identity import (
     identity_count,
     name_symbol_index,
     position_candidates,
     unowned_condition,
 )
-from app.services.dangling_ref_service import (
+from app.services.dangling.dangling_ref_service import (
     _assess_safety,
     _load_target,
     _normalize_ids,

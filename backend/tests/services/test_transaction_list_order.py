@@ -17,7 +17,7 @@
 
 from datetime import date, datetime
 
-from app.services.transaction_service import build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_list
 
 # 同一批导入的行会共享 created_at（旧口径下并列区间顺序未定义，正是乱序的来源）
 BATCH_CREATED_AT = datetime(2026, 8, 29, 16, 59, 44)

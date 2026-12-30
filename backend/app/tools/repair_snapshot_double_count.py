@@ -75,7 +75,7 @@ from app.core.constants import AnchorKind
 from app.core.money import Money
 from app.domains.transactions.dates import order_by_effective_day
 from app.services.import_records import compute_position_hash
-from app.services.position_service import _txn_effective_date
+from app.services.position.position_service import _txn_effective_date
 
 # 比值判定的容差：实测重复累加是精确 2 倍，留 1% 吸收份额舍入与手续费尾差
 _RATIO_TOLERANCE = 0.01
@@ -256,7 +256,7 @@ def _implied_avg_price(pos, txns, implied_qty: int) -> int:
 def apply_fix(db, pos, item: dict) -> None:
     """写入锚点并重算份额。"""
     from app.domains.transactions.models import Transaction
-    from app.services.position_service import PositionService
+    from app.services.position.position_service import PositionService
 
     txns = order_by_effective_day(
         db.query(Transaction).filter(Transaction.position_id == pos.id), descending=False
@@ -284,7 +284,7 @@ def apply_freeze(db, pos, item: dict) -> None:
     理由：本函数的语义是「当前值是权威的，原样冻结」，当前均价本就对应当前份额；
     再走一遍反解会把不属于重复累加的成本减掉（那是 `apply_fix` 的差事）。
     """
-    from app.services.position_service import PositionService
+    from app.services.position.position_service import PositionService
 
     # 锚点 = 当前值 − 快照后流水（快照后流水是合法增量，不属于锚点）
     implied = int(item['implied_qty'])

@@ -14,7 +14,7 @@
 ``docs/spec/data-strategy.md`` 的数据准入第 3 问要求「抓取目标池必须显式」，
 且明令禁止 ``targets if targets else 全库`` 这类静默退化。投顾组合的目标池
 与基金/股票不同，``orchestrator.resolve_targets()`` 只产 fund/stock 两类，
-故这里自己解析：:func:`app.services.advisor_nav.tracked_codes`（自选 ∪ 持仓，
+故这里自己解析：:func:`app.services.advisor.advisor_nav.tracked_codes`（自选 ∪ 持仓，
 清仓行也算——用户回看清仓标的的详情页同样需要走势）。
 
 用户一个组合都没关注时目标池为空，这是**合法状态**（`_allow_empty_data=True`），
@@ -31,12 +31,12 @@
 from typing import Any, Dict, List, Optional
 
 from app.domains.funds.models import AdvisorPortfolio
-from app.services import advisor_nav
 from app.services.adapters.advisor_source import (
     AdvisorPortfolioSource,
     AdvisorSourceRegistry,
     UnknownAdvisorPlatform,
 )
+from app.services.advisor import advisor_nav
 from app.services.job_base import JobStatus, SyncJob
 from app.services.mcp.errors import McpError, McpTokenMissing
 

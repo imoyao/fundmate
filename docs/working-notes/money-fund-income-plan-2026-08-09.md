@@ -58,7 +58,7 @@
 2. 用已修复的 `XalphaAdapter.fetch_fund_nav` 对全部货基（funds.fund_type_id=6，357 只）跑一次全量增量同步 → 正确写入 nav_per_10k（万份收益）。
    - 注：同步逻辑已修（commit 1a94d7a），000198 实测走 pingzhongdata、is_money_fund=True。
 
-**新增后端**：`backend/app/services/money_fund_income.py`
+**新增后端**：`backend/app/services/money_fund/money_fund_income.py`
 
 - 函数：`calculate_money_fund_income(db, start_date, end_date, scope, ledger_id, family_id)` → 读取 `MoneyFundDailyWorth.nav_per_10k`，按持仓净额/份额计算区间每日收益（2026-08-14 实现：单日单基金签名不足以支撑展示需求，改为范围 + 多基金 + scope，见 §7 D1）。
 - 计算式：**每日收益 = 持有金额（元）× 万份收益 ÷ 10000**（货基单位净值恒 1.0，份额=金额）。
@@ -141,7 +141,7 @@
 ### 6.6 实施 lane 划分（2026-08-14）
 
 - L1 后端聚合：`summary_service.py` + `ledger_service.py` 孤儿流水净额并入（§3.1）
-- L2 后端收益：`services/money_fund_income.py` + `performance/views.py` 新端点 + 单测（§3.2 + §6.4）
+- L2 后端收益：`services/money_fund/money_fund_income.py` + `performance/views.py` 新端点 + 单测（§3.2 + §6.4）
 - L3 数据操作：备份/清空重建 `money_fund_daily_worth` + 4 只持仓迁移（§3.3 + §6.1）
 - L4 前端：BuyForm 修复 + 展示卡片 + API 封装（§6.2 + §6.3）
 - 依赖：L3 重建验证依赖 L1/L2 代码就绪；L1/L2/L4 可并行

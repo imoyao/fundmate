@@ -208,7 +208,7 @@ def test_symbol_writing_variants_grouped_together(db):
 
 def test_ignore_hides_group_and_undo_restores(db):
     """忽略后组从列表消失；撤销后回来（可撤销闭环）。"""
-    from app.services.ghost_duplicate_service import ignore_group, scan_visible_groups, undo_ignore
+    from app.services.ghost.ghost_duplicate_service import ignore_group, scan_visible_groups, undo_ignore
 
     a, b = _mk_ledgers(db)
     _mk_txn(db, a.id, 1)
@@ -227,7 +227,7 @@ def test_ignore_hides_group_and_undo_restores(db):
 
 def test_ignore_list_reads_back_display_name(db):
     """list_ignores 从快照读回 display_name；快照缺该键（历史记录）时降级 None、不抛错。"""
-    from app.services.ghost_duplicate_service import ignore_group, list_ignores
+    from app.services.ghost.ghost_duplicate_service import ignore_group, list_ignores
 
     a, b = _mk_ledgers(db)
     _mk_txn(db, a.id, 1, position_name='贵州茅台')
@@ -251,7 +251,7 @@ def test_ignore_list_reads_back_display_name(db):
 
 def test_ignore_is_idempotent(db):
     """重复忽略同一指纹不报错、不重复写（前端刷新 / 重放安全）。"""
-    from app.services.ghost_duplicate_service import ignore_group
+    from app.services.ghost.ghost_duplicate_service import ignore_group
 
     first = ignore_group(db, 1, 'x' * 64, reason=None)
     second = ignore_group(db, 1, 'x' * 64, reason=None)
@@ -263,7 +263,7 @@ def test_ignore_is_idempotent(db):
 
 def test_ignore_scope_is_per_family(db):
     """忽略记录按 family 隔离：B 家庭忽略不影响 A 家庭的可见组。"""
-    from app.services.ghost_duplicate_service import ignore_group, scan_visible_groups
+    from app.services.ghost.ghost_duplicate_service import ignore_group, scan_visible_groups
 
     # family 1 的重复组
     a, b = _mk_ledgers(db)
@@ -287,7 +287,7 @@ def test_ignore_scope_is_per_family(db):
 
 def test_ignore_rejects_above_cap(db):
     """忽略记录写侧封顶：超限抛 ValueError（由视图转 400），不静默丢弃。"""
-    from app.services.ghost_duplicate_service import MAX_IGNORES_PER_FAMILY, ignore_group
+    from app.services.ghost.ghost_duplicate_service import MAX_IGNORES_PER_FAMILY, ignore_group
 
     for i in range(MAX_IGNORES_PER_FAMILY):
         ignore_group(db, 1, f'{i:064d}')

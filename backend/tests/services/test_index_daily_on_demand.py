@@ -7,8 +7,8 @@ import pytest
 
 from app.core.time_utils import now_shanghai
 from app.domains.indices.models import IndexDaily
-from app.services import index_daily_on_demand as mod
-from app.services.index_daily_on_demand import channel_for, ensure_index_daily
+from app.services.index import index_daily_on_demand as mod
+from app.services.index.index_daily_on_demand import channel_for, ensure_index_daily
 
 TODAY = now_shanghai().date()
 

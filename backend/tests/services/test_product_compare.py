@@ -21,8 +21,8 @@ import pytest
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundType
 from app.domains.indices.models import IndexCatalog
-from app.services import product_compare as pc
 from app.services.manager import manager_compare as mc
+from app.services.product import product_compare as pc
 
 
 @pytest.fixture
@@ -463,7 +463,7 @@ def test_manager_percentiles_block_uses_peer_percentiles(market, monkeypatch):
 
 def test_manager_trend_uses_representative_fund_as_proxy(market, monkeypatch):
     """经理走势用代表作基金净值代理，series key 仍是经理 token（移除要命中）。"""
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
     monkeypatch.setattr(
@@ -481,7 +481,7 @@ def test_manager_trend_uses_representative_fund_as_proxy(market, monkeypatch):
 
 def test_all_range_uses_online_series_for_fund(market, monkeypatch):
     """「全部」区间：本地盖不住时在线补全（不落库），并把 ALL 原样带进 trend。"""
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     _seed_fund('110040', '全史甲')
     _seed_fund('110041', '全史乙')
@@ -501,7 +501,7 @@ def test_all_range_uses_online_series_for_fund(market, monkeypatch):
 
 def test_all_range_degrades_to_local_when_online_fails(market, monkeypatch):
     """在线取数失败：降级为本地可用段；本地也没有就诚实空态，不报 500。"""
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     _seed_fund('110042', '降级甲')
     _seed_fund('110043', '降级乙')
@@ -605,7 +605,7 @@ def test_profile_managers_cell_parts_carry_mgr_symbol(db, monkeypatch):
 
 def test_build_compare_trend_matches_full_trend_and_validates_args(market, monkeypatch):
     """走势增量端点：同源同区间与整页曲线逐点一致；非法参数照旧 400/404。"""
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     _seed_fund('110060', '增量甲')
     _seed_fund('110061', '增量乙')

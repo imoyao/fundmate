@@ -6,7 +6,7 @@
 
 端点只做三件事：**取值 → 调 service → 组响应信封**；全部业务口径（报告期解析、
 basis 隔离、两个重叠度算法、覆盖率与缺口清单、降级契约）都在
-`app/services/holding_overlap.py`，视图里一行判断都不该有。
+`app/services/holding/holding_overlap.py`，视图里一行判断都不该有。
 """
 
 from apiflask import APIBlueprint
@@ -14,8 +14,8 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.holding_correlation import portfolio_holding_correlation
-from app.services.holding_overlap import portfolio_holding_overlap
+from app.services.holding.holding_correlation import portfolio_holding_correlation
+from app.services.holding.holding_overlap import portfolio_holding_overlap
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 

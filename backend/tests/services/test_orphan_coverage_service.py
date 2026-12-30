@@ -12,7 +12,7 @@ import pytest
 from app.domains.ledgers.models import Ledger
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import orphan_coverage_service as svc
+from app.services.orphan import orphan_coverage_service as svc
 from app.services.summary_service import _ORPHAN_FLOW_ASSET_TYPES, ORPHAN_FLOW_ASSET_TYPES
 
 _FAMILY = 1

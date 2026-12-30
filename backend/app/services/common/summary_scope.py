@@ -19,7 +19,7 @@ from typing import List, Optional
 from sqlalchemy import false, or_
 
 from app.core.database import Session
-from app.services.family_member_service import ledger_ids_for_member
+from app.services.family.family_member_service import ledger_ids_for_member
 
 
 def effective_scope(

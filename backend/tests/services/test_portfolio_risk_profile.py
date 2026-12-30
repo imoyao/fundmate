@@ -6,8 +6,8 @@ from __future__ import annotations
 from app.domains.funds.models import Fund, FundCompany
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
-from app.services.portfolio_risk_profile import resolve_risk_profile
-from app.services.portfolio_source_concentration import build_portfolio_source_concentration
+from app.services.portfolio.portfolio_risk_profile import resolve_risk_profile
+from app.services.portfolio.portfolio_source_concentration import build_portfolio_source_concentration
 
 
 def _portfolio(db, **over):
@@ -123,7 +123,7 @@ def test_checklist_degraded_marks_unknown_even_with_profile(db, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError('db down')
 
-    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', boom)
+    monkeypatch.setattr('app.services.portfolio.portfolio_source_concentration.get_fund_aggregation', boom)
     out = build_portfolio_source_concentration(db, family_id=1)
     assert out['degraded'] is True
     assert all(i['level'] == 'unknown' for i in out['structure_checklist']['items'])

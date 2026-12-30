@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session
 from app.domains.watchlist.models import WatchlistEventSettings, WatchlistEventSubscription
 from app.services.alerts import rules
 from app.services.alerts.business_key import canonical_identity
-from app.services.asset_identity import clean
+from app.services.asset.asset_identity import clean
 
 #: 基金经理变更（离任 / 新任 / 增聘）。后续新增事件类型只加常量 + 默认开关，不改表结构。
 EVENT_MANAGER_CHANGE = 'MANAGER_CHANGE'

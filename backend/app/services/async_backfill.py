@@ -42,8 +42,8 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.services.adapters.akshare_adapter import AkshareAdapter
 from app.services.adapters.xalpha_adapter import XalphaAdapter
-from app.services.money_fund_yield import compute_series_from_records
-from app.services.price_depth import desired_start, first_transaction_dates
+from app.services.money_fund.money_fund_yield import compute_series_from_records
+from app.services.price.price_depth import desired_start, first_transaction_dates
 
 
 def _as_date(value) -> Optional[date]:

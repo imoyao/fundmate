@@ -25,7 +25,7 @@ from bisect import bisect_right
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from app.services.index_percentile import MIN_BASELINE_POINTS, compute_percentile
+from app.services.index.index_percentile import MIN_BASELINE_POINTS, compute_percentile
 
 DISCLAIMER = '客观参考，非投资建议'
 

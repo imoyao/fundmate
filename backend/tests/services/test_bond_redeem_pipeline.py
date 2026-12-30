@@ -24,7 +24,7 @@ from app.services.pnl.pnl_service import (
     compute_sell_realized_cents,
     net_invested_by_position,
 )
-from app.services.trade_timeline import build_trade_timeline
+from app.services.timeline.trade_timeline import build_trade_timeline
 
 
 def _day(y, m, d):

@@ -11,7 +11,7 @@ from collections import namedtuple
 from datetime import date
 
 from app.domains.indices.models import IndexDaily
-from app.services import index_local_daily as ild
+from app.services.index import index_local_daily as ild
 
 Row = namedtuple('Row', 'trade_date close source price_mode')
 

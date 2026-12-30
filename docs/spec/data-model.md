@@ -331,7 +331,7 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 
 **分红事件本身没有独立表**——这是本期刻意的取舍：现金分红 / 红利再投资 / 送股 / 红利税的事实来源已经是
 `transactions`（列名 `type`，属性名 `txn_type`），再建一张事件表等于同一事实存两遍，必然出现
-「流水有、事件表没有」的漂移。统计口径的唯一出口是 `services/dividend_service.py`。
+「流水有、事件表没有」的漂移。统计口径的唯一出口是 `services/dividend/dividend_service.py`。
 
 | `transactions.type` | 含义 | 金额落点 |
 |---|---|---|

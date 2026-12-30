@@ -13,7 +13,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.transaction_service import fee_breakdown_yuan
+from app.services.transaction.transaction_service import fee_breakdown_yuan
 from tests.domains.test_positions import _get, _post
 
 

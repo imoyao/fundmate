@@ -26,7 +26,7 @@ from app.domains.transactions.dates import (
     txn_day,
 )
 from app.domains.transactions.models import Transaction
-from app.services.transaction_service import build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_list
 
 
 def _list(db, **filters):

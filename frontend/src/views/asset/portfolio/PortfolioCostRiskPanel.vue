@@ -2,7 +2,7 @@
   组合持有成本与风险（#1941 原卡顺序）：加权年化费率 + 组合级风险三件套。
 
   数据全部来自后端 `portfolio-cost` / `portfolio-risk`（口径在
-  `services/portfolio_cost.py` 与 `services/analytics/portfolio_risk.py`）：
+  `services/portfolio/portfolio_cost.py` 与 `services/analytics/portfolio_risk.py`）：
   - 持有成本：Σ 权重 × (管理费+托管费+销售服务费)，分母固定为全部基金持仓市值、
     **不归一化**；缺费率的基金进 missing 并拉低覆盖率；
   - 组合风险：年化波动率 / 夏普 / VaR 95% / 最大回撤，样本不足 60 个日收益时四项为

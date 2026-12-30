@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""手动记账入参归一（``services/position_entry_normalize``）回归用例。
+"""手动记账入参归一（``services/position/position_entry_normalize``）回归用例。
 
 这组用例守的是「**预览与提交同口径**」这条最容易被后人破坏的约定：归一是两个端点
 共用的（`normalize_money_fund_type`），只要有人给其中一侧单独写一套，货基就会
 「预览里是普通基金、落库后按 balance 计价」——界面不报错，数字对不上。
 """
 
-from app.services.position_entry_normalize import (
+from app.services.position.position_entry_normalize import (
     KNOWN_OP_TYPES,
     normalize_money_fund_type,
 )

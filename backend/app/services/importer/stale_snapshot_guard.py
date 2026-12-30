@@ -20,7 +20,7 @@
 
 from datetime import date, datetime
 
-from app.services.position_write_support import _find_existing_position
+from app.services.position.position_write_support import _find_existing_position
 
 
 def is_stale_cleared_snapshot(db, family_id: int, data: dict) -> bool:

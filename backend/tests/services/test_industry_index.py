@@ -17,8 +17,8 @@
 import pytest
 
 from app.domains.securities.models import Security, SecurityIndustryMap
-from app.services import industry_index
 from app.services.bias.constants import SW_LEVEL1_INDUSTRIES
+from app.services.industry import industry_index
 
 STOCK = '990101'  # 有 sw1 映射
 CSRC_ONLY = '990102'  # 只有证监会门类
