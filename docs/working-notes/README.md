@@ -121,7 +121,7 @@
 | [qieman-strategy-catalog-2026-09-13](./qieman-strategy-catalog-2026-09-13.md) | 179 | ◐ | 此前系统只建档 2 只且慢组合（scripts/seed_advisors.py 里手写的 SEED 列表）， |
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
 | [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（10261 组→14064 对）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车；含字母指数代码保留与 code_variants 匹配 |
-| [manager-score-batch-prefetch-2026-12-27](./manager-score-batch-prefetch-2026-12-27.md) | 173 | — | 华泰经理评分批量预取（系统 Key、每日≤300 次、月度滚动、500/日配额台账、空结果 7 天/错误 1 天冷却且换公司即解除、历史同 as_of 只留一条、读快照不再要求用户连接）；4,452 位经理首轮约 30 天铺满、之后约 15 天一轮 |
+| [manager-score-batch-prefetch-2026-12-27](./manager-score-batch-prefetch-2026-12-27.md) | 173 | — | 华泰经理评分批量预取（系统 Key、月度滚动、无每日调用上限（2026-12-30 取消旧 300 次/日与 500/日台账口径，仅保留调用计数观测）、空结果 7 天/错误 1 天冷却且换公司即解除、历史同 as_of 只留一条、读快照不再要求用户连接）；4,452 位经理一轮可铺满 |
 
 ## 产品详情页（2 张）
 

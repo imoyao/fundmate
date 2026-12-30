@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
-"""经理评分批量预取（华泰评分，系统 Key，月度滚动，每日限额渐进填库）。
+"""经理评分批量预取（华泰评分，系统 Key，月度滚动，默认无每日上限）。
 
 设计见 ``docs/working-notes/manager-score-batch-prefetch-2026-12-27.md``。
 
 ## 为什么需要它
 
 已落库的华泰经理评分约 1%（46 / 4,452）——都是用户点开详情页时按需懒加载的。
-要把评分做成可分析的数据底座，就得**渐进式全量铺库**，而华泰系统 Key 每日 500 次、
-整把 Key 被其它华泰 job 共享，故：
+要把评分做成可分析的数据底座，就得**全量铺库**：华泰上游**已确认无每日调用配额**
+（2026-12-30 用户确认；旧的「500/日」「每日 ≤300 次」口径作废），故默认
+``BATCH_DAILY_CAP=None``（无每日上限，一轮可把全部到期候选铺满），仍受
+:mod:`usage_ledger` 的调用计数观测与 ``etf_connectors/base.py`` 的 ≥3 秒调用间隔约束。
 
-- 每日最多花 ``BATCH_DAILY_CAP=300`` 次，并受 :mod:`usage_ledger` 实时约束
-  （``min(300, 500 − 今日已用 − 交互预留 100)``）；
+- ``daily_cap`` 显式传 int 时行为与旧版一致（本地预算兜底 + 未知内码需 2 次预算）；
 - 每人刷新间隔 ``REFRESH_DAYS=30`` 天（月度滚动）：上次成功 30 天内不再到期
   ⇒「第一天跑过的第二天不跑」由状态表自然保证；
-- 失败/空结果也有状态与冷却（写入 ``manager_score_fetch_state``），不反复烧配额：
+- 失败/空结果也有状态与冷却（写入 ``manager_score_fetch_state``），不反复重试：
   空结果（已离任/暂无评分）与 resolve 歧义冷却 7 天、临时失败 1 天（次日重试），
   **公司变更（``company_sig`` 不同）立即解除冷却**（经理换公司后可重试）。
 
@@ -37,8 +38,9 @@ from app.services.manager import manager_score_sources as sources
 from app.services.manager.manager_code import bare_manager_code
 
 PROVIDER = 'htbr'
-#: 每日批量预取上限（次调用）；实际还受整把 Key 的 500/日 − 交互预留 100 约束
-BATCH_DAILY_CAP = 300
+#: 每日批量预取上限（次调用）；``None`` = 无每日上限（2026-12-30 确认上游无每日配额）。
+#: 常量名保留，避免外部引用断掉；显式传 int 时旧行为不变。
+BATCH_DAILY_CAP: Optional[int] = None
 #: 每人刷新间隔（天）：上次成功满 30 天后才再次到期（月度滚动）
 REFRESH_DAYS = 30
 #: 冷却（天）：空结果（已离任/暂无评分）与 resolve 歧义 7 天；临时失败 1 天（次日重试）
@@ -199,7 +201,7 @@ def _save_state(db: Any, cand: _Candidate, outcome: _Outcome, now: datetime) -> 
     db.commit()
 
 
-def _budget(db: Any, provider: str, daily_cap: int) -> int:
+def _budget(db: Any, provider: str, daily_cap: Optional[int]) -> Optional[int]:
     from app.services.etf_connectors import usage_ledger
 
     return usage_ledger.remaining_budget(db, provider, daily_cap=daily_cap)
@@ -209,10 +211,10 @@ def run_prefetch(
     db: Any,
     *,
     provider: str = PROVIDER,
-    daily_cap: int = BATCH_DAILY_CAP,
+    daily_cap: Optional[int] = BATCH_DAILY_CAP,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """跑一轮批量预取（最多 ``daily_cap`` 次调用，并受整把 Key 配额台账约束）。"""
+    """跑一轮批量预取（``daily_cap=None`` = 无每日上限；显式 int 则最多那么多次调用）。"""
     stamp = now or now_shanghai()
     stats: Dict[str, Any] = {
         'budget': 0,
@@ -231,17 +233,19 @@ def run_prefetch(
 
     spent = 0
 
-    def _effective_budget() -> int:
-        # 台账（全局：其它华泰 job 也算）与本地已花（兜底：台账记账失败也不超日上限）取较小值
+    def _effective_budget() -> Optional[int]:
+        # 无每日上限时直接 None；有限额时取台账剩余与本地已花的较小值
+        if daily_cap is None:
+            return None
         return max(0, min(_budget(db, provider, daily_cap), daily_cap - spent))
 
     budget = _effective_budget()
     stats['budget'] = budget
-    logger.info(f'[manager_score_prefetch] 到期候选 {len(candidates)} 人，本轮调用预算 {budget} 次')
+    logger.info(f'[manager_score_prefetch] 到期候选 {len(candidates)} 人，本轮调用预算 {budget}')
     for cand in candidates:
-        if budget <= 0:
+        if budget is not None and budget <= 0:
             break
-        if _known_personal_code(db, cand.state, cand.mgr_code) is None and budget < 2:
+        if budget is not None and _known_personal_code(db, cand.state, cand.mgr_code) is None and budget < 2:
             # 未知内码需 resolve + image 两次；只剩 1 次预算时不发起半个候选
             break
         outcome = _attempt(db, cand)

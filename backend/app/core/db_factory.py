@@ -519,7 +519,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理评分/画像快照与变更历史（2026-12-22 详情页「经理评分」区块）：公开市场参考数据、无家庭字段，同 managers 域。
     'manager_score': DOMAIN_MARKET,
     'manager_score_history': DOMAIN_MARKET,
-    # 2026-12-27 经理评分批量预取（系统 Key 月度滚动）：抓取状态/游标 + 每日配额台账；
+    # 2026-12-27 经理评分批量预取（系统 Key 月度滚动）：抓取状态/游标 + 调用计数台账；
     # 均无 user_id/family_id，公开市场数据 ⇒ market 域。
     'manager_score_fetch_state': DOMAIN_MARKET,
     'provider_daily_usage': DOMAIN_MARKET,

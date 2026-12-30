@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
-"""系统 Key 的每日调用配额台账（华泰 500 次/日，整把 Key 共享）。
+"""系统 Key 的每日调用台账（只记账，当前无任何 provider 有已知日硬上限）。
 
 ## 为什么需要它
 
-华泰柏瑞 ETF Skill 的 500 次/日配额是**整把 Key 共享**的：批量预取、`etf_pcf_daily` /
-`etf_index_valuation` / `index_earning_forecast` 等日常 job 都经 ``invoke_etf(user_id=None)``
-走同一把系统 Key。以前没有任何调用计数，只能靠「各 job 自己限量」约定；
-批量预取要按「每日 ≤300 次」渐进填库，就必须有一本**所有调用都能记账**的账。
+华泰柏瑞 ETF Skill 的调用计数曾是「500 次/日配额」的台账依据（整把 Key 共享）。
+**2026-12-30 用户确认上游已无每日配额限制**：批量预取、`etf_pcf_daily` /
+`etf_index_valuation` / `index_earning_forecast` 等日常 job 仍经
+``invoke_etf(user_id=None)`` 走同一把系统 Key，台账保留为**观测计数**（看每天用多少），
+不再用于限额——``DAILY_LIMITS`` 目前为空，将来某家若确认有硬上限再登记。
 
 ## 口径
 
-- **只记系统 Key**（``user_id is None``）：用户自己的 Key 调用占用户的额度，不占这把 Key；
+- **只记系统 Key**（``user_id is None``）：用户自己的 Key 调用不占这把 Key；
 - 记账发生在 ``invoke_etf`` 解析 token 之后、调 connector 之前（尝试即可能消耗配额，
   失败也记），异常只告警不阻断上游调用（账本故障不得拖垮业务）；
 - ``usage_date`` 按**东八区自然日**（``today_shanghai()``）切分；
@@ -21,14 +22,14 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import Dict, Optional
 
 from loguru import logger
 
-#: 已知每日硬上限的 provider（各 SKILL.md 口径；只对这些 provider 记账/限额）
-DAILY_LIMITS = {'htbr': 500}
-#: 给交互刷新 / 其它华泰 job 预留的日额度（批量预取不得吃掉这一部分）
-INTERACTIVE_RESERVE = 100
+#: 仍记账（调用计数 +1）的 provider；与「有日硬上限」解耦（2026-12-30 起华泰只记账不限额）
+METERED_PROVIDERS = frozenset({'htbr'})
+#: 已知每日硬上限的 provider（目前没有任何 provider 有已知日硬上限；结构保留供将来）
+DAILY_LIMITS: Dict[str, int] = {}
 
 
 def _to_date(on: Optional[date]) -> date:
@@ -40,7 +41,7 @@ def _to_date(on: Optional[date]) -> date:
 
 
 def calls_today(db, provider: str, *, on: Optional[date] = None) -> int:
-    """当日该 provider 系统 Key 已调用次数（读失败显性抛出——拿不到配额就不许继续烧）。"""
+    """当日该 provider 系统 Key 已调用次数（观测计数）。"""
     from app.domains.funds.models import ProviderDailyUsage
 
     day = _to_date(on)
@@ -50,7 +51,7 @@ def calls_today(db, provider: str, *, on: Optional[date] = None) -> int:
 
 def record_system_call(provider: str, *, on: Optional[date] = None) -> None:
     """记一次系统 Key 调用（独立会话原子 UPSERT；失败只告警，不阻断业务调用）。"""
-    if provider not in DAILY_LIMITS:
+    if provider not in METERED_PROVIDERS:
         return
     day = _to_date(on)
     from sqlalchemy import text
@@ -71,7 +72,7 @@ def record_system_call(provider: str, *, on: Optional[date] = None) -> None:
         )
         db.commit()
     except Exception as exc:  # noqa: BLE001 - 账本故障不得拖垮上游调用
-        logger.warning(f'配额台账记账失败 {provider}/{day}: {type(exc).__name__} {exc}')
+        logger.warning(f'调用台账记账失败 {provider}/{day}: {type(exc).__name__} {exc}')
         if db is not None:
             try:
                 db.rollback()
@@ -83,34 +84,37 @@ def record_system_call(provider: str, *, on: Optional[date] = None) -> None:
 
 
 def metered(provider: str) -> bool:
-    """该 provider 是否受每日配额台账约束。"""
-    return provider in DAILY_LIMITS
+    """该 provider 的系统 Key 调用是否记账。"""
+    return provider in METERED_PROVIDERS
 
 
 def remaining_budget(
     db,
     provider: str,
     *,
-    daily_cap: int,
-    reserve: int = INTERACTIVE_RESERVE,
+    daily_cap: Optional[int] = None,
     on: Optional[date] = None,
     extra_used: int = 0,
-) -> int:
-    """当前还允许批量预取花掉多少次调用。
+) -> Optional[int]:
+    """当前还允许批量预取花掉多少次调用；``None`` = 无限额。
 
-    = ``min(daily_cap, DAILY_LIMITS[provider] − calls_today − reserve)``，下限 0。
-    provider 不在 ``DAILY_LIMITS`` 时只受 ``daily_cap`` 约束（无硬上限可扣）。
+    - provider 在 ``DAILY_LIMITS`` 有硬上限时：``max(0, min(daily_cap, limit − used))``
+      （``daily_cap`` 为 ``None`` 时只受 ``limit`` 约束）；
+    - 无硬上限时：``daily_cap`` 是 int 就返回它、是 ``None`` 就返回 ``None``（无限额）。
     """
     limit = DAILY_LIMITS.get(provider)
-    if limit is None:
-        return max(0, int(daily_cap))
-    used = calls_today(db, provider, on=on) + int(extra_used)
-    return max(0, min(int(daily_cap), limit - used - int(reserve)))
+    if limit is not None:
+        used = calls_today(db, provider, on=on) + int(extra_used)
+        remaining = max(0, limit - used)
+        return remaining if daily_cap is None else max(0, min(int(daily_cap), remaining))
+    if daily_cap is None:
+        return None
+    return max(0, int(daily_cap))
 
 
 __all__ = [
+    'METERED_PROVIDERS',
     'DAILY_LIMITS',
-    'INTERACTIVE_RESERVE',
     'calls_today',
     'record_system_call',
     'metered',

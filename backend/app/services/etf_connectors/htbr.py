@@ -5,7 +5,7 @@
 - 网关 ``https://esa.huatai-pb.com/api/v1``；
 - 先用 API Key 换短期 Token：``POST /auth/token`` body={apiKey, skillId, nonce, timestamp}；
 - 业务调用 ``POST /business/{api_id}:invoke`` 带 ``Authorization: Bearer {accessToken}``；
-- 每日 500 次配额，调用间隔 ≥3 秒；错误码见 SKILL.md §九。
+- 上游已确认无每日调用配额（2026-12-30），调用间隔 ≥3 秒；错误码见 SKILL.md §九。
 
 能力映射（capability → api_id + 参数构造）见 :data:`API_FOR_CAPABILITY`；
 参数口径以官方 references/apis/<api_id>.md 为准，这里只做透传，不臆造字段。
