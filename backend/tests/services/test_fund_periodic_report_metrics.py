@@ -190,9 +190,54 @@ _REAL_INTERIM_SPLIT_TOTAL = (
 )
 
 
+# v3 真实公告版式变体（来自 006567 2026 中报与 009402 2025 年报逐字摘录）：
+# ① §8.1 表下注释含「对合计数」，rfind('合计') 会错落注释；
+# ② §3.1.1 标签可在百分比序列前拆成「本期加权 平均净值 … 利润率」，
+#    或在百分比序列前仅拆单字「净」，或在标签内部拆「净 值利润率」。
+_REAL_HOLDER_NOTE_TOTAL = (
+    '3.1.1 期间数据和指标 中泰星元灵活配置混合A 中泰星元灵活配置混合C '
+    '本期加权平均净值利润率 -7.65% -7.60% 本期基金份额净值增长率 -8.31% -8.50% '
+    '3.1.2 期末数据和指标 '
+    '§8 基金份额持有人信息 8.1 期末基金份额持有人户数及持有人结构 '
+    '合计 842,036 1,818.45 391,576,357.96 25.57% 1,139,622,587.16 74.43% '
+    '注：本表列示“占总份额比例”中,对下属分级基金,为占各自级别份额的比例;对合计数, '
+    '为占期末基金份额总额的比例。 '
+    '8.2 盈利投资者数量占比 盈利投资者数量占比 38.23% '
+    '8.3 期末基金管理人的从业人员持有本基金的情况 合计 6,311,099.97 0.41% '
+    '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有本开放式基金 合计 >100 §9 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+_REAL_ANNUAL_SPLIT_LABEL = (
+    '3.1.1 期 2025 年 2024 年 2023 年 间数据和 交银启明 交银启明 指标 混合 A 混合 C '
+    '本期利润 559,371,261.05 94,825,346.46 '
+    '本期加权 平均净值 37.32% 59.02% 1.39% -11.54% 利润率 '
+    '本期基金 份额净值 42.83% 41.92% 5.68% 4.95% 增长率 '
+    '3.1.2 期 末数据和 2025 年末 '
+    '§9 基金份额持有人信息 9.1 期末基金份额持有人户数及持有人结构 '
+    '合计 119,142 7,307.84 86,251,240.46 9.91 784,419,076.51 90.09 '
+    '9.2 期末基金管理人的从业人员持有本基金的情况 合计 534,143.28 0.06 '
+    '9.3 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有本开放式基金 合计 - §10 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+_REAL_ANNUAL_SPLIT_LABEL_INNER = (
+    '3.1.1 期间数据和 2025年 2024年 指标 中泰星元灵活配置混合A 中泰星元灵活配置混合C '
+    '本期加权平均净 值利润率 7.65% 6.52% 15.97% 14.49% '
+    '本期基金份额净 值增长率 8.13% 7.70% 18.24% 17.77% '
+    '3.1.2 期末数据和 2025年末 '
+    '§9 基金份额持有人信息 9.1 期末基金份额持有人户数及持有人结构 '
+    '合计 778,836 2,266.09 470,863,646.01 26.68% 1,294,051,728.58 73.32% '
+    '本表列示"占总份额比例"中,对下属分级基金,为占各自级别份额的比例;对合计数,为占期末基金份额总额的比例。 '
+    '9.2 期末基金管理人的从业人员持有本基金的情况 合计 1,234,567.89 0.03% '
+    '9.3 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有本开放式基金 合计 >100 §10 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+
 class TestRealNoticeLayouts:
     def test_parse_version_bumped(self):
-        assert PARSE_VERSION == 'em-notice-periodic-v2'
+        assert PARSE_VERSION == 'em-notice-periodic-v3'
 
     def test_annual_split_table_head(self):
         row = parse_periodic_report(_REAL_ANNUAL_SPLIT, '易方达新收益混合2025年年度报告', 'AN202603311820890817')
@@ -253,6 +298,40 @@ class TestRealNoticeLayouts:
 
 
 class TestStoreAndJob:
+    def test_holder_note_does_not_steal_total_row(self):
+        row = parse_periodic_report(
+            _REAL_HOLDER_NOTE_TOTAL, '中泰星元灵活配置混合2026年中期报告', 'AN202608261828435282'
+        )
+        assert row is not None
+        assert row['holder_accounts'] == 842036
+        assert row['avg_shares_per_account'] == 1818.45
+        assert row['institution_shares'] == 391576357.96
+        assert row['institution_share_ratio'] == 25.57
+        assert row['retail_shares'] == 1139622587.16
+        assert row['retail_share_ratio'] == 74.43
+        assert row['profitable_investor_ratio'] == 38.23
+        assert row['weighted_avg_nav_profit_rate'] == -7.65
+        assert row['nav_growth_rate'] == -8.31
+
+    def test_annual_split_label_before_pcts(self):
+        row = parse_periodic_report(_REAL_ANNUAL_SPLIT_LABEL, '交银启明混合2025年年度报告', 'AN202603281820830041')
+        assert row is not None
+        assert row['institution_share_ratio'] == 9.91
+        assert row['retail_share_ratio'] == 90.09
+        assert row['weighted_avg_nav_profit_rate'] == 37.32
+        assert row['nav_growth_rate'] == 42.83
+        assert row['profitable_investor_ratio'] is None
+
+    def test_annual_split_label_inner_and_note_total(self):
+        row = parse_periodic_report(
+            _REAL_ANNUAL_SPLIT_LABEL_INNER, '中泰星元灵活配置混合2025年年度报告', 'AN202603301820841532'
+        )
+        assert row is not None
+        assert row['institution_share_ratio'] == 26.68
+        assert row['retail_share_ratio'] == 73.32
+        assert row['weighted_avg_nav_profit_rate'] == 7.65
+        assert row['nav_growth_rate'] == 8.13
+
     def test_upsert_idempotent(self, db):
         row = parse_periodic_report(REPORT_BODY, TITLE, ANN_CODE)
         assert save_periodic_report_metrics(db, FUND, [row]) == (1, 0)
