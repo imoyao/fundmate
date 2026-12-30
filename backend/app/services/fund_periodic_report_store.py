@@ -84,4 +84,59 @@ def save_periodic_report_metrics(
     return inserted, updated
 
 
-__all__ = ['save_periodic_report_metrics']
+#: 同花顺轻通道只补这两项报告截止日比例，不碰正文已解析的其它字段。
+_THs_FILL_FIELDS = ('institution_share_ratio', 'retail_share_ratio')
+_THs_SOURCE = 'ths_f10_holder'
+
+
+def fill_periodic_report_holder_ratio(
+    db: Session, fund_code: str, rows: Iterable[Dict[str, Any]], *, commit: bool = True
+) -> Tuple[int, int]:
+    """用同花顺机构/个人比例补定期报告指标表的空位，返回 `(inserted, updated)`。
+
+    与 `save_periodic_report_metrics` 的**覆盖式**语义不同，本函数是**补空式**：
+    - 已有同报告期行：只填当前为 `None` 的比例字段，不覆盖正文解析值，也不改 `source` / `art_code`；
+    - 无同报告期行：新建仅含这两项比例的行，标注 `source='ths_f10_holder'`，其余字段显式 `NULL`；
+    - 缺失值保持 `None`，不填 0、不估算；重复调用无副作用。
+    """
+    dedup: Dict[date, Dict[str, Any]] = {}
+    for item in rows:
+        if item.get('report_date'):
+            dedup[_as_date(item['report_date'])] = item
+    inserted = updated = 0
+    for report_date, item in dedup.items():
+        values = {field: item.get(field) for field in _THs_FILL_FIELDS}
+        if all(value is None for value in values.values()):
+            continue
+        row = (
+            db.query(FundPeriodicReportMetrics)
+            .filter(
+                FundPeriodicReportMetrics.fund_code == fund_code, FundPeriodicReportMetrics.report_date == report_date
+            )
+            .first()
+        )
+        if row is None:
+            db.add(
+                FundPeriodicReportMetrics(
+                    fund_code=fund_code,
+                    report_date=report_date,
+                    source=_THs_SOURCE,
+                    **values,
+                )
+            )
+            inserted += 1
+        else:
+            changed = False
+            for field, value in values.items():
+                if value is not None and getattr(row, field) is None:
+                    setattr(row, field, value)
+                    changed = True
+            if changed:
+                updated += 1
+        db.flush()
+    if commit:
+        db.commit()
+    return inserted, updated
+
+
+__all__ = ['save_periodic_report_metrics', 'fill_periodic_report_holder_ratio']
