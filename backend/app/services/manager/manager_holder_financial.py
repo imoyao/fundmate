@@ -35,6 +35,7 @@ FEE_TYPES = ('management', 'custody', 'sales_service')
 _HOLDER_REASON = '本地无持有人结构数据源（半年报/年报的机构与个人持有比例、经理自持、内部员工持有均未采集）'
 _STATEMENT_REASON = '本地无基金定期报告财务数据（本期利润、已实现收益、公允价值变动、交易费用均未采集）'
 _MANAGER_HOLDING_REASON = '基金经理个人自持比例未披露（定期报告仅按万份区间披露），不以内部员工持有比例代替'
+_MANAGER_HOLDING_DASH_REASON = '定期报告 §8.4 基金经理自持区间披露为「-」（无区间或当期未持有），不折算占比、不填 0'
 _TRADING_FEE_REASON = '交易费用占净资产比需要同报告期规模数据，分母缺失或交易费用未披露'
 _PERIODIC_REASON = '本地无半年报/年报正文扩展指标（持有人户数、经理自持区间、盈利投资者占比、加权利润率等未采集）'
 _PB_REASON = '买入/卖出/清仓/期末持仓加权 PB 与卖出兑现盈亏率需个股级历史估值与买入成本，本地仅有成交总额'
@@ -69,7 +70,7 @@ def _first(*values: Any) -> Any:
 
 def _manager_holding(row) -> Optional[Dict[str, Any]]:
     """定期报告 §8.4 的基金经理自持区间（万份），开放区间上限为 `None`。"""
-    if row is None or not row.manager_holding_range:
+    if row is None or not row.manager_holding_range or row.manager_holding_range == '-':
         return None
     return {
         'period': _iso(row.report_date),
@@ -155,6 +156,11 @@ def build_holder_structure(db: Session, fund_code: Optional[str]) -> Dict[str, A
     complete_ratio = institution is not None and retail is not None
     has_ratio = institution is not None or retail is not None
     coverage = 'available' if complete_ratio else ('partial' if has_ratio or has_extras else 'unavailable')
+    holding_reason = (
+        _MANAGER_HOLDING_DASH_REASON
+        if p_row is not None and _value(p_row, 'manager_holding_range') == '-'
+        else _MANAGER_HOLDING_REASON
+    )
     return {
         **base,
         'coverage': coverage,
@@ -163,7 +169,8 @@ def build_holder_structure(db: Session, fund_code: Optional[str]) -> Dict[str, A
         'institution_ratio': _num(institution),
         'retail_ratio': _num(retail),
         'employee_holding_ratio': _num(employee_ratio),
-        'reason': _HOLDER_REASON if coverage == 'unavailable' else _MANAGER_HOLDING_REASON,
+        'reason': _HOLDER_REASON if coverage == 'unavailable' else holding_reason,
+        'manager_holding_reason': holding_reason,
         'basis': '持有人比例/内部员工持有来自定期报告 F10 cyrjg 与正文 §8.1/§8.3；经理自持仅披露万份区间，不折算占比',
         **extras,
     }

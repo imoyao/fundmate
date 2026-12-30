@@ -31,7 +31,7 @@ _MAX_PAGES = 40
 #: 分页礼貌限速（秒）；批量回填遇上游限流时可由脚本调大
 PAGE_INTERVAL = 1.0
 
-PARSE_VERSION = 'em-notice-periodic-v1'
+PARSE_VERSION = 'em-notice-periodic-v2'
 
 #: 所有可空指标字段统一预置 `None`，缺失显式留空，不靠缺键暗示
 _METRIC_FIELDS = (
@@ -65,6 +65,24 @@ _RANGE = r'([0-9]+(?:\.[0-9]+)?(?:\s*[~～\-—]\s*[0-9]+(?:\.[0-9]+)?)?|>\s*[0-
 
 _PERIOD_RE = re.compile(r'(\d{4})\s*年\s*(中期报告|年度报告|中期年度报告|半年度报告|年报|中报)')
 _SECTION_RE = re.compile(r'§\s*\d+\s*')
+
+#: v2：公告纯文本里的真实版式变体
+# ① §8.1「合计」行先定位户数 + 户均份额；PDF 跨列折行可能把合计份额甩到「合计」之后，
+#    因此不在「合计」后硬编码首列，而在户均之后匹配机构/个人列序。
+_HOLDER_ACCOUNTS = re.compile(r'(\d{1,3}(?:,\d{3})+)\s+([\d,]+\.\d{2})')
+# ② 机构份额 + 机构占比 + 个人份额 + 个人占比；易方达系带 `%`，交银系列头标「（%）」而数值无 `%`。
+_HOLDER_TOTAL_PAIRS = re.compile(r'([\d,]+\.\d{2})\s+(\d+\.\d+)(%?)\s+([\d,]+\.\d{2})\s+(\d+\.\d+)(%?)')
+# ③ PDF 折行丢失个人份额，或精简版式仅给两个相邻占比：只取占比，份额不估算。
+_HOLDER_TOTAL_COMPACT = re.compile(r'(?:[\d,]+\.\d{2}\s+)?(\d+\.\d+)%\s+(\d+\.\d+)%')
+# ③ §3.1.1 多列表头被 PDF 转文本拆成「标签前半 + 百分比序列 + 标签后半」
+_WAVG_CONT = re.compile(r'本期加权平均净值利润率\s+' + _PCT)
+_NAV_CONT = re.compile(r'本期基金份额净值增长率\s+' + _PCT)
+_WAVG_SPLIT = re.compile(r'本期加权平均(净)?((?:-?[\d,]+\.\d+%)+)(净)?值利润率')
+_NAV_SPLIT = re.compile(r'本期基金份额(净)?((?:-?[\d,]+\.\d+%)+)(净)?值增长率')
+# ④ 盈利投资者占比列头可能带「（%）」而数值无 `%`
+_PROFIT_INVESTOR = re.compile(r'盈利投资者数量占比\s*(?:（%）|\(%\)|%)?\s*' + _NUM)
+# ⑤ 从业人员持有占比同样可能无 `%`
+_EMPLOYEE_TOTAL = re.compile(r'合计\s+([\d,]+\.\d{2})\s+(\d+\.\d+)\s*%?')
 
 
 def _num(raw: Optional[str]) -> Optional[float]:
@@ -128,11 +146,77 @@ def parse_range_bounds(raw: Optional[str]) -> Tuple[Optional[float], Optional[fl
 
 
 def _range_from_row(window: str, row_key: str = '合计') -> Optional[str]:
-    """在份额区间表中取「合计」行（或首个可识别区间）的原文。"""
+    """在份额区间表中取「合计」行（或首个可识别区间）的原文。
+
+    原文披露为 `-` 时原样保留 `-`（区分「明确披露无区间」与「章节缺失」），
+    事实层由 `manager_holder_financial` 把 `-` 转为 `null + reason`，不折算 0。
+    """
     idx = window.find(row_key)
     scope = window[idx : idx + 220] if idx >= 0 else window[:400]
+    tail = scope[len(row_key) :].lstrip() if idx >= 0 else scope
+    if re.match(r'^(?:-|—|－)(?:\s|$)', tail):
+        return '-'
     m = re.search(_RANGE, scope)
     return m.group(1).strip() if m else None
+
+
+def _parse_holder_total(sec_holder: str, row: Dict[str, Any]) -> None:
+    """§8.1「合计」行按列序结构化，兼容带 `%`、列头「（%）」无 `%` 与 PDF 跨列折行。"""
+    total_idx = sec_holder.rfind('合计')
+    scope = sec_holder[total_idx : total_idx + 300] if total_idx >= 0 else ''
+    if not scope:
+        return
+    accounts = _HOLDER_ACCOUNTS.search(scope)
+    if accounts:
+        row['holder_accounts'] = int(accounts.group(1).replace(',', ''))
+        row['avg_shares_per_account'] = _num(accounts.group(2))
+        rest = scope[accounts.end() :]
+    else:
+        rest = scope
+    full = _HOLDER_TOTAL_PAIRS.search(rest)
+    if full and full.group(3) == full.group(6):
+        row['institution_shares'] = _num(full.group(1))
+        row['institution_share_ratio'] = _num(full.group(2))
+        row['retail_shares'] = _num(full.group(4))
+        row['retail_share_ratio'] = _num(full.group(5))
+        return
+    compact = _HOLDER_TOTAL_COMPACT.search(rest)
+    if compact:
+        row['institution_share_ratio'] = _num(compact.group(1))
+        row['retail_share_ratio'] = _num(compact.group(2))
+
+
+def _split_label_pct(window: str, contiguous: re.Pattern[str], split: re.Pattern[str]) -> Optional[float]:
+    """指标数值：先试连续标签，再试 PDF 表格拆字「标签前半 + 百分比序列 + 标签后半」。"""
+    m = contiguous.search(window)
+    if m:
+        return _num(m.group(1))
+    compact = re.sub(r'\s+', '', window)
+    m = split.search(compact)
+    if m and bool(m.group(1)) != bool(m.group(3)):
+        pct = re.search(_PCT, m.group(2))
+        return _num(pct.group(1)) if pct else None
+    return None
+
+
+def _profit_investor_ratio(body: str) -> Optional[float]:
+    """§8.2 盈利投资者数量占比：优先取带单位（`%` 或列头「（%）」）的正文命中，避开目录与公式。"""
+    with_unit: Optional[float] = None
+    plain: Optional[float] = None
+    for m in re.finditer('盈利投资者数量占比', body):
+        scope = body[m.start() : m.start() + 180]
+        hit = _PROFIT_INVESTOR.search(scope)
+        if hit is None:
+            continue
+        value = _num(hit.group(1))
+        if value is None or not 0 < value <= 100:
+            continue
+        unit = '%' in scope[len('盈利投资者数量占比') : hit.end()]
+        if unit:
+            with_unit = value
+        elif not re.match(r'\s*\d+\.\d+\s', scope[hit.end() :]):
+            plain = value
+    return with_unit if with_unit is not None else plain
 
 
 def _report_date(title: str) -> Optional[str]:
@@ -196,26 +280,21 @@ def parse_periodic_report(text: str, title: str, art_code: str = '') -> Optional
     sec_exec = _section(body, '持有本开放式基金份额总量区间情况', ('开放式基金份额变动', '§9'))
     sec_trade = _section(body, '买入股票的成本总额及卖出股票的收入总额', '§8')
     sec_shares = _section(body, '开放式基金份额变动', '§10')
+    sec_fin = _section(body, '3.1.1', '3.1.2', max_len=2500) or body
 
-    # §8.1 合计行：户数 + 户均份额相邻数值对，以及机构/个人占比对
+    # §8.1 合计行按列序结构化；未披露的机构/个人份额保持 None
     if sec_holder:
-        total_idx = sec_holder.rfind('合计')
-        scope = sec_holder[total_idx : total_idx + 260] if total_idx >= 0 else ''
-        m = re.search(r'(\d{1,3}(?:,\d{3})+)\s+([\d,]+\.\d{2})', scope)
-        if m:
-            row['holder_accounts'] = int(m.group(1).replace(',', ''))
-            row['avg_shares_per_account'] = _num(m.group(2))
-        ratios = re.search(r'(\d+\.\d+)%\s+(\d+\.\d+)%', scope)
-        if ratios:
-            row['institution_share_ratio'] = _num(ratios.group(1))
-            row['retail_share_ratio'] = _num(ratios.group(2))
+        _parse_holder_total(sec_holder, row)
 
-    row['profitable_investor_ratio'] = _match(r'盈利投资者数量占比\s+' + _PCT, body)
-    row['weighted_avg_nav_profit_rate'] = _match(r'本期加权平均净值利润率\s+' + _PCT, body)
-    row['nav_growth_rate'] = _match(r'本期基金份额净值增长率\s+' + _PCT, body)
+    # 盈利投资者数量占比：2026 中报新增；列头可能标「（%）」而数值无 %
+    row['profitable_investor_ratio'] = _profit_investor_ratio(body)
+
+    # §3.1.1：连续标签或 PDF 表格拆字标签，取主份额级首个百分比
+    row['weighted_avg_nav_profit_rate'] = _split_label_pct(sec_fin, _WAVG_CONT, _WAVG_SPLIT)
+    row['nav_growth_rate'] = _split_label_pct(sec_fin, _NAV_CONT, _NAV_SPLIT)
 
     if sec_employee:
-        m = re.search(r'合计\s+([\d,]+\.\d{2})\s+' + _PCT, sec_employee)
+        m = _EMPLOYEE_TOTAL.search(sec_employee)
         if m:
             row['employee_shares'] = _num(m.group(1))
             row['employee_share_ratio'] = _num(m.group(2))
