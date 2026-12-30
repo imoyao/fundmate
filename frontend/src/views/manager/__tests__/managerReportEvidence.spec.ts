@@ -139,4 +139,28 @@ describe("P4 证据核对页", () => {
     expect(account).toContain("attach_account_return");
     expect(account).toContain("不写 `manager_analysis_cache`");
   });
+
+  it("持有人收益差额与超额形态卡在 Vue、单文件 HTML 与类型三处同步", () => {
+    expect(returnCaliberSource).toContain("holder_return_gap_pp");
+    expect(returnCaliberSource).toContain("holder_return_gap_interpretation");
+    expect(evidenceTypesSource).toContain(
+      "holder_return_gap_pp?: number | null"
+    );
+    expect(evidenceTypesSource).toContain(
+      "export interface ManagerExcessShape"
+    );
+    const htmlDeep = read(
+      "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
+    );
+    const htmlShape = read(
+      "../../../../../backend/app/services/manager/manager_report_html_excess_shape.py"
+    );
+    expect(htmlDeep).toContain("holder_return_gap_pp");
+    expect(htmlShape).toContain("top5_share_pct");
+    expect(backendHtmlSource).toContain("render_excess_shape_block");
+    const analysis = read("../components/ReportAnalysisContent.vue");
+    expect(analysis).toContain(
+      '<ReportExcessShape :shape="report.excess_shape" />'
+    );
+  });
 });

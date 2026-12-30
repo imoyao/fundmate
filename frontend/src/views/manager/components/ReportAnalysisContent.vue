@@ -90,6 +90,7 @@
           @hover="onAnnualHover"
         />
       </ReportMiniBox>
+      <ReportExcessShape :shape="report.excess_shape" />
       <ManagerNarrativeBlock
         :narrative="narrative"
         section-id="timing"
@@ -166,6 +167,7 @@ import { sliceReportWindow } from "../composables/useManagerReportView";
 import ManagerNarrativeBlock from "./ManagerNarrativeBlock.vue";
 import ReportChart from "./ReportChart.vue";
 import ReportDataTable, { type ReportColumn } from "./ReportDataTable.vue";
+import ReportExcessShape from "./ReportExcessShape.vue";
 import ReportMiniBox from "./ReportMiniBox.vue";
 
 defineOptions({ name: "ReportAnalysisContent" });

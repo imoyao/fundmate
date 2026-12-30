@@ -173,8 +173,19 @@ def build_product_matrix(db: Session, mgr_code: Optional[str], mgr_id: Optional[
     }
 
 
+def _holder_gap_interpretation(gap_pp: Optional[float]) -> str:
+    """资金加权 vs 时间加权差额的人话解读（只描述体验差异，不臆测现金流时点）。"""
+    if gap_pp is None:
+        return '缺少同报告期两口径数据，不给差额。'
+    if gap_pp < -0.5:
+        return '持有人整体资金加权收益低于份额净值增长，现金流入出时点拖累了持有人体验。'
+    if gap_pp > 0.5:
+        return '持有人整体资金加权收益高于份额净值增长，现金流入出时点改善了持有人体验。'
+    return '两口径接近，持有人体验与净值表现基本同步。'
+
+
 def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
-    """维度⑧：基金层面收益口径卡片（只读组合 P6-1 事实，不做二次计算）。"""
+    """维度⑧：基金层面收益口径卡片（组合 P6-1 事实，并派生两口径差额与解读）。"""
     holder = fact.get('holder_structure') or {}
     profit = fact.get('profit_fees') or {}
     weighted = profit.get('weighted_avg_nav_profit_rate')
@@ -183,6 +194,7 @@ def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
     scale = profit.get('scale_decomposition')
     available = any(v is not None for v in (weighted, nav_growth, profitable, scale))
     coverage = 'available' if None not in (weighted, nav_growth) else ('partial' if available else 'unavailable')
+    gap_pp = None if None in (weighted, nav_growth) else round(float(weighted) - float(nav_growth), 2)
     return {
         'coverage': coverage,
         'available': available,
@@ -190,11 +202,14 @@ def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
         'period': profit.get('period') or holder.get('period'),
         'weighted_avg_nav_profit_rate': weighted,
         'nav_growth_rate': nav_growth,
+        'holder_return_gap_pp': gap_pp,
+        'holder_return_gap_interpretation': _holder_gap_interpretation(gap_pp),
         'profitable_investor_ratio': profitable,
         'scale_decomposition': scale,
         'basis': (
             '基金层面持有人整体口径：本期加权平均净值利润率（资金加权近似）与份额净值增长率（时间加权）'
-            '分列；盈利投资者占比、规模三分解同源定期报告正文。与用户账户 XIRR 分母不同，不混用。'
+            '分列；差额为同一报告期两口径之差（百分点），仅反映本期体验差异，不代表跨期资金加权年化。'
+            '盈利投资者占比、规模三分解同源定期报告正文。与用户账户 XIRR 分母不同，不混用。'
         ),
         'reason': None if available else '本地无基金层面资金加权 / 时间加权 / 盈利投资者占比数据',
     }

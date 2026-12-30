@@ -171,7 +171,7 @@ def test_unconfirmed_namesake_never_crosses_mgr_code(db):
 
 def test_fact_layer_v5_and_manager_evidence_reuse(db):
     _seed(db)
-    assert manager_fact_dimensions.FACT_CALIBER_VERSION == 'v5'
+    assert manager_fact_dimensions.FACT_CALIBER_VERSION == 'v6'
     assert 'career_timeline' in manager_fact_dimensions.FACT_DIMENSION_KEYS
     assert 'cross_company' in manager_fact_dimensions.FACT_DIMENSION_KEYS
     marks = manager_fact_dimensions.collect_fact_marks(db, MGR_A, None)

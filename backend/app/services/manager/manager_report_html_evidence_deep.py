@@ -94,10 +94,15 @@ def render_fund_return_caliber(fact: Dict[str, Any]) -> str:
         )
     weighted = block.get('weighted_avg_nav_profit_rate')
     growth = block.get('nav_growth_rate')
+    gap = block.get('holder_return_gap_pp')
     scale = _as_dict(block.get('scale_decomposition'))
     rows = [
         ['本期加权平均净值利润率（资金加权近似）', _pct(weighted, 2, True)],
         ['本期基金份额净值增长率（时间加权）', _pct(growth, 2, True)],
+        [
+            '持有人收益 − 净值增长（百分点）',
+            '—' if gap is None else f'{_fmt(gap, 2, True)} 个百分点',
+        ],
         ['过去一年盈利投资者占比', _pct(block.get('profitable_investor_ratio'), 2)],
         ['期初净资产（亿元）', _fmt(scale.get('begin_net_assets_yi'), 4)],
         [
@@ -112,7 +117,8 @@ def render_fund_return_caliber(fact: Dict[str, Any]) -> str:
     mini = (
         f'报告期 {_e(block.get("period") or "—")}；'
         f'资金加权近似 {_pct(weighted, 2, True)} 与份额净值增长率 {_pct(growth, 2, True)} 分列；'
-        '口径为基金持有人整体，与用户账户 XIRR 分母不同。'
+        + _e(block.get('holder_return_gap_interpretation'))
+        + ' 口径为基金持有人整体，与用户账户 XIRR 分母不同。'
     )
     body = _kv_table(['指标', '数值'], rows) + (
         '<p class="cap">' + _e(scale.get('reason')) + '</p>' if scale.get('reason') else ''

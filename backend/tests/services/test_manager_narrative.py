@@ -234,13 +234,48 @@ def test_banned_wording_rejected(phrase):
     assert any('禁用措辞' in v for v in report.violations)
 
 
-@pytest.mark.parametrize('phrase', ['负面案例', '应回避', '按需求选产品'])
+@pytest.mark.parametrize('phrase', ['按需求选产品'])
 def test_evasive_wording_rejected(phrase):
     payload = _payload()
     payload['verdict']['overall']['text'] = f'结论：{phrase}。'
     report = _validate(payload)
     assert not report.ok
     assert any('回避式表述' in v for v in report.violations)
+
+
+def test_decision_stance_phrases_allowed_and_still_banned_instructions_rejected():
+    """决策闭环放开适配性/倾向性结论，但操作指令红线不松动。"""
+    payload = _payload()
+    payload['verdict']['overall']['text'] = '能力层成立、买点层不占优，适合卫星仓位，不宜追高。'
+    payload['approach']['rhythm']['text'] = '适合能承受波动的长期资金，不适合短期资金；等待规模分位回落。'
+    report = _validate(payload)
+    assert report.ok, report.violations
+
+    payload['approach']['rhythm']['text'] = '适合卫星仓位，但分 3 笔进场。'
+    report = _validate(payload)
+    assert not report.ok
+    assert any('禁用措辞' in v for v in report.violations)
+
+
+def test_decision_closure_requires_expectation_and_entry_anchors():
+    """QC4：预期区间锚定收缩区间，介入姿态锚定买点层，防止临场发挥。"""
+    payload = _payload()
+    payload['expectation']['return_range']['fact_refs'] = ['attribution.alpha_annual']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('决策闭环缺预期锚点' in v for v in report.violations)
+
+    payload = _payload()
+    payload['verdict']['entry_timing']['fact_refs'] = ['attribution.alpha_annual']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('决策闭环缺买点层锚点（verdict.entry_timing' in v for v in report.violations)
+
+    payload = _payload()
+    payload['approach']['rhythm']['fact_refs'] = ['attribution.alpha_annual']
+    report = _validate(payload)
+    assert not report.ok
+    assert any('决策闭环缺买点层锚点（approach.rhythm' in v for v in report.violations)
 
 
 def test_evidence_anchor_required_and_actual_values_only():
@@ -501,7 +536,9 @@ def test_prompt_defines_block_shape_and_forbids_string_blocks():
     prompt = mn_prompt.SYSTEM_PROMPT
     assert '`block` 统一形态' in prompt
     assert '禁止把 block 写成纯字符串' in prompt
-    assert mn_prompt.PROMPT_VERSION == mn.PROMPT_VERSION == 'lm-v5'
+    assert mn_prompt.PROMPT_VERSION == mn.PROMPT_VERSION == 'lm-v6'
+    assert '决策闭环五要素' in prompt
+    assert '适合卫星仓位' in prompt and '不宜追高' in prompt
 
 
 def test_parse_narrative_normalizes_json_string_block():

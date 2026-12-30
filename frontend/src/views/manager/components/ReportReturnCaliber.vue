@@ -15,6 +15,9 @@
         {{ pct(fund.weighted_avg_nav_profit_rate, 2, true) }} 与份额净值增长率
         {{ pct(fund.nav_growth_rate, 2, true) }} 分列；口径为基金持有人整体。
       </p>
+      <p v-if="fund.holder_return_gap_interpretation" class="rev__mini">
+        {{ fund.holder_return_gap_interpretation }}
+      </p>
       <table class="rev__table">
         <thead>
           <tr>
@@ -145,6 +148,14 @@ const fundRows = computed(() => {
       label: "本期基金份额净值增长率（时间加权）",
       value: pct(f.nav_growth_rate, 2, true),
       tone: tone(f.nav_growth_rate)
+    },
+    {
+      label: "持有人收益 − 净值增长（百分点）",
+      value:
+        f.holder_return_gap_pp === null || f.holder_return_gap_pp === undefined
+          ? "—"
+          : `${fmt(f.holder_return_gap_pp, 2, true)} 个百分点`,
+      tone: tone(f.holder_return_gap_pp)
     },
     {
       label: "过去一年盈利投资者占比",
