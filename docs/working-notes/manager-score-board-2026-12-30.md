@@ -1,4 +1,9 @@
-# 探市「优选基金池」档新增经理评分榜（2026-12-30）
+# 探市经理评分榜（2026-12-30 初挂「优选基金池」，同日迁至「黑马候选」档）
+
+> 2026-12-30 迁移：owner 口径「基金的事放基金池，经理的事放黑马候选」，
+> 经理评分榜已从 `ExploreFundPoolPanel.vue` 移入 `ExploreBlackhorsePanel.vue`
+> （档内切换器：候选池 / 经理评分），`ExploreManagerScoreBoard.vue` 自持金银铜 CSS 变量，
+> 不再依赖 `.fp-panel`。
 
 ## 解决谁的什么问题
 
@@ -24,7 +29,7 @@
 
 ## 数据准入四问（AGENTS.md 强制）
 
-1. **谁在用**：探市「优选基金池」档的新增榜单；免登录页面；
+1. **谁在用**：探市「黑马候选」档内的经理评分榜（初版挂优选基金池，同日迁移）；免登录页面；
 2. **什么场景**：用户在探市页想「按经理能力维度发现好经理」，先看综合前 20%，再按单维度切换；
 3. **缺了会怎样**：空态「暂无经理评分数据」，不影响记账 / 温度 / 其它榜单（降级可接受）；
 4. **成本**：请求路径**只读本地 `manager_score` + `managers` + `fund_companies`**，
@@ -94,14 +99,13 @@
 - 前端接口：`frontend/src/api/managerScoreBoard.ts`（新）
 - 前端组合式：`frontend/src/views/explore/exploreView/useManagerScoreBoard.ts`（新）
 - 前端榜单组件：`frontend/src/views/explore/exploreView/ExploreManagerScoreBoard.vue`（新，≤ 400 行）
-- 前端挂载点：`frontend/src/views/explore/exploreView/ExploreFundPoolPanel.vue`
-  （顶部的榜单切换器追加「经理评分」一项；选中时渲染上面那个子组件，基金表格逻辑不动；
-  该文件现有 373 行，**不得越过 400 行**，超出的结构放子组件）
+- 前端挂载点：`frontend/src/views/explore/exploreView/ExploreBlackhorsePanel.vue`
+  （档内切换器：候选池 / 经理评分；选中经理评分时渲染上面那个子组件，候选池表格逻辑不动）
 
 ## 前端要点
 
-- 顶部榜单切换器追加「经理评分」（`SegmentedControl`，禁用 `el-segmented`）；
-  基金池数据为空/失败时「经理评分」仍应可达（不被基金池空态挡住）。
+- 档内切换器追加「经理评分」（`SegmentedControl`，禁用 `el-segmented`）；
+  候选池数据为空/失败时「经理评分」仍应可达（不被候选池空态挡住）。
 - 「经理评分」榜内再放一组 7 项子切换（`overall` + 6 维，用 `board.title`）；
   每行展示：序号、基金经理（姓名 + 公司，点击走 `managerRoute(mgr_code)` 到经理详情页）、
   **综合评分**与当前维度分（其余维度列由设计取舍；缺失显示「—」不显示 0）。
@@ -119,8 +123,8 @@
   `scripts/check_api_conventions.py` 通过；`scripts/guard_service_size.py` 通过。
 - 前端：新增单测（纯格式化 / 组合式）、`pnpm typecheck`、`eslint --max-warnings 0`、
   `prettier --check`、`node scripts/check_vue_size.mjs --mode fail` 通过。
-- 走查：探市「优选基金池」档切到「经理评分」→ 7 张子榜可切、排序按当前维度、行内可见综合分、
-  点经理名进经理详情页；基金池原有 6 榜行为不变。
+- 走查：探市「黑马候选」档切到「经理评分」→ 7 张子榜可切、排序按当前维度、行内可见综合分、
+  点经理名进经理详情页；优选基金池原有榜单行为不变且不再出现「经理评分」项。
 
 ## 回滚
 

@@ -1,5 +1,5 @@
 /**
- * 探市「经理评分」榜的数据与状态（挂在优选基金池档内）。
+ * 探市「同类百分位」榜的数据与状态（挂在黑马候选档内，2026-12-30 从优选基金池迁来）。
  *
  * 列表完全由 /api/market/manager-score-board/ 决定：后端已按当前维度排序、
  * 已过滤同类前 20% 并截断；这里只做取数、切榜与空态，**不筛选、不排序、不重算总分**。
@@ -28,7 +28,7 @@ export function useManagerScoreBoard() {
   const asOf = ref("");
   const stale = ref(false);
   const totalScored = ref(0);
-  // 组件切到「经理评分」才挂载，首帧就是「正在读取」，不闪一下空态。
+  // 组件切到「同类百分位」才挂载，首帧就是「正在读取」，不闪一下空态。
   const loading = ref(true);
   const failed = ref(false);
   const emptyMessage = ref("");
@@ -73,7 +73,7 @@ export function useManagerScoreBoard() {
         Number.isFinite(payload.total_scored)
           ? payload.total_scored
           : 0;
-      emptyMessage.value = payload?.empty_message || "暂无经理评分数据";
+      emptyMessage.value = payload?.empty_message || "暂无同类百分位数据";
     } catch {
       // 取数失败按失败态处理：不弹错，也不拿示例数填充；上一次的日期一并清掉。
       failed.value = true;

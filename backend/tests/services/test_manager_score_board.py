@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""探市「经理评分前 20% 榜」只读装配（/api/market/manager-score-board/）。
+"""探市「同类百分位前 20% 榜」只读装配（/api/market/manager-score-board/）。
 
 覆盖：空库诚实空态 / 阈值过滤 + 排序 + tie-break / 缺失维度不参与该维度榜 /
 limit 截断（total 不截断）/ 经理信息缺失降级 None / 接口信封与非法 limit /
@@ -21,7 +21,8 @@ from app.services.manager.manager_score_board import (
 from app.services.manager.manager_score_sources import HTBR_ASPECTS, normalize_htbr
 
 ALL_KEYS = [key for _aspect, key, _label in HTBR_ASPECTS]
-TITLE_BY_KEY = {key: label for _aspect, key, label in HTBR_ASPECTS}
+# overall 的榜名是「综合百分位」（不是上游 label「综合评分」——percent 是百分位排名）
+TITLE_BY_KEY = {key: ('综合百分位' if key == 'overall' else label) for _aspect, key, label in HTBR_ASPECTS}
 
 
 def _payload(scores, ranks=None, peers=None):
@@ -60,7 +61,7 @@ def test_empty_db_returns_honest_empty_state(db):
     assert data['stale'] is True
     assert data['total_scored'] == 0
     assert data['boards'] == []
-    assert data['empty_message'] == '暂无经理评分数据'
+    assert data['empty_message'] == '暂无同类百分位数据'
     assert data['threshold'] == TOP_PERCENT == 80.0
 
 

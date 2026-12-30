@@ -4,11 +4,9 @@
   榜单 key 与字段口径以 /api/market/fund-pool/ 为准；切榜即切列，不画上游没有的指标。
 -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
-import ExploreManagerScoreBoard from "./ExploreManagerScoreBoard.vue";
 import {
   bareFundCode,
   cellClass,
@@ -23,8 +21,6 @@ import { completenessOf } from "./fundPoolFacts";
 defineOptions({ name: "ExploreFundPoolPanel" });
 
 const DISCLAIMER = "数据来源：见基行事公开榜单 · 仅供查看，不构成投资建议";
-/** 顶部切换器里的「经理评分」项：不是基金池榜单，单独用 showManagerBoard 记账。 */
-const MANAGER_KEY = "manager_score";
 const {
   boards,
   asOf,
@@ -38,20 +34,6 @@ const {
   columns,
   openFund
 } = useFundPool();
-
-/* 经理评分独立于基金池取数：基金池为空 / 失败 / 还没加载完时，这一项仍要能切到。 */
-const panelOptions = computed(() => [
-  ...boardOptions.value,
-  { value: MANAGER_KEY, label: "经理评分" }
-]);
-const showManagerBoard = ref(false);
-const panelKey = computed({
-  get: () => (showManagerBoard.value ? MANAGER_KEY : activeKey.value),
-  set: (value: string) => {
-    showManagerBoard.value = value === MANAGER_KEY;
-    if (!showManagerBoard.value) activeKey.value = value;
-  }
-});
 </script>
 
 <template>
@@ -59,7 +41,7 @@ const panelKey = computed({
     <CardBlock class="fp-panel">
       <!-- 头部只留数据说明：档位身份由上方 Tab「优选基金池」表达，不再重复大标题。
            榜单口径提示上移到此，与日期同一视线，切榜前后都能看到。 -->
-      <div v-if="!showManagerBoard" class="fp-panel__head">
+      <div class="fp-panel__head">
         <span v-if="asOf" class="fp-panel__asof" :class="{ 'is-stale': stale }">
           {{ stale ? `数据截至 ${asOf}` : `榜单净值日期 ${asOf} · 每日更新` }}
         </span>
@@ -70,15 +52,13 @@ const panelKey = computed({
 
       <div class="fp-panel__switch">
         <SegmentedControl
-          v-model="panelKey"
-          :options="panelOptions"
+          v-model="activeKey"
+          :options="boardOptions"
           aria-label="基金池榜单切换"
         />
       </div>
 
-      <!-- 经理评分榜：头部 as_of / 口径 / 免责声明由子组件接管，不与基金池口径混排。 -->
-      <ExploreManagerScoreBoard v-if="showManagerBoard" />
-      <template v-else-if="loading && !boards.length">
+      <template v-if="loading && !boards.length">
         <p class="fp-state">正在读取榜单数据…</p>
       </template>
       <template v-else-if="!boardOptions.length">
@@ -166,7 +146,7 @@ const panelKey = computed({
         </div>
       </template>
 
-      <p v-if="!showManagerBoard" class="fp-disclaimer">{{ DISCLAIMER }}</p>
+      <p class="fp-disclaimer">{{ DISCLAIMER }}</p>
     </CardBlock>
   </div>
 </template>

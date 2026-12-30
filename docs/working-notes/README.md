@@ -122,7 +122,7 @@
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
 | [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（10261 组→14064 对）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车；含字母指数代码保留与 code_variants 匹配 |
 | [manager-score-batch-prefetch-2026-12-27](./manager-score-batch-prefetch-2026-12-27.md) | 184 | — | 华泰经理评分批量预取（系统 Key、每日≤400 次、月度滚动、500/日配额台账、空结果 7 天/错误 1 天冷却且换公司即解除、历史同 as_of 只留一条、读快照不再要求用户连接）；2026-12-30 实测上游仍 500/日（QUOTA_EXCEEDED），批量预算调到 400 留 100 余量；4,452 位经理首轮约 22 天铺满、之后约 12 天一轮 |
-| [manager-score-board-2026-12-30](./manager-score-board-2026-12-30.md) | 109 | — | 探市「优选基金池」档新增经理评分榜：只读 `GET /api/market/manager-score-board/`，7 张榜（综合 + 6 维，percent ≥ 80 即同类前 20%），行内带全部 7 维分数避免「长腿将军」，零外部请求、零新表 |
+| [manager-score-board-2026-12-30](./manager-score-board-2026-12-30.md) | 109 | — | 探市经理评分榜（初挂「优选基金池」，同日迁至「黑马候选」档）：只读 `GET /api/market/manager-score-board/`，7 张榜（综合 + 6 维，percent ≥ 80 即同类前 20%），行内带全部 7 维分数避免「长腿将军」，零外部请求、零新表 |
 
 ## 产品详情页（2 张）
 
