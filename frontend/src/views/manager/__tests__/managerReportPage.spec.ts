@@ -104,6 +104,14 @@ describe("报告加载：事实层不被叙事阻塞，轮询覆盖后端 TTL", 
     );
   });
 
+  it("页面卸载/换经理中止叙事轮询（防止旧实例后台空转 15 分钟）", () => {
+    expect(taskSource).toContain("AbortSignal");
+    expect(taskSource).toContain("signal?.aborted");
+    expect(loaderSource).toContain("new AbortController()");
+    expect(loaderSource).toContain("onScopeDispose");
+    expect(loaderSource).toContain("narrativeAbort?.abort()");
+  });
+
   it("前端轮询窗口与后端 RUNNING_TTL_SECONDS 同值（防止任务被提前收成 failed）", () => {
     const frontendTtl = Number(
       /REPORT_TASK_TTL_SECONDS = (\d+)/.exec(taskSource)?.[1]

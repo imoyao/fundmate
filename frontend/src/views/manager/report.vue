@@ -369,7 +369,7 @@ const {
   show,
   step,
   setMode
-} = useManagerReportView(navActiveId, goToSection);
+} = useManagerReportView(navActiveId);
 
 const {
   navTotal,

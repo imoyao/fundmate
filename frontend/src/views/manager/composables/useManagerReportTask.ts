@@ -55,19 +55,36 @@ export interface ManagerNarrativeOutcome {
   error: string | null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      resolve();
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export async function waitForManagerNarrative(
   data: { mgr_code: string; legs?: string },
-  onStage?: (stage: ManagerReportTaskStatus) => void
+  onStage?: (stage: ManagerReportTaskStatus) => void,
+  signal?: AbortSignal
 ): Promise<ManagerNarrativeOutcome> {
   const created = await createManagerReportTask({
     ...data,
     audience: "public"
   });
   let task: ManagerReportTaskResult = created.data;
+  if (signal?.aborted) return finish(task);
+
   onStage?.(task.status);
 
   if (ACTIVE_STAGES.has(task.status)) {
@@ -77,14 +94,22 @@ export async function waitForManagerNarrative(
       i += 1
     ) {
       await sleep(
-        i < POLL_FAST_ATTEMPTS ? POLL_INTERVAL_MS : POLL_SLOW_INTERVAL_MS
+        i < POLL_FAST_ATTEMPTS ? POLL_INTERVAL_MS : POLL_SLOW_INTERVAL_MS,
+        signal
       );
+      // 组件卸载 / 换经理：立刻停轮询，不再发请求（否则旧实例后台空转 15 分钟）
+      if (signal?.aborted) return finish(task);
       const polled = await getManagerReportTask({ task_id: task.task_id });
+      if (signal?.aborted) return finish(task);
       task = polled.data;
       onStage?.(task.status);
     }
   }
 
+  return finish(task);
+}
+
+function finish(task: ManagerReportTaskResult): ManagerNarrativeOutcome {
   const result = task.status === "ready" ? task.result : null;
   return {
     narrative: result?.status === "ok" ? result.narrative : null,

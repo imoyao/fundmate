@@ -26,7 +26,9 @@ const NAV_LABELS: Record<string, string> = {
 export function useManagerReportNav() {
   const container = ref<HTMLElement>();
   const { items, activeId, goTo } = usePageNav(container, {
-    labels: NAV_LABELS
+    labels: NAV_LABELS,
+    // `?section=xxx` 深链：等报告异步渲染、锚点进入 items 后再滚动（不靠固定延时）
+    sectionQuery: "section"
   });
   return { container, items, activeId, goTo };
 }
