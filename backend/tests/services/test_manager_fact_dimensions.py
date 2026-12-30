@@ -20,6 +20,7 @@ from app.domains.funds.models import (
     FundHolding,
     FundIndustryAlloc,
     FundManager,
+    FundPeriodicReportMetrics,
     FundRiskMetrics,
     FundScaleHistory,
     FundType,
@@ -451,3 +452,74 @@ class TestFactDimensionsAggregateAndFingerprint:
         assert second['cached'] is False
         assert db.query(ManagerAnalysisCache).count() == 2
         assert second['fact_fingerprint'] != first['fact_fingerprint']
+
+    def test_periodic_content_mark_invalidates_on_field_fill_same_report_date(self, db):
+        """#4211：报告日不变、正文补齐核心字段也必须让指纹前进（含产品矩阵分支）。"""
+        self._seed_manager(db)
+        db.add(
+            FundPeriodicReportMetrics(
+                fund_code=FUND,
+                report_date=date(2026, 6, 30),
+                institution_share_ratio=9.13,
+                retail_share_ratio=90.87,
+                source='ths_f10_holder',
+            )
+        )
+        db.commit()
+
+        marks = collect_fact_marks(db, MGR, FUND)
+        assert marks[f'periodic:{FUND}'] is not None
+        assert marks[f'periodic:{FUND}'].startswith('2026-06-30|n=1|')
+        base = deep.AnalysisInputs(MGR, FUND, date(2024, 1, 1), date(2026, 12, 27), marks)
+        fp1 = deep.build_fingerprint(base)
+
+        # 同报告日、同机构占比，但正文补进经理自持 / 盈利投资者占比 / 加权利润率
+        row = db.query(FundPeriodicReportMetrics).one()
+        row.manager_holding_range = '10-50万份'
+        row.profitable_investor_ratio = 96.65
+        row.weighted_avg_nav_profit_rate = 84.86
+        row.source = 'em_notice_report'
+        row.parse_version = 'em-notice-periodic-v3'
+        db.commit()
+
+        marks2 = collect_fact_marks(db, MGR, FUND)
+        fp2 = deep.build_fingerprint(deep.AnalysisInputs(MGR, FUND, date(2024, 1, 1), date(2026, 12, 27), marks2))
+        assert marks2[f'periodic:{FUND}'] != marks[f'periodic:{FUND}']
+        assert marks2[f'matrix:{MGR}'] != marks[f'matrix:{MGR}']
+        assert fp2 != fp1
+
+        # 确定性：无字段变化的重复读取不应误失效
+        marks3 = collect_fact_marks(db, MGR, FUND)
+        fp3 = deep.build_fingerprint(deep.AnalysisInputs(MGR, FUND, date(2024, 1, 1), date(2026, 12, 27), marks3))
+        assert fp3 == fp2
+
+    def test_deep_analysis_cache_invalidates_when_periodic_fields_filled(self, db):
+        """端到端：同报告日补齐正文核心字段 → 旧缓存自动失效并重算。"""
+        self._seed_manager(db)
+        from app.domains.funds.models import DailyWorth
+
+        for i in range(3):
+            db.add(DailyWorth(fund_code=FUND, date=date.today() - timedelta(days=i), unit_nav=1.0, acc_nav=1.0))
+        db.add(
+            FundPeriodicReportMetrics(
+                fund_code=FUND,
+                report_date=date(2026, 6, 30),
+                institution_share_ratio=9.13,
+                source='ths_f10_holder',
+            )
+        )
+        db.commit()
+
+        first = deep.build_manager_deep_analysis(db, MGR)
+        assert first is not None and first['cached'] is False
+
+        row = db.query(FundPeriodicReportMetrics).one()
+        row.manager_holding_range = '10-50万份'
+        row.profitable_investor_ratio = 96.65
+        row.source = 'em_notice_report'
+        db.commit()
+
+        second = deep.build_manager_deep_analysis(db, MGR)
+        assert second is not None and second['cached'] is False
+        assert second['fact_fingerprint'] != first['fact_fingerprint']
+        assert db.query(ManagerAnalysisCache).count() == 2

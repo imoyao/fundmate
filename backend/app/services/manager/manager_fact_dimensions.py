@@ -28,7 +28,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import hashlib
+import json
+from typing import Any, Dict, Iterable, Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -88,6 +90,41 @@ def _date_mark(db: Session, model, fund_code: str) -> Optional[str]:
     return _iso(value)
 
 
+def _periodic_content_mark(db: Session, codes: Iterable[str]) -> str:
+    """定期报告正文指标的**内容**指纹（#4211）。
+
+    只取 `max(report_date)` 不够：同花顺轻通道先以 `ths_f10_holder` 写入某期机构占比后，
+    东财正文再用 `em_notice_report` 补进经理自持区间 / 盈利投资者占比 / 加权平均净值利润率，
+    报告日不变，旧缓存会因指纹没动而继续冒充新口径。故对目标基金全部报告期的业务列做
+    确定性摘要（排除 `id` / `created_at` / `updated_at` 这些会随无变化重算漂移的审计列）：
+    任一字段值或来源口径变化即失效，重复无变化写入则不误失效。
+    """
+    from app.domains.funds.models import FundPeriodicReportMetrics  # noqa: PLC0415
+
+    code_list = list(dict.fromkeys(codes))
+    if not code_list:
+        return ''
+    rows = (
+        db.query(FundPeriodicReportMetrics)
+        .filter(FundPeriodicReportMetrics.fund_code.in_(code_list))
+        .order_by(FundPeriodicReportMetrics.fund_code, FundPeriodicReportMetrics.report_date)
+        .all()
+    )
+    if not rows:
+        return ''
+    columns = [
+        col.name
+        for col in FundPeriodicReportMetrics.__table__.columns
+        if col.name not in ('id', 'created_at', 'updated_at')
+    ]
+    payload = [[str(getattr(row, name)) for name in columns] for row in rows]
+    digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()[
+        :16
+    ]
+    latest = _iso(max(row.report_date for row in rows)) or ''
+    return f'{latest}|n={len(rows)}|{digest}'
+
+
 def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[str]) -> Dict[str, Optional[str]]:
     """把新维度各数据源的最新状态收成指纹原料（键名带源前缀，避免与指数/净值 marks 撞键）。"""
     from app.domains.funds.models import (  # noqa: PLC0415
@@ -95,7 +132,6 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
         FundHolderStructure,
         FundHolding,
         FundIndustryAlloc,
-        FundPeriodicReportMetrics,
         FundProfitStatement,
         FundRiskMetrics,
         FundScaleHistory,
@@ -115,7 +151,7 @@ def collect_fact_marks(db: Session, mgr_code: str, subject_fund_code: Optional[s
         marks[f'fees:{subject_fund_code}'] = _iso(fee_max)
         marks[f'holders:{subject_fund_code}'] = _date_mark(db, FundHolderStructure, subject_fund_code)
         marks[f'profit:{subject_fund_code}'] = _date_mark(db, FundProfitStatement, subject_fund_code)
-        marks[f'periodic:{subject_fund_code}'] = _date_mark(db, FundPeriodicReportMetrics, subject_fund_code)
+        marks[f'periodic:{subject_fund_code}'] = _periodic_content_mark(db, [subject_fund_code]) or None
     risk_as_of, risk_count = (
         db.query(func.max(FundRiskMetrics.as_of), func.count()).filter(FundRiskMetrics.basis == 'acc_nav').one()
     )
@@ -150,7 +186,6 @@ def _matrix_mark(db: Session, mgr_code: str) -> Optional[str]:
         Fund,
         FundHolderStructure,
         FundManager,
-        FundPeriodicReportMetrics,
         FundScaleHistory,
         Manager,
     )
@@ -172,12 +207,9 @@ def _matrix_mark(db: Session, mgr_code: str) -> Optional[str]:
     holder = (
         db.query(func.max(FundHolderStructure.report_date)).filter(FundHolderStructure.fund_code.in_(codes)).scalar()
     )
-    periodic = (
-        db.query(func.max(FundPeriodicReportMetrics.report_date))
-        .filter(FundPeriodicReportMetrics.fund_code.in_(codes))
-        .scalar()
-    )
-    return '|'.join([_iso(holder) or '', _iso(periodic) or '', *dates])
+    # P6-2 产品矩阵按在管基金集合读定期报告指标；报告日不变但核心字段补齐也要失效
+    periodic = _periodic_content_mark(db, codes)
+    return '|'.join([_iso(holder) or '', periodic, *dates])
 
 
 def build_fact_dimensions(
