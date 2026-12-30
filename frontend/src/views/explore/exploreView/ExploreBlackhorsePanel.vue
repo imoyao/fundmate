@@ -52,11 +52,11 @@ const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
           <table class="bh-table">
             <thead>
               <tr>
-                <th scope="col">基金经理</th>
+                <th scope="col" class="bh-table__left">基金经理</th>
                 <th scope="col">管理规模</th>
                 <th scope="col">任期年化回报</th>
                 <th scope="col">经理评分</th>
-                <th scope="col">代表性基金</th>
+                <th scope="col" class="bh-table__left">代表性基金</th>
                 <th scope="col">代表作任期年化</th>
                 <th scope="col">健康度关注</th>
               </tr>
