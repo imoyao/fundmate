@@ -1324,11 +1324,11 @@ class ManagerScoreFetchState(Base, PrimaryKeyMixin, TimestampMixin):
 
 
 class ProviderDailyUsage(Base, PrimaryKeyMixin, TimestampMixin):
-    """外部数据源系统 Key 的每日调用计数（观测台账，market 域）。
+    """外部数据源系统 Key 的每日调用计数（配额台账，market 域）。
 
-    读者：观测当日各 provider 系统 Key 用了多少次（2026-12-30 起华泰已确认
-    无每日配额，此处只记账不限额；``etf_connectors/usage_ledger.py``）。其它华泰 job
-    与批量预取都经 ``invoke_etf(user_id=None)`` 记同一本账。``usage_date`` 为东八区自然日。
+    读者：批量预取 job 计算「今日还可调用几次」。配额是**整把 Key 共享**的
+    （华泰 500/日，``etf_connectors/usage_ledger.py``），其它华泰 job 与批量预取
+    都经 ``invoke_etf(user_id=None)`` 记同一本账。``usage_date`` 为东八区自然日。
     """
 
     __tablename__ = 'provider_daily_usage'

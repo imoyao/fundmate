@@ -492,7 +492,7 @@ class DataSyncOrchestrator:
         # #4035：个股估值（Wind 股票域 PE/PB + 5 年分位，NullAdapter 占位）；目标池由
         # 调度 target_kind='stock' 注入，requires_targets=True 防空池退化全市场扫描。
         self.jobs['stock_valuation'] = StockValuationSyncJob(NullAdapter(), self.db)
-        # 2026-12-27 经理评分批量预取（系统 Key，月度滚动，无每日上限；调用计数进 usage_ledger）
+        # 2026-12-27 经理评分批量预取（系统 Key，月度滚动，每日 ≤300 次；额度进 usage_ledger）
         self.jobs['manager_score_prefetch'] = ManagerScorePrefetchJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:

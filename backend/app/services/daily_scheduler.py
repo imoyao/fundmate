@@ -199,7 +199,7 @@ ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
 ENV_BLACKHORSE_CANDIDATE_ENABLED = 'SCHEDULER_BLACKHORSE_CANDIDATE_ENABLED'
 ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
 # 2026-12-18 第一批 ETF 数据连接器批量入库。target_kind=None：目标池由 job 自策展
-# （华泰已确认无每日配额（2026-12-30）、易方达以 SKILL.md 为准，限量绝不扫全市场），不吃持仓/自选池。
+# （华泰 500/日、易方达 500/日，限量绝不扫全市场），不吃用户持仓/自选池。
 ENV_ETF_PCF_DAILY_ENABLED = 'SCHEDULER_ETF_PCF_DAILY_ENABLED'
 ENV_ETF_PCF_DAILY_CRON = 'SCHEDULER_ETF_PCF_DAILY_CRON'
 ENV_INDEX_EARNING_FORECAST_ENABLED = 'SCHEDULER_INDEX_EARNING_FORECAST_ENABLED'
@@ -212,7 +212,7 @@ ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
 ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
 ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
 ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
-# 2026-12-27 经理评分批量预取（华泰系统 Key，月度滚动；无每日上限，调用计数进 usage_ledger）
+# 2026-12-27 经理评分批量预取（华泰系统 Key，月度滚动；每日 ≤400 次，整把 Key 500/日共享台账）
 ENV_MANAGER_SCORE_PREFETCH_ENABLED = 'SCHEDULER_MANAGER_SCORE_PREFETCH_ENABLED'
 ENV_MANAGER_SCORE_PREFETCH_CRON = 'SCHEDULER_MANAGER_SCORE_PREFETCH_CRON'
 # 2026-12-27 经理深度报告热集周重算 + 离线预生成（#4150）
@@ -378,7 +378,7 @@ DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
 # 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
 DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
 # 2026-12-27 经理评分批量预取：每日 02:10（错峰、与交易日无关），每人刷新间隔 30 天
-# （月度滚动），默认无每日调用上限（华泰上游无每日配额，2026-12-30 确认）。
+# （月度滚动），单日最多 400 次调用、受 500/日整把 Key 配额台账约束（交互预留 100）。
 DEFAULT_MANAGER_SCORE_PREFETCH_CRON = '10 2 * * *'
 # #4150 经理深度报告热集：每周日 03:00 重算动态表并离线预生成叙事缓存（预算受限）
 DEFAULT_MANAGER_REPORT_HOTSET_CRON = '0 3 * * 0'
@@ -873,13 +873,13 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
     ),
     (
         # 2026-12-27 经理评分批量预取：target_kind=None（候选由 job 自扫 managers 按
-        # 到期/规模排序，不吃持仓∪自选池）；华泰系统 Key、无每日调用上限（2026-12-30）。
+        # 到期/规模排序，不吃持仓∪自选池）；华泰系统 Key、每日限额 400 次（月末滚动）。
         'manager_score_prefetch',
         ENV_MANAGER_SCORE_PREFETCH_ENABLED,
         ENV_MANAGER_SCORE_PREFETCH_CRON,
         DEFAULT_MANAGER_SCORE_PREFETCH_CRON,
         None,
-        '经理评分月度预取（华泰，系统 Key，无每日上限渐进填库；2026-12-27）',
+        '经理评分月度预取（华泰，系统 Key，每日≤400 次渐进填库；2026-12-27）',
     ),
     (
         # #4150 经理深度报告热集：target_kind=None（动态查询规模/产品数/任职年限 +

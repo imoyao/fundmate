@@ -4,7 +4,7 @@
 字段口径来自系统 Key 实测响应（17 字段 + recordCount），不臆造列名：
 ``records[]`` → ``etf_pcf_daily``，按 (fund_code, trading_day, secu_code) 覆盖式 upsert。
 
-调用节奏：华泰无每日配额（2026-12-30 确认），本 job 每只 ETF 一次调用、目标池由调用方限量，
+额度红线：华泰 500 次/日，本 job 每只 ETF 一次调用、目标池由调用方限量，
 **不接受 ``__full__`` 全市场退化**；单只失败记入 stats.errors 后继续下一只。
 系统级 Key 由 ``invoke_etf(user_id=None)`` 内部走 ``resolve_token`` 取，不在此读 env。
 """
