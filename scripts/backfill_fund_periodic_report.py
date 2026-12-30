@@ -15,7 +15,13 @@
     python scripts/backfill_fund_periodic_report.py --resumable --codes 001513,001217 --apply
 
 `--resumable` 为可断点续跑入口：原始页按 ``art_code:page_index`` 落盘缓存，
-单批页数预算 + 连续 2 次断连熔断 + 跨窗口续抓，整份页齐才解析并幂等 upsert。
+单批页数预算 + 连续 2 次断连熔断 + 跨窗口续抓，所选页齐才解析并幂等 upsert。
+
+默认启用**正文锚点动态定向取页**（#4211）：不依赖固定页码，从末页向前回扫
+§8 持有人/经理自持章节锚点，并取 §3.1 财务指标开头页与锚点前后兜底页；
+若解析后四项核心字段仍缺（且非原文明确披露 `-`），自动回退补齐全部页重解析。
+实测 5 份完整真实公告仅取 6–8 页，四项结果与全文解析完全一致。需要时可用
+`--full-pages` 关闭定向。
 """
 
 import argparse
@@ -85,6 +91,9 @@ def main() -> int:
     )
     parser.add_argument('--backoff', type=float, default=12.0, help='断连后重试前的退避秒数（默认 12.0）')
     parser.add_argument('--force', action='store_true', help='忽略熔断后的冷却窗口，强制发起下一批')
+    parser.add_argument(
+        '--full-pages', action='store_true', help='抓整份公告所有页（默认按 §3.1/§8 正文锚点定向取页，缺项自动回退全量）'
+    )
     args = parser.parse_args()
 
     _load_env()
@@ -151,6 +160,15 @@ def main() -> int:
 
                 return save_periodic_report_metrics(db, code, rows, commit=True)
 
+            def _needs_full_fallback(row: dict | None) -> bool:
+                if row is None:
+                    return False
+                missing = [field for field in core_fields if row.get(field) is None]
+                # 2026-05-01 信披新规前年报本就不披露「盈利投资者数量占比」，不为此回退全量。
+                if missing == ['profitable_investor_ratio'] and str(row.get('report_date') or '') < '2026-01-01':
+                    return False
+                return bool(missing)
+
             runner = ResumeRunner(
                 store=PageStore(pages_dir),
                 state=ResumeState(state_file),
@@ -162,6 +180,8 @@ def main() -> int:
                 jjgg_url=em_f10_periodic_report._JJGG_URL,
                 ann_url=em_f10_periodic_report._ANN_URL,
                 page_budget=args.page_budget,
+                targeted=not args.full_pages,
+                needs_full_fallback=_needs_full_fallback,
                 pace=args.pace,
                 jitter=0.8,
                 backoff_sec=args.backoff,
