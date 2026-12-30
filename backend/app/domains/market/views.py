@@ -14,6 +14,7 @@ from app.services.blackhorse_candidate_service import resolve_blackhorse_candida
 from app.services.fund_leaderboard_service import resolve_fund_pool
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
+from app.services.manager.manager_score_board import DEFAULT_LIMIT, resolve_manager_score_board
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
 from app.services.market.market_snapshot_store import resolve_overview
 from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
@@ -145,6 +146,45 @@ def get_fund_pool():
     """
     with get_db() as db:
         data = resolve_fund_pool(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/manager-score-board/', strict_slashes=False)
+def get_manager_score_board():
+    """经理评分前 20% 榜（探市「优选基金池」档）：只读本地华泰经理评分快照。
+
+    GET /api/market/manager-score-board
+
+    Query Parameters:
+        limit: 每张榜返回的最大行数（默认 200，夹在 1~500）；非整数返回 400
+
+    Response:
+      {"data": {"as_of": "2026-12-25", "stale": false, "threshold": 80.0,
+                "total_scored": 638, "empty_message": "",
+                "boards": [{"key": "overall", "title": "综合评分",
+                            "description": "同类百分位前 20%（≥ 80）", "total": 175,
+                            "managers": [{"mgr_code": "5cce9e0ed351", "manager_name": "梁辰",
+                                          "company_name": "招商基金", "as_of": "2026-12-18",
+                                          "scores": {"overall": 99.0, ...},
+                                          "overall_rank": 35,
+                                          "overall_peer_count": 3513}]}]},
+       "message": "success"}
+
+    7 张榜固定按 HTBR_ASPECTS 顺序；percent 是同类百分位（≥ 80 即前 20%），各维度同类池
+    不同、不可跨维度比较，overall 是上游独立记录而非自算总分。total 是该维度达标真实人数
+    （不因 limit 截断）；managers 按当前维度降序（tie-break overall 降序 → mgr_code 升序），
+    无任何评分行时 as_of=null、stale=true、boards=[]。
+    """
+    raw_limit = request.args.get('limit')
+    if raw_limit is None:
+        limit = DEFAULT_LIMIT
+    else:
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            raise SBException(ErrorCode.INVALID_PARAMS.code, 'limit 必须是整数', 400)
+    with get_db() as db:
+        data = resolve_manager_score_board(db, limit=limit)
     return jsonify({'data': data, 'message': 'success'})
 
 

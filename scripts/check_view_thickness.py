@@ -329,11 +329,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 中欧财富股债性价比只读出口（+12）：GET /api/market/qiangungun-stockbond/
     # 仍是薄编排（get_db → get_latest_stockbond → 信封），查询/stale/历史序列口径
     # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
+    # 2026-12-30 探市「经理评分前 20% 榜」只读出口（+40）：GET /api/market/manager-score-board/ 仍是
+    # 薄编排（取 limit → get_db → resolve_manager_score_board → 信封），阈值/排序/缺失维度/空态与
+    # stale 判定全在 services/manager/manager_score_board，orm_queries / commits 仍为 0 / 0；
+    # max_func 34 → 36 与 lines 198 → 238 来自新端点的 query 解析与契约 docstring。按 --report 实测回写。
     "backend/app/domains/market/views.py": {
-        "lines": 198,
+        "lines": 238,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 34,
+        "max_func": 36,
     },
     # 2026-12-04 收紧（**非放宽**）：持仓候选 → 记录的字段映射下沉到
     # `services/importer/holding_candidates.py`（名称反查的 type 归并、告警随行、
