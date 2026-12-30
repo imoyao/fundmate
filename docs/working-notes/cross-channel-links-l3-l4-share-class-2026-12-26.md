@@ -2,7 +2,7 @@
 
 > 对应 GitHub #2504（设计原稿：`watchlist-type-dimensions-design-2026-09-10.md` §3.8 的「后期 / 远期」三块）。
 > 实现落点：`backend/app/services/sync/channel_link_layers.py`（层 3 + 份额）、
-> `backend/app/services/stock_fund_links.py` + `adapters/eastmoney_fund_holders.py`（层 4）、
+> `backend/app/services/stock/stock_fund_links.py` + `adapters/eastmoney_fund_holders.py`（层 4）、
 > `backend/app/services/channel_link_types.py`（读侧品类/侧别/标签单一真相源）。
 
 ## 一、先把覆盖率口径定死（「宁缺毋滥」）

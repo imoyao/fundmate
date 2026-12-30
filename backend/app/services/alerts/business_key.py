@@ -2,7 +2,7 @@
 """提醒规则的**业务键**（#3854）：把「自选条目 / 持仓 / 规则行」归一到同一个可比较的键。
 
 身份归一（`clean` / `clean_asset_type` / `identity_of` / `canonical_identity`）的唯一实现
-已上提到共享件 `services/asset_identity.py`（#3855 起资产元数据也要用它；留在本包会让
+已上提到共享件 `services/asset/asset_identity.py`（#3855 起资产元数据也要用它；留在本包会让
 共享件反向依赖家族包），这里只做**重导出**与规则专有的三个函数。
 
 ## 键 = `(symbol, market, venue, asset_type, alert_type)`
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from app.services.asset_identity import (
+from app.services.asset.asset_identity import (
     canonical_identity,
     clean,
     clean_asset_type,

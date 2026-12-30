@@ -358,8 +358,8 @@ nav 只认金牛 `F_ID`，而 `symbol` 就是金牛代码 ⇒ **本地目录行�
 | 文件 | 职责 |
 |---|---|
 | `backend/app/models/bank_wealth_product.py` | 目录表（market 域），主列/详情列/同步元信息三分 |
-| `backend/app/services/bank_wealth_store.py` | 上游调用、字段映射、upsert、本地检索、详情补全 |
-| `backend/app/services/bank_wealth_catalog.py` | 聚合搜索 Provider 适配（本地优先 → 定向补一次 → 记忆） |
+| `backend/app/services/bank/bank_wealth_store.py` | 上游调用、字段映射、upsert、本地检索、详情补全 |
+| `backend/app/services/bank/bank_wealth_catalog.py` | 聚合搜索 Provider 适配（本地优先 → 定向补一次 → 记忆） |
 | `app/tools/sync_cli.py bank-wealth` | 全量/定向同步入口（`--dry-run` / `--keyword` / `--max-pages`） |
 
 **同步纪律**：`--keyword` 日常用（零成本，命中即永久本地）；全量按周跑，**不要挂进小时级任务**

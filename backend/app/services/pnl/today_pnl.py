@@ -95,7 +95,7 @@ from app.core.money import Money
 from app.core.time_utils import now_shanghai
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
-from app.services.asset_class import (
+from app.services.asset.asset_class import (
     CLASS_FUND,
     CLASS_LABELS,
     CLASS_OTHER,

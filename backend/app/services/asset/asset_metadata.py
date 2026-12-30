@@ -4,7 +4,7 @@
 ## 口径
 
 - 键 = `(family_id, symbol, market, venue, asset_type)`，与提醒规则同一套归一
-  （`services/asset_identity`）：同一只标的在自选与持仓两侧必须命中同一行；
+  （`services/asset/asset_identity`）：同一只标的在自选与持仓两侧必须命中同一行；
 - **不要求先有自选行**：这正是本模块存在的理由（#3855 停用「持仓即自选」后，
   持仓的笔记 / 标签 / 分组 / 特别关注必须还能写）；
 - 分组与标签的**定义表**仍复用 `watchlist_groups` / `watchlist_tag_defs`
@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, Optional, Sequence
 from sqlalchemy.orm import Session
 
 from app.domains.asset_metadata.models import AssetMetadata, AssetMetadataGroup, AssetMetadataTag
-from app.services.asset_identity import canonical_identity, identity_string
+from app.services.asset.asset_identity import canonical_identity, identity_string
 
 
 def metadata_identity(

@@ -21,10 +21,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from loguru import logger
 
 from app.core.cache import CacheService
-from app.services import stock_valuation_service as valuation
 from app.services.adapters import eastmoney_financials as adapter
 from app.services.analytics.financial_flags import DISCLAIMER, build_financial_flags
 from app.services.analytics.financial_flags import SOURCE as FLAGS_SOURCE
+from app.services.stock import stock_valuation_service as valuation
 
 #: 单一来源：上限与代码归一都复用估值端点那份（同一目标池、同一 50 只闸门）
 MAX_CODES = valuation.MAX_CODES

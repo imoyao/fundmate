@@ -33,7 +33,7 @@ from typing import Callable, Dict, List
 
 from app.services.ai_recognizer import time_scope
 from app.services.ai_recognizer.tool_session import tool_session
-from app.services.transaction_service import build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_list
 
 #: 叙事轮逐笔明细上限：够回答「哪几笔 / 什么时候 / 多少钱」，再多也没人逐条读。
 #: 投影层另有 HEAD/TAIL 摘录，这里先收窄到 40 行，避免后端白组装 3,000 行。

@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/18
 # File : etf_scale_fee.py
-# app/services/etf_scale_fee.py
+# app/services/etf/etf_scale_fee.py
 """指数详情页 ETF 对比表的「规模 / 费率」取数（#2333）。
 
 数据链（2026-10-18 本机实测定型，替代 issue 早期「免费 JSON 源」假设——逐一排查

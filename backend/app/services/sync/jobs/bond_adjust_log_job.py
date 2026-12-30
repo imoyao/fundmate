@@ -25,7 +25,7 @@
 
 **#1875**：本 job 现在每只目标额外写一条**回填覆盖标记**（``convertible_bond_adjust_coverages``）：
 明细表里「空集」有两种含义（没抓过 / 抓过确无下修），此前分不开（D68 的已知限制）。
-逐目标抓取与分桶下沉在 ``services/bond_adjust_log_scan``（本文件受体量闸门冻结）。
+逐目标抓取与分桶下沉在 ``services/bond/bond_adjust_log_scan``（本文件受体量闸门冻结）。
 """
 
 from typing import Any, Dict, List
@@ -33,8 +33,8 @@ from typing import Any, Dict, List
 from loguru import logger
 
 from app.domains.securities.models import ConvertibleBondAdjustLog
-from app.services.bond_adjust_coverage import record_coverage_batch
-from app.services.bond_adjust_log_scan import (
+from app.services.bond.bond_adjust_coverage import record_coverage_batch
+from app.services.bond.bond_adjust_log_scan import (
     VALUE_FIELDS,
     bare_bond_code,
     scan_targets,

@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/10
 # File : advisor_profile.py
-# app/services/advisor_profile.py
+# app/services/advisor/advisor_profile.py
 """投顾组合资料聚合（#1975 · 产品详情页投顾组合区块）。
 
 ## 为什么补这个端点

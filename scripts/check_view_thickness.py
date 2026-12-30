@@ -173,7 +173,7 @@ NEW_FILE_LIMITS = {
 # 2026-11-10 再取（**新增端点**，非放宽）：资产值变动记录（D99/D100）加
 # `GET /api/assets/<id>/value-events/` 与 `GET /api/assets/<id>/value-at/`。
 # 值变动字段的 delta/amount 兼容换算、事件字段校验全部下沉到
-# `services/asset_value_event_service.py::apply_patch_value_change`，视图只剩
+# `services/asset/asset_value_event_service.py::apply_patch_value_change`，视图只剩
 # 「解析 + 归属校验 + 调服务 + 信封」；`orm_queries` 4 / `commits` 0 /
 # `max_func` 44 三维实测**均不动**，仅 lines 208 → 244（两个 GET + 口径注释）。
 # 2026-11-23 收紧（#3232 大类收敛）：把「传父大类展开历史细分类」的展开逻辑下沉为
@@ -283,7 +283,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 排序链少 1 行、docstring 压短 3 行 ⇒ 635→634 / 43→42，按 `--report` 回写。
     # 2026-11-12 重取（#3087，**新增端点**，非放宽）：630 → 656。新增
     # `POST /ledgers/<id>/cash-like/reverse-repo/settle/`（逆回购到期回款，D114）——
-    # 入参解析/校验与提示语全部在 `services/cash_like_settle.py`（`parse_settle_request`
+    # 入参解析/校验与提示语全部在 `services/cash/cash_like_settle.py`（`parse_settle_request`
     # / `settle_message`），归属校验复用 `get_owned_or_404`，视图只剩 19 行
     # 「取参 → 调服务 → 组信封」。`orm_queries` 10 / `commits` 0 / `max_func` 42 三项实测不动
     # （与 #2481 / #2616 / #2685 同先例：新增纯编排端点只重取 lines）。
@@ -405,7 +405,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 实测回写；max_func 仍为 57（未动）。
     # 2026-10-29 重取（#2740 / D70，**新增端点，非放宽**）：新增
     # `GET /api/positions/<id>/advisor-context/`（投顾组合的主理人调仓提示，只读）。
-    # 该端点体只做「取持仓 → 品类校验 → 调 `services/advisor_position` → 组信封」，
+    # 该端点体只做「取持仓 → 品类校验 → 调 `services/advisor/advisor_position` → 组信封」，
     # limit 夹取与调仓口径都在服务层——**不含任何业务规则**，正是本守卫要保住的形态。
     # 同 PR 顺手把 `portfolio_id` 改派的「目标存在 + 归属本家庭」校验下沉为
     # `position_service.resolve_portfolio_change`（与 #2372 的 `resolve_ledger_change` 同形态），
@@ -463,7 +463,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （+22：助手 10 行 + 两个入参透传 + import 多行展开）。按 `--report` 实测回写。
     # 2026-10-17 六取（#994 Phase 2 **新增 pro-risk 端点**，非放宽）：给 products 加
     # `GET /api/products/pro-risk/`（BIAS + 波动率 + VaR 聚合，计算全在
-    # `services/pro_risk.py` + `services/analytics/var.py`）——视图侧只有
+    # `services/pro/pro_risk.py` + `services/analytics/var.py`）——视图侧只有
     # 「parse_query + get_db() + 调服务 + 信封」，570 → **610**（+40），
     # `orm_queries` / `commits` 仍为 **0**、`max_func` 30 不动（口径与降级 reason
     # 全在 services，无业务规则可下沉）。增量三处：新端点（含口径 docstring）+
@@ -474,7 +474,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 属「接线修正」不推高 max_func。按本文件既有先例以 `--report` 实测回写。
     # 2026-10-18 七取（#994 Phase 2 **新增 pro-allocation 端点**，非放宽）：给 products
     # 加 `GET /api/products/pro-allocation/`（当前标的 vs 家庭持仓相关性，聚合在
-    # `services/pro_allocation.py`、计算全在 `analytics/correlation.py`）——视图侧
+    # `services/pro/pro_allocation.py`、计算全在 `analytics/correlation.py`）——视图侧
     # 只有「parse_query + get_db() + 调服务 + 信封」，`orm_queries` / `commits`
     # 仍为 **0**、`max_func` 30 不动：相关性口径、60 日样本门槛、零方差降级全在
     # services/analytics，视图层没有业务规则可下沉。
@@ -497,7 +497,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 重取（#3719，**新增端点**，非放宽）：给 products 加只读
     # `GET /api/products/manager-tenures/`（净值图经理任期色带；按 code 返回任期段，
     # 本地优先 + fundfof 缺口兜底），视图侧只有「parse_query + 调
-    # services.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
+    # services.manager.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
     # 失败降级、共管/在任判定全在 services，`orm_queries` / `commits` / `max_func`
     # 仍为 **0 / 0 / 30**。按 `--report` 实测回写：products 656 → 672。
     # 2026-12-22 重取（**新增端点**，非放宽）：给 products 加只读
@@ -624,7 +624,7 @@ BASELINE: dict[str, dict[str, int]] = {
         # 业务口径全部在 services/position_structure.py，故只重取 lines。
         # 2026-10-26 重取（#2616，**新增端点**，非放宽）：379 → 403。新增
         # `GET /summary/cash-flow/`——`ledger_id` 必填校验、异常→HTTP 信封，业务口径
-        # 全在 `services/cash_flow_service.py`；`orm_queries` / `commits` 仍为 0，
+        # 全在 `services/cash/cash_flow_service.py`；`orm_queries` / `commits` 仍为 0，
         # `max_func` 43 不动（新端点函数体 21 行 ≤ 60）。与 #2134 / #2135 / #2617 同先例。
         # 2026-10-27 重取（#2681，**给既有端点补作用域**，非放宽）：403 → 407。
         # `GET /summary/cash-flow/` 增加 `portfolio_id`（与 `ledger_id` 二选一），视图侧
@@ -665,7 +665,7 @@ BASELINE: dict[str, dict[str, int]] = {
         # 438 → 443。两个既有端点的 docstring 补 `start_date=inception`（投资以来）的
         # 起点解析、响应新增 `first_txn_date`，以及全周期归因强制逐日现算的耗时提示；
         # 视图零新增入参、零 ORM 查询、零事务，`orm_queries` / `commits` / `max_func`
-        # 实测仍 0 / 0 / 43。口径实现全在 `services/cash_flow_service.py` 与
+        # 实测仍 0 / 0 / 43。口径实现全在 `services/cash/cash_flow_service.py` 与
         # `services/pnl/pnl_calendar.py`。与 #2774 / #2681 同先例。
         # 2026-12-07 重取（清仓轮次可下钻，**给既有端点补两个可选布尔参数**，非放宽）：
         # 448 → 450。`GET /summary/cleared-cycles/` 增加 `include_legs` / `include_open`，

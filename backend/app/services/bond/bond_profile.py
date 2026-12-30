@@ -54,7 +54,7 @@ from app.domains.securities.models import (
     ConvertibleBondAdjustLog,
     ConvertibleBondTerm,
 )
-from app.services.stock_profile import _quote_stats
+from app.services.stock.stock_profile import _quote_stats
 
 #: 裸 6 位转债码（11xxxx 沪 / 12xxxx 深，同 ``bond_adjust_log_job._bare_bond_code``）
 _BARE_BOND_RE = re.compile(r'^\d{6}$')

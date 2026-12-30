@@ -30,7 +30,7 @@ from app.domains.securities.models import (
     ConvertibleBondTerm,
     Security,
 )
-from app.services.bond_profile import build_bond_profile, normalize_bond_symbol
+from app.services.bond.bond_profile import build_bond_profile, normalize_bond_symbol
 
 URL = '/api/products/bond-profile/'
 SYMBOL = 'SH113050'

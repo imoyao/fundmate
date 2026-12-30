@@ -16,7 +16,7 @@ from app.core.constants import DIVIDEND_TXN_TYPES
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
 from app.services.conversion_meta import conversion_leg_condition, transfer_leg_condition
-from app.services.transaction_service import filtered_transaction_query
+from app.services.transaction.transaction_service import filtered_transaction_query
 
 
 def build_transaction_summary(db, family_id: int, filters: dict, visible_ids=None) -> dict:

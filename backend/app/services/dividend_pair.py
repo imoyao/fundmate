@@ -198,7 +198,7 @@ def apply_edit(db: Session, txn: Transaction, data: dict) -> bool:
         after = terms(db, txn)
         # 延迟导入：transaction_edit / position_service 只依赖领域模型与更底层的服务，
         # 放在函数内避免任何加载期循环。
-        from app.services import transaction_edit  # noqa: PLC0415
+        from app.services.transaction import transaction_edit  # noqa: PLC0415
 
         transaction_edit.record_pair_change(
             db,

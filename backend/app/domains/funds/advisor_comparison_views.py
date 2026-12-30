@@ -5,7 +5,7 @@
 `scripts/check_view_thickness.py` 拦下；本文件走「新增视图文件」上限 lines ≤ 400。
 
 端点只做「取值 → 调 service → 组响应信封」，全部业务口径（货基/债基剔除、基金代码级
-三集合、降级契约）都在 `app/services/advisor_comparison.py`。
+三集合、降级契约）都在 `app/services/advisor/advisor_comparison.py`。
 """
 
 from apiflask import APIBlueprint
@@ -13,7 +13,7 @@ from flask import jsonify
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.advisor_comparison import build_advisor_comparison
+from app.services.advisor.advisor_comparison import build_advisor_comparison
 
 advisor_comparison_bp = APIBlueprint('advisor_comparison', __name__, url_prefix='/api/funds/advisors')
 

@@ -7,8 +7,8 @@
                                        缺失的返回**空结构**，便于列表装配一次拿齐）
 - ``PUT /api/asset-metadata/``         按业务键写元数据（局部更新；分组/标签整组替换）
 
-视图只做入参校验与归属校验：键归一在 `services/asset_identity`，读写与序列化在
-`services/asset_metadata`。分组 / 标签的**定义**仍复用 `watchlist_groups` /
+视图只做入参校验与归属校验：键归一在 `services/asset/asset_identity`，读写与序列化在
+`services/asset/asset_metadata`。分组 / 标签的**定义**仍复用 `watchlist_groups` /
 `watchlist_tag_defs`（不另立一套），归属校验复用 `resolve_create_group_ids` 的口径。
 """
 
@@ -22,7 +22,7 @@ from app.core.validation import parse_body
 from app.domains.asset_metadata.models import AssetMetadata
 from app.domains.asset_metadata.schemas import AssetMetadataUpsert
 from app.domains.watchlist.models import WatchlistTagDef
-from app.services import asset_metadata as meta_service
+from app.services.asset import asset_metadata as meta_service
 from app.services.watchlist_service import resolve_create_group_ids
 
 bp = APIBlueprint('asset_metadata', __name__, url_prefix='/api/asset-metadata')

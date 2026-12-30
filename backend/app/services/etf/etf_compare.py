@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/17
 # File : etf_compare.py
-# app/services/etf_compare.py
+# app/services/etf/etf_compare.py
 """指数详情页关联 ETF 对比表（#2275 · P0：净值 / 当日涨幅 / 成交额 / 区间涨跌幅 / 跟踪差）。
 
 数据策略与 #2278 同款：**按需抓 + TTL 缓存 + 不入库 + 可降级**——用户打开指数详情页
@@ -29,7 +29,7 @@
   的区间收益之差」，ETF 用场内价格（含折溢价噪声）、指数用收盘点位，差值非严格
   跟踪误差（后者需净值与指数逐日对比），作为**购买决策的粗粒度贴合度参考**足够。
 - **规模 / 费率（#2333）**：``scale_yi``（亿元）、``mgmt_fee_pct`` / ``custody_fee_pct``
-  （%/年）三字段，由 ``services/etf_scale_fee`` 独立提供——规模走沪深两所 + 腾讯兜底
+  （%/年）三字段，由 ``services/etf/etf_scale_fee`` 独立提供——规模走沪深两所 + 腾讯兜底
   （12h TTL 缓存），费率走东财 + 同花顺备源 + ``etf_fee_rates`` 小表旧值（30 天内免抓）。
   两条链各自降级，任一全挂只让对应列「—」。
 - **优选排名（#2334）**：rows 排序后**纯计算**追加 ``recommend_rank``（1~3 = 进优选小卡的
@@ -60,7 +60,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
 from app.services.adapters import direct_feeds
-from app.services.etf_scale_fee import build_fee_map, build_scale_map
+from app.services.etf.etf_scale_fee import build_fee_map, build_scale_map
 from app.services.index_metrics import _catalog_entry, compute_period_returns
 from app.services.related_symbols import build_related_symbols
 

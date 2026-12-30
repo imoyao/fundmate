@@ -115,7 +115,7 @@ class BondConversionIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMi
 
     WHY 单独一张表，而不是复用 `discrepancies` / `ghost_duplicate_ignores`：
 
-    - 转股候选是**实时派生**的（`services.bond_conversion_candidates` 现扫同日
+    - 转股候选是**实时派生**的（`services.bond.bond_conversion_candidates` 现扫同日
       `withdraw` + `deposit`，再逐对跑 `plan_carryover`），没有「本期 run 重建」这一步，
       `discrepancies` 的业务键（按账本 + 标的 + 差异类型）与 pending/cleared 状态机都用不上；
     - `ghost_duplicate_ignores` 的键是**内容指纹**（金额 / 账本集合参与哈希），

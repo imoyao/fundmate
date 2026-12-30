@@ -24,7 +24,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
 from app.services.ledger.ledger_write_service import LedgerWriteError, update_ledger_transaction
-from app.services.transaction_service import transaction_edit_payload
+from app.services.transaction.transaction_service import transaction_edit_payload
 
 
 def _ledger(db) -> Ledger:

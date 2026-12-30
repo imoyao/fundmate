@@ -19,8 +19,8 @@ from app.core.cache import CacheService
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import ChannelLink
 from app.domains.indices.models import IndexCatalog
-from app.services import etf_tracking_service as ets
 from app.services import index_metrics as im
+from app.services.etf import etf_tracking_service as ets
 
 TRACKING_URL = '/api/products/etf-tracking/'
 

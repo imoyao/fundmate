@@ -30,7 +30,7 @@ from app.services.analytics.etf_tracking import (
     premium_rate,
     tracking_decomposition,
 )
-from app.services.etf_scale_fee import build_fee_map
+from app.services.etf.etf_scale_fee import build_fee_map
 
 SOURCE_ETF_TRACKING = 'ETF 净值（日增长率复利）/ 指数日线 / ETF 场内价 / etf_fee_rates'
 

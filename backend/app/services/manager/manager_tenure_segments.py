@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# app/services/manager_tenure_segments.py
+# app/services/manager/manager_tenure_segments.py
 """经理任期分段叠加的**纯函数**（#3719 · 净值图任期色带）。
 
 只做数据变换，零 IO / 零 DB / 零网络：把上游任期段（本地 ``manager_tenures``

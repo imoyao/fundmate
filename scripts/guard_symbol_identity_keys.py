@@ -53,7 +53,7 @@ _IDENTITY = re.compile(r"(symbol_norm|transaction_identity|symbol_key)")
 #: 白名单：相对仓库根的路径 → 理由（≥6 字，说清为什么不切）。
 #: 新增条目必须先回答「这个对象是流水吗？拿得到 asset_type 吗？」——答不上就别加。
 ALLOW: dict[str, str] = {
-    "backend/app/services/asset_metadata.py": "对象是证券名录行（securities），symbol 已是规范形态，非流水",
+    "backend/app/services/asset/asset_metadata.py": "对象是证券名录行（securities），symbol 已是规范形态，非流水",
     "backend/app/services/dividend_tax_scan.py": (
         "仅 ack_key 一行：用户「这笔无税」的确认已按字面量持久化在 dividend_tax_acks 表，"
         "切身份键需数据迁移（另立单）；分红↔扣税配对本身已用 transaction_identity"

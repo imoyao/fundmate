@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pro 单档继承判据的纯函数测试（``services/pro_entitlement_tier.py``，D196 源 CNB #1941）。
+"""Pro 单档继承判据的纯函数测试（``services/pro/pro_entitlement_tier.py``，D196 源 CNB #1941）。
 
 HTTP 层的三态契约由 ``tests/domains/products/test_pro_entitlement_gate.py`` 钉；
 本文件只测判据本体（不建 app）：继承、显式撤销优先、过期优先、状态位同口径。
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from app.domains.entitlements.models import Entitlement
 from app.services.entitlement_check import PRO_FEATURES, check_entitlement, get_pro_status
-from app.services.pro_entitlement_tier import resolve
+from app.services.pro.pro_entitlement_tier import resolve
 
 
 def _row(db, feature, *, granted=True, expires_at=None):

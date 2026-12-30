@@ -37,7 +37,7 @@ from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
 from app.services.allocation_breakdown import allocation_group_items, allocation_payload
-from app.services.cash_like_lots import build_lots, lots_payload
+from app.services.cash.cash_like_lots import build_lots, lots_payload
 from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
 from app.services.common.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
@@ -435,7 +435,7 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
       total_amount, txn_count}`（金额均元、已 round(2)）。
       逆回购项另带 `lots`：按买入流水拆出的逐笔合约 `{id, date, amount,
       outstanding_amount}`（元）。**同标的多笔买入不再并成一行**——逆回购逐合约
-      到期，回款必须点名单笔（`services/cash_like_lots.py`）。
+      到期，回款必须点名单笔（`services/cash/cash_like_lots.py`）。
     - `net_cents` / `income_cents` 该账户的**合计**（分），与
       `orphan_money_fund_totals_by_ledger` 的本金桶 / 收益桶**同源同值**。
 

@@ -14,8 +14,8 @@ import json
 
 import pytest
 
-from app.services import bank_wealth_catalog as catalog
-from app.services import bank_wealth_store as store
+from app.services.bank import bank_wealth_catalog as catalog
+from app.services.bank import bank_wealth_store as store
 
 _WIDE_ROW = {
     '统计日期': '2026-12-02',

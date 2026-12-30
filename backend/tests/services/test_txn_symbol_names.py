@@ -18,7 +18,7 @@ from datetime import date
 from app.domains.funds.models import Fund
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.transactions.models import Transaction
-from app.services.transaction_service import build_transaction_detail, build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_detail, build_transaction_list
 from app.services.txn_symbol_names import unified_display_names
 
 TODAY = date(2026, 12, 19)

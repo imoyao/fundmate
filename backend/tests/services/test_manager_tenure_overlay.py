@@ -13,7 +13,7 @@ import pytest
 from app.core.cache import CacheService
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, Manager, ManagerTenure
-from app.services import manager_tenure_overlay as mod
+from app.services.manager import manager_tenure_overlay as mod
 
 CODE = '001763'
 

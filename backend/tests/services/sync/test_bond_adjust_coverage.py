@@ -16,7 +16,7 @@ D68 把这条列为已知限制（前端都是「—」）。#1875 给每只目�
 
 from app.domains.securities.models import ConvertibleBondAdjustCoverage, ConvertibleBondAdjustLog
 from app.services.adapters.jsl_bond_adjust_adapter import parse_adjust_logs
-from app.services.bond_adjust_coverage import (
+from app.services.bond.bond_adjust_coverage import (
     STATUS_FAILED,
     STATUS_NO_ADJUST,
     STATUS_NO_RECORDS,

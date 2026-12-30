@@ -30,7 +30,7 @@ import pytest
 from app.domains.funds.models import DailyWorth, Fund
 from app.services.analytics.var import MIN_RETURNS, compute_var_metrics
 from app.services.bias.calculator import BiasCalculator, bias_label, bias_to_position, logbias
-from app.services.pro_risk import build_symbol_pro_risk
+from app.services.pro.pro_risk import build_symbol_pro_risk
 from app.services.product_pro_status import build_pro_status
 
 # 「近一年」基准日：相对今天倒推，避免写死日期导致窗口断言随运行日漂移
@@ -337,7 +337,7 @@ class TestProRiskEndpoint:
         """带 symbol → 200 + 三块形状齐全（序列走路由会话读到 seed 数据）。"""
         _seed_nav_series(db, '010000')
         monkeypatch.setattr(
-            'app.services.pro_risk.BiasCalculator',
+            'app.services.pro.pro_risk.BiasCalculator',
             lambda: BiasCalculator(fetcher=_FakeFetcher(None)),
         )
 

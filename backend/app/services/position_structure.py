@@ -35,7 +35,7 @@
    「前 5 大持仓」会被同一只基金的账户拆分挤掉，集中度被系统性低估。
    合并后仍保 `accounts` 计数，便于下钻。
 4. **ETF / 可转债归权益侧（全作用域，2026-11-04 D77）**：二者与股票同为**场内**
-   按市价计价，当日盈亏口径一致，故 `services.asset_class` 统一归 `stock`；
+   按市价计价，当日盈亏口径一致，故 `services.asset.asset_class` 统一归 `stock`；
    合并排名不违反第 2 条（那条约束针对的是场外基金的净值口径）。实测证券账户
    「同花顺（银河证券）」的 ETF 占该账户市值 21.2%，归入基金侧会被固定视角藏掉。
    旧实现「只在账户级改写、家庭级维持 `etf → fund`」已删除——同一只 ETF 在两个
@@ -58,7 +58,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import EXCHANGE_RATES
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
-from app.services.asset_class import CLASS_LABELS, CLASS_ORDER, class_of_asset_type
+from app.services.asset.asset_class import CLASS_LABELS, CLASS_ORDER, class_of_asset_type
 from app.services.fund_utils import is_cash_equivalent_position
 from app.services.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope
@@ -78,7 +78,7 @@ _LEDGER_TYPE_VIEW = {
 
 
 def _class_of(asset_type: Optional[str]) -> str:
-    """大类归属的唯一出口在 `services.asset_class`（首页当日收益卡共用同一套分桶）。"""
+    """大类归属的唯一出口在 `services.asset.asset_class`（首页当日收益卡共用同一套分桶）。"""
     return class_of_asset_type(asset_type)
 
 
@@ -129,7 +129,7 @@ def build_position_structure(
 
     # 账户级 ⇒ 固定视角（货基走类现金）
     # ⚠️ 「股票视角下 ETF 归权益侧」的改写已随 2026-11-04 口径统一删除：
-    # `services/asset_class` 现在把 etf / bond 一律归权益侧，家庭级与账户级同桶，
+    # `services/asset/asset_class` 现在把 etf / bond 一律归权益侧，家庭级与账户级同桶，
     # 这里不再需要二次改写（保留会变成重复规则，改一边忘一边就分叉）。
     fixed_view, ledger_type = _resolve_ledger_view(db, ledger_id)
 

@@ -25,7 +25,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services import dividend_pair
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
-from app.services.transaction_service import order_by_effective_day
+from app.services.transaction.transaction_service import order_by_effective_day
 
 
 def identity_conditions(position: Position) -> list:

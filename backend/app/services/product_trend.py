@@ -29,7 +29,7 @@
 - 投顾组合（portfolio）：``advisor_portfolio_navs`` 的组合单位净值序列。此前与基金经理
   一起被 ``_NO_SERIES_TYPES`` 判成「无序列」——**那是数据源缺失，不是品类没有数据**：
   且慢 MCP 的 ``GetPortfolioNavHistoryV2`` 一次调用就给成立至今全量日频净值（实测
-  ZH012926 = 2250 行）。落库链路见 :mod:`app.services.advisor_nav`，本模块只负责读；
+  ZH012926 = 2250 行）。落库链路见 :mod:`app.services.advisor.advisor_nav`，本模块只负责读；
 - 基金经理：仍**无历史序列数据源**，返回 ``None`` 由调用方降级为 ``—``。
 """
 
@@ -48,7 +48,7 @@ from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.funds.models import AdvisorPortfolio, DailyWorth
 from app.domains.indices.models import IndexDaily
 from app.domains.price_history.models import PriceHistory
-from app.services import advisor_nav
+from app.services.advisor import advisor_nav
 from app.services.fund_nav_on_demand import maybe_trigger_nav_backfill
 
 # 区间 → 自然日天数（设计 §5 B 区块：1M / 3M / 6M / 1Y；3Y / 5Y 为长区间补充档，

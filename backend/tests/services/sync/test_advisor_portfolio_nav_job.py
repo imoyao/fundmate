@@ -3,7 +3,7 @@
 
 被测对象两处，一起测是因为它们的边界是**同一件事的两半**：
 
-- :mod:`app.services.advisor_nav` —— 「取哪几只」「怎么落库」「怎么读」；
+- :mod:`app.services.advisor.advisor_nav` —— 「取哪几只」「怎么落库」「怎么读」；
 - :class:`AdvisorPortfolioNavSyncJob` —— 「一轮同步里怎么抓、失败怎么隔离」。
 
 测试重点不是「且慢接口长什么样」（那属于适配器），而是三条被既往事故逼出来的语义：
@@ -22,8 +22,8 @@ import pytest
 
 from app.domains.funds.models import AdvisorPortfolio, AdvisorPortfolioNav
 from app.domains.watchlist.models import WatchlistItem
-from app.services import advisor_nav
 from app.services.adapters.advisor_source import AdvisorPortfolioSource
+from app.services.advisor import advisor_nav
 from app.services.mcp.errors import McpTokenMissing, McpUnavailable
 from app.services.sync.jobs.advisor_portfolio_nav_job import AdvisorPortfolioNavSyncJob
 

@@ -40,9 +40,9 @@ from app.domains.products.schemas import (
     RelatedSymbolsRequest,
     StockProfileRequest,
 )
-from app.services.advisor_profile import build_advisor_profile
+from app.services.advisor.advisor_profile import build_advisor_profile
 from app.services.entitlements_flask import get_pro_status_for_family, require_pro_feature
-from app.services.etf_compare import build_etf_compare
+from app.services.etf.etf_compare import build_etf_compare
 from app.services.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund_performance import build_fund_performance
 from app.services.fund_profile import build_fund_profile
@@ -66,16 +66,16 @@ from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
 from app.services.manager.manager_say_do import build_manager_say_do
 from app.services.manager.manager_score import build_manager_score
-from app.services.manager_tenure_overlay import build_manager_tenure_overlay
-from app.services.pro_allocation import build_symbol_pro_allocation
-from app.services.pro_insight import build_symbol_pro_insight
-from app.services.pro_risk import build_symbol_pro_risk
+from app.services.manager.manager_tenure_overlay import build_manager_tenure_overlay
+from app.services.pro.pro_allocation import build_symbol_pro_allocation
+from app.services.pro.pro_insight import build_symbol_pro_insight
+from app.services.pro.pro_risk import build_symbol_pro_risk
 from app.services.product_identity import resolve_product_identity
 from app.services.product_industry_profile import build_industry_profile
 from app.services.product_pro_status import build_pro_status
 from app.services.product_trend import empty_product_trend, fetch_product_trend
 from app.services.related_symbols import build_related_symbols
-from app.services.stock_profile import build_stock_profile
+from app.services.stock.stock_profile import build_stock_profile
 from app.services.trade_timeline import build_trade_timeline_for_request, empty_trade_timeline
 
 bp = APIBlueprint('products', __name__, url_prefix='/api/products')
@@ -640,7 +640,7 @@ def manager_tenures():
     """基金经理任期分段（#3719 · 净值图色带叠加）：本地优先，缺口按需取 fundfof。
 
     视图只做「入参解析 → 调 service → 信封」：本地/远端取舍、TTL 缓存、禁用、
-    失败降级、共管/在任判定全在 ``services.manager_tenure_overlay``。无任期数据
+    失败降级、共管/在任判定全在 ``services.manager.manager_tenure_overlay``。无任期数据
     时 service 返回空段空带，前端不叠加、不报错（诚实降级）。
     """
     query: ManagerTenureRequest = parse_query(ManagerTenureRequest)
@@ -804,7 +804,7 @@ def pro_allocation():
     Pearson 相关系数（|ρ| 降序），并显示「ρ ≥ 0.8 的只数」——那些才是账面分散、
     风险仍集中的部分。
 
-    - 计算全在 ``services/pro_allocation.py`` + ``analytics/correlation.py``；
+    - 计算全在 ``services/pro/pro_allocation.py`` + ``analytics/correlation.py``；
       相关性按**日收益日期交集**配对（停牌/发布延迟只丢样本、不错配同期）；
       相关系数的收益率算法与模块二 ``var.py`` 同源，不许出现第二套日收益；
     - **诚实降级**：同期交易日 <60 天、或某只收益零方差（货基/停牌）⇒ 该只跳过，

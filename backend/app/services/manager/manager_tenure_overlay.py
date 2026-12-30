@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# app/services/manager_tenure_overlay.py
+# app/services/manager/manager_tenure_overlay.py
 """经理任期分段的数据出口（#3719 · 基金详情页净值图色带叠加）。
 
 回答「这只基金在净值图时间轴上，每段是谁在管、是否共管」：
@@ -24,7 +24,7 @@
 - 进程内串行锁 + 全局节流，防双击 / 多端同时拉同一只基金；
 - 外部 HTTP 放守护线程，主线程墙钟上限 ``_FETCH_TIMEOUT_SECONDS``，超时即降级。
 
-日期裁剪 / 共管合并 / 在任处理全在 :mod:`app.services.manager_tenure_segments`
+日期裁剪 / 共管合并 / 在任处理全在 :mod:`app.services.manager.manager_tenure_segments`
 纯函数里，本模块只做「取数 + 编排 + 缓存」，不含判定规则。
 """
 
@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
 from app.services.fund_utils import normalize_fund_code
-from app.services.manager_tenure_segments import (
+from app.services.manager.manager_tenure_segments import (
     build_overlay_bands,
     normalize_segments,
     sort_segments,

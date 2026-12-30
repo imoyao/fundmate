@@ -244,7 +244,7 @@ def migrate_advisor_portfolio_perf_columns(engine: Engine) -> str:
     ## 超额不建列
 
     超额 = `return_x − benchmark_return_x`，是纯派生值，读取侧现算（见
-    `services/advisor_profile.py`）；既有 `excess_return` 列保留但不写。
+    `services/advisor/advisor_profile.py`）；既有 `excess_return` 列保留但不写。
 
     与同族迁移同源同法：走 `_add_columns_if_missing`（PG 用 `ADD COLUMN IF NOT EXISTS`，
     SQLite 靠 inspect 判存在），幂等，两种引擎都执行（#2534：非 SQLite 就跳过等于 PG 永远没这些列）。

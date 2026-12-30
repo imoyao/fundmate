@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : stock_profile.py
-# app/services/stock_profile.py
+# app/services/stock/stock_profile.py
 """股票资料聚合（#1969 · 产品详情页股票详情区块）。
 
 为什么需要这个聚合函数（沿用 #1968 的硬规则「拼不出首屏就在本卡内补端点」）：

@@ -35,7 +35,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.position_service import PositionService, _find_position_by_identity
-from app.services.transaction_service import build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_list
 from app.services.txn_name_resolver import resolve_transaction_display_names
 from tests.services.sync.test_dividend_split_job import _FakeAdapter
 from tests.services.test_conversion_submit import (

@@ -34,7 +34,7 @@ MODULE_PHASES = {
     'report': 4,
 }
 
-#: 已上线的模块集合。模块内容服务落地（``services/pro_insight.py`` 等）时在此登记，
+#: 已上线的模块集合。模块内容服务落地（``services/pro/pro_insight.py`` 等）时在此登记，
 #: 前端按 ``available=true`` 渲染真实内容、否则渲染「Phase N 建设中」占位。
 #:
 #: - ``performance``（模块一）：#994 Phase 2 落地——账户级 XIRR（#1972）+ 行为画像

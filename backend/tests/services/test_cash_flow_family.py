@@ -15,7 +15,7 @@ import datetime as dt
 import pytest
 
 from app.domains.ledgers.models import Ledger
-from app.services.cash_flow_service import build_cash_flow
+from app.services.cash.cash_flow_service import build_cash_flow
 
 DAY = dt.date(2026, 3, 2)
 DAY2 = dt.date(2026, 4, 1)

@@ -21,8 +21,8 @@ from loguru import logger
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.services.bank_wealth_catalog import search_catalog_provider
-from app.services.bank_wealth_search import search_bank_wealth
+from app.services.bank.bank_wealth_catalog import search_catalog_provider
+from app.services.bank.bank_wealth_search import search_bank_wealth
 from app.services.importer.name_alias import search_alias_provider
 from app.services.index_search import search_indices as _search_indices
 

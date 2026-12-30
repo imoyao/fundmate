@@ -49,7 +49,7 @@ from app.services.analytics.correlation import (
     correlation_caveats,
     pearson_correlation,
 )
-from app.services.pro_allocation_peers import (
+from app.services.pro.pro_allocation_peers import (
     identity,
     load_peer_candidates,
     mark_qdii_peers,

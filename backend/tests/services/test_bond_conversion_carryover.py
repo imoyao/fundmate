@@ -19,7 +19,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import bond_conversion_carryover as svc
+from app.services.bond import bond_conversion_carryover as svc
 
 _FAMILY = 1
 _DAY = datetime(2026, 1, 26, 9, 0, 0)

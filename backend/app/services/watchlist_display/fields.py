@@ -23,7 +23,7 @@ from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleB
 from app.services.channel_link_types import candidate_rows, collect_links
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund_type_names import lookup_fund_type_names
-from app.services.manager_display_enrich import (
+from app.services.manager.manager_display_enrich import (
     build_manager_display,
     lookup_manager_display,
 )

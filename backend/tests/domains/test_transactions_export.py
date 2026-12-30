@@ -10,7 +10,7 @@
 from datetime import date, datetime
 
 from app.domains.transactions.models import Transaction
-from app.services.transaction_service import build_transactions_csv
+from app.services.transaction.transaction_service import build_transactions_csv
 from app.services.watchlist_service import smart_prompt_conditions
 
 

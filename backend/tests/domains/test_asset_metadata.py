@@ -10,7 +10,7 @@ from datetime import date
 from app.domains.asset_metadata.models import AssetMetadata
 from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
-from app.services import asset_metadata as svc
+from app.services.asset import asset_metadata as svc
 
 
 def _holding(db, symbol='SH600519', asset_type='stock', family_id=1):

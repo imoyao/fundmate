@@ -21,8 +21,8 @@ import pandas as pd
 
 from app.core import db_factory
 from app.domains.funds.models import EtfFeeRate
-from app.services import etf_scale_fee as sf
-from app.services.etf_scale_fee import (
+from app.services.etf import etf_scale_fee as sf
+from app.services.etf.etf_scale_fee import (
     build_fee_map,
     build_scale_map,
     parse_fee_em,

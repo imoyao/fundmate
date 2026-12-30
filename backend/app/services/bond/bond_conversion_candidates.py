@@ -28,7 +28,7 @@ from app.core.time_utils import now_shanghai
 from app.domains.reconciliation.models import BondConversionIgnore
 from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
-from app.services.bond_conversion_carryover import BOND_OUT_TYPE, STOCK_IN_TYPE, plan_carryover
+from app.services.bond.bond_conversion_carryover import BOND_OUT_TYPE, STOCK_IN_TYPE, plan_carryover
 from app.services.ghost_display_name import ghost_display_names
 
 #: 单家庭忽略记录上限（与 `ghost_duplicate_service.MAX_IGNORES_PER_FAMILY` 同口径）。

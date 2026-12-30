@@ -20,7 +20,7 @@
 - **按笔结清**（2026-12-02 修订，D114 追加）：逆回购逐合约到期，同一标的可能有多笔
   买入（真库 `SH204001` 两笔：2023-02-28 / 2025-09-29）。回款必须点名单笔
   （`transaction_id` = 买入流水 id），金额恒等于**该笔**未回款本金；多笔未结清时
-  按标的整笔结清会被拒（`services/cash_like_lots.py` 负责拆 lot）。回款行带
+  按标的整笔结清会被拒（`services/cash/cash_like_lots.py` 负责拆 lot）。回款行带
   `link_group_id = reverse_repo_lot:<买入 id>`，后续再回款时精确扣减该笔。
 - **只整笔结清**：逆回购到期是一次性还本付息，没有「部分回款」。故单笔回款金额
   恒等于该笔在途本金，不让用户填——填一个更小的数会让剩下那部分永远悬着。
@@ -39,7 +39,7 @@ from loguru import logger
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.cash_like_lots import build_lots, find_lot, lot_group_id
+from app.services.cash.cash_like_lots import build_lots, find_lot, lot_group_id
 from app.services.summary_service import ORPHAN_BUCKET_NET, orphan_flow_delta
 
 #: 逆回购的资产类型（`core/asset_types.py`）。只对这一类开放回款：

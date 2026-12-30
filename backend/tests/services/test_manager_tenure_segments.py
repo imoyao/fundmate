@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """#3719 任期分段纯函数：共管 / 在任 / 重叠 / 空数据 / 裁剪。
 
-无 DB、无网络，直接喂构造行，判定全在 app.services.manager_tenure_segments。
+无 DB、无网络，直接喂构造行，判定全在 app.services.manager.manager_tenure_segments。
 """
 
 from datetime import date
 
-from app.services.manager_tenure_segments import (
+from app.services.manager.manager_tenure_segments import (
     as_bool,
     as_date,
     build_overlay_bands,
@@ -157,7 +157,7 @@ def test_视图无交集返回空():
 
 
 def test_to_dto_日期转ISO():
-    from app.services.manager_tenure_segments import to_dto
+    from app.services.manager.manager_tenure_segments import to_dto
 
     dto = to_dto(_seg('甲', '2020-01-01', None, code='C'))
     assert dto['begin_date'] == '2020-01-01'

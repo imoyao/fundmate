@@ -7,7 +7,7 @@
 - 提醒规则（`alerts`，#3854）；
 - 资产元数据（标签 / 备注 / 分组 / 特别关注，#3855）。
 
-留在 `alerts` 里会让 `services/asset_metadata.py`（共享件）反向依赖
+留在 `alerts` 里会让 `services/asset/asset_metadata.py`（共享件）反向依赖
 `services.alerts`（家族包）——`guard_layer_direction` 的 R5 正是拦这个。
 
 ## 键 = `(symbol, market, venue, asset_type)`

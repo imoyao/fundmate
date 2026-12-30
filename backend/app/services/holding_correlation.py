@@ -45,7 +45,7 @@ from app.services.matrix_members import (
     select_matrix_members,
 )
 from app.services.position_aggregation import get_fund_aggregation
-from app.services.pro_allocation import trend_points
+from app.services.pro.pro_allocation import trend_points
 
 #: 序列窗口：1Y——与 ``pro_allocation._RANGE`` / ``pro_risk`` 同窗，三处不许有两个窗口。
 WINDOW = '1Y'

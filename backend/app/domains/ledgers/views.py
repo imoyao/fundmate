@@ -21,7 +21,7 @@ from app.domains.ledgers.access import (
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, SalesInstitution
 from app.domains.transactions.models import Transaction
-from app.services import cash_like_settle as cash_like_svc
+from app.services.cash import cash_like_settle as cash_like_svc
 from app.services.common.position_presenter import enrich_position_dict
 
 # #1132 场内证券聚合：与 #1101 基金聚合并列，纯 position 级聚合，零 schema 迁移。
@@ -41,7 +41,7 @@ from app.services.position_aggregation import (  # noqa: E402
     get_securities_aggregation as svc_get_securities_aggregation,
 )
 from app.services.position_edit_service import apply_position_edit
-from app.services.transaction_service import transaction_edit_payload
+from app.services.transaction.transaction_service import transaction_edit_payload
 from app.services.transfer_group_service import delete_position_transactions
 
 ledgers_bp = APIBlueprint('ledgers', __name__, url_prefix='/api/ledgers')
@@ -664,7 +664,7 @@ def settle_reverse_repo_flow(ledger_id: int):
     """把一笔逆回购结清：写一条回款流水（本金）+ 可选的利息流水（口径见 D114）。
 
     参数：`symbol`、`settle_date`、`interest`（利息，元）、`transaction_id`（买入流水 id，多笔未回款时必须点名）。
-    金额恒等于该笔在途本金（整笔结清），不提供任意金额/方向——详见 `services/cash_like_settle.py`。
+    金额恒等于该笔在途本金（整笔结清），不提供任意金额/方向——详见 `services/cash/cash_like_settle.py`。
     """
     try:
         payload = cash_like_svc.parse_settle_request(request.get_json() or {})

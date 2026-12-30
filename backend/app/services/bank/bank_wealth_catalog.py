@@ -4,7 +4,7 @@
 ## 职责边界
 
 本模块只做一件事：把「聚合搜索契约 ``(db, q) -> list``」接到
-:mod:`app.services.bank_wealth_store` 的本地目录上。上游调用、落库、字段映射全在 store，
+:mod:`app.services.bank.bank_wealth_store` 的本地目录上。上游调用、落库、字段映射全在 store，
 这里不碰 SQL 也不解析上游报文 —— 两份实现必然漂移。
 
 ## 搜索顺序（成本决定）
@@ -34,7 +34,7 @@ from typing import Any, Dict, List
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.services import bank_wealth_store as store
+from app.services.bank import bank_wealth_store as store
 
 #: 已拉取关键词的记忆窗口：同一关键词一天内只打一次上游（0.1 分/次，别为「搜不到的词」反复付费）
 _FETCHED_TTL = 24 * 3600
