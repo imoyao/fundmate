@@ -38,7 +38,9 @@
 # **治理文件**，若检出 PR 代码，PR 作者就能通过改自己的守卫来绕过它。
 # 故显式 `ref: dev`：检出的始终是受信的 dev，PR 代码永远不进来。
 # （checkout 在此**只用于给 `gh` CLI 提供仓库上下文**——本工作流全部结论都来自
-# `gh pr diff` / `gh pr list` 两个 API 调用，不读本地文件。）
+# `gh api --paginate .../pulls/N/files` / `gh pr list` 两个 API 调用，不读本地文件。）
+# 用 paginated files API 而非 `gh pr diff`：后者对 >300 文件的 PR 直接 406 too_large，
+# 会把本守卫变成大重构 PR 的假红灯（2026-12-30 实测）。
 
 name: PR 重叠守卫
 
@@ -71,7 +73,7 @@ jobs:
           PR="${{ github.event.pull_request.number }}"
           GOV_GLOB='^(scripts/bridge/|scripts/check_.*\.py|\.cnb\.yml|AGENTS\.md)'
 
-          FILES=$(gh pr diff "$PR" --name-only)
+          FILES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
           GOV=$(printf '%s\n' "$FILES" | grep -E "$GOV_GLOB" || true)
           if [ -z "$GOV" ]; then
             echo "本 PR 未触碰治理文件，跳过"; exit 0
@@ -82,7 +84,7 @@ jobs:
 
           COLLIDE=""
           for o in $OTHERS; do
-            OF=$(gh pr diff "$o" --name-only | grep -E "$GOV_GLOB" || true)
+            OF=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$o/files" --jq '.[].filename' | grep -E "$GOV_GLOB" || true)
             [ -z "$OF" ] && continue
             COMMON=$(comm -12 <(printf '%s\n' "$GOV" | sort -u) <(printf '%s\n' "$OF" | sort -u) || true)
             if [ -n "$COMMON" ]; then
