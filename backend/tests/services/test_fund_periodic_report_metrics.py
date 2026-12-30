@@ -438,6 +438,8 @@ class TestFactLayerIntegration:
         save_periodic_report_metrics(db, FUND, [parse_periodic_report(REPORT_BODY, TITLE, ANN_CODE)])
         db.commit()
         newer = dims.collect_fact_marks(db, MGR, FUND)
-        assert newer[f'periodic:{FUND}'] == '2026-06-30'
+        # #4211：指纹含正文指标内容摘要，报告日不变但核心字段补齐也要失效
+        mark = newer[f'periodic:{FUND}']
+        assert mark and mark.startswith('2026-06-30|n=1|') and len(mark.split('|')[-1]) == 16
         fp2 = deep.build_fingerprint(deep.AnalysisInputs(MGR, FUND, date(2024, 1, 1), date(2026, 12, 27), newer))
         assert fp1 != fp2
