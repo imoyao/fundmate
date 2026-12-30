@@ -4,8 +4,9 @@
 
 ## 为什么不实时拉
 
-全市场 4309 位经理逐个打 fundfof 要数小时；探市页面每次请求都拉一遍更不可能。
-本 job 先把本地经理表粗筛到 ``MAX_LOCAL_POOL`` 位，逐人取任期回报、过真实业绩门槛，
+全市场合格经理逐个打 fundfof 要约半小时；探市页面每次请求都拉一遍更不可能。
+本 job 对本地经理表**全市场**粗筛（入行满 3 年 + 规模 ≤100 亿，2026-12-30 起
+取消 400 人分层抽样），逐人取任期回报、过真实业绩门槛，
 按 ``(mgr_id, as_of)`` 幂等落到 ``blackhorse_candidates``；读侧只读 ``MAX(as_of)``。
 
 ## 安全边界
@@ -75,7 +76,7 @@ class BlackhorseCandidateSyncJob(SyncJob):
         self._full_sync_flag = full_sync
         fetched_at = now_shanghai()
         self.snapshot_time = fetched_at
-        self.logger.info('开始预计算黑马基金经理候选池（本地粗筛 → fundfof 任期回报）')
+        self.logger.info('开始预计算黑马基金经理候选池（全市场粗筛 → fundfof 任期回报）')
 
         if not enabled():
             self.status = JobStatus.SUCCESS
@@ -85,7 +86,7 @@ class BlackhorseCandidateSyncJob(SyncJob):
         pool = select_local_pool(self.db, today=fetched_at.date())
         if not pool:
             self.status = JobStatus.SUCCESS
-            self.stats = self._empty_stats('本地粗筛为空，跳过（不取全库）')
+            self.stats = self._empty_stats('粗筛为空，跳过（不取全库）')
             return self._build_result()
 
         records: List[Dict[str, Any]] = []
@@ -130,7 +131,7 @@ class BlackhorseCandidateSyncJob(SyncJob):
             'skipped_targets_count': len(skipped_targets),
         }
         self.logger.info(
-            f'黑马候选池完成：粗筛 {len(pool)} 位，候选 {written} 位，'
+            f'黑马候选池完成：全市场池 {len(pool)} 位，候选 {written} 位，'
             f'无可比任期 {len(skipped_targets)} 位，抓取失败 {len(errors)} 位'
         )
         return self._build_result()
