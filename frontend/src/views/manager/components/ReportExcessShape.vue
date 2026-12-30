@@ -81,6 +81,8 @@ const mini = computed(() => {
 </script>
 
 <style scoped lang="scss">
+@use "@/style/breakpoints" as bp;
+
 .res__stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -110,7 +112,7 @@ const mini = computed(() => {
   color: var(--text-tertiary);
 }
 
-@media (width <= 720px) {
+@include bp.below("md") {
   .res__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
