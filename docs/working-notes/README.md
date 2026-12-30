@@ -101,7 +101,7 @@
 | [concept-explainer-five-buckets-and-goals-2026-08-13](./concept-explainer-five-buckets-and-goals-2026-08-13.md) | 64 | · | 你打开多多贝，会看到两个主页面：投资概览 和 资产总览。它们说的不是同一件事，用一个比喻就通了： |
 | [ledger-detail-info-redesign-plan-2026-08-27](./ledger-detail-info-redesign-plan-2026-08-27.md) | 41 | · | 用户在使用账户详情页时发现三处体验问题，经讨论确定方向： |
 
-## 自选与探市（16 张）
+## 自选与探市（17 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -122,6 +122,7 @@
 | [watchlist-feature-gap-audit-2026-08-13](./watchlist-feature-gap-audit-2026-08-13.md) | 64 | · | 逐条核对 #661 / #807 / #826 / #860 四个自选相关 issue，对照当前 backend/a |
 | [cross-channel-links-l3-l4-share-class-2026-12-26](./cross-channel-links-l3-l4-share-class-2026-12-26.md) | 45 | — | 层 3 指数↔场外指数基金（63.8%，两道闸门）/ A/C 份额两两成链（10261 组→14064 对）/ 层 4 股票→持股基金（东财 datacenter 按需取前 20 + 缓存 + 降级）；读侧按品类隔离裸码撞车；含字母指数代码保留与 code_variants 匹配 |
 | [manager-score-batch-prefetch-2026-12-27](./manager-score-batch-prefetch-2026-12-27.md) | 173 | — | 华泰经理评分批量预取（系统 Key、月度滚动、无每日调用上限（2026-12-30 取消旧 300 次/日与 500/日台账口径，仅保留调用计数观测）、空结果 7 天/错误 1 天冷却且换公司即解除、历史同 as_of 只留一条、读快照不再要求用户连接）；4,452 位经理一轮可铺满 |
+| [manager-score-board-2026-12-30](./manager-score-board-2026-12-30.md) | 109 | — | 探市「优选基金池」档新增经理评分榜：只读 `GET /api/market/manager-score-board/`，7 张榜（综合 + 6 维，percent ≥ 80 即同类前 20%），行内带全部 7 维分数避免「长腿将军」，零外部请求、零新表 |
 
 ## 产品详情页（2 张）
 
