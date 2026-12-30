@@ -230,6 +230,37 @@ class TestBlocks:
         assert payload['name'] == '测试经理'
 
 
+class TestAsOf:
+    """「数据截至」必须是纯日期，不能是 fact marks 的复合指纹串。"""
+
+    def _seed(self, db):
+        _seed_manager(db)
+        _seed_navs(db, FUND_A, 420)
+        _seed_all_factors(db)
+
+    def test_plain_date_not_fingerprint_mark(self, db):
+        """回归：`marks['matrix:<mgr>']` 是 `'|'.join([...])`，ASCII `|` 比数字大，
+        对 marks 整体取 max 会把 `||2026-09-30|…` 当「数据截至」显示。"""
+        self._seed(db)
+        payload = svc.build_manager_deep_analysis(db, MGR)
+        assert payload['as_of'] == _TODAY.isoformat()
+        assert '|' not in payload['as_of']
+
+    def test_cached_payload_self_heals_as_of(self, db):
+        """旧缓存行里被污染的 as_of，缓存命中时也要用本次算出的纯日期覆盖。"""
+        self._seed(db)
+        svc.build_manager_deep_analysis(db, MGR)
+        row = db.query(ManagerAnalysisCache).first()
+        polluted = dict(row.payload_json)
+        polluted['as_of'] = '||2026-09-30|2026-09-30'
+        row.payload_json = polluted
+        db.commit()
+
+        again = svc.build_manager_deep_analysis(db, MGR)
+        assert again['cached'] is True
+        assert again['as_of'] == _TODAY.isoformat()
+
+
 class TestCapTierBlock:
     def _seed_holdings(self, db, tier='large'):
         """造持仓 + 成分 + 名录，让市值档能判出来。"""
