@@ -132,6 +132,126 @@ class TestParsing:
         assert PeriodicReportAdapter().get_version() == PARSE_VERSION
 
 
+# v2 真实公告纯文本关键片段（来自 4 份完整页缓存的逐字摘录）：
+# PDF 转文本会拆散表头、交银系占比列头标「（%）」而数值无 `%`。
+_REAL_ANNUAL_SPLIT = (
+    '3.1.1 期间 2025 年 2024 年 2023 年 数据和指 易方达新收 益混合 A 益混合 C '
+    '本 期 已 实 现 收 80,708,598.54 17,303,045.89 '
+    '加 权 平 均 基 金 0.3823 0.3477 份 额 本 期利润 '
+    '本 期 加 权 平 均 13.29% 12.52% -0.92% -0.92% -11.37% -11.13% '
+    '净 值 利 润率 本 期 基 金 份 额 14.82% 14.59% -0.38% -0.55% -11.08% -11.30% '
+    '净 值 增 长率 3.1.2 期末 2025 年末 '
+    '§9 基金份额持有人信息 9.1 期末基金份额持有人户数及持有人结构 份额单位：份 '
+    '合计 120,214 7,336.20 31,187,732.06 3.54% 850,726,725.24 96.46% '
+    '9.2 期末基金管理人的从业人员持有本基金的情况 合计 7,789,026.32 0.8832% '
+    '9.3 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本公司高级管理人员、基金投资和研究部门负责人持有本开放式基金 合计 10~50 '
+    '本基金基金经理持有本开放式基金 合计 >100 §10 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+_REAL_INTERIM_CONTINUOUS = (
+    '3.1.1 期间数据和指标 易方达新收益混合 A 易方达新收益混合 C '
+    '本期加权平均净值利润率 59.71% 59.45% 本期基金份额净值增长率 79.90% 79.72% '
+    '3.1.2 期末数据和指标 '
+    '§8 基金份额持有人信息 8.1 期末基金份额持有人户数及持有人结构 '
+    '合计 86,398 6,078.30 28,584,526.36 5.44% 496,568,763.50 94.56% '
+    '8.2 盈利投资者数量占比 项目 过去一年 盈利投资者数量占比 99.43% '
+    '注：盈利投资者数量占比=盈利投资者数量/投资者总数 '
+    '8.3 期末基金管理人的从业人员持有本基金的情况 合计 3,606,081.79 0.6867% '
+    '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有本开放式基金 合计 >100 §9 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+_REAL_INTERIM_NO_PCT = (
+    '3.1.1 期间数据和指标 交银启明混合 A 交银启明混合 C '
+    '本期加权平均净 76.24% 88.51% 值利润率 本期基金份额净 103.12% 101.91% 值增长率 '
+    '3.1.2 期末数据 '
+    '§8 基金份额持有人信息 8.1 期末基金份额持有人户数及持有人结构 '
+    '合计 135,238 5,844.54 105,533,678.98 13.35 684,869,920.69 86.65 '
+    '8.2 盈利投资者数量占比 项目 过去一年 盈利投资者数量占比（%） 97.97 '
+    '8.3 期末基金管理人的从业人员持有本基金的情况 '
+    '合计 872,042.07 0.11 '
+    '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有 交银启明混合 A - 本开放式基金 合计 - §9 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+
+_REAL_INTERIM_SPLIT_TOTAL = (
+    '3.1.1 期间数据和指标 易方达信息产业混合 A 易方达信息产业混合 C '
+    '本期加权平均净值利润率 84.86% 83.12% 本期基金份额净值增长率 102.90% 101.20% '
+    '3.1.2 期末数据和指标 '
+    '§8 基金份额持有人信息 8.1 期末基金份额持有人户数及持有人结构 '
+    '易方达信息产业 1,077,076,483. 414,306 2,860.95 108,233,561.32 9.13% 90.87% 混合 A 08 '
+    '合计 1,589,683,481. 838,132 2,308.15 344,848,691.11 17.83% 82.17% 00 '
+    '8.2 盈利投资者数量占比 盈利投资者数量占比 96.65% 注：盈利投资者数量占比=盈利投资者数量/投资者总数 '
+    '8.3 期末基金管理人的从业人员持有本基金的情况 合计 2,729,191.55 0.1411% '
+    '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+    '本基金基金经理持有本开放式基金 合计 10~50 §9 开放式基金份额变动 ' + '正文填充 ' * 400
+)
+
+
+class TestRealNoticeLayouts:
+    def test_parse_version_bumped(self):
+        assert PARSE_VERSION == 'em-notice-periodic-v2'
+
+    def test_annual_split_table_head(self):
+        row = parse_periodic_report(_REAL_ANNUAL_SPLIT, '易方达新收益混合2025年年度报告', 'AN202603311820890817')
+        assert row is not None
+        assert row['institution_shares'] == 31187732.06
+        assert row['institution_share_ratio'] == 3.54
+        assert row['retail_shares'] == 850726725.24
+        assert row['retail_share_ratio'] == 96.46
+        assert row['weighted_avg_nav_profit_rate'] == 13.29
+        assert row['nav_growth_rate'] == 14.82
+        assert row['employee_shares'] == 7789026.32
+        assert row['employee_share_ratio'] == 0.8832
+        assert row['manager_holding_range'] == '>100'
+        # 年报未新增「盈利投资者数量占比」章节，显式留空
+        assert row['profitable_investor_ratio'] is None
+
+    def test_interim_continuous_and_profit_investor(self):
+        row = parse_periodic_report(_REAL_INTERIM_CONTINUOUS, '易方达新收益混合2026年中期报告', 'AN202608311828748553')
+        assert row is not None
+        assert row['institution_share_ratio'] == 5.44
+        assert row['retail_share_ratio'] == 94.56
+        assert row['profitable_investor_ratio'] == 99.43
+        assert row['weighted_avg_nav_profit_rate'] == 59.71
+        assert row['nav_growth_rate'] == 79.90
+
+    def test_interim_pdf_split_total_share_does_not_break_ratios(self):
+        row = parse_periodic_report(
+            _REAL_INTERIM_SPLIT_TOTAL, '易方达信息产业混合2026年中期报告', 'AN202608311828748622'
+        )
+        assert row is not None
+        assert row['holder_accounts'] == 838132
+        assert row['avg_shares_per_account'] == 2308.15
+        assert row['institution_share_ratio'] == 17.83
+        assert row['retail_share_ratio'] == 82.17
+        assert row['profitable_investor_ratio'] == 96.65
+        assert row['weighted_avg_nav_profit_rate'] == 84.86
+        assert row['manager_holding_range'] == '10~50'
+
+    def test_interim_header_unit_without_pct_and_dash_range(self, db):
+        row = parse_periodic_report(_REAL_INTERIM_NO_PCT, '交银启明混合2026年中期报告', 'AN202608311828774349')
+        assert row is not None
+        assert row['institution_shares'] == 105533678.98
+        assert row['institution_share_ratio'] == 13.35
+        assert row['retail_shares'] == 684869920.69
+        assert row['retail_share_ratio'] == 86.65
+        assert row['profitable_investor_ratio'] == 97.97
+        assert row['weighted_avg_nav_profit_rate'] == 76.24
+        assert row['nav_growth_rate'] == 103.12
+        assert row['employee_shares'] == 872042.07
+        assert row['employee_share_ratio'] == 0.11
+        # 原文「合计 -」保留原文，事实层转 null + reason
+        assert row['manager_holding_range'] == '-'
+        save_periodic_report_metrics(db, '009402', [row])
+        holder = build_holder_structure(db, '009402')
+        assert holder['manager_holding'] is None
+        assert '披露为' in holder['manager_holding_reason']
+        assert '披露为' in holder['reason']
+
+
 class TestStoreAndJob:
     def test_upsert_idempotent(self, db):
         row = parse_periodic_report(REPORT_BODY, TITLE, ANN_CODE)
