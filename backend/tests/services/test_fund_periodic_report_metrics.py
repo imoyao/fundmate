@@ -237,7 +237,56 @@ _REAL_ANNUAL_SPLIT_LABEL_INNER = (
 
 class TestRealNoticeLayouts:
     def test_parse_version_bumped(self):
-        assert PARSE_VERSION == 'em-notice-periodic-v3'
+        assert PARSE_VERSION == 'em-notice-periodic-v4'
+
+    def test_pdf_no_total_row_holder_table(self):
+        """易方达亚洲精选 2026 中报：§8.1 无「合计」行，仅单表数据行。"""
+        body = (
+            '§8 基金份额持有人信息 8.1 期末基金份额持有人户数及持有人结构 份额单位：份 '
+            '持有人结构 户均持有的基 机构投资者 个人投资者 持有人户数(户) 金份额 占总份额 '
+            '占总份额 持有份额 持有份额 比例 比例 '
+            '231,488 9,009.93 321,714,280.00 15.42% 1,763,975,982.86 84.58% '
+            '8.2 盈利投资者数量占比 90.55% '
+            '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间情况 '
+            '本基金基金经理持有本开放式基金 >100 §9 开放式基金份额变动 ' + '正文填充 ' * 400
+        )
+        row = parse_periodic_report(body, '易方达亚洲精选股票型证券投资基金2026年中期报告', 'CSRC1568909')
+        assert row is not None
+        assert row['holder_accounts'] == 231488
+        assert row['institution_share_ratio'] == 15.42
+        assert row['retail_share_ratio'] == 84.58
+        assert row['profitable_investor_ratio'] == 90.55
+        assert row['manager_holding_range'] == '>100'
+
+    def test_pdf_84_label_with_de(self):
+        """博时新收益 2026 中报：§8.4 标题为「总量区间的情况」，且经理行标签跨列拆字。"""
+        body = (
+            '8.4 期末基金管理人的从业人员持有本开放式基金份额总量区间的情况 '
+            '项目 份额级别 持有基金份额总量的数量区间（万份） '
+            '本公司高级管理人员、基 博时新收益混合A - 金投资和研究部门负责人 '
+            '博时新收益混合C - 持有本开放式基金 合计 - '
+            '博时新收益混合A >100 本基金基金经理持有本开 博时新收益混合C - 放式基金 合计 >100 '
+            '注：本公司高级管理人员未持有本基金。 §9 开放式基金份额变动 ' + '正文填充 ' * 400
+        )
+        row = parse_periodic_report(body, '博时新收益灵活配置混合型证券投资基金2026年中期报告', 'CSRC1563108')
+        assert row is not None
+        assert row['executive_holding_range'] == '-'
+        assert row['manager_holding_range'] == '>100'
+
+    def test_pdf_page_footer_splits_financial_label(self):
+        """兴全合宜 LOF 2026 中报：页脚插在 §3.1.1 标签中间，不能把标签劈断导致漏项。"""
+        body = (
+            '3.1.1 期间数据和指标 兴全合宜混合A 兴全合宜混合C '
+            '本期已实现收益 2,721,701,251.69 206,931,481.14 '
+            '本期加权平均净 18.75% 18.77% '
+            '第 6页 共 60页 兴全合宜灵活配置混合型证券投资基金(LOF)2026年中期报告 '
+            '值利润率 本期基金份额净 20.71% 20.36% 值增长率 '
+            '3.1.2 期末数据和指标 期末基金资产净值 12,324,054,574.05 804,032,505.68 ' + '正文填充 ' * 400
+        )
+        row = parse_periodic_report(body, '兴全合宜灵活配置混合型证券投资基金(LOF)2026年中期报告', 'CSRC1570847')
+        assert row is not None
+        assert row['weighted_avg_nav_profit_rate'] == 18.75
+        assert row['nav_growth_rate'] == 20.71
 
     def test_annual_split_table_head(self):
         row = parse_periodic_report(_REAL_ANNUAL_SPLIT, '易方达新收益混合2025年年度报告', 'AN202603311820890817')

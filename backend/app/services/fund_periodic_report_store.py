@@ -139,4 +139,73 @@ def fill_periodic_report_holder_ratio(
     return inserted, updated
 
 
-__all__ = ['save_periodic_report_metrics', 'fill_periodic_report_holder_ratio']
+#: 证监会 PDF 通道（#4222）：只补空位，绝不用 PDF 解析值覆盖东财正文已解析值；
+#: 同花顺轻通道留下的「占比占位行」则升级为完整正文指标行。
+_CSRC_SOURCE = 'csrc_eid_pdf'
+_THS_SOURCE = 'ths_f10_holder'
+_FILLABLE_FIELDS = tuple(f for f in _FIELDS if f not in ('source', 'art_code', 'report_title', 'parse_version'))
+_META_FIELDS = ('art_code', 'report_title', 'parse_version')
+
+
+def save_csrc_periodic_report_metrics(
+    db: Session, fund_code: str, rows: Iterable[Dict[str, Any]], *, commit: bool = True
+) -> Tuple[int, int]:
+    """用证监会 PDF 解析行**补空式**写入定期报告指标表，返回 `(inserted, updated)`。
+
+    - 无同报告期行：新建 `source='csrc_eid_pdf'` 的完整行，缺失字段显式 `None`；
+    - 已有 `em_notice_report` 行：仅填当前为 `None` 的指标字段，保留原 `source` /
+      `art_code` / `report_title` / `parse_version`；
+    - 已有 `ths_f10_holder` 占比占位行：补齐指标并把 `source` 升为 `csrc_eid_pdf`，
+      同时补上 `art_code` / `report_title` / `parse_version`；
+    - 重复调用无副作用，缺失不填 0、不估算。
+    """
+    dedup: Dict[date, Dict[str, Any]] = {}
+    for item in rows:
+        if item.get('report_date'):
+            dedup[_as_date(item['report_date'])] = item
+    inserted = updated = 0
+    for report_date, item in dedup.items():
+        values = {field: item.get(field) for field in _FILLABLE_FIELDS}
+        row = (
+            db.query(FundPeriodicReportMetrics)
+            .filter(
+                FundPeriodicReportMetrics.fund_code == fund_code, FundPeriodicReportMetrics.report_date == report_date
+            )
+            .first()
+        )
+        if row is None:
+            if all(value is None for value in values.values()):
+                continue
+            meta = {field: item.get(field) for field in _META_FIELDS}
+            db.add(
+                FundPeriodicReportMetrics(
+                    fund_code=fund_code,
+                    report_date=report_date,
+                    source=_CSRC_SOURCE,
+                    **meta,
+                    **values,
+                )
+            )
+            inserted += 1
+        else:
+            changed = False
+            for field, value in values.items():
+                if value is not None and getattr(row, field) is None:
+                    setattr(row, field, value)
+                    changed = True
+            if row.source == _THS_SOURCE:
+                row.source = _CSRC_SOURCE
+                for field in _META_FIELDS:
+                    value = item.get(field)
+                    if value is not None and getattr(row, field) is None:
+                        setattr(row, field, value)
+                changed = True
+            if changed:
+                updated += 1
+        db.flush()
+    if commit:
+        db.commit()
+    return inserted, updated
+
+
+__all__ = ['save_periodic_report_metrics', 'fill_periodic_report_holder_ratio', 'save_csrc_periodic_report_metrics']
