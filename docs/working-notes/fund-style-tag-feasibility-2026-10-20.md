@@ -141,7 +141,7 @@
 | 建库守卫 | `core/db_factory.py` `DATA_DOMAIN_REGISTRY` 登记 market 域 | ✅（漏登记会被 init_db 守卫拦截，实测触发过一次） |
 | job | `services/sync/jobs/fund_style_job.py` + orchestrator 注册（执行计划 + SYMBOL_BACKFILL_JOBS） | ✅ |
 | 调度 | `services/daily_scheduler.py` 月度 cron `30 22 2 * *` | ✅ |
-| service | `services/fund_style_service.py`（latest / history / 组合加权） | ✅ |
+| service | `services/fund/fund_style_service.py`（latest / history / 组合加权） | ✅ |
 | views | `domains/funds/views.py` 3 个只读端点 | ✅ |
 | 测试 | `tests/services/test_fund_style.py` **19 passed**；相关回归 470 passed | ✅ |
 | 文档 | `docs/working-notes/fund-style-api-contract-2026-10-20.md`（接口契约留档） | ✅ |

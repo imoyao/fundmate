@@ -2,7 +2,7 @@
 <!--
   详情页「投资风格」区块（#2478 · 韭圈儿 get-style-history，月度，job 落库）。
 
-  数据契约（backend/app/services/fund_style_service.py，契约留档
+  数据契约（backend/app/services/fund/fund_style_service.py，契约留档
   docs/working-notes/fund-style-api-contract-2026-10-21.md）：
   · 风格箱只覆盖基金与 ETF，股票持仓不在口径内——详情页仅 fund 品类渲染；
   · 8 分类固定展示序（晨星式 大/中/小盘 × 成长/价值 + 港股风格 + 固收风格），

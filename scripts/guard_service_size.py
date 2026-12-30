@@ -344,7 +344,7 @@ NEW_FILE_LIMITS = {
 #   删掉的是 `_token_used_today` / `_TOKEN_LOCK` / `_check_token_budget` / `_record_tokens`
 #   四个模块级实现。留下的 `ARK_DAILY_TOKEN_BUDGET` 只为 `ocr_service.__all__` 的 re-export
 #   （不参与判定）。净 213→194，max_func 与 max_cc 未变。
-# - `services/watchlist_service.py` 999→1024：`build_home_summary` 接 `visible_ids`。两处持仓
+# - `services/watchlist/watchlist_service.py` 999→1024：`build_home_summary` 接 `visible_ids`。两处持仓
 #   聚合各自下沉为 `_market_value_subq` / `_symbol_holding_stats`（max_func 124 未变，仍低于
 #   上限）——先把新参数塞进 140 行的原函数会把它顶到 138 行，那是「函数变长」而不是「职责
 #   变多」，拆开才对得上基线只减不增的语义。
@@ -375,7 +375,7 @@ NEW_FILE_LIMITS = {
 #   `_confirm_day` 把「缺确认日按 T+1 推算」从主流程摘出，主函数反而更短。
 # 2026-12-21 D184（基金净值「解析不出」不许编 1.0）实测回写，方向是**收紧**：
 # `position_buy_command.py` 697→665 —— 「净值缺失先记账」的定价规则整段下沉到新文件
-# `services/fund_nav_resolve.py`（走 NEW_FILE_LIMITS），主文件只留一行调用；
+# `services/fund/fund_nav_resolve.py`（走 NEW_FILE_LIMITS），主文件只留一行调用；
 # `xalpha_adapter.py` 557（未增）—— 区间取数没有加进它，正是因为该文件已在冻结基线内、
 # 只减不增，加一个方法就得靠压别的适配器逻辑来抵，代价大于把这点职责放进新文件。
 # 2026-11-30 D139（导入回放不再套「申报」整手规则 + 科创板前缀 + 沪市 LOF 归类）实测回写：
@@ -984,8 +984,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
     "backend/app/services/family_member_service.py": {'lines': 226, 'max_func': 33, 'max_cc': 6},
     "backend/app/services/feedlog.py": {'lines': 79, 'max_func': 46, 'max_cc': 12},
-    "backend/app/services/fund_benchmark.py": {'lines': 201, 'max_func': 26, 'max_cc': 9},
-    "backend/app/services/fund_company_backfill.py": {'lines': 187, 'max_func': 82, 'max_cc': 16},
+    "backend/app/services/fund/fund_benchmark.py": {'lines': 201, 'max_func': 26, 'max_cc': 9},
+    "backend/app/services/fund/fund_company_backfill.py": {'lines': 187, 'max_func': 82, 'max_cc': 16},
     # 2026-12-16 基金池优选：详情页首访按需补基金基础行，三处 build service 各加
     # 1 行 import + 1 行 safe_ensure 调用（业务规则在 service，不回 view）；按 --report
     # 实测 lines 242→244 / 551→553，fund_profile 的 max_func 69→70（函数体内那一行调用）。
@@ -994,14 +994,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # attach_sw1_industry 调用经 ruff format 展开为多行（244→249）；装配逻辑下沉到
     # 新文件 holding_industry.py（走 NEW_FILE_LIMITS），max_func / max_cc 未变（83/20），
     # 非放宽阈值。
-    "backend/app/services/fund_holdings_detail.py": {'lines': 249, 'max_func': 83, 'max_cc': 20},
-    "backend/app/services/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
-    "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
+    "backend/app/services/fund/fund_holdings_detail.py": {'lines': 249, 'max_func': 83, 'max_cc': 20},
+    "backend/app/services/fund/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
+    "backend/app/services/fund/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
     # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：同类分位指标新增
     # `annual_return`（`_LOWER_IS_BETTER` 字典 1 个键），119→120；max_func / max_cc
     # 未变。指标字典必须登记完整才出分位，非放宽阈值。
-    "backend/app/services/fund_peer_rank.py": {'lines': 120, 'max_func': 42, 'max_cc': 14},
-    "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
+    "backend/app/services/fund/fund_peer_rank.py": {'lines': 120, 'max_func': 42, 'max_cc': 14},
+    "backend/app/services/fund/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
     # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
@@ -1010,25 +1010,25 @@ BASELINE: dict[str, dict[str, int]] = {
     # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
     # 2026-12-26 规模季报兜底：逻辑下沉 `fund_scale_fallback.resolve_scale`（37/12/4），
     # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
-    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 72, 'max_cc': 14},
-    "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
+    "backend/app/services/fund/fund_profile.py": {'lines': 171, 'max_func': 72, 'max_cc': 14},
+    "backend/app/services/fund/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：`peer_percentiles_for`
     # 的 metrics 元组新增 `annual_return`（1 行），359→360；max_func / max_cc 未变。
     # 与 `fund_peer_rank._LOWER_IS_BETTER` 同批登记，非放宽阈值。
-    "backend/app/services/fund_risk_ranking.py": {'lines': 360, 'max_func': 84, 'max_cc': 16},
+    "backend/app/services/fund/fund_risk_ranking.py": {'lines': 360, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
     # 调仓明细）连同 ADVISOR_SOURCE_KIND 常量整体搬到 fund_advisor_payload.
     # FundAdvisorPayloadMixin，FundService 改为继承；按 --report 实测 1060→788
     # （max_func / max_cc 未变：余下最长仍是 estimate_redeem_fee 126）。
     # 2026-12-22 #3923（累计净值不再被单位净值顶替）：落库规则整段下沉到新模块
-    # `services/fund_nav_persist.py`（走 NEW_FILE_LIMITS），`_persist_navs` 只留一行转发；
+    # `services/fund/fund_nav_persist.py`（走 NEW_FILE_LIMITS），`_persist_navs` 只留一行转发；
     # #3922（净值取值链统一）再把 `get_fund_nav_map` 的远程腿改走
     # `fund_nav_resolve.resolve_unit_nav_batch`（删掉本文件里的 ThreadPoolExecutor 循环）。
     # 合并两侧后按 --report 实测 788 → 775 → 769 回写（**方向是收紧**，不留余量——
     # `test_baseline_matches_current_metrics` 要求逐项相等）；max_func / max_cc 未变。
-    "backend/app/services/fund_service.py": {'lines': 648, 'max_func': 126, 'max_cc': 22},
-    "backend/app/services/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
-    "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
+    "backend/app/services/fund/fund_service.py": {'lines': 648, 'max_func': 126, 'max_cc': 22},
+    "backend/app/services/fund/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
+    "backend/app/services/fund/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
     # 2026-12-16 #IA 三档作用域（重叠度/相关性跟随复盘页口径）按 --report 收紧三项：
     # 函数签名收进一行 + docstring 压缩，行数/最长函数均下降，max_cc 未变。只减不增。
@@ -1260,8 +1260,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
     "backend/app/services/nav_service.py": {'lines': 430, 'max_func': 71, 'max_cc': 12},
-    "backend/app/services/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
-    "backend/app/services/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
+    "backend/app/services/notification/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
+    "backend/app/services/notification/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
     "backend/app/services/ocr_service.py": {'lines': 100, 'max_func': 6, 'max_cc': 1},
     # #2875 缺账本孤儿流水服务（只读暴露 / 显式回填 / 可撤销）。新增文件实测
     # {465, 48, 9}，远低于新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效，
@@ -1389,7 +1389,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     # 2026-12-21 #3855 停用「持仓即自选」：两个静默副作用 helper 各加一行特征开关守卫、
-    # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist_auto_join.py`
+    # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist/watchlist_auto_join.py`
     # （走 NEW_FILE_LIMITS），本文件净减 2 行 → 652→650。基线下调是收紧，不是放宽。
     "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
@@ -1657,7 +1657,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
     # 2026-12-25 #4060：经理 symbol 归一与查重下沉到 services/common/manager_symbol.py，
     # 本文件行数收紧 1021→1018。
-    "backend/app/services/watchlist_service.py": {'lines': 1018, 'max_func': 124, 'max_cc': 28},
+    "backend/app/services/watchlist/watchlist_service.py": {'lines': 1018, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。

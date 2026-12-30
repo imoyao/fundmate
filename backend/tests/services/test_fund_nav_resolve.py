@@ -18,8 +18,8 @@ import pytest
 
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth
-from app.services import fund_nav_resolve
-from app.services.fund_nav_resolve import resolve_unit_nav
+from app.services.fund import fund_nav_resolve
+from app.services.fund.fund_nav_resolve import resolve_unit_nav
 
 CODE = '006717'
 
@@ -166,7 +166,7 @@ class TestResolveEndpoint:
 class TestFetchBetween:
     """lsjz 区间取数：货基不得被编成 1.0，脏行丢弃，按日期升序。"""
 
-    @patch('app.services.fund_nav_resolve.requests.get')
+    @patch('app.services.fund.fund_nav_resolve.requests.get')
     def test_money_fund_returns_empty_not_one(self, mock_get):
         mock_get.return_value = MagicMock(
             status_code=200,
@@ -182,7 +182,7 @@ class TestFetchBetween:
         records = fund_nav_resolve.fetch_nav_between(CODE, date(2020, 5, 1), date(2020, 5, 9))
         assert records == [], '货基没有单位净值：返回空，绝不返回 1.0'
 
-    @patch('app.services.fund_nav_resolve.requests.get')
+    @patch('app.services.fund.fund_nav_resolve.requests.get')
     def test_parses_sorts_and_drops_bad_rows(self, mock_get):
         mock_get.return_value = MagicMock(
             status_code=200,
@@ -205,7 +205,7 @@ class TestFetchBetween:
         assert float(records[0]['unit_nav']) == pytest.approx(1.1777)
         assert records[0]['acc_nav'] is None, 'LJJZ 缺失时留 None，不拿 unit_nav 顶替'
 
-    @patch('app.services.fund_nav_resolve.requests.get')
+    @patch('app.services.fund.fund_nav_resolve.requests.get')
     def test_request_failure_returns_empty(self, mock_get):
         mock_get.side_effect = RuntimeError('boom')
         assert fund_nav_resolve.fetch_nav_between(CODE, date(2020, 5, 1), date(2020, 5, 9)) == []

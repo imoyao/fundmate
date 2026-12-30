@@ -19,9 +19,9 @@ from sqlalchemy.orm import Session
 from app.core import message_specs
 from app.core.message_specs import KIND_TODO
 from app.domains.notification.models import Notification
-from app.services import notification_context, notification_presenter
 from app.services.alerts import rules as alert_rules
 from app.services.alerts import service as alert_service
+from app.services.notification import notification_context, notification_presenter
 
 
 def _owned_notification(db: Session, family_id: int, notification_id: int) -> Optional[Notification]:

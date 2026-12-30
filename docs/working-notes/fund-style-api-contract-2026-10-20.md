@@ -2,7 +2,7 @@
 
 > 日期：2026-10-20　性质：**接口契约留档 + 实施记录**
 > 上游可行性评估：`docs/working-notes/fund-style-tag-feasibility-2026-10-20.md`（同内容已随本卡讨论交付）
-> 实现：`backend/app/services/fund_style_service.py` · `domains/funds/views.py` · `sync/jobs/fund_style_job.py`
+> 实现：`backend/app/services/fund/fund_style_service.py` · `domains/funds/views.py` · `sync/jobs/fund_style_job.py`
 > issue 号 `#2478`（2026-10-21 建卡落地，原占位号 #2256 与既有 issue 撞车已全局替换）。
 
 ---

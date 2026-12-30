@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""自选迷你走势取数（`services/watchlist_trends.py`，源 CNB #1864）。
+"""自选迷你走势取数（`services/watchlist/watchlist_trends.py`，源 CNB #1864）。
 
 ## 根因回顾（本文件的判据来自它）
 
@@ -22,7 +22,7 @@ from datetime import date, timedelta
 from app.domains.funds.models import DailyWorth
 from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
-from app.services.watchlist_trends import build_trends
+from app.services.watchlist.watchlist_trends import build_trends
 
 
 def _nav(db, code, days_ago_list, **kwargs):

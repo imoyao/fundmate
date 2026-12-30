@@ -156,7 +156,7 @@ def main() -> int:
                 return bool(row and all(getattr(row, field) is not None for field in core_fields))
 
             def _save_rows(code: str, rows: list[dict]) -> tuple[int, int]:
-                from app.services.fund_periodic_report_store import save_periodic_report_metrics  # noqa: PLC0415
+                from app.services.fund.fund_periodic_report_store import save_periodic_report_metrics  # noqa: PLC0415
 
                 return save_periodic_report_metrics(db, code, rows, commit=True)
 

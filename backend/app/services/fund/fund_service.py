@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/7/4 9:58
 # File : fund_service.py
-# backend/app/services/fund_service.py
+# backend/app/services/fund/fund_service.py
 
 import threading
 import time
@@ -25,9 +25,9 @@ from app.domains.funds.models import (
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import confirm_day_expr, txn_day
 from app.domains.transactions.models import Transaction
-from app.services import fund_fee_sync, fund_nav_persist
 from app.services.adapters.xalpha_adapter import XalphaAdapter
-from app.services.fund_advisor_payload import FundAdvisorPayloadMixin
+from app.services.fund import fund_fee_sync, fund_nav_persist
+from app.services.fund.fund_advisor_payload import FundAdvisorPayloadMixin
 
 
 def _dedupe_rows_by(rows: List[Any], key_of: Callable[[Any], tuple]) -> List[Any]:
@@ -112,7 +112,7 @@ class FundService(FundAdvisorPayloadMixin):
         target_date: date,
         acc_map: Optional[Dict[str, Optional[Decimal]]] = None,
     ) -> None:
-        """落库口径见 `services/fund_nav_persist`（累计净值只写真实值，不拿 unit 顶替）。"""
+        """落库口径见 `services/fund/fund_nav_persist`（累计净值只写真实值，不拿 unit 顶替）。"""
         fund_nav_persist.persist_navs(nav_map, target_date, acc_map)
 
     @staticmethod
@@ -136,7 +136,7 @@ class FundService(FundAdvisorPayloadMixin):
             return nav_map
 
         logger.info(f'数据库净值缺失，走统一解析链: {missing}')
-        from app.services.fund_nav_resolve import EXACT, resolve_unit_nav_batch  # noqa: PLC0415
+        from app.services.fund.fund_nav_resolve import EXACT, resolve_unit_nav_batch  # noqa: PLC0415
 
         hits = resolve_unit_nav_batch(db, missing, target_date, mode=EXACT, persist=True)
         nav_map.update({code: Decimal(str(resolved.unit_nav)) for code, resolved in hits.items()})

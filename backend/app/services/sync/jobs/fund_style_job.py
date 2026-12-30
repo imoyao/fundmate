@@ -74,7 +74,7 @@ class FundStyleSyncJob(SyncJob):
         带前缀的股票 symbol（非 ETF）不归本 job（韭圈儿风格箱只覆盖基金）。
         """
         from app.core.symbol_utils import derive_security_type, split_symbol
-        from app.services.fund_utils import normalize_fund_code
+        from app.services.fund.fund_utils import normalize_fund_code
 
         seen = set()
         pool: List[str] = []

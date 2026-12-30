@@ -45,7 +45,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-# 真相源：backend/app/services/fund_utils.py:30（CASH_EQUIVALENT_ASSET_TYPES）
+# 真相源：backend/app/services/fund/fund_utils.py:30（CASH_EQUIVALENT_ASSET_TYPES）
 #         backend/app/core/asset_types.py:97（EXCLUDED_ASSET_TYPES）
 # 测试 tests/scripts/test_audit_orphan_transactions.py 断言二者与 app 侧一致，
 # 防止本脚本的纯 sqlite 实现与应用常量漂移。
@@ -66,7 +66,7 @@ _POSITIONS_SQL = "SELECT id, symbol, ledger_id FROM positions WHERE symbol IS NO
 
 
 def normalize_fund_code(symbol: str) -> str:
-    """复刻 `app.services.fund_utils.normalize_fund_code`（纯 sqlite 工具不引 app 包）。
+    """复刻 `app.services.fund.fund_utils.normalize_fund_code`（纯 sqlite 工具不引 app 包）。
 
     剥离交易所前缀，返回 6 位代码；无法归一化时返回空串。
     """

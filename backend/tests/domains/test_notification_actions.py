@@ -12,8 +12,8 @@ from datetime import datetime, timedelta
 
 from app.domains.notification.models import Notification
 from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
-from app.services import notification_service as ns
 from app.services.alerts.business_key import canonical_identity
+from app.services.notification import notification_service as ns
 
 
 def _item(db, family_id=1, symbol='SH600519', status='WATCHING'):

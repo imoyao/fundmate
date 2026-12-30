@@ -148,7 +148,7 @@ watch_fund = (
 
 - `domains.positions ↔ services.position_service`
 - `domains.ledgers ↔ services.ledger_service / position_aggregation / sync`
-- `domains.watchlist ↔ services.watchlist_service`（其余见附录 A）
+- `domains.watchlist ↔ services.watchlist.watchlist_service`（其余见附录 A）
 
 "services 依赖 domains.models"是正常的（服务用模型）；但"domains 反向 import services"同时大面积存在，说明**两侧没有确立单向依赖**，`services` 实际是与 `domains` 平级的另一套聚合层，而非"领域之下的服务层"。
 
@@ -235,7 +235,7 @@ app.core.database                 <-> app.domains.families
 app.core.database                 <-> app.domains.users
 app.core.database                 <-> app.models.sync_log
 app.domains.assets                <-> app.domains.ledgers
-app.domains.funds                 <-> app.services.fund_service
+app.domains.funds                 <-> app.services.fund.fund_service
 app.domains.ledgers               <-> app.services.ledger_service
 app.domains.ledgers               <-> app.services.position_aggregation
 app.domains.ledgers               <-> app.services.sync
@@ -248,9 +248,9 @@ app.domains.summary               <-> app.services.summary_service
 app.domains.temperature           <-> app.services.thermometer
 app.domains.transactions          <-> app.services.position_service
 app.domains.usage                 <-> app.services.ai_recognizer
-app.domains.watchlist             <-> app.services.watchlist_service
+app.domains.watchlist             <-> app.services.watchlist.watchlist_service
 app.services.bias                 <-> app.services.thermometer
-app.services.fund_service         <-> app.services.sync
+app.services.fund.fund_service         <-> app.services.sync
 app.services.importer             <-> app.services.position_service
 app.services.sync                 <-> app.services.thermometer
 ```

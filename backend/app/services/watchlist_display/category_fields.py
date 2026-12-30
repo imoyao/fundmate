@@ -41,7 +41,7 @@ from app.domains.funds.models import (
     ManagerTenure,
 )
 from app.domains.stocks.models import StockValuation
-from app.services.fund_metrics import load_nav_points
+from app.services.fund.fund_metrics import load_nav_points
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_representative import build_manager_representative
 from app.services.stock_valuation_service import _to_wind_code
@@ -296,7 +296,7 @@ def _prefetch_manager_fields(db, symbols: list[str]) -> dict[str, dict]:
 
 def _prefetch_fund_sharpe_peer_map(db, codes: list[str]) -> dict[str, float]:
     """页内基金「同类夏普分位」（0-100，越大越好）；同类样本 <5 或无快照的不出值。"""
-    from app.services.fund_risk_ranking import peer_percentiles_for
+    from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
     pcts = peer_percentiles_for(db, codes)
     return {code: v for code in codes if (v := to_float_or_none((pcts.get(code) or {}).get('sharpe'))) is not None}

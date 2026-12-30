@@ -18,7 +18,7 @@ import app.core.db_factory as db_factory
 from app.domains.funds.models import Manager
 from app.domains.watchlist.models import WatchlistItem
 from app.services.common.manager_symbol import manager_symbol
-from app.services.watchlist_service import lookup_manager, normalize_and_infer_venue
+from app.services.watchlist.watchlist_service import lookup_manager, normalize_and_infer_venue
 
 RESOLVE_URL = '/api/products/resolve/'
 MGR_CODE = '98ce0328fff1'

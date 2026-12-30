@@ -75,7 +75,7 @@ CHILD_TABLES = ('fund_industry_allocs', 'fund_holdings')
 
 
 def _normalize_code(symbol: str) -> str:
-    """剥离交易所前缀，取 6 位代码（与 `services.fund_utils.normalize_fund_code` 同形）。"""
+    """剥离交易所前缀，取 6 位代码（与 `services.fund.fund_utils.normalize_fund_code` 同形）。"""
     s = (symbol or '').strip().upper().replace('.', '')
     if len(s) > 6 and s[:2] in ('SH', 'SZ', 'BJ'):
         s = s[2:]

@@ -5,7 +5,7 @@
 
 「这几位经理放在一起长什么样」——风格 DNA、代表作业绩与风险、代表作重仓重叠度、
 管理规模与从业资历并排，以及**经经理级**（按代表作基金）的风格序列看主导风格有没有漂移。
-此前只有 1:1 的**基金**对比（``services/fund_compare.py``），经理之间没有对照出口。
+此前只有 1:1 的**基金**对比（``services/fund/fund_compare.py``），经理之间没有对照出口。
 
 ## 口径（全部复用既有真相源，不新造第二份）
 
@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.services.fund_style_service import _dominant_of, _order_styles, get_fund_style_history
+from app.services.fund.fund_style_service import _dominant_of, _order_styles, get_fund_style_history
 from app.services.holding_overlap import _Fund, _load_fund_details, _pair_detail
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_holdings import build_manager_holdings
@@ -150,7 +150,7 @@ def _risk_snapshot(db: Session, fund_code: Optional[str]) -> Optional[Dict[str, 
     """
     if not fund_code:
         return None
-    from app.services.fund_compare import _risk_snapshot as risk_snapshot
+    from app.services.fund.fund_compare import _risk_snapshot as risk_snapshot
 
     return risk_snapshot(db, fund_code)
 
@@ -271,7 +271,7 @@ def _pair_overlap_row(a: _Fund, b: _Fund) -> Dict[str, Any]:
 
 def _overlaps(db: Session, columns: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """两两代表作重仓重叠：一次装载全部代表作持仓，再逐对算（口径复用 holding_overlap）。"""
-    from app.services.fund_risk_ranking import peer_percentiles_for
+    from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
     funds: List[_Fund] = []
     for col in columns:
@@ -322,7 +322,7 @@ def _overlaps(db: Session, columns: Sequence[Dict[str, Any]]) -> List[Dict[str, 
 
 def _metric_directions(metrics: Sequence[str]) -> Dict[str, bool]:
     """指标方向（数值越大是否越好）——读 ``fund_risk_ranking.SORTABLE_METRICS`` 权威表。"""
-    from app.services.fund_risk_ranking import SORTABLE_METRICS
+    from app.services.fund.fund_risk_ranking import SORTABLE_METRICS
 
     return {m: SORTABLE_METRICS.get(m, True) for m in metrics}
 
@@ -355,7 +355,7 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
     known_types = [t for t in type_ids if t is not None]
     same_type = len(known_types) == len(type_ids) and len(set(known_types)) == 1
 
-    from app.services.fund_compare import COMPARE_METRICS
+    from app.services.fund.fund_compare import COMPARE_METRICS
 
     return {
         'managers': columns,

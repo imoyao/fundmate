@@ -277,7 +277,7 @@ def test_manager_risk_metrics_missing_stays_none(db):
 
 
 def test_fund_sharpe_peer_percentile(db):
-    from app.services.fund_risk_ranking import peer_percentiles_for
+    from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
     _seed(db)
     today = today_shanghai()

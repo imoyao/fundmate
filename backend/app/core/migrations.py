@@ -961,7 +961,7 @@ def migrate_positions_money_fund_flag(engine: Engine) -> str:
     undecidable = 0
     if fund_rows:
         # 延迟导入：core 层不在导入期依赖 services，且避免与 domains 模型形成环
-        from app.services.fund_utils import normalize_fund_code, resolve_money_fund_flags_strict
+        from app.services.fund.fund_utils import normalize_fund_code, resolve_money_fund_flags_strict
 
         flags = resolve_money_fund_flags_strict([sym for _rid, sym, _t, _f in fund_rows])
         for rid, sym, atype, flag in fund_rows:
@@ -1588,7 +1588,7 @@ def migrate_conversion_in_leg_snapshot(engine: Engine) -> str:
         return '[OK] 转入腿快照无空值/污染值'
 
     # 延迟导入：core 层不在导入期依赖 services，且避免与 domains 模型形成环
-    from app.services.fund_utils import normalize_fund_code, resolve_fund_names
+    from app.services.fund.fund_utils import normalize_fund_code, resolve_fund_names
 
     names = resolve_fund_names([r.symbol for r in rows])
 

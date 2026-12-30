@@ -42,8 +42,8 @@ from typing import Any, Dict, List, Optional, Set
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth, Fund, FundRiskMetrics
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.fund_metrics import load_nav_points
-from app.services.fund_risk_metrics import (
+from app.services.fund.fund_metrics import load_nav_points
+from app.services.fund.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
     WINDOW_3Y,
     compute_risk_metrics,

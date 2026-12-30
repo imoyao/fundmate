@@ -228,7 +228,7 @@ class TestReadPathCaliberMetadata:
 
     def test_exposes_window_samples_and_note(self, db):
         """窗口 7 自然日 + 样本数 + 口径说明三件套都要返回（端到端：算→落→读）。"""
-        from app.services.fund_performance import build_fund_performance
+        from app.services.fund.fund_performance import build_fund_performance
         from app.services.money_fund_yield import recompute_annual_return_7d
 
         self._seed_fund(db)
@@ -244,7 +244,7 @@ class TestReadPathCaliberMetadata:
 
     def test_samples_counts_only_published_days(self, db):
         """节假日缺口：窗口仍 7 自然日，但样本数须如实为 6。"""
-        from app.services.fund_performance import build_fund_performance
+        from app.services.fund.fund_performance import build_fund_performance
         from app.services.money_fund_yield import recompute_annual_return_7d
 
         self._seed_fund(db)
@@ -258,7 +258,7 @@ class TestReadPathCaliberMetadata:
 
     def test_reads_stored_value_not_recomputed(self, db):
         """读路径读落库值：没算过的行 annual_return_7d 为 None，但元数据仍在。"""
-        from app.services.fund_performance import build_fund_performance
+        from app.services.fund.fund_performance import build_fund_performance
 
         self._seed_fund(db)
         self._seed_rows(db, [date(2026, 10, 5) + timedelta(days=i) for i in range(7)])
@@ -267,7 +267,7 @@ class TestReadPathCaliberMetadata:
         assert perf['annual_return_7d'] is None, '未回填的行不编造数值'
 
     def test_no_rows_returns_zero_samples(self, db):
-        from app.services.fund_performance import build_fund_performance
+        from app.services.fund.fund_performance import build_fund_performance
 
         self._seed_fund(db)
         perf = build_fund_performance(db, '900009')

@@ -214,19 +214,19 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-31 重取（**新增端点**，非放宽）：投顾详情页 P0 加 `GET /advisors/<code>/industries/`
     # 与 `GET /advisors/<code>/holdings-history/`，另给 `/holdings/` 补可选 `as_of`。
     # 视图侧只有「解析 as_of + 非法日期 → 400/1001 + 调服务 + 信封」——聚合、时点筛选、
-    # `source`/`kind` 归一全在 `services/fund_service`，故 `orm_queries` / `commits` /
+    # `source`/`kind` 归一全在 `services/fund/fund_service`，故 `orm_queries` / `commits` /
     # `max_func` 三项实测不动（2/0/39），唯 lines 277 → 343（+66 = 2 个端点 + as_of 解析器
     # 与哨兵）。**400 与 404 必须分开**：服务层用 `ValueError` 表达「组合不存在」，
     # 若把 as_of 解析也塞进同一个 try 里，拼错日期会显示成「组合没了」。
     # 2026-12-21 D184 重取（**新增端点**，非放宽）：基金域加 `GET /funds/<code>/nav/resolve/`
     # ——净值解析的唯一读入口（当日或之前最近一条）。视图侧只「解析 date + 非法日期 → 400/1001
     # + 调服务 + 信封」，解析链（库内精确 / ≤date / 一次远程窗口）与载荷组装全在
-    # `services/fund_nav_resolve`，故 `orm_queries` / `commits` / `max_func` 三项实测不动（2/0/39），
+    # `services/fund/fund_nav_resolve`，故 `orm_queries` / `commits` / `max_func` 三项实测不动（2/0/39），
     # 唯 lines 343 → 366（+23 = 1 个端点含 docstring）。**取不到返回 data:null、绝不编价格**：
     # 历史实现的 1.0 兜底把 1000 元记成 1000 份（006717 事故，见 decisions.md D184）。
     # 2026-12-22 #3922 重取（**新增端点**，非放宽）：再加一个 `POST /funds/nav/resolve/`
     # （批量净值解析）。视图只做「解析 date + 非法 mode → 400/1001 + 调服务 + 信封」，
-    # 解析链（库内 / 东财窗口 / 新浪兜底 / 限额 / 负缓存）全在 `services/fund_nav_resolve`，
+    # 解析链（库内 / 东财窗口 / 新浪兜底 / 限额 / 负缓存）全在 `services/fund/fund_nav_resolve`，
     # 故 orm_queries / commits / max_func 三项实测不动（2/0/39），唯 lines 366 → 390。
     "backend/app/domains/funds/views.py": {
         "lines": 390,
@@ -733,7 +733,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # jsonify 信封。lines 128 → 107。
     # 不收紧会静默失效：基线停在 128 时，后续再加行也不会红。
     # 2026-12-12 收紧（#3592，下沉而非放宽）：确认日的 QDII 判定 + 日期计算 +
-    # 净值日反推整块搬进 `services/fund_confirm_date_service`，视图只留参数解析与信封。
+    # 净值日反推整块搬进 `services/fund/fund_confirm_date_service`，视图只留参数解析与信封。
     # lines 107 → 102 / max_func 38 → 32。
     "backend/app/domains/utils/views.py": {
         "lines": 103,
@@ -745,7 +745,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到
     # `services/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
     # lines 622 → 570（orm_queries 14 / max_func 53 不动）。
-    # #1864：`/trends/` 取数下沉到 `services/watchlist_trends.py`（裸码 / 场所判据），
+    # #1864：`/trends/` 取数下沉到 `services/watchlist/watchlist_trends.py`（裸码 / 场所判据），
     # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /
     # 14→12 query / 53→46 max_func。
     "backend/app/domains/watchlist/views.py": {

@@ -255,7 +255,7 @@ csrc（证监会门类）与 gics **禁止跨体系相加**。主口径 csrc，g
 
 **⑦ 最大回撤直接抽公共 service，不复制代码。**
 `watchlist_display.py:127-160` 的 `_apply_fund_drawdown_fields` 已在跑，
-抽成 `services/fund_metrics.py` 的公共函数，两域共用。
+抽成 `services/fund/fund_metrics.py` 的公共函数，两域共用。
 口径保持：场外基金专用、近 3 年固定窗口、日频、`basis='fixed_3y'`、
 样本不足时 `basis='insufficient'`。
 

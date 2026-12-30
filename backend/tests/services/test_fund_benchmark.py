@@ -10,7 +10,7 @@
 
 import pytest
 
-from app.services.fund_benchmark import (
+from app.services.fund.fund_benchmark import (
     BENCH_BALANCED_HYBRID_FUND,
     BENCH_BOND_FUND,
     BENCH_EQUITY_FUND,
@@ -30,7 +30,7 @@ def _mapped_codes() -> set:
 
     故输入只能是 `fund_benchmark._RULES`：新增一条规则，判据自动覆盖到它。
     """
-    from app.services.fund_benchmark import _RULES
+    from app.services.fund.fund_benchmark import _RULES
 
     return {code for _rule_name, _needles, code in _RULES if code}
 
@@ -173,7 +173,7 @@ class TestMappedCodeHasUsableSource:
         所以一条排在别人后面的规则可能永远拿不到调用（`#2476` 的同族形态）。
         这里用规则自己的 needles 拼一个最小类型名去验证，被截走即说明它已变成死规则。
         """
-        from app.services.fund_benchmark import _RULES
+        from app.services.fund.fund_benchmark import _RULES
 
         shadowed = []
         for rule_name, needles, code in _RULES:
@@ -203,7 +203,7 @@ def test_load_index_points_reads_market_domain():
     """`load_index_points` 从 index_daily 取序列，空结果返回空列表（不抛异常）。"""
     from unittest.mock import MagicMock
 
-    from app.services.fund_benchmark import load_index_points
+    from app.services.fund.fund_benchmark import load_index_points
 
     db = MagicMock()
     db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []

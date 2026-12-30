@@ -389,7 +389,7 @@ def test_cross_type_uses_peer_percentiles_and_suppresses_absolute_verdict(market
     _seed_fund('110034', '股票基金B', type_a)
     _seed_fund('110035', '债券基金B', type_b)
 
-    from app.services import fund_risk_ranking as frr
+    from app.services.fund import fund_risk_ranking as frr
 
     monkeypatch.setattr(
         frr,
@@ -522,7 +522,7 @@ def test_percentile_risk_marks_compare_on_and_keeps_absolute_reference(market, m
     _seed_fund('110050', '股票基金C', type_a)
     _seed_fund('110051', '混合基金C', type_b)
 
-    from app.services import fund_risk_ranking as frr
+    from app.services.fund import fund_risk_ranking as frr
 
     monkeypatch.setattr(
         frr,

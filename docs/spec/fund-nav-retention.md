@@ -160,7 +160,7 @@
 | 阶段 | 内容 |
 |---|---|
 | **P0-1** | ✅ **已完成**（2026-10-13）：补 `money_fund_daily_worth.annual_return_7d` 计算（7 日年化），口径见 §5.1；存量回填脚本 `scripts/backfill_money_fund_annual_return_7d.py` |
-| **P0-2** | ✅ **已完成**（2026-10-13）：「冷集长曲线按需取」链路落地为 `app/services/fund_nav_on_demand.py` + 两个触发点（`product_trend` 走势图 / `fund_performance` 详情页业绩卡）。外部取数走 `CacheService` TTL 缓存、失败静默降级（既有 `available_days` / `—` 机制承接），可一键关停 `FUND_NAV_ON_DEMAND_ENABLED=0` |
+| **P0-2** | ✅ **已完成**（2026-10-13）：「冷集长曲线按需取」链路落地为 `app/services/fund/fund_nav_on_demand.py` + 两个触发点（`product_trend` 走势图 / `fund_performance` 详情页业绩卡）。外部取数走 `CacheService` TTL 缓存、失败静默降级（既有 `available_days` / `—` 机制承接），可一键关停 `FUND_NAV_ON_DEMAND_ENABLED=0` |
 | **P1** | 🔧 **工具已就绪，待执行**：清理脚本 `scripts/clean_daily_worth_retention.py`（默认 dry-run、`--apply` 才写、幂等、`floor` 下限保护、`--snapshot` 强制前置校验）+ 只读预演脚本 `scripts/preview_daily_worth_retention.py`。**尚未在任何库上真删**——真删须先出快照，且优先在 Turso 上验证（§8.1） |
 | **P2** | 膨胀守卫：冷集写入量超阈值告警（§7 只防了「误跑全量」，没防「反复小批量灌」）；同步更新 `data-strategy.md` §1 那张表 |
 
@@ -173,7 +173,7 @@
 
 ### 8.2 P0-2 按需取的实际形态（防打爆是重点）
 
-模块 `app/services/fund_nav_on_demand.py`，只做**判定 + 丢线程**，外部 HTTP 与写库都在
+模块 `app/services/fund/fund_nav_on_demand.py`，只做**判定 + 丢线程**，外部 HTTP 与写库都在
 `async_backfill` 后台线程里完成，**读请求不等待**。两个触发点：
 
 | 触发点 | 判据 | 为什么这么判 |
@@ -235,7 +235,7 @@ dry-run 核对数字 → ③ Turso 上 `--apply` → ④ 观察若干天。**本
 
 - 数据策略第一原则与分层：`docs/spec/data-strategy.md`（D21）、`docs/spec/tech-debt.md` §16
 - 详情页走势图 / 按需取数 / 第三方源过渡策略：`docs/working-notes/product-detail-page-design-2026-10-08.md`（§9.1 过渡期第三方源三条红线；§3.2 数据按需取可降级）
-- TTL 缓存与关停降级模板：`app/core/cache.py`、`app/services/fund_company_backfill.py`（30 分钟负缓存）
+- TTL 缓存与关停降级模板：`app/core/cache.py`、`app/services/fund/fund_company_backfill.py`（30 分钟负缓存）
 - 按需回填现状：`app/services/async_backfill.py`
 - 逐标的回填的范围强制：`data-strategy.md` §7（`SYMBOL_BACKFILL_JOBS` + `require_full_sync_scope`）
 - 指标口径与其对序列的依赖：`docs/spec/fund-risk-metrics.md`（#2118）

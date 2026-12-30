@@ -226,7 +226,7 @@ def test_emit_sql_roundtrip_covers_only_emitted_rows():
 def test_constants_match_application_truth_source():
     """脚本为纯 sqlite 工具，常量是复刻；此处断言与应用侧真相源逐值相等。"""
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
-    from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
+    from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
 
     assert tuple(m.EXCLUDED_ASSET_TYPES) == tuple(EXCLUDED_ASSET_TYPES)
     assert tuple(m.CASH_EQUIVALENT_ASSET_TYPES) == tuple(CASH_EQUIVALENT_ASSET_TYPES)
@@ -253,7 +253,7 @@ def test_constants_match_application_truth_source():
     ],
 )
 def test_normalize_fund_code_matches_application(raw):
-    from app.services.fund_utils import normalize_fund_code as app_normalize
+    from app.services.fund.fund_utils import normalize_fund_code as app_normalize
 
     assert m.normalize_fund_code(raw) == app_normalize(raw)
 

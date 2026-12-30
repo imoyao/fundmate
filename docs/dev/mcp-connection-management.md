@@ -107,7 +107,7 @@ token、refresh 三处一致，DCR 不带（RFC 8707 未登记该参数位置）
 - **为什么先只有 level1、后来又升 level2**：工具面只是**钥匙**，没有消费它的门就先不申请。
   逐字段测绘见 §1.1c：账户档**没有交易流水**、持仓**没有成本价**（只能「市值 − 持有收益」
   反推）、收益类按既有口径**不落第二份**。升档条件写死为：① 接「关注产品 → 自选同步」；
-  ② 接「持仓只读对账」。**条件① 已于 #4005 落地**（`services/watchlist_sync.py` 调
+  ② 接「持仓只读对账」。**条件① 已于 #4005 落地**（`services/watchlist/watchlist_sync.py` 调
   `GetUserFollowProductCodes`），故 scope 取 level2；条件② 仍未做。
 - **不要回退成 level1**：回退会让自选同步在上游 403。
 - 判据：`backend/tests/services/mcp/test_mcp_oauth.py::test_begin_qieman_uses_partner_gateway_and_business_scope`

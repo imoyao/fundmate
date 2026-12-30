@@ -24,8 +24,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.services.fund_compare import CAVEATS, COMPARE_METRICS, _number, _risk_snapshot
-from app.services.fund_risk_ranking import peer_percentiles_for
+from app.services.fund.fund_compare import CAVEATS, COMPARE_METRICS, _number, _risk_snapshot
+from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
 #: 回撤绝对值超过此值标注「回撤较大」。
 #: 单位=百分数：本地 fund_risk_metrics 快照存的是百分数（-22.82 表示 -22.82%，

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core import message_specs
 from app.domains.notification.models import Notification
-from app.services import notification_presenter
+from app.services.notification import notification_presenter
 
 #: 已读 / 过期提醒的归档保留天数（消息中心 / 提醒规则页共用口径）。
 RETENTION_DAYS = 90

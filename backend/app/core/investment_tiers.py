@@ -122,7 +122,7 @@ def tier_of_position(position) -> str:
     """持仓 → tier。**货基标记优先于 asset_type**。
 
     货基持仓的 `asset_type` 是 `'fund'`（`'money_fund'` 只出现在流水上，写入侧口径见
-    `services/fund_utils`）⇒ 只看 asset_type 会把货基错分进第一梯队。
+    `services/fund/fund_utils`）⇒ 只看 asset_type 会把货基错分进第一梯队。
     实测真实库：231 行 fund 持仓里有 20 行 `is_money_fund=1`。
 
     这里只认 `is True`（而非 truthy）：SQL 三值逻辑下 `is_money_fund` 可能为 NULL

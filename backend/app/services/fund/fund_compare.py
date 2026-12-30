@@ -179,10 +179,10 @@ def compare_funds(
     snapshots = [_risk_snapshot(db, code) for code in codes]
     # 方向表是静态字典，import 必须在 try 外：分位计算失败时不能让方向一起退化成
     # 全 True（那样波动率「越小越好」会被标反，等于给错误结论背书）。
-    from app.services.fund_risk_ranking import SORTABLE_METRICS
+    from app.services.fund.fund_risk_ranking import SORTABLE_METRICS
 
     try:
-        from app.services.fund_risk_ranking import peer_percentiles_for
+        from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
         pcts = peer_percentiles_for(db, codes)
     except Exception:  # noqa: BLE001 — 分位是加分项，失败不该让整块对比 500

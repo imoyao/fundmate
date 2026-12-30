@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.domains.watchlist.models import WatchlistItem
-from app.services.watchlist_service import normalize_and_infer_venue
+from app.services.watchlist.watchlist_service import normalize_and_infer_venue
 
 
 class TestUniqueKey:

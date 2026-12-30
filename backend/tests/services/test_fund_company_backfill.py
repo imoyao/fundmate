@@ -21,9 +21,9 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundCompany
-from app.services import fund_company_backfill as backfill_module
-from app.services import fund_profile as fund_profile_module
-from app.services.fund_company_backfill import ensure_fund_company, reset_miss_cache
+from app.services.fund import fund_company_backfill as backfill_module
+from app.services.fund import fund_profile as fund_profile_module
+from app.services.fund.fund_company_backfill import ensure_fund_company, reset_miss_cache
 from app.services.sync import company_resolver as resolver_module
 
 CODE = '004369'

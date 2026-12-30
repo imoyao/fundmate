@@ -16,7 +16,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.domains.funds.models import DailyWorth
-from app.services.fund_service import FundService
+from app.services.fund.fund_service import FundService
 
 DAY = date(2026, 12, 18)
 CODE = '006717'

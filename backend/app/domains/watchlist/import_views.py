@@ -3,7 +3,7 @@
 
 **为什么单独成模块**：``domains/watchlist/views.py`` 已被
 ``scripts/check_view_thickness.py`` 冻结在基线（只减不增），往里加三个端点必然顶破闸门。
-本模块只做 HTTP 编排（解析入参 → 调 ``services/watchlist_sync`` → 组响应），业务规则一律
+本模块只做 HTTP 编排（解析入参 → 调 ``services/watchlist/watchlist_sync`` → 组响应），业务规则一律
 留在服务层（视图层职责边界见 ``docs/spec/decisions.md`` 2026-09-19 / #1606）。
 
 口径（与服务层 docstring 同源，勿在此另立）：
@@ -33,7 +33,7 @@ def _error(message: str, code: int, status: int):
 @watchlist_import_bp.post('/import/<provider>/preview/')
 def preview_import(provider):
     """只读预览：上游关注了什么、本地已有哪些、还剩几个名额。"""
-    from app.services import watchlist_sync as sync  # 函数级导入：避免启动期耦合
+    from app.services.watchlist import watchlist_sync as sync  # 函数级导入：避免启动期耦合
 
     with get_db() as db:
         try:
@@ -46,7 +46,7 @@ def preview_import(provider):
 @watchlist_import_bp.post('/import/<provider>/apply/')
 def apply_import(provider):
     """把上游关注写进自选（批量）。body 可选 ``{"codes": [...]}`` 指定子集。"""
-    from app.services import watchlist_sync as sync
+    from app.services.watchlist import watchlist_sync as sync
 
     payload = request.get_json(silent=True) or {}
     selected = payload.get('codes')
@@ -66,7 +66,7 @@ def apply_import(provider):
 @watchlist_import_bp.post('/import/<provider>/detach/')
 def detach_import(provider):
     """解除同步：默认只停止跟随（数据保留）；``{"purge": true}`` 才删除该来源的行。"""
-    from app.services import watchlist_sync as sync
+    from app.services.watchlist import watchlist_sync as sync
 
     payload = request.get_json(silent=True) or {}
     purge = payload.get('purge')

@@ -14,7 +14,7 @@ from app.services.position_entry_normalize import (
 
 def _patch_lookup(monkeypatch, result):
     """替换货基判定（函数内是延迟导入，所以打桩点在被导入的那个模块上）。"""
-    monkeypatch.setattr('app.services.fund_utils.is_money_fund_symbol', lambda _s: result)
+    monkeypatch.setattr('app.services.fund.fund_utils.is_money_fund_symbol', lambda _s: result)
 
 
 def test_money_fund_symbol_is_rewritten_for_buy(monkeypatch):
@@ -51,7 +51,7 @@ def test_lookup_failure_keeps_type_instead_of_blocking_entry(monkeypatch):
     def boom(_symbol):
         raise RuntimeError('market 名录不可达')
 
-    monkeypatch.setattr('app.services.fund_utils.is_money_fund_symbol', boom)
+    monkeypatch.setattr('app.services.fund.fund_utils.is_money_fund_symbol', boom)
     data = {'asset_type': 'fund', 'symbol': '000009'}
 
     normalize_money_fund_type(data, 'buy')

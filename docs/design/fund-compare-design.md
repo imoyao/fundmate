@@ -19,7 +19,7 @@ title: 基金 / 指数 / 基金经理对比功能设计（统一对比框架）
 
 | 能力 | 位置 | 现状 |
 |---|---|---|
-| 基金 1:1 对比 | `backend/app/services/fund_compare.py` + `domains/funds/fund_compare_views.py` | `GET /api/funds/compare/?fund_code_a=&fund_code_b=`，**只吃 2 只**；字段：快照风险指标 14 项 + 同类分位 + XIRR；带 `same_type`/`comparison_basis`/`metric_directions`/`caveats` |
+| 基金 1:1 对比 | `backend/app/services/fund/fund_compare.py` + `domains/funds/fund_compare_views.py` | `GET /api/funds/compare/?fund_code_a=&fund_code_b=`，**只吃 2 只**；字段：快照风险指标 14 项 + 同类分位 + XIRR；带 `same_type`/`comparison_basis`/`metric_directions`/`caveats` |
 | 对比抽屉 | `frontend/src/views/asset/portfolio/FundCompareDrawer.vue`（+ `useFundCompareDuel.ts`、`holdingOverlapModel.ts`） | 只在「持仓重叠度分析」里出现（`duplicate` / `watch` 两档），对决条 + 胜出项数；**不是独立页面** |
 | 经理横向对比 | `backend/app/services/manager/manager_compare.py` + `domains/products/manager_compare_views.py` | `GET /api/products/manager-compare/?mgr_codes=`，**2–4 位**；代表作 / 风格 DNA / 风格漂移 / 风险快照 / 重仓重叠；前端 `views/product/components/managerCompare/*`，**挂在经理详情页里的一个区块** |
 | 指数对比 | — | **没有**。指数只有单标的端点：`/api/products/index-profile/`、`/index-returns/`、`/index-weights/`、`/index-etf-compare/`、`/index-signals/` |

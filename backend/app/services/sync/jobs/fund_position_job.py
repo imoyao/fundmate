@@ -85,7 +85,7 @@ class FundPositionSyncJob(SyncJob):
         平安银行，无法只凭代码形态区分，故裸码不做品类过滤）。
         """
         from app.core.symbol_utils import derive_security_type, split_symbol
-        from app.services.fund_utils import normalize_fund_code
+        from app.services.fund.fund_utils import normalize_fund_code
 
         seen = set()
         pool: List[str] = []
@@ -124,7 +124,7 @@ class FundPositionSyncJob(SyncJob):
         `fund_holdings` / `fund_industry_allocs`，此后**任何持有该货基的组合**在穿透里都会多出
         一块并不存在的股票行业（#1982 实证：一款示例货基被摊出「制造业 10.61%」）。
 
-        判据用 :func:`app.services.fund_utils.resolve_money_fund_flags_strict`
+        判据用 :func:`app.services.fund.fund_utils.resolve_money_fund_flags_strict`
         （全库唯一真相源，与 `migrations.migrate_positions_money_fund_flag` 同一函数），
         且**只剔除它明确点头的 `True`**：
 
@@ -134,7 +134,7 @@ class FundPositionSyncJob(SyncJob):
         这与 #1661 的「宁漏不误」同一条取舍：漏剔除只是少省一次请求，误剔除会让**真实**
         基金的持仓数据再也同步不进来 —— 后者严重得多。
         """
-        from app.services.fund_utils import normalize_fund_code, resolve_money_fund_flags_strict
+        from app.services.fund.fund_utils import normalize_fund_code, resolve_money_fund_flags_strict
 
         try:
             flags = resolve_money_fund_flags_strict(pool)

@@ -30,7 +30,7 @@ pytestmark = pytest.mark.usefixtures('app')
 @pytest.fixture(autouse=True)
 def _clear_money_fund_cache():
     """`fund_utils._cache` 是模块级全局缓存：不清会让前一个用例的名录结论污染后一个。"""
-    from app.services import fund_utils
+    from app.services.fund import fund_utils
 
     fund_utils._cache.clear()
     yield
@@ -143,7 +143,7 @@ def test_undecidable_rows_keep_original_value(tmp_path, market_db):
 
 def test_market_unreachable_never_clears_existing_flags(tmp_path, monkeypatch):
     """market 域不可达：基金类一行都不许改（这是最容易写错成「清空」的分支）。"""
-    from app.services import fund_utils
+    from app.services.fund import fund_utils
 
     def _boom(_codes):
         raise RuntimeError('market 域不可达')

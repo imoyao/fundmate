@@ -154,7 +154,7 @@ def _fund_safe(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 
 def _fund_perf(db: Session, code: str) -> Optional[Dict[str, Any]]:
-    from app.services.fund_performance import build_fund_performance
+    from app.services.fund.fund_performance import build_fund_performance
 
     return _fund_safe(build_fund_performance, db, code)
 
@@ -175,7 +175,7 @@ def _fund_returns_block(perfs: Sequence[Optional[Dict[str, Any]]], *, judge: boo
 
 
 def _fund_snapshots(db: Session, symbols: Sequence[str]) -> List[Optional[Dict[str, Any]]]:
-    from app.services.fund_compare import _risk_snapshot
+    from app.services.fund.fund_compare import _risk_snapshot
 
     return [_risk_snapshot(db, code) for code in symbols]
 
@@ -249,7 +249,7 @@ def _fund_benchmark_block(perfs: Sequence[Optional[Dict[str, Any]]], *, judge: b
 
 
 def _fund_holdings_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
-    from app.services.fund_holdings_detail import build_fund_holdings_detail
+    from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 
     details = [_fund_safe(build_fund_holdings_detail, db, code, holding_top_n=10) for code in symbols]
     positions: List[Optional[float]] = []
@@ -303,8 +303,8 @@ def _fund_equity_position(db: Session, code: str) -> Optional[float]:
 
 
 def _fund_fee_block(db: Session, symbols: Sequence[str], *, judge: bool = True) -> Dict[str, Any]:
-    from app.services.fund_fee_ledger import build_fee_ledger
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_fee_ledger import build_fee_ledger
+    from app.services.fund.fund_service import FundService
 
     costs: List[Optional[float]] = []
     balances: List[Optional[float]] = []
@@ -331,7 +331,7 @@ def _fund_fee_block(db: Session, symbols: Sequence[str], *, judge: bool = True) 
 
 
 def _fund_profile_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
-    from app.services.fund_profile import build_fund_profile
+    from app.services.fund.fund_profile import build_fund_profile
 
     profiles = [_fund_safe(build_fund_profile, db, code, allow_backfill=False) for code in symbols]
     cells = [_manager_cell(p) for p in profiles]
@@ -375,7 +375,7 @@ def _fund_holdings_xirr(
     """「我的持有」块：登录且有持仓才出（沿用 fund_compare 的 XIRR 口径）。"""
     if family_id is None:
         return None
-    from app.services.fund_compare import _scoped_xirr
+    from app.services.fund.fund_compare import _scoped_xirr
 
     values = [
         _fund_safe(_scoped_xirr, db, code, family_id, ledger_id=ledger_id, portfolio_id=portfolio_id)
@@ -405,7 +405,7 @@ def _assemble_fund(
     percentiles: Dict[str, Dict[str, float]] = {}
     if not judge:
         try:
-            from app.services.fund_risk_ranking import peer_percentiles_for
+            from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
             percentiles = peer_percentiles_for(db, symbols)
         except Exception:  # noqa: BLE001 — 分位是加分项，失败时风险块降级为「—」

@@ -8,7 +8,7 @@
 from datetime import date, timedelta
 from unittest.mock import MagicMock
 
-from app.services.fund_performance import (
+from app.services.fund.fund_performance import (
     _annualized_volatility,
     _interval_return,
     build_fund_performance,
@@ -140,7 +140,7 @@ def test_build_open_fund(monkeypatch):
     # 序列必须**锚定到 today**（末点落在 today 所在月），否则「近1年」窗口内点数
     # 不足 3 → volatility_1y 恒为 None，测不到真实分支。
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     # 从 today 所在月往前推 48 个月，再反转为「最早在前」
     months = []
     y, m = today.year, today.month
@@ -184,7 +184,7 @@ def test_build_open_fund_stale_series_no_volatility(monkeypatch):
     这条守护的是「序列锚点写错」这类测试自身 bug：实现对陈旧数据必须诚实地返回 None。
     """
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     # 末点 2025-12，距 today 10 个月 → 近1年窗口内只有 1 个点
     rows = [_DailyWorth(date(2025, 11, 1), 1.0), _DailyWorth(date(2025, 12, 1), 1.05)]
     result = build_fund_performance(_fake_db(_Fund('股票型'), daily_rows=rows), '110020')
@@ -240,7 +240,7 @@ def _monotonic_rows(today, months=48, drop_at=None):
 
 def test_risk_block_present_for_open_fund(monkeypatch):
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today, drop_at=30)
     db = _fake_db_with_snap(_Fund('股票型'), None, rows)
     result = build_fund_performance(db, '110020')
@@ -258,7 +258,7 @@ def test_risk_block_present_for_open_fund(monkeypatch):
 def test_risk_block_prefers_fresh_snapshot(monkeypatch):
     """快照 as_of 与净值最新日一致且口径版本对 → 走快照，不回退现算。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today)
     last = rows[-1].date
     from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
@@ -296,7 +296,7 @@ def test_risk_block_prefers_fresh_snapshot(monkeypatch):
 def test_risk_block_falls_back_when_snapshot_stale(monkeypatch):
     """快照落后于最新净值 → 回退现算（否则页面显示的是上一个交易日的口径）。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today)
     from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
@@ -331,7 +331,7 @@ def test_risk_block_falls_back_when_snapshot_stale(monkeypatch):
 def test_risk_block_falls_back_when_caliber_outdated(monkeypatch):
     """口径版本不符 → 回退现算。旧口径的数与新口径不可比，宁可多算一次。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today)
     from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
@@ -380,7 +380,7 @@ def test_snapshot_and_computed_paths_agree_digit_for_digit(monkeypatch):
     **同名字段逐个相等**（浮点用精确比较：两条路径调的是同一个纯函数，不该有误差）。
     """
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today, drop_at=30)
     fund = _Fund('股票型')
 
@@ -490,10 +490,10 @@ def test_benchmark_mapped_for_bond_fund(monkeypatch):
     （2026-10-14 由源侧无序列的 `885005.WI` 换成 `H11001.CSI`），
     不变的是「债基有一个**取得到序列**的债券族基准」这件事本身。
     """
-    from app.services.fund_benchmark import BENCH_BOND_FUND
+    from app.services.fund.fund_benchmark import BENCH_BOND_FUND
 
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today)
     bench = _bench_points([r.date for r in rows])  # 全覆盖 ⇒ 基准「已同步」
 
@@ -515,7 +515,7 @@ def test_benchmark_none_for_index_fund(monkeypatch):
     关键断言是 `is None` 而不是「有基准」。若实现退回沪深300，本用例会红。
     """
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     db = _fake_db_with_bench(_Fund('指数型-股票'), _monotonic_rows(today), [])
     out = build_fund_performance(db, '000001')
     assert out['benchmark'] is None
@@ -528,10 +528,10 @@ def test_benchmark_reports_unavailable_when_series_missing(monkeypatch):
     （`_fake_db_with_bench` 传空基准序列）——这正是「尚未跑同步 / 源侧未收录」
     的真实形态。断言用 `BENCH_BOND_FUND` 常量而非写死代码，映射换标的时本用例不失效。
     """
-    from app.services.fund_benchmark import BENCH_BOND_FUND
+    from app.services.fund.fund_benchmark import BENCH_BOND_FUND
 
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     db = _fake_db_with_bench(_Fund('债券型-长期纯债'), _monotonic_rows(today), [])
     out = build_fund_performance(db, '000001')
     b = out['benchmark']
@@ -544,7 +544,7 @@ def test_benchmark_reports_unavailable_when_series_missing(monkeypatch):
 def test_benchmark_block_carries_relative_metrics(monkeypatch):
     """基准可用时下发超额 / 信息比率 / 捕获率（两序列按共同交易日对齐后算）。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     rows = _monotonic_rows(today)
     # 基准与基金覆盖同样的日期，但涨得慢 ⇒ 超额为正
     bench = _bench_points([r.date for r in rows], step=0.1)  # 基准涨得比基金慢
@@ -565,7 +565,7 @@ def test_benchmark_block_carries_relative_metrics(monkeypatch):
 def test_peer_percentiles_absent_when_sample_thin(monkeypatch):
     """同类样本不足 ⇒ 不下发分位（前端降级「—」），而不是给一个 2 只样本的名次。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     db = _fake_db_with_bench(_Fund('股票型'), _monotonic_rows(today), [], peer_rows=[])
     out = build_fund_performance(db, '000001')
     assert out['peer_percentiles'] is None
@@ -574,13 +574,13 @@ def test_peer_percentiles_absent_when_sample_thin(monkeypatch):
 def test_peer_percentile_failure_does_not_break_the_block(monkeypatch):
     """分位是锦上添花：它失败不该让整个业绩块炸掉（详情页会整块打不开）。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     db = _fake_db_with_bench(_Fund('股票型'), _monotonic_rows(today), [])
 
     def boom(*a, **k):
         raise RuntimeError('ranking down')
 
-    monkeypatch.setattr('app.services.fund_risk_ranking.peer_percentiles_for', boom)
+    monkeypatch.setattr('app.services.fund.fund_risk_ranking.peer_percentiles_for', boom)
     out = build_fund_performance(db, '000001')
     assert out is not None
     assert out['peer_percentiles'] is None
@@ -595,7 +595,7 @@ def test_shape_gain_present_in_payload(monkeypatch):
     字段直接不在时它只能猜是「这个品类没有这项」还是「这次没取到」。
     """
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     # 48 个月 ≈ 4 年 ⇒ 有 ≥365 天历史，两个拟涨幅都应出值
     rows = _monotonic_rows(today, months=48)
     db = _fake_db_with_bench(_Fund('股票型'), rows, [])
@@ -615,7 +615,7 @@ def test_shape_gain_present_in_payload(monkeypatch):
 def test_shape_gain_none_when_short_history(monkeypatch):
     """历史不足一年：两个拟涨幅的 key 都在、值均为 None（不拿别的口径凑）。"""
     today = date(2026, 10, 9)
-    monkeypatch.setattr('app.services.fund_performance.today_shanghai', lambda: today)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
     # 4 个月 ⇒ 历史不足一年
     rows = _monotonic_rows(today, months=4)
     db = _fake_db_with_bench(_Fund('股票型'), rows, [])

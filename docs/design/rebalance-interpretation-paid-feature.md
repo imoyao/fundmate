@@ -260,7 +260,7 @@ L3 是整个功能能否成立的**地基**——先跑通「我的持仓 vs 投
 
 - 适配器：`backend/app/services/adapters/tiantian_advisor_adapter.py`、`qieman_advisor_adapter.py`、`howbuy_advisor_adapter.py`、`advisor_source.py`
 - 净值：`backend/app/services/advisor_nav.py`（`SOURCE_BY_PLATFORM={'QIEMAN':'qieman'}`）、`backend/app/services/sync/jobs/advisor_portfolio_nav_job.py`
-- 指标：`backend/app/services/fund_risk_metrics.py`
+- 指标：`backend/app/services/fund/fund_risk_metrics.py`
 - 合规：`backend/app/services/ai_recognizer/safety/intent_guard.py`、`output_filter.py`
 - 调仓理由字段：`advisor_adjust_histories.reason`（String 300）
 

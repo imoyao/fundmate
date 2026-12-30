@@ -8,7 +8,7 @@
 from datetime import datetime, timedelta
 
 from app.domains.notification.models import Notification
-from app.services import notification_service as ns
+from app.services.notification import notification_service as ns
 
 
 def _emit_watchlist(db, source_key='519690'):

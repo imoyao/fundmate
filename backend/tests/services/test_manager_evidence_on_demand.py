@@ -192,8 +192,8 @@ class TestBackfillWorkers:
         assert fake_db.commits == 1
 
     def test_periodic_report_memory_only_unique_writer(self, monkeypatch):
-        from app.services import fund_periodic_report_store as store
         from app.services.adapters import csrc_eid_periodic_report as csrc
+        from app.services.fund import fund_periodic_report_store as store
 
         rows = [{'report_date': '2026-06-30', 'art_code': 'CSRC1'}]
         monkeypatch.setattr(csrc, 'fetch_fund_reports', lambda session, code, *, max_reports: (rows, []))

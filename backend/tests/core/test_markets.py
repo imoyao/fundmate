@@ -13,7 +13,7 @@
 import pytest
 
 from app.core.markets import market_aliases, to_contract_market
-from app.services.watchlist_service import normalize_and_infer_venue
+from app.services.watchlist.watchlist_service import normalize_and_infer_venue
 
 
 # ── 归一函数 ──────────────────────────────────────────────────────────

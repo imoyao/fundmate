@@ -10,7 +10,7 @@
   **不是没有数据源，是没人去抓**；
 - 唯一覆盖那 240 只还是当初手动回填的，新进自选 / 换持仓之后永远补不上。
 
-本 job 与 `services/fund_scale_on_demand.py`（打开详情时单只按需补）分工：
+本 job 与 `services/fund/fund_scale_on_demand.py`（打开详情时单只按需补）分工：
 
 | 路径 | 触发 | 覆盖谁 |
 |---|---|---|
@@ -39,7 +39,7 @@ from typing import List, Optional
 
 from loguru import logger
 
-from app.services.fund_scale_history_store import save_scale_history
+from app.services.fund.fund_scale_history_store import save_scale_history
 from app.services.job_base import SyncJob
 
 #: 逐只抓取的硬上限：超过即截断并告警，防一次同步变成数小时的外部请求风暴。

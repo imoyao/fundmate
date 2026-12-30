@@ -50,7 +50,7 @@ def num(value: Any) -> Optional[float]:
 
 def direction_flag(name: str) -> str:
     """指标方向（读权威表）→ ``higher`` / ``lower``。"""
-    from app.services.fund_risk_ranking import SORTABLE_METRICS
+    from app.services.fund.fund_risk_ranking import SORTABLE_METRICS
 
     return 'higher' if SORTABLE_METRICS.get(name, True) else 'lower'
 

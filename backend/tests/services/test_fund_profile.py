@@ -20,8 +20,8 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import DailyWorth, Fund, FundManager, Manager
-from app.services import fund_profile as fund_profile_module
-from app.services.fund_profile import build_fund_profile
+from app.services.fund import fund_profile as fund_profile_module
+from app.services.fund.fund_profile import build_fund_profile
 
 PROFILE_URL = '/api/products/fund-profile/?code=004369'
 
@@ -250,7 +250,7 @@ def test_fee_rates_carry_ac_balance_days_and_reason(monkeypatch):
     无销售服务费时给 reason 而不是编造 0 天。
     """
     from app.domains.funds.models import FeeRatio
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_service import FundService
 
     _seed_fund()
     _seed_navs(values=(2.0, 2.1))

@@ -10,7 +10,7 @@ from flask import abort, jsonify, request
 
 from app.core.database import get_db
 from app.core.trading_calendar import is_trading_day
-from app.services.fund_confirm_date_service import compute_fund_confirm_dates
+from app.services.fund.fund_confirm_date_service import compute_fund_confirm_dates
 
 utils_bp = APIBlueprint('utils', __name__, url_prefix='/api/utils')
 

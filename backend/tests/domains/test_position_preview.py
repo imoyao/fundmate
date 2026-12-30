@@ -181,7 +181,7 @@ class TestPreviewMatchesSubmit:
         预览若跳过这一步，返回的 asset_type 与份额口径会与真正落库的那笔不一致
         （货基按 balance 计价），用户看到一套、落库另一套。
         """
-        monkeypatch.setattr('app.services.fund_utils.is_money_fund_symbol', lambda _s: True)
+        monkeypatch.setattr('app.services.fund.fund_utils.is_money_fund_symbol', lambda _s: True)
         data = _preview(
             client,
             {

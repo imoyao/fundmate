@@ -180,7 +180,7 @@ class TestVarMetricsPureMath:
 
     def test_equivalent_to_fund_performance_volatility(self):
         """与详情页「业绩与风险」卡 volatility_1y 同一算式同一常数（#167 纪律）。"""
-        from app.services.fund_performance import _annualized_volatility
+        from app.services.fund.fund_performance import _annualized_volatility
 
         seq = [1.0]
         rng = random.Random(11)

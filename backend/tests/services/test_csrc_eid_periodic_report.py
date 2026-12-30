@@ -17,7 +17,7 @@ import pytest
 
 from app.domains.funds.models import FundPeriodicReportMetrics
 from app.services.adapters import csrc_eid_periodic_report as csrc
-from app.services.fund_periodic_report_store import save_csrc_periodic_report_metrics
+from app.services.fund.fund_periodic_report_store import save_csrc_periodic_report_metrics
 
 FUND = '001513'
 TITLE = '易方达信息产业混合型证券投资基金2026年中期报告'

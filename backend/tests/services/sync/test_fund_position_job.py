@@ -167,7 +167,7 @@ def test_pool_normalizes_prefixed_etf_and_drops_non_etf_symbols(job):
 def test_pool_keeps_bare_fund_codes_as_is(job, monkeypatch):
     """裸 6 位码来自 fund 池，按既有语义全收（#1983 不改裸码路径）。"""
     monkeypatch.setattr(
-        'app.services.fund_utils.resolve_money_fund_flags_strict',
+        'app.services.fund.fund_utils.resolve_money_fund_flags_strict',
         lambda codes: {'005827': False, '004369': True},
     )
 
@@ -218,7 +218,7 @@ def test_pool_drops_only_catalog_confirmed_money_funds(job, monkeypatch):
     误剔除会让真实基金的持仓数据再也同步不进来。
     """
     monkeypatch.setattr(
-        'app.services.fund_utils.resolve_money_fund_flags_strict',
+        'app.services.fund.fund_utils.resolve_money_fund_flags_strict',
         lambda codes: {'110022': True, '110033': False, '110044': None},
     )
 
@@ -230,7 +230,7 @@ def test_pool_drops_only_catalog_confirmed_money_funds(job, monkeypatch):
 
 def test_pool_records_zero_excluded_when_nothing_dropped(job, monkeypatch):
     """剔除数为 0 也要记：它证明判定**跑过**，而不是没查（排查时用得上）。"""
-    monkeypatch.setattr('app.services.fund_utils.resolve_money_fund_flags_strict', lambda codes: {})
+    monkeypatch.setattr('app.services.fund.fund_utils.resolve_money_fund_flags_strict', lambda codes: {})
 
     assert job.resolve_pool(['005827']) == ['005827']
     assert job.stats['money_fund_excluded'] == 0
@@ -242,7 +242,7 @@ def test_pool_survives_catalog_failure_without_guessing(job, monkeypatch):
     def _boom(codes):
         raise RuntimeError('market 域不可达')
 
-    monkeypatch.setattr('app.services.fund_utils.resolve_money_fund_flags_strict', _boom)
+    monkeypatch.setattr('app.services.fund.fund_utils.resolve_money_fund_flags_strict', _boom)
 
     assert job.resolve_pool(['110022', '110033']) == ['110022', '110033']
 

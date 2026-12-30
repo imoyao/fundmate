@@ -24,7 +24,7 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
-from app.services.fund_utils import should_exclude_from_investment
+from app.services.fund.fund_utils import should_exclude_from_investment
 from app.services.pnl.pnl_settle import is_settled_today
 
 

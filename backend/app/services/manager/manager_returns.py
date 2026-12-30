@@ -3,7 +3,7 @@
 
 ## 收益一律由累计净值差分
 
-输入序列必须来自 `app.services.fund_metrics.load_nav_points`
+输入序列必须来自 `app.services.fund.fund_metrics.load_nav_points`
 （**`acc_nav` 优先、缺失才回退 `unit_nav`**）。
 
 **不得用 `unit_nav` 算收益**：分红除权日单位净值会跳一个等于分红幅度的台阶，

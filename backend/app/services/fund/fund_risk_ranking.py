@@ -293,7 +293,7 @@ def peer_percentiles_for(db: Session, codes: Sequence[str]) -> Dict[str, Dict[st
     **不出现**，调用方降级为「—」。
     """
     from app.domains.funds.models import FundRiskMetrics
-    from app.services.fund_peer_rank import peer_percentiles
+    from app.services.fund.fund_peer_rank import peer_percentiles
     from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
     wanted = [c for c in {c.strip() for c in codes if c and c.strip()} if c]

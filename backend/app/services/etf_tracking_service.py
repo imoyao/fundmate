@@ -141,7 +141,7 @@ def _feeder_annual_fee_pct(db: Session, feeder_code: str) -> Optional[float]:
     ``etf_scale_fee.build_fee_map`` 返回的是**百分数**（0.15 = 0.15%/年）。
     两者必须换算到同一尺度再相减，否则费率差会差 100 倍（实测踩过）。
     """
-    from app.services.fund_fee_ledger import _annual_fee_rates  # 单一取数实现，不另写一份
+    from app.services.fund.fund_fee_ledger import _annual_fee_rates  # 单一取数实现，不另写一份
 
     rates = _annual_fee_rates(db, feeder_code)
     parts = [rates.get('management'), rates.get('custody'), rates.get('sales_service')]

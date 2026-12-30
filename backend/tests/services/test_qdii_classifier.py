@@ -3,7 +3,7 @@
 
 from datetime import date
 
-from app.services.fund_confirm_date_service import compute_fund_confirm_dates
+from app.services.fund.fund_confirm_date_service import compute_fund_confirm_dates
 from app.services.qdii_classifier import (
     is_qdii_name,
     resolve_qdii_fund_types,

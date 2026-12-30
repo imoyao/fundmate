@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services.analytics.benchmark_comparison import _max_drawdown_pct
 from app.services.analytics.var import MIN_RETURNS, VAR_CONFIDENCE
-from app.services.fund_risk_metrics import RISK_FREE_RATE_ANNUAL, TRADING_DAYS_PER_YEAR
+from app.services.fund.fund_risk_metrics import RISK_FREE_RATE_ANNUAL, TRADING_DAYS_PER_YEAR
 
 #: 窗口（自然日）：1 年 —— 与 ``pro_risk._RISK_RANGE`` / ``volatility_1y`` 同窗。
 WINDOW_DAYS = 365

@@ -533,7 +533,7 @@ def clamp_since(since: date, *, allow_full: bool = False) -> date: ...
 | 事实 | 证据（本仓可查） |
 |---|---|
 | 官方 2.0 客户端**只有 async** | `mcp/client/client.py` 的 `Client` 是 async context manager；`call_tool` / `list_tools` 均为 `async def`；`mcp.__all__` 里**没有**同步客户端 |
-| 本仓是同步栈 | 23 个模块 `import requests`；job 跑 `ThreadPoolExecutor`（`services/fund_service.py:150`）；5 处 `call_tool` 调用点全同步（`qieman_fetcher.py:338` / `wind_edb.py:127` / `wind_index.py:135` / `call_log.py:61` / `mcp_probe.py:183`） |
+| 本仓是同步栈 | 23 个模块 `import requests`；job 跑 `ThreadPoolExecutor`（`services/fund/fund_service.py:150`）；5 处 `call_tool` 调用点全同步（`qieman_fetcher.py:338` / `wind_edb.py:127` / `wind_index.py:135` / `call_log.py:61` / `mcp_probe.py:183`） |
 | 依赖不是障碍 | `httpx2 2.13.1` 已在 `pdm.lock`（`mcp` 的传递依赖），换 SDK **不新增依赖** |
 
 三条迁移路径，代价都在调用侧：

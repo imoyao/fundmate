@@ -87,7 +87,7 @@ def build_manager_display(mgr: Optional[Manager], reps: list[str]) -> dict:
 
 def lookup_manager_display(db: Session, symbol_or_code: str) -> dict:
     """单条路径（无批量 ctx 时）：按 symbol 查经理并组装展示字段。"""
-    from app.services.watchlist_service import lookup_manager
+    from app.services.watchlist.watchlist_service import lookup_manager
 
     mgr = lookup_manager(symbol_or_code, db)
     if mgr is None:

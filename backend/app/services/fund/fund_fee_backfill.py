@@ -22,7 +22,7 @@ def backfill_fund_fee(fund_code: str) -> None:
         _WRITE_ATTEMPTS,
         _write_with_retry,
     )
-    from app.services.fund_fee_sync import update_fund_fees
+    from app.services.fund.fund_fee_sync import update_fund_fees
 
     db = database.get_session()
     try:

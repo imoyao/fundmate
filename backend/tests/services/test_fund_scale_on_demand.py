@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import fund_scale_on_demand as mod
+from app.services.fund import fund_scale_on_demand as mod
 
 
 @pytest.fixture(autouse=True)

@@ -52,7 +52,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.securities.models import SecurityIndustryMap
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 
 SCHEME_CSRC = 'csrc'
 SCHEME_SW1 = 'sw1'

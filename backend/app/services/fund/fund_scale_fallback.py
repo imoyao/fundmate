@@ -28,7 +28,7 @@ def resolve_scale(db: Session, fund_code: str, scale: Optional[float]) -> Tuple[
     if quarter and quarter[0] is not None:
         return float(quarter[0]), _iso(quarter[1])
     # 两处都没有 ⇒ 按需补一次规模史（后台线程、30 分钟去重；同 fund_scale_on_demand）
-    from app.services.fund_scale_on_demand import maybe_trigger_scale_backfill  # noqa: PLC0415
+    from app.services.fund.fund_scale_on_demand import maybe_trigger_scale_backfill  # noqa: PLC0415
 
     maybe_trigger_scale_backfill(fund_code, 0)
     return None, None

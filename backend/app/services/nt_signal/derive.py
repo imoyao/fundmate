@@ -175,7 +175,7 @@ def _composite_signal(
 def _signal_candidate(cid: str, name: str, level: str, direction: str, z: float, day: str) -> Dict[str, Any]:
     """构造单条类别异动通知候选（客观陈述，无投资建议措辞）。"""
     from app.core.notification_categories import NotificationCategory, NotificationSourceType
-    from app.services.notification_service import build_dedup_key
+    from app.services.notification.notification_service import build_dedup_key
 
     verb = '申购' if direction == 'buy' else '赎回'
     tag = '极端' if level == 'P1' else '异动'
@@ -198,7 +198,7 @@ def _signal_candidate(cid: str, name: str, level: str, direction: str, z: float,
 def _composite_candidate(direction: str, cv: float, day: str) -> Dict[str, Any]:
     """构造综合指数越界的全局候选。"""
     from app.core.notification_categories import NotificationCategory, NotificationSourceType
-    from app.services.notification_service import build_dedup_key
+    from app.services.notification.notification_service import build_dedup_key
 
     verb = '强申购' if direction == 'buy' else '强赎回'
     source_key = f'composite:{direction}'

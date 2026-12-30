@@ -13,7 +13,7 @@
 | 扫描频率 | 默认每天 22:20 跑一次 | `services/daily_scheduler.py` 的 `DEFAULT_WATCHLIST_ALERT_CRON = '20 22 * * *'` |
 | 扫描结构 | 枚举家庭 → **逐家庭**取标的池 / 规则 / 设置 / 行情 → 写通知 | `services/sync/jobs/watchlist_alert_job.py`、`services/alerts/scan.py` |
 | 去重锚点 | 到价按 `rule.id` 一次性；跌幅 / 涨跌用**行情日期**；回撤用**周锚点**；持有收益率用步进桶 | `alerts/scan.py` 的 `_candidate` |
-| 通知渠道 | 仅**站内通知**（`watchlist_alert` 来源） | `services/notification_service.py`、`domains/notification/` |
+| 通知渠道 | 仅**站内通知**（`watchlist_alert` 来源） | `services/notification/notification_service.py`、`domains/notification/` |
 | 单实例约束 | 同一 DB 只允许一个 web 实例；SQLite 单写者 | `core/instance_guard.py`、AGENTS「双引擎硬规则」 |
 
 两个直接推论：

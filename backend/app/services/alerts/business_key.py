@@ -23,7 +23,7 @@ from app.services.asset_identity import (
     identity_of,
     identity_string,
 )
-from app.services.watchlist_service import normalize_for_position
+from app.services.watchlist.watchlist_service import normalize_for_position
 
 __all__ = [
     'canonical_identity',

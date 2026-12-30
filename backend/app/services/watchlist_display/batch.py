@@ -31,16 +31,16 @@ from app.services.display_names import (
     prefetch_symbol_name_maps,
     resolve_by_chain,
 )
-from app.services.fund_metrics import compute_max_drawdown, load_nav_points
-from app.services.fund_type_names import lookup_fund_type_names
+from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund.fund_type_names import lookup_fund_type_names
 from app.services.index_quote import fetch_index_quotes
 from app.services.manager_display_enrich import batch_representative_funds
+from app.services.watchlist.watchlist_service import (
+    _build_quote,
+)
 from app.services.watchlist_display.category_fields import (
     compute_fund_return_fields,
     prefetch_category_fields,
-)
-from app.services.watchlist_service import (
-    _build_quote,
 )
 
 # ── 基金最大回撤（#1285 消费侧「基金」品类 / 设计 §3.10）──

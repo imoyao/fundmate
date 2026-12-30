@@ -17,7 +17,7 @@ from datetime import date
 import pytest
 
 from app.domains.funds.models import FundRiskMetrics
-from app.services.fund_risk_ranking import (
+from app.services.fund.fund_risk_ranking import (
     MAX_LIMIT,
     SORTABLE_METRICS,
     list_by_metric,
@@ -84,7 +84,7 @@ class TestGuards:
             assert m in SORTABLE_METRICS
 
     def test_limit_is_clamped(self):
-        from app.services.fund_risk_ranking import _clamp_limit
+        from app.services.fund.fund_risk_ranking import _clamp_limit
 
         assert _clamp_limit(None) == 20
         assert _clamp_limit(0) == 20

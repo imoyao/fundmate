@@ -59,7 +59,7 @@ from app.core.money import Money
 from app.core.time_utils import today_shanghai
 from app.domains.funds.models import FundHolding, FundIndustryAlloc
 from app.domains.securities.models import SecurityIndustryMap
-from app.services.fund_utils import (
+from app.services.fund.fund_utils import (
     is_cash_equivalent_position,
     normalize_business_code,
     resolve_money_fund_flags_strict,

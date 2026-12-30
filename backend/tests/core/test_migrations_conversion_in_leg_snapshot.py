@@ -32,7 +32,7 @@ pytestmark = pytest.mark.usefixtures('app')
 @pytest.fixture(autouse=True)
 def _clear_money_fund_cache():
     """`fund_utils._cache` 是模块级全局缓存：不清会让前一个用例的名录结论污染后一个。"""
-    from app.services import fund_utils
+    from app.services.fund import fund_utils
 
     fund_utils._cache.clear()
     yield
@@ -137,7 +137,7 @@ def test_undecidable_name_kept_market_still_reclaimed(tmp_path, market_db):
 
 def test_market_unreachable_never_fabricates_name(tmp_path, monkeypatch):
     """market 域不可达（resolve_fund_names 全 None）：name 一行不动，market 照常收编。"""
-    from app.services import fund_utils
+    from app.services.fund import fund_utils
 
     monkeypatch.setattr(fund_utils, 'resolve_fund_names', lambda symbols: {s: None for s in symbols})
 

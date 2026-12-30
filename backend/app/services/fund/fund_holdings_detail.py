@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.coerce import iso_or_none as _iso
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.data_sources import data_source_label
-from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.holding_industry import attach_sw1_industry
 from app.services.manager.manager_holdings import _BASIS_LABELS, _load_latest_holdings
 from app.services.penetration import DEFAULT_SCHEME, SCHEME_LABELS

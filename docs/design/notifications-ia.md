@@ -214,7 +214,7 @@ class MessageSpec:
 - **归档清理**：归档段顶部显示「清空归档 N」，二次确认后调
   `POST /api/notifications/clear-archive/`，仅删已读 / 过期提醒，待办与未读提醒不动。
   已读 / 过期提醒超过 90 天由 `watchlist_alert` 日跑 job 自动清理
-  （`services/notification_retention.py`），待办与未读未过期提醒一律保留。
+  （`services/notification/notification_retention.py`），待办与未读未过期提醒一律保留。
 
 ---
 

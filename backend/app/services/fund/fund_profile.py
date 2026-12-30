@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : fund_profile.py
-# app/services/fund_profile.py
+# app/services/fund/fund_profile.py
 """基金资料聚合（#1968 · 产品详情页基金详情区块）。
 
 为什么需要这个聚合函数（issue 的硬规则「拼不出首屏就在本卡内补端点」）：
@@ -20,9 +20,9 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
-from app.services.fund_company_backfill import ensure_fund_company
-from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
-from app.services.fund_scale_fallback import resolve_scale
+from app.services.fund.fund_company_backfill import ensure_fund_company
+from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.fund.fund_scale_fallback import resolve_scale
 from app.services.manager.manager_representative import mark_representatives
 
 
@@ -76,8 +76,8 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
 
 def _fee_rates_of(db: Session, fund_code: str) -> Optional[Dict[str, Any]]:
     """费率（申购/赎回阶梯 + A/C 平衡天数）；取不到时返回 None，由前端降级为「—」。"""
-    from app.services.fund_fee_ledger import build_fee_ledger
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_fee_ledger import build_fee_ledger
+    from app.services.fund.fund_service import FundService
 
     rates = None
     try:

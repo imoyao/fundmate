@@ -17,8 +17,8 @@ import pytest
 
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth
-from app.services import fund_nav_resolve
-from app.services.fund_nav_resolve import (
+from app.services.fund import fund_nav_resolve
+from app.services.fund.fund_nav_resolve import (
     AT_OR_BEFORE,
     EXACT,
     MAX_REMOTE_CODES,

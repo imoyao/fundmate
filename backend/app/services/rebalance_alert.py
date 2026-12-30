@@ -47,7 +47,7 @@ from app.core.notification_categories import (
     NotificationCategory,
     NotificationSourceType,
 )
-from app.services import notification_service
+from app.services.notification import notification_service
 
 #: 通知 category：消息箱第 4 个 Tab「调仓」（前端 lay-notice 的 noticeTabs 与之对齐）。
 #: 真相源：app/core/notification_categories.py（category 收敛，#875）。

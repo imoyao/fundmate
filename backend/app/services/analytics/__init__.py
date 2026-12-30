@@ -20,7 +20,7 @@ Pro 面板四模块（#994）的指标分两类：
 
 | 设计模块 | 现状 | 位置 |
 |---|---|---|
-| drawdown（回撤族） | ✅ 已实现（基金级，RiskMetricsResult 全家桶） | `services/fund_risk_metrics.py` |
+| drawdown（回撤族） | ✅ 已实现（基金级，RiskMetricsResult 全家桶） | `services/fund/fund_risk_metrics.py` |
 | volatility（年化波动） | ✅ 已实现（同上 + `fund_performance._annualized_volatility`） | 同上 |
 | sharpe / sortino / calmar / UI / UPI | ✅ 已实现（#167 风险指标块） | 同上 |
 | penetration（持仓穿透） | ✅ 已实现（#870 Step 2） | `services/penetration.py` |

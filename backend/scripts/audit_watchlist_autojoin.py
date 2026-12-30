@@ -19,7 +19,7 @@ import json
 import sys
 
 from app.core.database import get_session
-from app.services.watchlist_audit import audit_auto_join_candidates
+from app.services.watchlist.watchlist_audit import audit_auto_join_candidates
 
 
 def main(argv: list[str] | None = None) -> int:

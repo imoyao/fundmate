@@ -782,7 +782,7 @@ AGENTS.md 硬规定：新增表 / 列 / job 必须回答四问，**前三问答�
 
 | 模块 | 路径 | 职责 |
 |---|---|---|
-| 通知底座（#2236） | `services/notification_service.py` + `notifications` 表 | `emit_many` 批量幂等写入 + 读取口径 + 首页 banner；4 端点；lay-notice 接后端 |
+| 通知底座（#2236） | `services/notification/notification_service.py` + `notifications` 表 | `emit_many` 批量幂等写入 + 读取口径 + 首页 banner；4 端点；lay-notice 接后端 |
 | 目标配比表（#2237） | `domains/strategy/models.py::TargetAllocation` | user 域，已登记 `DATA_DOMAIN_REGISTRY`，`(family_id, symbol)` 唯一 |
 | 偏离计算（#2237） | `services/strategy_engine/allocation.py` | 市值唯一口径 + 折 CNY + 本地净值 + 按 symbol 聚合 |
 | 配比 CRUD | `GET/PUT/DELETE /api/strategy/allocation/` | 保存为整体覆盖语义 |

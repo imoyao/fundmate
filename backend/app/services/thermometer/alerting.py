@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from loguru import logger
 
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
-from app.services import notification_service
+from app.services.notification import notification_service
 
 #: 极端档位：进入/离开才提醒
 EXTREME_ZONES = {'超高温', '超低温'}

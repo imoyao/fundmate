@@ -18,8 +18,8 @@ from sqlalchemy import inspect
 from app.core.database import Base
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_MARKET
 from app.domains.funds.models import FundLeaderboardSnapshot
-from app.services import fund_leaderboard_provider as provider
-from app.services import fund_leaderboard_service as service
+from app.services.fund import fund_leaderboard_provider as provider
+from app.services.fund import fund_leaderboard_service as service
 from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 
 

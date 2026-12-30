@@ -85,10 +85,10 @@ def _safe_fact(fn: Callable[[], Any], name: str) -> Dict[str, Any]:
 
 def _project_fund(db, symbol: str) -> Dict[str, Any]:
     """基金页的客观事实投影（只保留叙事需要的字段，单次 ≤ 2KB）。"""
-    from app.services.fund_holdings_detail import build_fund_holdings_detail
-    from app.services.fund_performance import build_fund_performance
-    from app.services.fund_profile import build_fund_profile
-    from app.services.fund_style_service import get_fund_style_box
+    from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
+    from app.services.fund.fund_performance import build_fund_performance
+    from app.services.fund.fund_profile import build_fund_profile
+    from app.services.fund.fund_style_service import get_fund_style_box
     from app.services.product_industry_profile import build_industry_profile
 
     facts: Dict[str, Any] = {}

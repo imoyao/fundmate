@@ -87,7 +87,7 @@ def fetch_index_quotes(db: Session, symbols: List[str]) -> Dict[str, dict]:
     其中 `change_pct` / `prev_close` 来自**同一代码**的最近两根点位（样本不足则 None）。
     """
     from app.domains.indices.models import IndexDaily
-    from app.services.watchlist_service import _build_quote
+    from app.services.watchlist.watchlist_service import _build_quote
 
     by_candidate: Dict[str, str] = {}
     for sym in symbols:

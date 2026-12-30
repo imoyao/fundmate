@@ -12,7 +12,7 @@ from app.domains.funds.models import (
     Manager,
     ManagerTenure,
 )
-from app.services.fund_leaderboard_service import resolve_fund_pool
+from app.services.fund.fund_leaderboard_service import resolve_fund_pool
 from app.services.product_evidence import (
     COMPLETENESS_FIELDS,
     build_fund_evidence_summaries,

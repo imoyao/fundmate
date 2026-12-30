@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """站内通知服务回归（#2228）。
 
-覆盖的判据（都是产品口径，改实现前先看 `services/notification_service.py` 的模块 docstring）：
+覆盖的判据（都是产品口径，改实现前先看 `services/notification/notification_service.py` 的模块 docstring）：
 
 1. **幂等**：同一 dedup_key 重复写入只留一条（唯一约束 + 先查后插双保险）；
 2. **家庭隔离**：A 家庭的消息 B 家庭读不到，也改不了已读状态；
@@ -12,8 +12,8 @@
 
 from datetime import date
 
-from app.services import notification_presenter as np
-from app.services import notification_service as ns
+from app.services.notification import notification_presenter as np
+from app.services.notification import notification_service as ns
 
 
 def _candidate(source_key='000300', level='P1', day=None):

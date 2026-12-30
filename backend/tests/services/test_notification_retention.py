@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from app.domains.families.models import Family
 from app.domains.notification.models import Notification
-from app.services import notification_retention as retention
+from app.services.notification import notification_retention as retention
 from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 
 

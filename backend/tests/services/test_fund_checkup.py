@@ -13,7 +13,7 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundRiskMetrics
-from app.services.fund_checkup import (
+from app.services.fund.fund_checkup import (
     HOLDING_HEAVY_PCT,
     HOLDING_LOSS_DRAG_PCT,
     build_checkup,
@@ -118,7 +118,7 @@ class TestBuildCheckup:
         """
         _seed_fund('000001', '同类靠后', 100.0)
         _seed_metrics('000001', max_drawdown=-5.0, fund_type_id=1)
-        import app.services.fund_checkup as fc
+        import app.services.fund.fund_checkup as fc
 
         monkeypatch.setattr(fc, 'peer_percentiles_for', lambda db, codes: {'000001': {'sharpe': 15.0}})
         with closing(market_session_factory()()) as db:
@@ -375,30 +375,30 @@ class TestHoldingLabels:
         return base
 
     def test_heavy_losing_position_gets_label(self):
-        from app.services.fund_checkup import _holding_labels
+        from app.services.fund.fund_checkup import _holding_labels
 
         assert _holding_labels(self._holding(pnl=-50.0, weight_pct=HOLDING_HEAVY_PCT)) == ['大仓位浮亏']
 
     def test_small_losing_position_is_not_heavy(self):
-        from app.services.fund_checkup import _holding_labels
+        from app.services.fund.fund_checkup import _holding_labels
 
         assert _holding_labels(self._holding(pnl=-50.0, weight_pct=HOLDING_HEAVY_PCT - 0.01)) == []
 
     def test_big_loss_drag_gets_label_even_with_small_weight(self):
-        from app.services.fund_checkup import _holding_labels
+        from app.services.fund.fund_checkup import _holding_labels
 
         # 仓位只有 2%，但亏掉组合的 1% → 拖累大，权重不大
         holding = self._holding(pnl=-100.0, weight_pct=2.0, loss_drag_pct=1.0)
         assert _holding_labels(holding) == ['浮亏拖累较大']
 
     def test_profitable_position_gets_no_loss_label(self):
-        from app.services.fund_checkup import _holding_labels
+        from app.services.fund.fund_checkup import _holding_labels
 
         holding = self._holding(pnl=50.0, weight_pct=30.0, loss_drag_pct=0.0)
         assert _holding_labels(holding) == []
 
     def test_missing_weight_does_not_claim_heavy_position(self):
-        from app.services.fund_checkup import _holding_labels
+        from app.services.fund.fund_checkup import _holding_labels
 
         # 分母未知（weight_pct=None）但拖累字段有值：只报能证明的那条
         holding = self._holding(pnl=-100.0, weight_pct=None, loss_drag_pct=HOLDING_LOSS_DRAG_PCT)

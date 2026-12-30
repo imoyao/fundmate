@@ -20,7 +20,7 @@ from loguru import logger
 
 from app.core.cache import CacheService
 from app.services.adapters.jiucaishuo_adapter import SIMILAR_SOURCE, JiucaishuoAdapter
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 
 # 缓存 6h：相似度名单月变量级，6h 足够抗详情页重复打开；上游另有 2s 模块级节流
 _SIMILAR_CACHE = CacheService(namespace='similar_funds')

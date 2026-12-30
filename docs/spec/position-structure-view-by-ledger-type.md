@@ -87,7 +87,7 @@ channel_category 分布：fund_platform 8 / bank 4 / securities 1 / other 1 / NU
 
 货币基金在基金/银行账户里按**类现金**处理，排除出持仓榜。
 
-- 货本是现金等价物（`services.fund_utils.is_cash_equivalent_position` 是唯一判定入口），
+- 货本是现金等价物（`services.fund.fund_utils.is_cash_equivalent_position` 是唯一判定入口），
   不是「持仓」；
 - 纳入持仓榜会稀释集中度（货基几乎零波动）并让「前 5 大持仓」失真；
 - 实测货基仅占家庭总市值 **2.9%**，排除出榜不损失结构信息。

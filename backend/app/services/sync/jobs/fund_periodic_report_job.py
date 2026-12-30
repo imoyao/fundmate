@@ -19,7 +19,7 @@ from typing import List, Optional
 
 from loguru import logger
 
-from app.services.fund_periodic_report_store import save_periodic_report_metrics
+from app.services.fund.fund_periodic_report_store import save_periodic_report_metrics
 from app.services.job_base import SyncJob
 from app.services.sync.jobs.fund_scale_history_job import FULL_PLACEHOLDER, MAX_TARGETS
 

@@ -53,7 +53,7 @@ def get_pending_money_fund_estimate(db: Session, ledger_id: int, family_id: int)
     数据源：该账户 money_fund/reverse_repo 的 buy/deposit 成功流水。
     二期 B1 在途状态机上线后数据源切 pending 表，返回字段与路径保持不变。
     """
-    from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
+    from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
 
     today = today_shanghai()
     try:

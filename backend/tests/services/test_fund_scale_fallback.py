@@ -13,10 +13,10 @@ from datetime import date
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundScaleHistory
-from app.services import fund_profile as profile_module
-from app.services import fund_scale_on_demand
-from app.services.fund_profile import build_fund_profile
-from app.services.fund_scale_fallback import resolve_scale
+from app.services.fund import fund_profile as profile_module
+from app.services.fund import fund_scale_on_demand
+from app.services.fund.fund_profile import build_fund_profile
+from app.services.fund.fund_scale_fallback import resolve_scale
 
 CODE = '004369'
 

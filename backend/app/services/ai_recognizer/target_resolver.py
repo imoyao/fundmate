@@ -124,7 +124,7 @@ def _resolve_fund(db: Any, query: str) -> tuple:
     if by_code is not None:
         return [_candidate(by_code.fund_code, by_code.name, KIND_FUND)], 'code'
 
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_service import FundService
 
     rows = FundService.search_funds(db, query, external_gate=lambda: False) or []
     candidates = [_candidate(row.get('code'), row.get('name'), KIND_FUND) for row in rows]

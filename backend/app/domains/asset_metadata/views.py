@@ -23,7 +23,7 @@ from app.domains.asset_metadata.models import AssetMetadata
 from app.domains.asset_metadata.schemas import AssetMetadataUpsert
 from app.domains.watchlist.models import WatchlistTagDef
 from app.services import asset_metadata as meta_service
-from app.services.watchlist_service import resolve_create_group_ids
+from app.services.watchlist.watchlist_service import resolve_create_group_ids
 
 bp = APIBlueprint('asset_metadata', __name__, url_prefix='/api/asset-metadata')
 

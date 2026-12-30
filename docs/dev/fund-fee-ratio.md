@@ -17,7 +17,7 @@ title: 基金费率信息获取
   - `PurchaseRule`（金额区间 `start_quota` / `end_quota`，单位：元）
   - `RedeemRule`（持有天数区间 `start_day` / `end_day`，单位：天）
 - **落盘任务**：`backend/app/services/sync/jobs/fund_detail_enrich_job.py` 的 `_update_fund_fees()` / `_save_single_fee()` / `_get_or_create_purchase_rule()` / `_get_or_create_redeem_rule()`，已在 `DataSyncOrchestrator.execution_plan` 中自动执行并 `commit` 落盘。
-- **消费层**：`backend/app/services/fund_service.py` 的 `get_fund_fee_rates()` / `estimate_redeem_fee()` / `sync_fund_fees()`；API 出口见 `backend/app/domains/funds/views.py`。
+- **消费层**：`backend/app/services/fund/fund_service.py` 的 `get_fund_fee_rates()` / `estimate_redeem_fee()` / `sync_fund_fees()`；API 出口见 `backend/app/domains/funds/views.py`。
 
 ### 区间处理（V2）
 
@@ -25,7 +25,7 @@ title: 基金费率信息获取
 
 ### 币种（已实现）
 
-- **币种已落库**：`FeeRatio` 已含 `currency` 列（ISO 4217，默认 CNY，见 [#820](https://github.com/imoyao/fundmate/issues/820)）。东财/同花顺接口均无结构化币种字段（pingzhongdata / jjfl / f10 / `fund_info_ths` 实测均不含），故按基金份额名称特征推导：含「人民币」或全无外币字样 → CNY；含「美元/港币/港元/日元/欧元/英镑」→ 对应 ISO 码。推导逻辑见 `FundService.infer_fund_currency`（`backend/app/services/fund_service.py`），写入点为 `sync_fund_fees` 与 `FundDetailEnrichJob._update_fund_fees`。既有库回填用一次性脚本 `backend/scripts/migrate_fee_ratio_currency.py`。
+- **币种已落库**：`FeeRatio` 已含 `currency` 列（ISO 4217，默认 CNY，见 [#820](https://github.com/imoyao/fundmate/issues/820)）。东财/同花顺接口均无结构化币种字段（pingzhongdata / jjfl / f10 / `fund_info_ths` 实测均不含），故按基金份额名称特征推导：含「人民币」或全无外币字样 → CNY；含「美元/港币/港元/日元/欧元/英镑」→ 对应 ISO 码。推导逻辑见 `FundService.infer_fund_currency`（`backend/app/services/fund/fund_service.py`），写入点为 `sync_fund_fees` 与 `FundDetailEnrichJob._update_fund_fees`。既有库回填用一次性脚本 `backend/scripts/migrate_fee_ratio_currency.py`。
 
 ### 消费侧展示口径（前端，#1015）
 

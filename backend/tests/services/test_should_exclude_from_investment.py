@@ -7,7 +7,7 @@
 
 from datetime import date
 
-from app.services.fund_utils import should_exclude_from_investment
+from app.services.fund.fund_utils import should_exclude_from_investment
 
 
 class _FakePos:

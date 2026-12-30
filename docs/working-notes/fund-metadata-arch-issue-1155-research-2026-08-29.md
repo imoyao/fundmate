@@ -76,7 +76,7 @@
 - `funds.fund_type_id` 字段与外键：`backend/app/domains/funds/models.py:80-82`
 - 类型回填逻辑：`backend/app/services/sync/jobs/fund_detail_enrich_job.py:136-152, 299-319`
 - 全量类型字段未回写：`backend/app/services/sync/adapters/akshare_adapter.py:200-224`（仅搜索兜底用）
-- 货基三态判定：`backend/app/services/fund_service.py:134-169`
+- 货基三态判定：`backend/app/services/fund/fund_service.py:134-169`
 - 基金公司双表：`fund_companies` `funds/models.py:25-31`；`fund_management_companies` `positions/models.py:193-206`
 - 基金经理双表：`managers`/`fund_managers` `funds/models.py:57-69, 102-109`
 - 经理抓取被跳过：`fund_manager_job.py:2` 注释；注册 `orchestrator.py:114`

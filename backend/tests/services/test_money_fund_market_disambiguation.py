@@ -14,7 +14,7 @@
 
 import pytest
 
-from app.services.fund_utils import is_money_fund_symbol, normalize_fund_code
+from app.services.fund.fund_utils import is_money_fund_symbol, normalize_fund_code
 from app.services.position_service import _resolve_money_fund_flag
 
 pytestmark = pytest.mark.usefixtures('app')
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.usefixtures('app')
 @pytest.fixture(autouse=True)
 def _clear_money_fund_cache():
     """`fund_utils._cache` 是**模块级全局**缓存：不清会让前一个用例的名录结论污染后一个。"""
-    from app.services import fund_utils
+    from app.services.fund import fund_utils
 
     fund_utils._cache.clear()
     yield

@@ -45,7 +45,7 @@ from app.services.common.summary_scope import apply_scope, effective_scope, fami
 from app.services.family_member_service import ledger_ids_for_member
 
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
-from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
+from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
 from app.services.ghost_display_name import first_display_name, ghost_display_names
 from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
 

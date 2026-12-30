@@ -22,7 +22,7 @@ from app.domains.funds.models import (
     PurchaseRule,
     RedeemRule,
 )
-from app.services.fund_service import FundService
+from app.services.fund.fund_service import FundService
 
 #: 费率三表的唯一约束（2026-10-18）。与 app.core.migrations / 模型 __table_args__ 同名。
 FEE_UNIQUE_INDEX_NAMES = ('uq_fee_ratios_scope', 'uq_redeem_rules_range', 'uq_purchase_rules_quota')
@@ -203,7 +203,7 @@ def test_get_fund_nav_realtime_fetch(client, db, monkeypatch):
     故 seam 从 `FundService._fetch_one_nav` 换到解析链的两条远程腿。
     """
 
-    from app.services import fund_nav_resolve
+    from app.services.fund import fund_nav_resolve
 
     fund = db.query(Fund).filter_by(fund_code='000001').first()
     if not fund:
@@ -634,7 +634,7 @@ class TestSyncFundFeesRepairsBadTiers:
         adapter.fetch_fund_fee.return_value = {
             'redemption_schedule': [{'start_day': 0, 'end_day': 8, 'rate': 1.5}],
         }
-        with patch('app.services.fund_service.XalphaAdapter', return_value=adapter):
+        with patch('app.services.fund.fund_service.XalphaAdapter', return_value=adapter):
             assert FundService.sync_fund_fees(db, '000001') is True
 
         rows = db.query(FeeRatio).filter_by(fund_code='000001', fee_type='redeem').all()
@@ -661,7 +661,7 @@ class TestSyncFundFeesRepairsBadTiers:
                 {'start_day': 0, 'end_day': 7, 'rate': 0.75},
             ],
         }
-        with patch('app.services.fund_service.XalphaAdapter', return_value=adapter):
+        with patch('app.services.fund.fund_service.XalphaAdapter', return_value=adapter):
             assert FundService.sync_fund_fees(db, '000001') is True
 
         rows = db.query(FeeRatio).filter_by(fund_code='000001', fee_type='redeem').all()

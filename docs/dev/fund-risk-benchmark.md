@@ -4,7 +4,7 @@
 **性质**：设计说明（口径依据 + 实现位置 + 已知缺口）
 **上游**：CNB #167（基金风险收益指标调研与落地）
 **GitHub 原卡**：https://github.com/imoyao/fundmate/issues/2118
-**相关代码**：`backend/app/services/fund_benchmark.py` ·
+**相关代码**：`backend/app/services/fund/fund_benchmark.py` ·
 `fund_peer_rank.py` · `fund_risk_ranking.py`
 
 ---

@@ -39,8 +39,8 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.common.conversion_duplicate_guard import assert_no_mirror_buy
-from app.services.fund_service import FundService
-from app.services.fund_utils import is_money_fund_symbol
+from app.services.fund.fund_service import FundService
+from app.services.fund.fund_utils import is_money_fund_symbol
 from app.services.pnl.pnl_service import compute_sell_realized_cents
 
 # 同一 services 层内复用：净值查询是「净值缺失先记账」链路的既定入口，

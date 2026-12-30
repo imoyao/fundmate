@@ -8,7 +8,7 @@
 3. **样本不足不出分位**——2 只基金的「同类第一」是噪音，出它比不出更坏。
 """
 
-from app.services.fund_peer_rank import MIN_PEER_SAMPLE, peer_percentiles, percentile_rank
+from app.services.fund.fund_peer_rank import MIN_PEER_SAMPLE, peer_percentiles, percentile_rank
 
 
 class TestPercentileRank:

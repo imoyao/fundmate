@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-# app/services/fund_company_backfill.py
+# app/services/fund/fund_company_backfill.py
 """基金公司的**按需回填**（#2037 方案 A · L3 懒加载）。
 
 ## 为什么需要它
 
 `funds.company_id` 覆盖率长期只有约 11.5%（本库 3,104/26,938），于是场外基金详情页
-的「基金公司」栏约 88.5% 显示「—」（`services/fund_profile.py` 取 `fund.company.name`，
+的「基金公司」栏约 88.5% 显示「—」（`services/fund/fund_profile.py` 取 `fund.company.name`，
 前端 `ProductFundSection.vue` 渲染）。
 
 **为什么不跑全库回填**：`fund_company_backfill` 在 `SYMBOL_BACKFILL_JOBS` 名单内，裸

@@ -76,7 +76,7 @@ def main() -> int:
 
     from app.core.database import check_database_target_ready, get_db  # noqa: PLC0415
     from app.services.adapters.csrc_eid_periodic_report import fetch_fund_reports  # noqa: PLC0415
-    from app.services.fund_periodic_report_store import save_csrc_periodic_report_metrics  # noqa: PLC0415
+    from app.services.fund.fund_periodic_report_store import save_csrc_periodic_report_metrics  # noqa: PLC0415
 
     blocker = check_database_target_ready()
     if blocker:

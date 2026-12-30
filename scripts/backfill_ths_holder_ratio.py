@@ -63,7 +63,7 @@ def main() -> int:
         print(f'数据库预检未通过: {blocker}')
         return 1
     from app.services.adapters.ths_f10_holder_structure import fetch_holder_ratio  # noqa: PLC0415
-    from app.services.fund_periodic_report_store import fill_periodic_report_holder_ratio  # noqa: PLC0415
+    from app.services.fund.fund_periodic_report_store import fill_periodic_report_holder_ratio  # noqa: PLC0415
 
     total_inserted = total_updated = fetched = 0
     for code in codes:
