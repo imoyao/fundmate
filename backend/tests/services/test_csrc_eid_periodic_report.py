@@ -146,6 +146,16 @@ class TestCsrcStoreFillOnly:
         assert float(saved.institution_share_ratio) == 69.91
         assert saved.manager_holding_range == '>100'
 
+    def test_csrc_row_self_heals_stale_ths_ratio_and_is_idempotent(self, db):
+        row = self._parsed()
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (1, 0)
+        saved = db.query(FundPeriodicReportMetrics).one()
+        saved.institution_share_ratio = 10.7  # 模拟首轮回填遗留的同花顺主份额口径
+        db.commit()
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (0, 1)
+        assert float(db.query(FundPeriodicReportMetrics).one().institution_share_ratio) == 69.91
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (0, 0)
+
     def test_missing_fields_stay_null_and_no_zero_fill(self, db):
         row = self._parsed(weighted_avg_nav_profit_rate=None, manager_holding_range=None)
         assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (1, 0)

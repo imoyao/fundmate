@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any, Dict, Iterable, Tuple
 
 from sqlalchemy.orm import Session
@@ -50,6 +51,13 @@ def _as_date(value: Any) -> date:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
+
+
+def _same_value(stored: Any, incoming: Any) -> bool:
+    """SQLite Numeric 回读为 Decimal，与解析出的 float 比较时按数值等价。"""
+    if isinstance(stored, Decimal) and isinstance(incoming, (int, float)):
+        return float(stored) == float(incoming)
+    return stored == incoming
 
 
 def save_periodic_report_metrics(
@@ -147,6 +155,30 @@ _FILLABLE_FIELDS = tuple(f for f in _FIELDS if f not in ('source', 'art_code', '
 _META_FIELDS = ('art_code', 'report_title', 'parse_version')
 
 
+def _merge_csrc_row(row: FundPeriodicReportMetrics, item: Dict[str, Any], values: Dict[str, Any]) -> bool:
+    """同报告期已有行：`em_notice_report` 只补空；`ths/csrc` 行按正文合计口径自洽。"""
+    changed = False
+    authoritative = row.source in (_THS_SOURCE, _CSRC_SOURCE)
+    for field, value in values.items():
+        if value is None:
+            continue
+        stored = getattr(row, field)
+        if stored is not None and not (authoritative and not _same_value(stored, value)):
+            continue
+        setattr(row, field, value)
+        changed = True
+    if authoritative:
+        for field in _META_FIELDS:
+            value = item.get(field)
+            if value is not None and not _same_value(getattr(row, field), value):
+                setattr(row, field, value)
+                changed = True
+        if row.source != _CSRC_SOURCE:
+            row.source = _CSRC_SOURCE
+            changed = True
+    return changed
+
+
 def save_csrc_periodic_report_metrics(
     db: Session, fund_code: str, rows: Iterable[Dict[str, Any]], *, commit: bool = True
 ) -> Tuple[int, int]:
@@ -189,24 +221,7 @@ def save_csrc_periodic_report_metrics(
             )
             inserted += 1
         else:
-            changed = False
-            for field, value in values.items():
-                if value is not None and getattr(row, field) is None:
-                    setattr(row, field, value)
-                    changed = True
-            if row.source == _THS_SOURCE:
-                # 占位行的机构/个人占比来自同花顺主份额类别；升级为正文合计行须替换，
-                # 否则同一行会混用两套口径（见 #4211 口径边界）。
-                for field, value in values.items():
-                    if value is not None:
-                        setattr(row, field, value)
-                for field in _META_FIELDS:
-                    value = item.get(field)
-                    if value is not None:
-                        setattr(row, field, value)
-                row.source = _CSRC_SOURCE
-                changed = True
-            if changed:
+            if _merge_csrc_row(row, item, values):
                 updated += 1
         db.flush()
     if commit:
