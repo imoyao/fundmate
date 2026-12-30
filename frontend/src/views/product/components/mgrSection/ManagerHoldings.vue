@@ -124,13 +124,22 @@ const DELTA_KEYS: Record<string, string> = {
     </p>
   </div>
   <p v-else-if="failed" class="mgr-section__hint">重仓明细读取失败</p>
-  <p v-else-if="holdings?.empty_reason" class="mgr-section__hint">
+  <!-- 后端给的定调说明（如「无在任满一年的基金」）：是整张档案的脚注，
+       与上方区块同用大块节距（--space-loose），不再零间距贴着 -->
+  <p
+    v-else-if="holdings?.empty_reason"
+    class="mgr-section__hint mgr-section__holdings-empty"
+  >
     {{ holdings.empty_reason }}
   </p>
 </template>
 
 <style lang="scss" scoped>
 @use "./mgr-base";
+
+.mgr-section__holdings-empty {
+  margin-top: var(--space-loose);
+}
 
 .mgr-section__delta {
   display: inline-flex;
