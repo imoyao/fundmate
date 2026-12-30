@@ -27,7 +27,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.notification.schemas import NotificationListOut
-from app.services import (
+from app.services.notification import (
     notification_actions,
     notification_context,
     notification_feed,
