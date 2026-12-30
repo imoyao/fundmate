@@ -1,5 +1,5 @@
 /**
- * 经理评分榜的**纯展示口径**（不依赖 Vue / router / http，便于单测）。
+ * 同类百分位榜的**纯展示口径**（不依赖 Vue / router / http，便于单测）。
  * 百分位原值由后端给出（0~100，越高越靠前），前端只格式化，不筛选、不排序、不重算总分。
  */
 import type { ManagerScoreKey, ManagerScoreRow } from "@/api/managerScoreBoard";
@@ -13,7 +13,7 @@ export interface ManagerScoreDimension {
 
 /** 列顺序与后端 HTBR_ASPECTS 同序：综合在前，能力维度在后 */
 export const MANAGER_SCORE_DIMENSIONS: readonly ManagerScoreDimension[] = [
-  { key: "overall", label: "综合评分" },
+  { key: "overall", label: "综合百分位" },
   { key: "profitability", label: "盈利能力" },
   { key: "stability", label: "业绩稳定性" },
   { key: "stock_selection", label: "选股能力" },
@@ -69,7 +69,7 @@ export function boardCountText(
   return `共 ${totalCount} 位`;
 }
 
-/** 分数单元格悬停：综合列补综合排名，所有列补该经理的评分截止日。 */
+/** 百分位单元格悬停：综合列补综合排名，所有列补该经理的百分位截止日。 */
 export function scoreTitle(
   row: ManagerScoreRow,
   key: ManagerScoreKey
@@ -86,7 +86,7 @@ export function scoreTitle(
       `综合排名 第 ${row.overall_rank} 名 · 共 ${row.overall_peer_count} 人`
     );
   }
-  if (row.as_of) parts.push(`评分数据截至 ${row.as_of}`);
+  if (row.as_of) parts.push(`百分位数据截至 ${row.as_of}`);
   return parts.length ? parts.join("；") : undefined;
 }
 

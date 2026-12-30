@@ -6,7 +6,7 @@
 1. **谁在用**：探市「优选基金池」档的「经理评分」榜（免登录页面）；
 2. **什么场景**：用户在探市页按综合评分与 6 个能力维度，筛出同类前 20% 的经理，
    并一眼看出谁「只有一腿长」（单维度高、其余差）；
-3. **缺了会怎样**：空态「暂无经理评分数据」，不影响记账 / 温度 / 其它榜单；
+3. **缺了会怎样**：空态「暂无同类百分位数据」，不影响记账 / 温度 / 其它榜单；
 4. **成本**：请求路径只读 ``manager_score`` + ``managers`` + ``fund_companies``，
    零外部请求、零写入、零新表。
 
@@ -46,7 +46,10 @@ DEFAULT_LIMIT = 200
 MAX_LIMIT = 500
 
 #: 无任何评分行时的空态文案
-EMPTY_MESSAGE = '暂无经理评分数据'
+EMPTY_MESSAGE = '暂无同类百分位数据'
+#: 综合维度的展示名：上游没有 0~100 评分字段，percent 是同类百分位排名，
+#: 统一叫「综合百分位」（不写「综合评分」，避免与经理详情页已定的口径冲突）
+OVERALL_TITLE = '综合百分位'
 #: 7 张榜共用的口径说明
 BOARD_DESCRIPTION = '同类百分位前 20%（≥ 80）'
 #: 固定 7 个 score 键，顺序同 HTBR_ASPECTS
@@ -224,7 +227,7 @@ def resolve_manager_score_board(db: Any, *, limit: int = DEFAULT_LIMIT) -> Dict[
 
     Returns:
         ``{'as_of', 'stale', 'threshold', 'total_scored', 'empty_message', 'boards': [...]}``；
-        无任何评分行时 ``as_of=None``、``stale=True``、``boards=[]``、``empty_message='暂无经理评分数据'``。
+        无任何评分行时 ``as_of=None``、``stale=True``、``boards=[]``、``empty_message='暂无同类百分位数据'``。
     """
     cap = max(1, min(int(limit), MAX_LIMIT))
     entries = _load_entries(db)
@@ -241,6 +244,8 @@ def resolve_manager_score_board(db: Any, *, limit: int = DEFAULT_LIMIT) -> Dict[
     as_of = _latest_as_of(entries)
     ranked = []
     for _aspect, key, title in HTBR_ASPECTS:
+        if key == 'overall':
+            title = OVERALL_TITLE
         candidates = _board_candidates(entries, key)
         candidates.sort(key=lambda item: _sort_key(item, key))
         ranked.append((key, title, candidates))
@@ -274,6 +279,7 @@ __all__ = [
     'DIMENSION_KEYS',
     'EMPTY_MESSAGE',
     'MAX_LIMIT',
+    'OVERALL_TITLE',
     'PROVIDER',
     'STALE_DAYS',
     'TOP_PERCENT',

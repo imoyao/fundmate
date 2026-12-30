@@ -1,7 +1,7 @@
 <!-- frontend/src/views/explore/exploreView/ExploreManagerScoreBoard.vue -->
 <!--
-  探市「黑马候选」档内的「经理评分」榜（2026-12-30 从「优选基金池」档迁来）：
-  7 张榜（综合评分 + 6 个能力维度）全部由后端按当前维度排好序、按同类前 20%
+  探市「黑马候选」档内的「同类百分位」榜（2026-12-30 从「优选基金池」档迁来）：
+  7 张榜（综合百分位 + 6 个能力维度）全部由后端按当前维度排好序、按同类前 20%
   （percent ≥ 80）过滤并截断；前端只呈现，不筛选、不排序、不自算总分。
   分项榜同时展示综合分，让「长腿将军」一眼可见。
 -->
@@ -45,7 +45,7 @@ const {
   <div class="ms-board">
     <div class="ms-board__head">
       <span v-if="asOf" class="ms-board__asof" :class="{ 'is-stale': stale }">
-        {{ stale ? `数据截至 ${asOf}` : `评分更新于 ${asOf} · 月度刷新` }}
+        {{ stale ? `数据截至 ${asOf}` : `百分位更新于 ${asOf} · 月度刷新` }}
       </span>
       <span v-if="activeBoard" class="ms-board__note">
         {{ activeBoard.description }} · 按{{ activeBoard.title }}排序
@@ -58,14 +58,14 @@ const {
         v-model="activeKey"
         :options="boardOptions"
         size="small"
-        aria-label="经理评分维度切换"
+        aria-label="同类百分位维度切换"
       />
     </div>
 
-    <p v-if="loading && !boards.length" class="ms-state">正在读取经理评分…</p>
+    <p v-if="loading && !boards.length" class="ms-state">正在读取同类百分位…</p>
     <p v-else-if="failed" class="ms-state">数据暂时取不到，请稍后重试</p>
     <p v-else-if="!activeBoard" class="ms-state">
-      {{ emptyMessage || "暂无经理评分数据" }}
+      {{ emptyMessage || "暂无同类百分位数据" }}
     </p>
     <template v-else>
       <div class="ms-board__sub">

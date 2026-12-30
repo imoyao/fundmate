@@ -63,9 +63,9 @@ export function formatHealthFlags(flags: string[] | null | undefined): string {
 }
 
 /**
- * 华泰经理评分摘要（本地持久化快照，已存百分数口径 0~100）。
- * 无评分给「—」，不拿 0 冒充；只在用户访问过该经理详情页并拉过评分时才有值。
- * 单元格只展示百分位数字本身（列头已写「经理评分」，不再加「综合」前缀）。
+ * 华泰经理同类百分位摘要（本地持久化快照，已存百分数口径 0~100）。
+ * 无百分位给「—」，不拿 0 冒充；只在库内有该经理评分快照时才有值。
+ * 单元格只展示百分位数字本身（列头已写「同类百分位」，不再加「综合」前缀）。
  */
 export function formatScorePercentile(
   score: { overall_percent?: number | null } | null | undefined

@@ -1,5 +1,5 @@
 /**
- * 探市「经理评分」榜的展示口径与取数状态回归网。
+ * 探市「同类百分位」榜的展示口径与取数状态回归网。
  *
  * 榜单口径完全由后端 /api/market/manager-score-board/ 决定：前端只格式化、切榜、
  * 如实展示空态 / 失败态与截断人数；不筛选、不排序、不拿 0 冒充缺失。
@@ -97,7 +97,7 @@ function payloadOf(boards: ManagerScoreBoard[]) {
 }
 
 const FULL_BOARDS = [
-  board("overall", "综合评分", [rowA, rowB]),
+  board("overall", "综合百分位", [rowA, rowB]),
   board("profitability", "盈利能力", [rowB]),
   board("stability", "业绩稳定性", []),
   board("stock_selection", "选股能力", []),
@@ -133,7 +133,7 @@ describe("MANAGER_SCORE_DIMENSIONS：7 个维度固定顺序（综合在前）",
       ...KEY_ORDER
     ]);
     expect(MANAGER_SCORE_DIMENSIONS.map(dim => dim.label)).toEqual([
-      "综合评分",
+      "综合百分位",
       "盈利能力",
       "业绩稳定性",
       "选股能力",
@@ -171,11 +171,11 @@ describe("medalClass / scoreTitle：名次与悬停说明", () => {
     expect(medalClass(1.5)).toBe("");
   });
 
-  it("综合列悬停补综合排名，其余列只写评分截止日", () => {
+  it("综合列悬停补综合排名，其余列只写百分位截止日", () => {
     expect(scoreTitle(rowA, "overall")).toBe(
-      "综合排名 第 35 名 · 共 3513 人；评分数据截至 2026-12-18"
+      "综合排名 第 35 名 · 共 3513 人；百分位数据截至 2026-12-18"
     );
-    expect(scoreTitle(rowA, "timing")).toBe("评分数据截至 2026-12-18");
+    expect(scoreTitle(rowA, "timing")).toBe("百分位数据截至 2026-12-18");
     expect(scoreTitle({ ...rowA, as_of: null }, "timing")).toBeUndefined();
   });
 });
@@ -208,7 +208,7 @@ describe("useManagerScoreBoard：取数、7 榜选项与切榜取行", () => {
       ...KEY_ORDER
     ]);
     expect(state.boardOptions.value.map(opt => opt.label)).toEqual([
-      "综合评分",
+      "综合百分位",
       "盈利能力",
       "业绩稳定性",
       "选股能力",
@@ -236,7 +236,7 @@ describe("useManagerScoreBoard：取数、7 榜选项与切榜取行", () => {
         stale: true,
         threshold: 80,
         total_scored: 0,
-        empty_message: "暂无经理评分数据",
+        empty_message: "暂无同类百分位数据",
         boards: []
       },
       message: "success"
@@ -249,7 +249,7 @@ describe("useManagerScoreBoard：取数、7 榜选项与切榜取行", () => {
     expect(state.activeBoard.value).toBeNull();
     expect(state.rows.value).toEqual([]);
     expect(state.asOf.value).toBe("");
-    expect(state.emptyMessage.value).toBe("暂无经理评分数据");
+    expect(state.emptyMessage.value).toBe("暂无同类百分位数据");
     expect(state.stale.value).toBe(true);
   });
 

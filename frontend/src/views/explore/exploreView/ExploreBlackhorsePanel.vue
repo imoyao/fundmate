@@ -3,8 +3,9 @@
   探市「黑马候选」档（免登录）。两位经理视角的内容收在一档：
   ① 候选池：只读后端季度预计算缓存，不直连 fundfof；主信号是「任期年化回报」——
      任期累计回报按 365/任职天数折年化后的中位数；页面不自行计算，也不把累计值写成长期年化收益。
-  ② 经理评分：华泰 7 维同类百分位榜（原挂在「优选基金池」档，2026-12-30 按 owner 口径迁回：
-     基金的事放基金池，经理的事放黑马候选）。
+  ② 同类百分位：华泰 7 维同类百分位榜（原挂在「优选基金池」档，2026-12-30 按 owner 口径迁回：
+     基金的事放基金池，经理的事放黑马候选）。口径统一叫「同类百分位」——上游没有
+     0~100 评分字段，percent 是 (1 − rank/peer_count) × 100 的同类排名，不能写成「评分」。
 -->
 <script setup lang="ts">
 import { computed, ref } from "vue";
@@ -33,12 +34,12 @@ const DISCLAIMER =
 const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
   useBlackhorseCandidates();
 
-/** 档内两视图：候选池（默认）/ 经理评分榜。经理评分独立取数，不受候选池空态影响。 */
+/** 档内两视图：候选池（默认）/ 同类百分位榜。两者独立取数，互不受对方空态影响。 */
 const CANDIDATE_VIEW = "candidates";
 const SCORE_VIEW = "manager_score";
 const viewOptions = [
   { value: CANDIDATE_VIEW, label: "候选池" },
-  { value: SCORE_VIEW, label: "经理评分" }
+  { value: SCORE_VIEW, label: "同类百分位" }
 ];
 const activeView = ref(CANDIDATE_VIEW);
 const showScoreBoard = computed(() => activeView.value === SCORE_VIEW);
@@ -64,7 +65,7 @@ const showScoreBoard = computed(() => activeView.value === SCORE_VIEW);
         />
       </div>
 
-      <!-- 经理评分榜：头部 as_of / 口径 / 免责声明由子组件接管，不与候选池口径混排。 -->
+      <!-- 同类百分位榜：头部 as_of / 口径 / 免责声明由子组件接管，不与候选池口径混排。 -->
       <ExploreManagerScoreBoard v-if="showScoreBoard" />
       <p v-else-if="loading && !candidates.length" class="bh-state">
         正在读取候选池…
@@ -80,7 +81,7 @@ const showScoreBoard = computed(() => activeView.value === SCORE_VIEW);
                 <th scope="col" class="bh-table__left">基金经理</th>
                 <th scope="col">管理规模</th>
                 <th scope="col">任期年化回报</th>
-                <th scope="col">经理评分</th>
+                <th scope="col">同类百分位</th>
                 <th scope="col" class="bh-table__left">代表性基金</th>
                 <th scope="col">代表作任期年化</th>
                 <th scope="col">健康度关注</th>
@@ -115,8 +116,8 @@ const showScoreBoard = computed(() => activeView.value === SCORE_VIEW);
                     {{ formatPassedRatio(row.passed_tenure_ratio) }}
                   </span>
                 </td>
-                <!-- 华泰经理评分（本地持久化快照只读；季度候选池与评分节奏匹配，故接入；
-                     基金池优选 13 榜是日更快照，不接评分）。无评分显示「—」。 -->
+                <!-- 华泰经理同类百分位（本地持久化快照只读；季度候选池与月度刷新节奏匹配，
+                     故接入；基金池 13 榜是日更快照，不接）。无百分位显示「—」。 -->
                 <td
                   class="bh-num"
                   :title="
