@@ -155,8 +155,9 @@ def save_csrc_periodic_report_metrics(
     - 无同报告期行：新建 `source='csrc_eid_pdf'` 的完整行，缺失字段显式 `None`；
     - 已有 `em_notice_report` 行：仅填当前为 `None` 的指标字段，保留原 `source` /
       `art_code` / `report_title` / `parse_version`；
-    - 已有 `ths_f10_holder` 占比占位行：补齐指标并把 `source` 升为 `csrc_eid_pdf`，
-      同时补上 `art_code` / `report_title` / `parse_version`；
+    - 已有 `ths_f10_holder` 占比占位行：同花顺占比为「主份额类别」口径，与正文
+      A+C 合计不可混用，故升级为 `csrc_eid_pdf` 正文行时以解析值替换占位比例，
+      并补上 `art_code` / `report_title` / `parse_version`；
     - 重复调用无副作用，缺失不填 0、不估算。
     """
     dedup: Dict[date, Dict[str, Any]] = {}
@@ -194,11 +195,16 @@ def save_csrc_periodic_report_metrics(
                     setattr(row, field, value)
                     changed = True
             if row.source == _THS_SOURCE:
-                row.source = _CSRC_SOURCE
+                # 占位行的机构/个人占比来自同花顺主份额类别；升级为正文合计行须替换，
+                # 否则同一行会混用两套口径（见 #4211 口径边界）。
+                for field, value in values.items():
+                    if value is not None:
+                        setattr(row, field, value)
                 for field in _META_FIELDS:
                     value = item.get(field)
-                    if value is not None and getattr(row, field) is None:
+                    if value is not None:
                         setattr(row, field, value)
+                row.source = _CSRC_SOURCE
                 changed = True
             if changed:
                 updated += 1

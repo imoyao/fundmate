@@ -142,7 +142,8 @@ class TestCsrcStoreFillOnly:
         saved = db.query(FundPeriodicReportMetrics).one()
         assert saved.source == 'csrc_eid_pdf'
         assert saved.art_code == 'CSRC1563108'
-        assert float(saved.institution_share_ratio) == 17.83
+        # 占位行是主份额类别口径，升级为正文 A+C 合计行时须替换，不可混用
+        assert float(saved.institution_share_ratio) == 69.91
         assert saved.manager_holding_range == '>100'
 
     def test_missing_fields_stay_null_and_no_zero_fill(self, db):
