@@ -22,9 +22,7 @@ from app.services.manager.manager_score_sources import HTBR_ASPECTS, normalize_h
 
 ALL_KEYS = [key for _aspect, key, _label in HTBR_ASPECTS]
 # overall 的榜名是「综合百分位」（不是上游 label「综合评分」——percent 是百分位排名）
-TITLE_BY_KEY = {
-    key: ('综合百分位' if key == 'overall' else label) for _aspect, key, label in HTBR_ASPECTS
-}
+TITLE_BY_KEY = {key: ('综合百分位' if key == 'overall' else label) for _aspect, key, label in HTBR_ASPECTS}
 
 
 def _payload(scores, ranks=None, peers=None):
