@@ -88,8 +88,13 @@ from app.services.position.position_snapshot_command import (
     upsert_anchor_position,
     upsert_import_meta,
 )
-from app.services.position.position_txn_read import list_position_transactions, query_transactions_by_identity  # noqa: F401
-from app.services.position.position_write_policy import ALLOWED_POSITION_FIELDS as _ALLOWED_POSITION_FIELDS  # noqa: F401
+from app.services.position.position_txn_read import (  # noqa: F401
+    list_position_transactions,
+    query_transactions_by_identity,
+)
+from app.services.position.position_write_policy import (
+    ALLOWED_POSITION_FIELDS as _ALLOWED_POSITION_FIELDS,  # noqa: F401
+)
 
 # #2873 第二抽：写侧共用原语已下沉到 position_write_support，此处 re-export 保 facade，
 # 调用点与外部导入（conversion_service / repair_snapshot_double_count 等）一行不改。
@@ -151,7 +156,6 @@ def _is_reinvest(data: dict) -> bool:
     """
     if data.get('op_type') != 'dividend_reinvest':
         return False
-
     shares = data.get('quantity') or 0
     nav = data.get('nav') or 0
     amount = data.get('dividend_amount') or 0
@@ -311,7 +315,6 @@ def compute_anchored_state(db: Session, position: Position) -> tuple[int, int]:
     if not has_anchor:
         txns = order_by_effective_day(query, descending=False).all()
         return derive_state_from_txns(txns, 0, 0)
-
     base_qty = int(position.snapshot_quantity)
     # 快照成本额（分）：份额 × 快照均价。snapshot_avg_price 必须与份额同批落库，
     # 否则拿 avg_price 顶替会得到「被流水加权过」的价，成本永久偏。
@@ -475,12 +478,10 @@ class PositionService:
         """处理分红记录，不改变持仓数量。"""
         position_id = data['position_id']
         dividend_amount = data.get('dividend_amount', data.get('avg_price', 0))
-
         existing = db.query(Position).filter_by(id=position_id, family_id=_resolve_family_id(data)).first()
         if not existing:
             logger.error(f'持仓不存在: position_id={position_id}')
             raise ValueError('指定的持仓不存在')
-
         try:
             TransactionService.create(
                 db=db,
@@ -512,7 +513,6 @@ class PositionService:
                 # #1232 决策 11：流水来源透传（记一笔默认 manual）
                 source=data.get('source') or PositionSource.MANUAL.value,
             )
-
             db.flush()
             return existing
 

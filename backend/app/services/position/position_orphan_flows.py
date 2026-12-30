@@ -114,7 +114,6 @@ def _create_orphan_transaction(
     fee_cents = Money.yuan_to_cents(data.get('fee', 0) or 0)
     # #2137 费用拆分：data 带明细才落四列，否则四列留 NULL（未拆分）
     fee_breakdown = _fee_breakdown_kwargs(data)
-
     TransactionService.create(
         db=db,
         position_id=None,
@@ -233,11 +232,12 @@ def process_orphan_bond_redeem(db: Session, data: dict) -> BondRedeemOutcome:
     - **不吞「超量兑付」的 ValueError**：卖出路径会把数量不足降级成孤儿，
       兑付不行——见 :meth:`process_bond_redeem` 第 3 条理由。
     """
-    from app.services.position.position_service import PositionService  # noqa: PLC0415  循环依赖：核心兑付命令仍在主模块
+    from app.services.position.position_service import (
+        PositionService,  # noqa: PLC0415  循环依赖：核心兑付命令仍在主模块
+    )
 
     symbol = data.get('symbol', '')
     name = (data.get('name') or data.get('position_name') or '').strip()
-
     existing = None
     if symbol:
         existing = _find_position_by_identity(db, data, symbol=symbol, active_only=True)

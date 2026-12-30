@@ -55,7 +55,9 @@ class SellOutcome(NamedTuple):
 
 def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
     """导出侧卖出/取出：优先关联持仓，找不到（或数量不足）才落孤儿流水。"""
-    from app.services.position.position_service import PositionService  # noqa: PLC0415  循环依赖：核心卖出命令仍在主模块
+    from app.services.position.position_service import (
+        PositionService,  # noqa: PLC0415  循环依赖：核心卖出命令仍在主模块
+    )
 
     asset_type = _get_asset_type(data)
     if asset_type in ('money_fund', 'reverse_repo'):

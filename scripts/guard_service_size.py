@@ -1391,7 +1391,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-21 #3855 停用「持仓即自选」：两个静默副作用 helper 各加一行特征开关守卫、
     # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist_auto_join.py`
     # （走 NEW_FILE_LIMITS），本文件净减 2 行 → 652→650。基线下调是收紧，不是放宽。
-    "backend/app/services/position/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
+    "backend/app/services/position/position_service.py": {'lines': 650, 'max_func': 60, 'max_cc': 13},
     "backend/app/services/position/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
     # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
     # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
