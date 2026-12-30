@@ -13,7 +13,7 @@ from pathlib import Path
 
 from flask import g
 
-_SERVICE = Path(__file__).resolve().parents[2] / 'app' / 'services' / 'position_service.py'
+_SERVICE = Path(__file__).resolve().parents[2] / 'app' / 'services' / 'position' / 'position_service.py'
 
 
 def test_explicit_family_id_wins(app) -> None:
