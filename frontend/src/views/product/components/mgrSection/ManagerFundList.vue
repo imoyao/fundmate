@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import BasisTip from "@/components/BasisTip/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import type { ManagerProfileFund, ManagerProfileResult } from "@/api/products";
 import { productRoute } from "@/utils/productIdentity";
 import {
@@ -32,9 +33,21 @@ import {
  * 默认只显示 {@link PREVIEW_COUNT} 条：经理动辄十几二十只，全展会把下面「前十大重仓」
  * 挤到两屏之外。折叠是**纯前端**的（后端 `fund_limit` 仍限制总数），
  * 故展开按钮只在「返回条数 > 预览条数」时出现。
+ *
+ * ## 稀疏数据（2026-12-30）
+ *
+ * 实测有经理 20 只基金里类型 / 规模 / 仓位 / 区间收益几乎全缺，展开后是一整面「—」。
+ * 列不删（横向可比是这几列存在的理由），改为三处收敛：
+ * - 空值「—」降到辅助文字级（`.is-empty`），有值的格子自然浮出来；
+ * - 展开态表内滚动（{@link EXPANDED_MAX_HEIGHT}），不再把 20 行铺满两屏
+ *   （与交易流水 / 持仓明细同一上限）；
+ * - 表尾只剩一行：文字链「展开 / 收起」+ 截断说明，不再并排两枚药丸。
  */
 
 const PREVIEW_COUNT = 5;
+
+/** 展开态表内滚动的高度上限（px），与 ProductTransactionSection / 持仓明细同值 */
+const EXPANDED_MAX_HEIGHT = 420;
 
 const props = defineProps<{
   profile: ManagerProfileResult;
@@ -46,6 +59,17 @@ const expanded = ref(false);
 const truncatedByBackend = computed(() => fundsTruncated(props.profile));
 
 const canFold = computed(() => props.profile.funds.length > PREVIEW_COUNT);
+
+/**
+ * 展开按钮文案。未被后端截断时给总数（「展开全部 20 只」与全站折叠表同一写法）；
+ * 被截断时「全部」会与旁边「共 30 只」自相矛盾，改说还有多少只没显示。
+ */
+const toggleText = computed(() => {
+  if (expanded.value) return "收起";
+  return truncatedByBackend.value
+    ? `展开其余 ${props.profile.funds.length - PREVIEW_COUNT} 只`
+    : `展开全部 ${props.profile.funds.length} 只`;
+});
 
 const visibleFunds = computed<ManagerProfileFund[]>(() => {
   const funds = props.profile.funds;
@@ -126,6 +150,7 @@ function tenureCell(f: ManagerProfileFund): string {
       size="small"
       row-key="fund_code"
       class="mgr-section__table"
+      :max-height="expanded ? EXPANDED_MAX_HEIGHT : undefined"
     >
       <el-table-column label="基金" min-width="180">
         <template #default="{ row }">
@@ -133,27 +158,27 @@ function tenureCell(f: ManagerProfileFund): string {
             class="mgr-section__fund-link"
             :to="productRoute({ assetType: 'fund', symbol: row.fund_code })"
           >
-            <ProductDisplay
-              :name="row.name"
-              :symbol="row.fund_code"
-              type-label="基金"
-              compact
-            />
+            <!-- 本表只列基金，不再给每行贴「基金」类型标签（同一张表里重复 20 次） -->
+            <ProductDisplay :name="row.name" :symbol="row.fund_code" compact />
           </RouterLink>
         </template>
       </el-table-column>
       <el-table-column label="类型" width="84">
         <template #default="{ row }">
-          <span class="mgr-section__fund-type">{{
-            typeText(row as ManagerProfileFund)
-          }}</span>
+          <span
+            class="mgr-section__fund-type"
+            :class="{ 'is-empty': !row.fund_type }"
+            >{{ typeText(row as ManagerProfileFund) }}</span
+          >
         </template>
       </el-table-column>
       <el-table-column label="任期" min-width="140">
         <template #default="{ row }">
-          <span class="mgr-section__fund-tenure">{{
-            tenureCell(row as ManagerProfileFund)
-          }}</span>
+          <span
+            class="mgr-section__fund-tenure"
+            :class="{ 'is-empty': !row.start_date }"
+            >{{ tenureCell(row as ManagerProfileFund) }}</span
+          >
           <span
             v-if="row.tenure_display"
             class="mgr-section__fund-tenure-length"
@@ -180,9 +205,11 @@ function tenureCell(f: ManagerProfileFund): string {
           </span>
         </template>
         <template #default="{ row }">
-          <span class="mgr-section__fund-num">{{
-            scaleText(row as ManagerProfileFund)
-          }}</span>
+          <span
+            class="mgr-section__fund-num"
+            :class="{ 'is-empty': row.scale == null }"
+            >{{ scaleText(row as ManagerProfileFund) }}</span
+          >
           <span
             v-if="scaleNote(row as ManagerProfileFund)"
             class="mgr-section__fund-asof"
@@ -199,9 +226,11 @@ function tenureCell(f: ManagerProfileFund): string {
           </span>
         </template>
         <template #default="{ row }">
-          <span class="mgr-section__fund-num">{{
-            positionText(row as ManagerProfileFund)
-          }}</span>
+          <span
+            class="mgr-section__fund-num"
+            :class="{ 'is-empty': row.equity_position == null }"
+            >{{ positionText(row as ManagerProfileFund) }}</span
+          >
           <span
             v-if="positionNote(row as ManagerProfileFund)"
             class="mgr-section__fund-asof"
@@ -224,6 +253,7 @@ function tenureCell(f: ManagerProfileFund): string {
         <template #default="{ row }">
           <span
             class="mgr-section__fund-ret"
+            :class="{ 'is-empty': row[col.key] == null }"
             :style="
               periodColor(row[col.key])
                 ? { color: periodColor(row[col.key]) }
@@ -236,16 +266,23 @@ function tenureCell(f: ManagerProfileFund): string {
       </el-table-column>
     </el-table>
 
-    <div class="mgr-section__fund-foot">
+    <div v-if="canFold || truncatedByBackend" class="mgr-section__fund-foot">
       <button
         v-if="canFold"
         type="button"
         class="mgr-section__fund-toggle"
+        :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
-        {{ expanded ? "收起" : `展开全部 ${profile.funds.length} 只` }}
+        {{ toggleText }}
+        <IconifyIconOffline
+          icon="ep:arrow-down"
+          class="mgr-section__fund-chevron"
+          aria-hidden="true"
+        />
       </button>
-      <p v-if="truncatedByBackend" class="mgr-section__note">
+      <!-- 后端 fund_limit 截断：与前端折叠是两件事，这句只说「名单不完整」 -->
+      <p v-if="truncatedByBackend" class="mgr-section__fund-truncated">
         共 {{ profile.fund_count }} 只，当前仅返回前
         {{ profile.funds.length }} 只。
       </p>
@@ -257,32 +294,52 @@ function tenureCell(f: ManagerProfileFund): string {
 <style lang="scss" scoped>
 @use "./mgr-base";
 
+/* 表尾一行：动作在前、状态在后，同为小字——不再用「品牌药丸 + 灰底块」并排 */
 .mgr-section__fund-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-1) var(--space-3);
   align-items: center;
   margin-top: var(--space-2);
 }
 
+/* 文字链形态，与 ProductHoldingSection 的「展开全部 N 只」同一语言 */
 .mgr-section__fund-toggle {
-  padding: 0 var(--space-2);
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 0;
   font-size: var(--text-label);
-  line-height: 22px;
+  line-height: 20px;
   color: var(--brand-ink);
   cursor: pointer;
-  background: var(--brand-100);
+  background: none;
   border: 0;
-  border-radius: var(--radius-pill);
 
   &:hover {
-    background: var(--brand-200, var(--brand-100));
+    text-decoration: underline;
   }
 
   &:focus-visible {
     outline: 2px solid var(--brand-700);
     outline-offset: 2px;
+    border-radius: var(--radius-xs);
   }
+}
+
+.mgr-section__fund-chevron {
+  font-size: var(--text-label);
+  transition: transform 150ms ease;
+}
+
+.mgr-section__fund-toggle[aria-expanded="true"] .mgr-section__fund-chevron {
+  transform: rotate(180deg);
+}
+
+.mgr-section__fund-truncated {
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
 /* 表头文字 + 口径问号：inline-flex 让二者垂直居中，对齐右对齐的列头 */
@@ -300,6 +357,17 @@ function tenureCell(f: ManagerProfileFund): string {
 .mgr-section__fund-num {
   font-size: var(--text-small);
   color: var(--text-secondary);
+}
+
+/* 空值「—」降到辅助文字级：稀疏表里一整面「—」不再与真实数字同重，
+   有值的格子自然浮出来（色值必须是 -ink 文字级，design.md 中性文字色） */
+.mgr-section__fund-type,
+.mgr-section__fund-num,
+.mgr-section__fund-ret,
+.mgr-section__fund-tenure {
+  &.is-empty {
+    color: var(--text-tertiary-ink);
+  }
 }
 
 .mgr-section__fund-num {

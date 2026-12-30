@@ -92,3 +92,57 @@ describe("现状三列（#4040）", () => {
     expect((template.match(/#header/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+/**
+ * 稀疏表与表尾（2026-12-30 走查）。
+ *
+ * 用户截图：展开后 20 行几乎每格都是「—」，表尾「展开」药丸与灰底截断块并排，
+ * 下一节标题零间距贴上来。钉住收敛后的形态，防止回潮成「一整面同重的破折号」。
+ */
+describe("稀疏表与表尾（2026-12-30）", () => {
+  const template = fundList.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? "";
+
+  it("空值「—」降级为辅助文字级：五类单元格都按空值挂 is-empty", () => {
+    expect(template).toMatch(
+      /mgr-section__fund-type"\s*:class="\{ 'is-empty': !row\.fund_type \}"/
+    );
+    expect(template).toMatch(/'is-empty': !row\.start_date/);
+    expect(template).toMatch(/'is-empty': row\.scale == null/);
+    expect(template).toMatch(/'is-empty': row\.equity_position == null/);
+    expect(template).toMatch(/'is-empty': row\[col\.key\] == null/);
+    // 色值必须是 -ink 文字级（design.md 中性文字色）
+    const style = fundList.match(/<style[\s\S]*<\/style>/)?.[0] ?? "";
+    expect(style).toMatch(
+      /&\.is-empty\s*\{\s*color: var\(--text-tertiary-ink\)/
+    );
+  });
+
+  it("展开态表内滚动，不把二十行铺满两屏", () => {
+    expect(fundList).toMatch(/EXPANDED_MAX_HEIGHT\s*=\s*420/);
+    expect(template).toContain(
+      ':max-height="expanded ? EXPANDED_MAX_HEIGHT : undefined"'
+    );
+  });
+
+  it("表尾只有一行：文字链 + 截断说明，不再并排药丸与灰底块", () => {
+    expect(template).toContain('class="mgr-section__fund-foot"');
+    expect(template).toContain('class="mgr-section__fund-truncated"');
+    // 截断语义保留（共 N 只 / 仅返回前 M 只）
+    expect(template).toContain("当前仅返回前");
+    // 灰底块（.mgr-section__note）与品牌药丸底色都不再出现在表尾
+    expect(template).not.toMatch(/class="mgr-section__note"/);
+    const style = fundList.match(/<style[\s\S]*<\/style>/)?.[0] ?? "";
+    const toggle =
+      style.match(/\.mgr-section__fund-toggle\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(toggle).not.toContain("var(--brand-100)");
+    expect(toggle).not.toContain("border-radius: var(--radius-pill)");
+  });
+
+  it("被后端截断时按钮不说「全部」（否则与「共 N 只」自相矛盾）", () => {
+    expect(fundList).toMatch(/truncatedByBackend\.value\s*\?\s*`展开其余/);
+  });
+
+  it("单一品类的表不给每行重复贴「基金」标签", () => {
+    expect(fundList).not.toContain('type-label="基金"');
+  });
+});
