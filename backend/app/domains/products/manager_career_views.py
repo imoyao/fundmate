@@ -46,9 +46,13 @@ def get_manager_career_view():
         abort_bad('未知窗口口径')
     include_history = (request.args.get('include_history') or 'true').strip().lower() not in ('0', 'false', 'no')
     with closing(db_f.market_session_factory()()) as db:
-        from app.services.manager.manager_evidence_on_demand import ensure_manager_history  # noqa: PLC0415
+        from app.services.manager.manager_evidence_on_demand import (  # noqa: PLC0415
+            ensure_identity_maintenance,
+            ensure_manager_history,
+        )
 
         ensure_manager_history(db, mgr_code)
+        ensure_identity_maintenance(db)
         data = build_manager_career_result(db, mgr_code, window=window, include_history=include_history)
     return jsonify({'data': data, 'message': 'ok'})
 

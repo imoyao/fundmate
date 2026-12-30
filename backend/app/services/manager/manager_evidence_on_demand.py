@@ -230,10 +230,186 @@ def backfill_periodic_report(fund_code: str, *, max_reports: int = 2) -> bool:
         db.close()
 
 
+# ── 身份维护：名录增量刷新 + 同名候选证据重算（#4214 第 2 层） ──
+#
+# 为什么不能「缺 em_manager_id 就刷名录」：本地 140 行无 ID 是离职/私募/换公司存量，
+# 公开名录本身就没有它们，按缺口触发会导致每次访问白抓 4430 条。改用 24h 时间窗
+# 节流 + `directory_refresh` 审计留痕（append-only，无需新表/迁移），既避免高频抓，
+# 又能让新上任经理在一天内自动锚定官方 ID。
+
+_DIRECTORY_TTL_SECONDS = 24 * 60 * 60
+
+
+def _directory_ttl() -> int:
+    try:
+        return max(300, int(os.getenv('MANAGER_DIRECTORY_REFRESH_TTL', str(_DIRECTORY_TTL_SECONDS))))
+    except ValueError:
+        return _DIRECTORY_TTL_SECONDS
+
+
+def _last_directory_refresh(db: Any) -> Optional[Any]:
+    from app.core.time_utils import as_shanghai  # noqa: PLC0415
+    from app.domains.funds.models import ManagerIdentityAudit  # noqa: PLC0415
+
+    last = (
+        db.query(func.max(ManagerIdentityAudit.created_at))
+        .filter(ManagerIdentityAudit.action == 'directory_refresh')
+        .scalar()
+    )
+    return as_shanghai(last) if last is not None else None
+
+
+def ensure_manager_directory(db: Any) -> bool:
+    """距上次名录刷新超过节流窗口才丢后台；主请求只读判定，零外部请求。"""
+    from app.core.time_utils import as_shanghai, now_shanghai  # noqa: PLC0415
+
+    if not enabled() or _is_negative('manager_directory', 'ALL'):
+        return False
+    last = _last_directory_refresh(db)
+    if last is not None and (now_shanghai() - as_shanghai(last)).total_seconds() < _directory_ttl():
+        return False
+    return _dispatch('manager_directory', 'ALL', backfill_manager_directory)
+
+
+def backfill_manager_directory(_code: str = 'ALL') -> bool:
+    """worker：抓公开名录 → 外部 ID 对齐 → bootstrap 归并/证据重算 → 审计留痕。
+
+    `_code` 由 `async_backfill._run_backfill` 统一传入（本任务面向全库，故忽略）。
+
+    网络抓取在写锁外完成，避免 9 页名录请求占住 SQLite 单写者；写库仍走
+    `backfill_em_manager_ids` / `bootstrap` 唯一入口，同名歧义绝不自动合并。
+    """
+    from app.services.adapters.manager_directory import fetch_manager_directory  # noqa: PLC0415
+    from app.services.manager import manager_em_id as em_ids  # noqa: PLC0415
+    from app.services.manager import manager_identity as identity  # noqa: PLC0415
+
+    if not enabled() or _is_negative('manager_directory', 'ALL'):
+        return False
+    try:
+        records = fetch_manager_directory()
+    except Exception as e:  # noqa: BLE001 - 上游抖动静默降级，负缓存防反复冷开
+        logger.warning(f'名录增量刷新抓取失败: {e}')
+        _remember_miss('manager_directory', 'ALL')
+        return False
+    if not records:
+        _remember_miss('manager_directory', 'ALL')
+        return False
+
+    db = database.get_session()
+    try:
+
+        def _write() -> None:
+            em_stats = em_ids.backfill_em_manager_ids(db, records=records, dry_run=False)
+            id_stats = identity.bootstrap(db, actor='on_demand', dry_run=False)
+            identity._add_audit(
+                db,
+                'directory_refresh',
+                actor='on_demand',
+                note=(
+                    f'名录 {em_stats["record_total"]} 条，写 em_id {em_stats["updated"]} 行；'
+                    f'归并 {id_stats["em_groups_bound"]} 组，同名候选 {id_stats["ambiguous_groups"]} 组'
+                ),
+                payload={
+                    'em_id': {k: em_stats[k] for k in ('updated', 'unmatched_local_count', 'ambiguous_api_count')},
+                    'identity': id_stats,
+                },
+            )
+            db.commit()
+
+        async_backfill._write_with_retry(db, _write)
+        logger.info(f'名录增量刷新完成：{len(records)} 条')
+        return True
+    except Exception as e:  # noqa: BLE001 - 写库失败回滚，不让后台线程静默死亡
+        db.rollback()
+        logger.warning(f'名录增量刷新写库失败: {e}')
+        return False
+    finally:
+        db.close()
+
+
+def _has_stale_pending_candidates(db: Any) -> bool:
+    """有 pending 候选且其证据早于最新任职史/任职段更新 → 需要重算证据。"""
+    from app.domains.funds.models import (  # noqa: PLC0415
+        ManagerFundHistory,
+        ManagerIdentityCandidate,
+        ManagerStint,
+    )
+
+    latest = max(
+        (
+            t
+            for t in (
+                db.query(func.max(ManagerFundHistory.fetched_at)).scalar(),
+                db.query(func.max(ManagerStint.updated_at)).scalar(),
+            )
+            if t is not None
+        ),
+        default=None,
+    )
+    if latest is None:
+        return False
+    row = (
+        db.query(ManagerIdentityCandidate.id)
+        .filter(
+            ManagerIdentityCandidate.status == 'pending',
+            ManagerIdentityCandidate.updated_at < latest,
+        )
+        .first()
+    )
+    return row is not None
+
+
+def ensure_identity_evidence(db: Any) -> bool:
+    """同名候选证据过期且任职史已更新时触发一次本地 bootstrap 重算。"""
+    if not enabled() or _is_negative('identity_evidence', 'ALL'):
+        return False
+    if not _has_stale_pending_candidates(db):
+        return False
+    return _dispatch('identity_evidence', 'ALL', backfill_identity_evidence)
+
+
+def backfill_identity_evidence(_code: str = 'ALL') -> bool:
+    """worker：纯本地 bootstrap 重算候选证据 / 分数，不发外部请求、不自动裁决同名。
+
+    `_code` 由 `async_backfill._run_backfill` 统一传入（同上，忽略）。"""
+    from app.services.manager.manager_identity import bootstrap  # noqa: PLC0415
+
+    if not enabled() or _is_negative('identity_evidence', 'ALL'):
+        return False
+    db = database.get_session()
+    try:
+
+        def _write() -> None:
+            bootstrap(db, actor='on_demand', dry_run=False)
+            db.commit()
+
+        async_backfill._write_with_retry(db, _write)
+        return True
+    except Exception as e:  # noqa: BLE001 - 写库失败静默
+        db.rollback()
+        logger.warning(f'候选证据重算失败: {e}')
+        _remember_miss('identity_evidence', 'ALL')
+        return False
+    finally:
+        db.close()
+
+
+def ensure_identity_maintenance(db: Any) -> bool:
+    """报告入口统一调用：名录增量刷新 + 同名候选证据重算（主请求只读）。"""
+    a = ensure_manager_directory(db)
+    b = ensure_identity_evidence(db)
+    return a or b
+
+
 __all__ = [
     'enabled',
     'ensure_manager_history',
     'ensure_periodic_report',
     'backfill_manager_history',
     'backfill_periodic_report',
+    'ensure_manager_directory',
+    'backfill_manager_directory',
+    'ensure_identity_evidence',
+    'backfill_identity_evidence',
+    'ensure_identity_maintenance',
 ]
