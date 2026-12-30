@@ -55,6 +55,7 @@ from app.services.manager.manager_cap_tier import build_fund_cap_tier
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
 from app.services.manager.manager_correlation import build_correlation_block
+from app.services.manager.manager_excess_shape import build_excess_shape
 from app.services.manager.manager_fact_dimensions import (
     FACT_CALIBER_VERSION,
     build_fact_dimensions,
@@ -81,8 +82,9 @@ from app.services.manager.manager_scale_trend import build_scale_trend
 
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值。
 #: v2（2026-12-24）：新增 `holdings` 穿透块（#4041）、α 收缩区间（#4042）、可选腿（#4042）。
-#: v3（2026-12-25）：相关性排除同基金 A/C 份额；v4（2026-12-27，#4165）：事实层六维度。
-ALGO_VERSION = 'v5'
+#: v3（2026-12-25）：相关性排除同基金 A/C 份额；v4（2026-12-27，#4165）：事实层六维度；
+#: v6（2026-12-30）：新增超额形态诊断块与持有人资金加权/净值增长差额。
+ALGO_VERSION = 'v6'
 
 #: 回归与象限窗口（自然年）
 WINDOW_YEARS = 3
@@ -637,6 +639,8 @@ def _assemble(
     payload['scale'] = _scale_block(db, inputs.subject_fund_code, payload['cap_tier'].get('effective'))
     # 规模稀释 × 资金流：滚动 α 复用上面的 fund_returns / legs，不另算第二份口径
     payload['scale_trend'] = build_scale_trend(db, inputs.subject_fund_code, fund_returns, legs)
+    # 超额形态：复用同一份日收益/基准序列，回答「超额是否靠少数月份爆发」
+    payload['excess_shape'] = build_excess_shape(fund_returns, factor_returns.get(market_code, {}))
     # 事实层维度扩展（#4165）：持仓明细/规模容量/持有人/财务/同类分位/证据锚点
     payload.update(build_fact_dimensions(db, manager.mgr_code, inputs.subject_fund_code, payload, mgr_id=manager.id))
     # 结论层**最后**装配：消费上面各块结果，不重算指标（两处口径迟早对不上）

@@ -44,10 +44,12 @@ from app.services.manager.manager_scale_capacity import build_scale_capacity
 #: v3（#4194）：持有人结构补户数/户均/经理自持区间/盈利投资者占比，财务利润补资金加权 vs 时间加权与规模三分解。
 #: v4（#4195）：新增产品矩阵 / 基金层面收益口径 / 言行判定 / 持仓分层四块。
 #: v5（#4197 PR-2）：新增职业生涯时间轴 / 跨公司稳定性 / 三档窗口三块。
-FACT_CALIBER_VERSION = 'v5'
+#: v6（2026-12-30）：新增超额形态诊断块与持有人资金加权/净值增长差额。
+FACT_CALIBER_VERSION = 'v6'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (
+    'excess_shape',
     'holdings_detail',
     'scale_capacity',
     'holder_structure',
@@ -195,6 +197,15 @@ def build_fact_dimensions(
     scale_block = bundle.get('scale')
     scale_trend = bundle.get('scale_trend')
     blocks = {
+        # 超额形态由 _assemble 基于同一份日收益/基准序列算好注入，不另算第二份口径
+        'excess_shape': bundle.get('excess_shape')
+        or {
+            'coverage': 'unavailable',
+            'available': False,
+            'sample_months': 0,
+            'monthly': [],
+            'reason': '超额形态诊断未注入',
+        },
         'holdings_detail': build_holdings_detail(db, subject_fund_code, penetration),
         'scale_capacity': build_scale_capacity(db, subject_fund_code, scale_block, scale_trend),
         'holder_structure': build_holder_structure(db, subject_fund_code),

@@ -252,21 +252,10 @@ export interface EvidenceFundReturnCaliber {
   period?: string | null;
   weighted_avg_nav_profit_rate?: number | null;
   nav_growth_rate?: number | null;
+  holder_return_gap_pp?: number | null;
+  holder_return_gap_interpretation?: string | null;
   profitable_investor_ratio?: number | null;
   scale_decomposition?: EvidenceProfitExtras["scale_decomposition"];
-  basis?: string | null;
-  reason?: string | null;
-}
-
-/** P6-2 #4195：用户账户层面 XIRR 卡片（不进共享缓存） */
-export interface EvidenceAccountReturnCaliber {
-  coverage?: EvidenceCoverage;
-  available?: boolean;
-  scope?: "user_account";
-  symbol?: string | null;
-  xirr?: number | null;
-  method?: string | null;
-  cashflow_count?: number | null;
   basis?: string | null;
   reason?: string | null;
 }
@@ -317,8 +306,32 @@ export interface EvidenceHoldingLayers {
   unavailable_reason?: string | null;
 }
 
+/** 超额形态诊断：月度超额集中度、波动、超额回撤与上下行捕获（纯本地日收益派生） */
+export interface ManagerExcessShape {
+  coverage?: EvidenceCoverage;
+  available?: boolean;
+  sample_months?: number;
+  top_months?: number;
+  top5_share_pct?: number | null;
+  monthly_excess_std_pct?: number | null;
+  excess_max_drawdown_pct?: number | null;
+  up_capture_pct?: number | null;
+  down_capture_pct?: number | null;
+  positive_months?: number;
+  negative_months?: number;
+  monthly?: Array<{
+    month: string;
+    fund_pct: number;
+    bench_pct: number;
+    excess_pct: number;
+  }>;
+  basis?: string;
+  reason?: string | null;
+}
+
 /** 经理深度分析事实包中的证据块集合（P4 #4177 → P6-2 #4195；旧缓存可能缺失，渲染时按 unavailable 处理） */
 export interface ManagerEvidenceBundle {
+  excess_shape?: ManagerExcessShape;
   holdings_detail?: EvidenceHoldingsDetail;
   scale_capacity?: EvidenceScaleCapacity;
   holder_structure?: EvidenceHolderStructure;
@@ -327,7 +340,6 @@ export interface ManagerEvidenceBundle {
   evidence_anchors?: EvidenceAnchors;
   product_matrix?: EvidenceProductMatrix;
   fund_return_caliber?: EvidenceFundReturnCaliber;
-  account_return_caliber?: EvidenceAccountReturnCaliber;
   say_do_verdicts?: EvidenceSayDoVerdicts;
   holding_layers?: EvidenceHoldingLayers;
 }

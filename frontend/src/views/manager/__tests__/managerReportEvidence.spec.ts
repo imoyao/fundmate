@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * P4 证据核对页契约（#4177）：Vue 在线页与单文件 HTML 同六维度、同缺失语义。
+ * P4 证据核对页契约（#4177）：Vue 在线页与单文件 HTML 同五维度、同缺失语义；
+ * 言行一致归基金详情页展示，事实层契约保留。
  * 只读源码断言，不渲染 DOM；数值口径唯一真相源仍是后端事实层。
  */
 const read = (rel: string) =>
@@ -24,14 +25,17 @@ const deepTypesSource = read("../../../api/products/managerDeep.ts");
 const evidenceTypesSource = read("../../../api/products/managerEvidence.ts");
 
 describe("P4 证据核对页", () => {
-  it("六维度按固定顺序渲染，且与单文件 HTML 共用 nav-evidence 页签", () => {
+  it("五维度按固定顺序渲染，且与单文件 HTML 共用 nav-evidence 页签", () => {
     expect(backendHtmlSource).toContain("('nav-evidence', '证据核对')");
     expect(evidenceSource).toContain('data-evidence="holdings_detail"');
     expect(evidenceSource).toContain('data-evidence="scale_capacity"');
     expect(allEvidenceSource).toContain('data-evidence="holder_structure"');
     expect(allEvidenceSource).toContain('data-evidence="profit_fees"');
     expect(evidenceSource).toContain('data-evidence="peer_quantiles"');
-    expect(evidenceSource).toContain('data-evidence="evidence_anchors"');
+    expect(evidenceSource).toContain("五项证据中");
+    // 言行一致归基金详情页展示，深度报告不渲染对应两张卡
+    expect(evidenceSource).not.toContain('data-evidence="evidence_anchors"');
+    expect(evidenceSource).not.toContain("⑥ 季报原文证据锚点");
   });
 
   it("缺失显式留空，不填 0、不估算；费率快照与实际计提不混用", () => {
@@ -41,7 +45,7 @@ describe("P4 证据核对页", () => {
       "仅展示费率快照，不等同本期实际计提金额"
     );
     expect(evidenceSource).toContain("只给数值不做好坏染色");
-    expect(evidenceSource).toContain("引句已定位");
+    expect(evidenceSource).not.toContain("引句已定位");
   });
 
   it("coverage 徽标与前端类型覆盖三档", () => {
@@ -77,41 +81,43 @@ describe("P4 证据核对页", () => {
     expect(evidenceTypesSource).toContain("scale_decomposition?:");
   });
 
-  it("P6-2 收益口径：基金层面资金加权与用户账户 XIRR 为两块独立卡片，口径说明分开", () => {
+  it("P6-2 收益口径只保留基金层面单卡，账户 XIRR 归基金详情页「持有年化」", () => {
     expect(returnCaliberSource).toContain(
       'data-evidence="fund_return_caliber"'
     );
-    expect(returnCaliberSource).toContain(
+    expect(returnCaliberSource).toContain("基金持有人整体");
+    expect(returnCaliberSource).not.toContain(
       'data-evidence="account_return_caliber"'
     );
-    expect(returnCaliberSource).toContain("基金持有人整体");
-    expect(returnCaliberSource).toContain("本家庭账户");
-    expect(returnCaliberSource).toContain("不以 0 冒充");
+    expect(returnCaliberSource).not.toContain("⑨ 用户账户 XIRR");
+    expect(returnCaliberSource).not.toContain("本家庭账户");
     expect(evidenceSource).toContain("<ReportReturnCaliber");
+    expect(evidenceSource).not.toContain("account_return_caliber");
     expect(evidenceTypesSource).toContain(
       "export interface EvidenceFundReturnCaliber"
     );
-    expect(evidenceTypesSource).toContain(
-      "export interface EvidenceAccountReturnCaliber"
-    );
-    expect(evidenceTypesSource).toContain(
-      "account_return_caliber?: EvidenceAccountReturnCaliber"
-    );
+    expect(evidenceTypesSource).not.toContain("EvidenceAccountReturnCaliber");
     expect(deepTypesSource).toContain("extends ManagerEvidenceBundle");
     const backendDeep = read(
       "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
     );
     expect(backendDeep).toContain("⑧ 基金层面收益口径");
-    expect(backendDeep).toContain("⑨ 用户账户 XIRR");
+    expect(backendDeep).not.toContain("⑨ 用户账户 XIRR");
+    const quota = read(
+      "../../../../../backend/app/services/manager/manager_deep_quota.py"
+    );
+    expect(quota).not.toContain("attach_account_return");
+    expect(quota).toContain("不注入经理深度分析响应");
   });
 
-  it("P6-2 四块证据：矩阵 / 言行判定 / 持仓分层与后端事实键同步", () => {
+  it("P6-2 展示层只渲染矩阵与持仓分层，言行判定仅保留事实层契约", () => {
     expect(evidenceSource).toContain("<ReportEvidenceDeep");
     expect(evidenceDeepSource).toContain('data-evidence="product_matrix"');
-    expect(evidenceDeepSource).toContain('data-evidence="say_do_verdicts"');
     expect(evidenceDeepSource).toContain('data-evidence="holding_layers"');
+    expect(evidenceDeepSource).not.toContain('data-evidence="say_do_verdicts"');
+    expect(evidenceDeepSource).not.toContain("⑩ 言行一致性判定表");
+    expect(evidenceDeepSource).not.toContain("报告有数字正文未解释");
     expect(evidenceDeepSource).toContain("A/C 份额按独立代码列示、不合并");
-    expect(evidenceDeepSource).toContain("报告有数字正文未解释");
     expect(evidenceDeepSource).toContain("疑似打新碎股");
     expect(evidenceTypesSource).toContain(
       "product_matrix?: EvidenceProductMatrix"
@@ -133,10 +139,29 @@ describe("P4 证据核对页", () => {
     ]) {
       expect(factDim).toContain(key);
     }
-    const account = read(
-      "../../../../../backend/app/services/manager/manager_evidence_account.py"
+  });
+
+  it("持有人收益差额与超额形态卡在 Vue、单文件 HTML 与类型三处同步", () => {
+    expect(returnCaliberSource).toContain("holder_return_gap_pp");
+    expect(returnCaliberSource).toContain("holder_return_gap_interpretation");
+    expect(evidenceTypesSource).toContain(
+      "holder_return_gap_pp?: number | null"
     );
-    expect(account).toContain("attach_account_return");
-    expect(account).toContain("不写 `manager_analysis_cache`");
+    expect(evidenceTypesSource).toContain(
+      "export interface ManagerExcessShape"
+    );
+    const htmlDeep = read(
+      "../../../../../backend/app/services/manager/manager_report_html_evidence_deep.py"
+    );
+    const htmlShape = read(
+      "../../../../../backend/app/services/manager/manager_report_html_excess_shape.py"
+    );
+    expect(htmlDeep).toContain("holder_return_gap_pp");
+    expect(htmlShape).toContain("top5_share_pct");
+    expect(backendHtmlSource).toContain("render_excess_shape_block");
+    const analysis = read("../components/ReportAnalysisContent.vue");
+    expect(analysis).toContain(
+      '<ReportExcessShape :shape="report.excess_shape" />'
+    );
   });
 });

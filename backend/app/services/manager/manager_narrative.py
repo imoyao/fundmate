@@ -29,9 +29,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.services.manager.manager_narrative_blocks import normalize_payload_blocks
+from app.services.manager.manager_narrative_decision import check_decision_closure
 
 CONTRACT_VERSION = 'v2'
-PROMPT_VERSION = 'lm-v5'
+PROMPT_VERSION = 'lm-v6'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -71,12 +72,8 @@ _BANNED_RE = re.compile('|'.join(f'(?:{p})' for p in BANNED_PATTERNS))
 _OBJECTIVE_ACTION_WORDS = frozenset({'加仓', '减仓', '建仓'})
 _OBJECTIVE_ACTION_NOUN_SUFFIX = ('标签', '字段', '取值', '口径', '记录', '信号', '分类', '标记', '名称', '行为')
 
-#: 契约 v2 §4 QC3：回避式表述黑名单（结论结构不得把判断推给「看情况」）
-EVASIVE_PATTERNS: Tuple[str, ...] = (
-    r'负面案例',
-    r'应回避',
-    r'按需求选产品',
-)
+#: 契约 v2 §4 QC3：回避式表述黑名单（只禁把判断推回给用户，不禁「适合谁/不适合谁」的适配性结论）
+EVASIVE_PATTERNS: Tuple[str, ...] = (r'按需求选产品',)
 _EVASIVE_RE = re.compile('|'.join(f'(?:{p})' for p in EVASIVE_PATTERNS))
 _NUM_RE = re.compile(r'(?<![A-Za-z0-9_.])[+-]?\d+(?:\.\d+)?%?')
 
@@ -722,6 +719,7 @@ def validate_narrative(
     violations.extend(_check_text_fields(model, fact_bundle))
     violations.extend(_check_evidence_anchors(model, fact_bundle))
     violations.extend(_check_sections_and_bindings(model))
+    violations.extend(check_decision_closure(model))
     violations.extend(_check_representative_products(model, fact_bundle))
     return QCReport(violations)
 

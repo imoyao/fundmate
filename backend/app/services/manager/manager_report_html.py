@@ -48,6 +48,7 @@ from app.services.manager.manager_report_html_components import (
     render_review_list,
 )
 from app.services.manager.manager_report_html_evidence import render_evidence_section
+from app.services.manager.manager_report_html_excess_shape import render_excess_shape_block
 
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
 #: 站点详情页基址：单文件报告下载后离线打开，相对路径会指到本地文件系统，必须走绝对地址
@@ -373,6 +374,7 @@ def _section_timing(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
             f'{len(annual)} 个年度样本，超额为正的年份 {positive} 个。',
             '<div class="panel"><div id="chart-annual" class="chart"></div></div>' + render_annual_table(series),
         )
+        + render_excess_shape_block(fact)
         + _narrative_block(narrative, 'timing', fund_names=fact.get('fund_names') or {})
     )
     return render_page(

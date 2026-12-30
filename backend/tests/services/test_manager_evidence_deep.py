@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """P6-2 证据深化事实与渲染判据（#4195）。
 
-覆盖：多产品矩阵 / 基金层面收益口径与用户账户 XIRR 两块独立卡片 /
+覆盖：多产品矩阵 / 基金层面收益口径单卡（账户 XIRR 归基金详情页） /
 言行一致性四档判定 / 持仓分层 / 单文件 HTML 同步渲染 / 指纹失效。
 """
 
@@ -22,7 +22,6 @@ from app.domains.funds.models import (
     ManagerSayDoCache,
     ManagerTenure,
 )
-from app.services.manager.manager_evidence_account import build_account_return
 from app.services.manager.manager_evidence_deep import (
     FRAGMENT_RATIO_THRESHOLD,
     build_evidence_deep,
@@ -43,10 +42,7 @@ from app.services.manager.manager_fact_dimensions import (
     collect_fact_marks,
 )
 from app.services.manager.manager_report_html_evidence import render_evidence_section
-from app.services.manager.manager_report_html_evidence_deep import (
-    render_account_return_caliber,
-    render_fund_return_caliber,
-)
+from app.services.manager.manager_report_html_evidence_deep import render_fund_return_caliber
 
 FUND = '600001'
 FUND_C = '600002'
@@ -175,8 +171,7 @@ class TestProductMatrix:
 
 
 class TestReturnCaliberCards:
-    def test_fund_and_account_cards_are_independent(self, db, monkeypatch):
-        _seed(db)
+    def test_fund_card_only_and_account_xirr_not_in_report(self):
         fact = {
             'holder_structure': {
                 'profitable_investor_ratio': 89.81,
@@ -198,58 +193,11 @@ class TestReturnCaliberCards:
         assert fund_card['coverage'] == 'available'
         assert fund_card['weighted_avg_nav_profit_rate'] == 84.86
         assert fund_card['nav_growth_rate'] == 102.9
-        assert 'XIRR' in fund_card['basis']
-
-        from app.services.performance import calculators
-
-        monkeypatch.setattr(
-            calculators,
-            'calculate_symbol_xirr',
-            lambda *_a, **_kw: {'xirr': 0.0, 'cashflow_count': 0},
-        )
-        account_card = build_account_return(db, 1, FUND)
-        assert account_card['scope'] == 'user_account'
-        assert account_card['coverage'] == 'unavailable'
-        assert account_card['xirr'] is None
-        assert account_card['cashflow_count'] == 0
-        assert '未持有' in account_card['reason']
+        assert fund_card['holder_return_gap_pp'] == pytest.approx(-18.04)
         assert '基金层面持有人整体' in fund_card['basis']
-        assert '用户账户层面资金加权年化' in account_card['basis']
+        assert 'XIRR' not in fund_card['basis']
 
-        monkeypatch.setattr(
-            calculators,
-            'calculate_symbol_xirr',
-            lambda *_a, **_kw: {'xirr': 0.1423, 'cashflow_count': 7},
-        )
-        account_card = build_account_return(db, 1, FUND)
-        assert account_card['coverage'] == 'available'
-        assert account_card['xirr'] == pytest.approx(0.1423)
-        assert account_card['cashflow_count'] == 7
-
-    def test_account_xirr_failure_degrades_without_breaking_report(self, db, monkeypatch):
-        from app.services.performance import calculators
-
-        def _boom(*_a, **_kw):
-            raise RuntimeError('user db unavailable')
-
-        monkeypatch.setattr(calculators, 'calculate_symbol_xirr', _boom)
-        card = build_account_return(db, 1, FUND)
-        assert card['coverage'] == 'unavailable'
-        assert card['xirr'] is None
-        assert '计算不可用' in card['reason']
-
-        monkeypatch.setattr(
-            calculators,
-            'calculate_symbol_xirr',
-            lambda *_a, **_kw: {'xirr': None, 'cashflow_count': 11},
-        )
-        card = build_account_return(db, 1, FUND)
-        assert card['coverage'] == 'unavailable'
-        assert card['xirr'] is None
-        assert card['cashflow_count'] == 11
-        assert '11 笔现金流' in card['reason']
-
-    def test_html_renders_two_independent_cards(self):
+    def test_html_renders_fund_card_only(self):
         fact = {
             'fund_return_caliber': {
                 'coverage': 'available',
@@ -263,25 +211,14 @@ class TestReturnCaliberCards:
                 'basis': '基金层面持有人整体口径',
                 'reason': None,
             },
-            'account_return_caliber': {
-                'coverage': 'unavailable',
-                'available': False,
-                'scope': 'user_account',
-                'xirr': None,
-                'cashflow_count': 0,
-                'basis': '用户账户层面资金加权年化',
-                'reason': '当前家庭账户未持有该基金或无对应现金流',
-            },
         }
         html_a = render_fund_return_caliber(fact)
-        html_b = render_account_return_caliber(fact)
+        html_section = render_evidence_section(fact)
         assert '⑧ 基金层面收益口径' in html_a
-        assert '⑨ 用户账户 XIRR' in html_b
         assert '84.86%' in html_a and '102.90%' in html_a
-        assert '当前家庭账户未持有该基金或无对应现金流' in html_b
-        assert '0.00%' not in html_b
         assert '基金层面持有人整体口径' in html_a
-        assert '用户账户层面资金加权年化' in html_b
+        assert '⑨ 用户账户 XIRR' not in html_a
+        assert '⑨ 用户账户 XIRR' not in html_section
 
 
 class TestSayDoVerdicts:
@@ -399,7 +336,7 @@ class TestHoldingLayersAndFingerprint:
         }
         blocks = build_evidence_deep(db, mgr.mgr_code, mgr.id, fact)
         assert set(blocks) == {'product_matrix', 'fund_return_caliber', 'say_do_verdicts', 'holding_layers'}
-        assert FACT_CALIBER_VERSION == 'v5'
+        assert FACT_CALIBER_VERSION == 'v6'
         for key in blocks:
             assert key in FACT_DIMENSION_KEYS
             assert blocks[key]['coverage'] in ('available', 'partial', 'unavailable')
@@ -410,9 +347,10 @@ class TestHoldingLayersAndFingerprint:
         for title in (
             '⑦ 在管产品横向矩阵',
             '⑧ 基金层面收益口径',
-            '⑨ 用户账户 XIRR',
-            '⑩ 言行一致性判定表',
             '⑪ 持仓分层与交易纪律',
         ):
             assert title in html
+        # 言行一致与账户 XIRR 均不在深度报告展示：前者归基金详情页，后者归基金详情页「持有年化」
+        assert '⑩ 言行一致性判定表' not in html
+        assert '⑨ 用户账户 XIRR' not in html
         assert 'A/C 份额不合并' in html

@@ -3,13 +3,12 @@
 
 ## 回答谁的什么问题
 
-P4 #4177 的六维度只覆盖代表作一只基金、且不逐条判定言行。本模块补三块只读事实：
+P4 #4177 的证据维度只覆盖代表作一只基金。本模块补三块只读事实：
 - `product_matrix`：在管基金逐只横向对比（任期年化、最大回撤、规模、股票仓位、机构占比、
   经理自持、费用、同类分位），明确 A/C 不合并、按独立基金代码列示；
 - `fund_return_caliber`：**基金层面**持有人整体收益口径（本期加权平均净值利润率、
-  盈利投资者占比、份额净值增长率、规模变动三分解）。与用户账户 XIRR 是两块独立卡片，
-  分母不同，绝不互相冒充；账户口径由 `manager_evidence_account.attach_account_return`
-  在跨域编排层注入，不写进 market 域共享缓存；
+  盈利投资者占比、份额净值增长率、规模变动三分解）。用户账户 XIRR 归基金详情页
+  「持有年化」唯一出口，不进经理报告事实层与响应；
 - `holding_layers`：有效持仓 vs 疑似打新碎股、买卖与期末持仓估值单调性、
   卖出兑现盈亏率与年化换手。
 
@@ -173,8 +172,19 @@ def build_product_matrix(db: Session, mgr_code: Optional[str], mgr_id: Optional[
     }
 
 
+def _holder_gap_interpretation(gap_pp: Optional[float]) -> str:
+    """资金加权 vs 时间加权差额的人话解读（只描述体验差异，不臆测现金流时点）。"""
+    if gap_pp is None:
+        return '缺少同报告期两口径数据，不给差额。'
+    if gap_pp < -0.5:
+        return '持有人整体资金加权收益低于份额净值增长，现金流入出时点拖累了持有人体验。'
+    if gap_pp > 0.5:
+        return '持有人整体资金加权收益高于份额净值增长，现金流入出时点改善了持有人体验。'
+    return '两口径接近，持有人体验与净值表现基本同步。'
+
+
 def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
-    """维度⑧：基金层面收益口径卡片（只读组合 P6-1 事实，不做二次计算）。"""
+    """维度⑧：基金层面收益口径卡片（组合 P6-1 事实，并派生两口径差额与解读）。"""
     holder = fact.get('holder_structure') or {}
     profit = fact.get('profit_fees') or {}
     weighted = profit.get('weighted_avg_nav_profit_rate')
@@ -183,6 +193,7 @@ def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
     scale = profit.get('scale_decomposition')
     available = any(v is not None for v in (weighted, nav_growth, profitable, scale))
     coverage = 'available' if None not in (weighted, nav_growth) else ('partial' if available else 'unavailable')
+    gap_pp = None if None in (weighted, nav_growth) else round(float(weighted) - float(nav_growth), 2)
     return {
         'coverage': coverage,
         'available': available,
@@ -190,11 +201,14 @@ def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
         'period': profit.get('period') or holder.get('period'),
         'weighted_avg_nav_profit_rate': weighted,
         'nav_growth_rate': nav_growth,
+        'holder_return_gap_pp': gap_pp,
+        'holder_return_gap_interpretation': _holder_gap_interpretation(gap_pp),
         'profitable_investor_ratio': profitable,
         'scale_decomposition': scale,
         'basis': (
             '基金层面持有人整体口径：本期加权平均净值利润率（资金加权近似）与份额净值增长率（时间加权）'
-            '分列；盈利投资者占比、规模三分解同源定期报告正文。与用户账户 XIRR 分母不同，不混用。'
+            '分列；差额为同一报告期两口径之差（百分点），仅反映本期体验差异，不代表跨期资金加权年化。'
+            '盈利投资者占比、规模三分解同源定期报告正文。'
         ),
         'reason': None if available else '本地无基金层面资金加权 / 时间加权 / 盈利投资者占比数据',
     }

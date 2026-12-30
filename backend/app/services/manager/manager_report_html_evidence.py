@@ -40,7 +40,6 @@ _EVIDENCE_TITLES = (
     ('holder_structure', '③ 持有人结构'),
     ('profit_fees', '④ 财务利润与费用'),
     ('peer_quantiles', '⑤ 同类参照系分位'),
-    ('evidence_anchors', '⑥ 季报原文证据锚点'),
 )
 
 
@@ -381,61 +380,24 @@ def render_peer_quantiles(fact: Dict[str, Any]) -> str:
     return _panel('⑤ 同类参照系分位', block, mini, source, _peer_metric_rows(block))
 
 
-def render_evidence_anchors(fact: Dict[str, Any]) -> str:
-    block = _as_dict(fact.get('evidence_anchors'))
-    source = 'P0 事实层 · ' + _e(block.get('basis_note'))
-    if not block.get('available'):
-        return _panel('⑥ 季报原文证据锚点', block, '无季报原文对账快照，不臆造引句。', source, _missing(block, source))
-    src = _as_dict(block.get('source'))
-    anchor_list = block.get('anchors') or []
-    origin = (
-        f'来源：{_e(src.get("report_date"))} · {_e(src.get("report_type"))} · '
-        f'{_e(src.get("fund_name") or src.get("fund_code"))} · {_e(src.get("data_source"))}'
-    )
-    items = ''.join(
-        '<div class="ev-quote"><p class="cap">'
-        + _e(a.get('industry') or a.get('node_type') or '原文摘录')
-        + (' · 引句已定位' if a.get('quote_matched') else ' · 引句未定位')
-        + '</p><blockquote>'
-        + _e(a.get('quote'))
-        + '</blockquote></div>'
-        for a in anchor_list
-    )
-    body = (
-        '<p class="cap">'
-        + origin
-        + (' · ' + _e(src.get('title_note')) if src.get('title_note') else '')
-        + '</p>'
-        + (items or '<p class="cap">' + _e(block.get('reason') or '快照可用但无可定位引句') + '</p>')
-    )
-    return _panel(
-        '⑥ 季报原文证据锚点',
-        block,
-        f'摘录自季报原文的可定位引句，共 {len(anchor_list)} 条；公告标题上游未提供时如实留空。',
-        source,
-        body,
-    )
-
-
 _RENDERERS = (
     render_holdings_detail,
     render_scale_capacity,
     render_holder_structure,
     render_profit_fees,
     render_peer_quantiles,
-    render_evidence_anchors,
 )
 
 
 def render_evidence_section(fact: Dict[str, Any]) -> str:
-    """装配「证据核对」页正文：六维度按固定顺序渲染，缺失块也如实占位。"""
+    """装配「证据核对」页正文：五维度按固定顺序渲染，缺失块也如实占位。"""
     panels = [renderer(fact) for renderer in _RENDERERS]
     coverage = [_as_dict(fact.get(key)).get('coverage') or 'unavailable' for key, _ in _EVIDENCE_TITLES]
     available = sum(1 for c in coverage if c == 'available')
     partial = sum(1 for c in coverage if c == 'partial')
     missing = sum(1 for c in coverage if c == 'unavailable')
     summary = (
-        f'六项证据中 {available} 项可核对、{partial} 项部分可核对、{missing} 项无数据；'
+        f'五项证据中 {available} 项可核对、{partial} 项部分可核对、{missing} 项无数据；'
         '缺失项保留原因，不以 0 或估算值补齐。'
     )
     from app.services.manager.manager_report_html_evidence_deep import render_evidence_deep_section  # noqa: PLC0415
@@ -447,7 +409,6 @@ def render_evidence_section(fact: Dict[str, Any]) -> str:
 
 __all__ = [
     'COVERAGE_LABELS',
-    'render_evidence_anchors',
     'render_evidence_section',
     'render_holder_structure',
     'render_holdings_detail',
