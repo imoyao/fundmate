@@ -142,8 +142,19 @@ class TestCsrcStoreFillOnly:
         saved = db.query(FundPeriodicReportMetrics).one()
         assert saved.source == 'csrc_eid_pdf'
         assert saved.art_code == 'CSRC1563108'
-        assert float(saved.institution_share_ratio) == 17.83
+        # 占位行是主份额类别口径，升级为正文 A+C 合计行时须替换，不可混用
+        assert float(saved.institution_share_ratio) == 69.91
         assert saved.manager_holding_range == '>100'
+
+    def test_csrc_row_self_heals_stale_ths_ratio_and_is_idempotent(self, db):
+        row = self._parsed()
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (1, 0)
+        saved = db.query(FundPeriodicReportMetrics).one()
+        saved.institution_share_ratio = 10.7  # 模拟首轮回填遗留的同花顺主份额口径
+        db.commit()
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (0, 1)
+        assert float(db.query(FundPeriodicReportMetrics).one().institution_share_ratio) == 69.91
+        assert save_csrc_periodic_report_metrics(db, FUND, [row]) == (0, 0)
 
     def test_missing_fields_stay_null_and_no_zero_fill(self, db):
         row = self._parsed(weighted_avg_nav_profit_rate=None, manager_holding_range=None)

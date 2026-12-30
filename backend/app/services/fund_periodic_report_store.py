@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any, Dict, Iterable, Tuple
 
 from sqlalchemy.orm import Session
@@ -50,6 +51,13 @@ def _as_date(value: Any) -> date:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
+
+
+def _same_value(stored: Any, incoming: Any) -> bool:
+    """SQLite Numeric 回读为 Decimal，与解析出的 float 比较时按数值等价。"""
+    if isinstance(stored, Decimal) and isinstance(incoming, (int, float)):
+        return float(stored) == float(incoming)
+    return stored == incoming
 
 
 def save_periodic_report_metrics(
@@ -147,6 +155,30 @@ _FILLABLE_FIELDS = tuple(f for f in _FIELDS if f not in ('source', 'art_code', '
 _META_FIELDS = ('art_code', 'report_title', 'parse_version')
 
 
+def _merge_csrc_row(row: FundPeriodicReportMetrics, item: Dict[str, Any], values: Dict[str, Any]) -> bool:
+    """同报告期已有行：`em_notice_report` 只补空；`ths/csrc` 行按正文合计口径自洽。"""
+    changed = False
+    authoritative = row.source in (_THS_SOURCE, _CSRC_SOURCE)
+    for field, value in values.items():
+        if value is None:
+            continue
+        stored = getattr(row, field)
+        if stored is not None and not (authoritative and not _same_value(stored, value)):
+            continue
+        setattr(row, field, value)
+        changed = True
+    if authoritative:
+        for field in _META_FIELDS:
+            value = item.get(field)
+            if value is not None and not _same_value(getattr(row, field), value):
+                setattr(row, field, value)
+                changed = True
+        if row.source != _CSRC_SOURCE:
+            row.source = _CSRC_SOURCE
+            changed = True
+    return changed
+
+
 def save_csrc_periodic_report_metrics(
     db: Session, fund_code: str, rows: Iterable[Dict[str, Any]], *, commit: bool = True
 ) -> Tuple[int, int]:
@@ -155,8 +187,9 @@ def save_csrc_periodic_report_metrics(
     - 无同报告期行：新建 `source='csrc_eid_pdf'` 的完整行，缺失字段显式 `None`；
     - 已有 `em_notice_report` 行：仅填当前为 `None` 的指标字段，保留原 `source` /
       `art_code` / `report_title` / `parse_version`；
-    - 已有 `ths_f10_holder` 占比占位行：补齐指标并把 `source` 升为 `csrc_eid_pdf`，
-      同时补上 `art_code` / `report_title` / `parse_version`；
+    - 已有 `ths_f10_holder` 占比占位行：同花顺占比为「主份额类别」口径，与正文
+      A+C 合计不可混用，故升级为 `csrc_eid_pdf` 正文行时以解析值替换占位比例，
+      并补上 `art_code` / `report_title` / `parse_version`；
     - 重复调用无副作用，缺失不填 0、不估算。
     """
     dedup: Dict[date, Dict[str, Any]] = {}
@@ -188,19 +221,7 @@ def save_csrc_periodic_report_metrics(
             )
             inserted += 1
         else:
-            changed = False
-            for field, value in values.items():
-                if value is not None and getattr(row, field) is None:
-                    setattr(row, field, value)
-                    changed = True
-            if row.source == _THS_SOURCE:
-                row.source = _CSRC_SOURCE
-                for field in _META_FIELDS:
-                    value = item.get(field)
-                    if value is not None and getattr(row, field) is None:
-                        setattr(row, field, value)
-                changed = True
-            if changed:
+            if _merge_csrc_row(row, item, values):
                 updated += 1
         db.flush()
     if commit:
