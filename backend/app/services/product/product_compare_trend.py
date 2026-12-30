@@ -34,7 +34,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
-from app.services import product_trend
+from app.services.product import product_trend
 
 #: 「全部」区间在库内的取数起点：1990 年早于国内公募基金诞生（1998），等价于全历史
 _ALL_START = dt.date(1990, 1, 1)

@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : product_identity.py
-# app/services/product_identity.py
+# app/services/product/product_identity.py
 """产品身份解析服务（#1963 · 详情页汇总卡 #1962 的 A1 子卡）。
 
 产品详情页需要一个**后端权威**的「这个 symbol 到底是什么产品」判定：

@@ -44,7 +44,7 @@ from app.domains.positions.models import Position  # noqa: F401  （查询构造
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
 from app.domains.transactions.dates import as_day, confirm_day_matches
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import dangling_condition, same_identity
+from app.services.dangling.dangling_identity import dangling_condition, same_identity
 
 _DOMAIN_C = 'C'
 _ORPHAN = 'orphan'

@@ -16,7 +16,7 @@ from app.domains.funds.models import ChannelLink
 from app.domains.indices.models import IndexCatalog
 from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
-from app.services import index_valuation_pool as pool
+from app.services.index import index_valuation_pool as pool
 
 
 def _seed_holding(db, symbol, asset_type='etf'):

@@ -41,7 +41,7 @@ from app.services.ai_recognizer.tool_context import server_family_id, server_vis
 from app.services.ai_recognizer.tool_session import tool_session
 from app.services.ai_recognizer.visibility_gate import PARTIAL_VISIBILITY_HINT
 from app.services.performance.calculators import calculate_portfolio_xirr, calculate_portfolio_xirr_by_id
-from app.services.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
+from app.services.portfolio.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
 
 
 def _live_portfolios(db, family_id: int) -> List[Portfolio]:

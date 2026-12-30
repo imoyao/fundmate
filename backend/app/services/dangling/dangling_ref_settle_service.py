@@ -47,7 +47,7 @@ from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import (
+from app.services.dangling.dangling_identity import (
     canonical_symbol,
     identity_count,
     identity_key,
@@ -55,9 +55,9 @@ from app.services.dangling_identity import (
     name_symbol_index,
     symbol_forms,
 )
-from app.services.dangling_ref_remediation_service import _require_confirm
-from app.services.dangling_ref_service import _net_min_units, _normalize_ids, _shares
-from app.services.dangling_ref_unowned_service import scan_unowned_flows
+from app.services.dangling.dangling_ref_remediation_service import _require_confirm
+from app.services.dangling.dangling_ref_service import _net_min_units, _normalize_ids, _shares
+from app.services.dangling.dangling_ref_unowned_service import scan_unowned_flows
 from app.services.unowned_reattach_service import _load_unowned
 
 ACTION = 'dangling_ref_settle_cleared'

@@ -368,7 +368,7 @@ BASELINE: dict[str, dict[str, int]] = {
         "max_func": 31,
     },
     # 2026-10-30 收紧（PR #2754，组合重名）：名称唯一性校验与写路径下沉
-    # `services/portfolio_service.py` 的 `assert_portfolio_name_available` /
+    # `services/portfolio/portfolio_service.py` 的 `assert_portfolio_name_available` /
     # `create_portfolio_record` / `update_portfolio_record`，视图回到
     # 「parse → 调 service → 组信封」，错误码只留一张 `_NAME_ERROR_STATUS` 映射。
     "backend/app/domains/portfolios/views.py": {

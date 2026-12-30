@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 from sqlalchemy.orm import Session
 
 from app.core.symbol_utils import bare_code
-from app.services.product_industry_profile import _load_sw1
+from app.services.product.product_industry_profile import _load_sw1
 
 
 def attach_sw1_industry(db: Session, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

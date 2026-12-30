@@ -61,7 +61,7 @@ from sqlalchemy.orm import Session
 from app.core.cache import CacheService
 from app.services.adapters import direct_feeds
 from app.services.etf_scale_fee import build_fee_map, build_scale_map
-from app.services.index_metrics import _catalog_entry, compute_period_returns
+from app.services.index.index_metrics import _catalog_entry, compute_period_returns
 from app.services.related_symbols import build_related_symbols
 
 # 对比表窗口（key 与前端 IndexEtfCompareRow.returns 对齐）：无 ytd/y2/y3——
@@ -278,7 +278,7 @@ def _compute(db: Session, code: str) -> Dict[str, Any]:
     index_returns: Optional[Dict[str, Optional[float]]] = None
     index_as_of: Optional[str] = None
     try:
-        from app.services.index_metrics import build_index_returns
+        from app.services.index.index_metrics import build_index_returns
 
         idx = build_index_returns(db, code)
         if idx is not None:

@@ -54,7 +54,7 @@ from app.services.pro_allocation_peers import (
     load_peer_candidates,
     mark_qdii_peers,
 )
-from app.services.product_trend import fetch_product_trend
+from app.services.product.product_trend import fetch_product_trend
 
 #: 序列窗口：1Y——与模块二 ``pro_risk._RISK_RANGE``、``volatility_1y`` 同窗，
 #: 三处不许有两个窗口。

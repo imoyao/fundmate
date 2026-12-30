@@ -33,7 +33,7 @@
 | 3 | 锚点标签表已把投顾登记为「投顾组合」 | `frontend/src/views/product/composables/useProductPageNav.ts:16-35`（`nav-advisor`） |
 | 4 | 投顾区块**明确声明「本次刻意不做调仓记录」** | `frontend/src/views/product/components/ProductAdvisorSection.vue:29-34` |
 | 5 | 走势卡在拿不到序列时**整卡不渲染**（`kind === ''`） | `frontend/src/views/product/composables/useProductTrend.ts:78-82` |
-| 6 | 后端把 `portfolio` **显式列入「无序列品类」**，`fetch_product_trend` 直接 `return None`；视图随即降级成 `empty_product_trend`（`kind: ''`），前端据此隐藏整卡 | `backend/app/services/product_trend.py:72`（`_NO_SERIES_TYPES = frozenset({'manager', 'portfolio'})`）、`:242-243`（命中即 `return None`）；`backend/app/domains/products/views.py:457-461`（降级）；`empty_product_trend:308-327` |
+| 6 | 后端把 `portfolio` **显式列入「无序列品类」**，`fetch_product_trend` 直接 `return None`；视图随即降级成 `empty_product_trend`（`kind: ''`），前端据此隐藏整卡 | `backend/app/services/product/product_trend.py:72`（`_NO_SERIES_TYPES = frozenset({'manager', 'portfolio'})`）、`:242-243`（命中即 `return None`）；`backend/app/domains/products/views.py:457-461`（降级）；`empty_product_trend:308-327` |
 
 ### 1.2 数据与接口
 

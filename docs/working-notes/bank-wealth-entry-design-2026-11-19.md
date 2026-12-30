@@ -83,7 +83,7 @@ title: 银行理财录入落地设计（#931）
 ## 6. 与「资产盘点」的边界（防重复计资产）
 
 `assets` 表（大类 `investment` / 子类 `bank_wealth`）**也计入总资产**
-（`services/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），但**不进收益口径**。
+（`services/portfolio/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），但**不进收益口径**。
 
 ⇒ 同一笔银行理财若两处都记，总资产会翻倍。一期口径：
 

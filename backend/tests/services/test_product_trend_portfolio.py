@@ -18,7 +18,7 @@ import pytest
 
 from app.domains.funds.models import AdvisorPortfolio
 from app.services import advisor_nav
-from app.services.product_trend import fetch_product_trend
+from app.services.product.product_trend import fetch_product_trend
 
 
 @pytest.fixture

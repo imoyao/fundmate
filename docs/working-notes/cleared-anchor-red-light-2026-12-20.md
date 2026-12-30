@@ -22,7 +22,7 @@
 
 ## 3. 成因：循环论证
 
-`settle-cleared._build_position`（`backend/app/services/dangling_ref_settle_service.py:231-259`）写：
+`settle-cleared._build_position`（`backend/app/services/dangling/dangling_ref_settle_service.py:231-259`）写：
 
 ```python
 snapshot_quantity=0

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.services.bank_wealth_catalog import search_catalog_provider
 from app.services.bank_wealth_search import search_bank_wealth
 from app.services.importer.name_alias import search_alias_provider
-from app.services.index_search import search_indices as _search_indices
+from app.services.index.index_search import search_indices as _search_indices
 
 # 单源返回条数上限（避免单源刷屏淹没其他品种）
 _PER_PROVIDER_LIMIT = 10

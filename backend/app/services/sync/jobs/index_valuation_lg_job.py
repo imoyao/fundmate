@@ -18,7 +18,7 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import IndexValuationBaseline
-from app.services.index_percentile import PERCENTILE_WINDOW_DAYS
+from app.services.index.index_percentile import PERCENTILE_WINDOW_DAYS
 from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 

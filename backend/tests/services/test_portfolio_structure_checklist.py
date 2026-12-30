@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from app.services.portfolio_structure_checklist import (
+from app.services.portfolio.portfolio_structure_checklist import (
     LEVEL_ALERT,
     LEVEL_LABELS,
     LEVEL_OK,

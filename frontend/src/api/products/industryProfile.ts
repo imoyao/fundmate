@@ -12,7 +12,7 @@ export interface IndustryProfileItem {
 }
 
 /**
- * 后端 services/product_industry_profile.py 出参。
+ * 后端 services/product/product_industry_profile.py 出参。
  * basis=direct（股票/ETF 直查 sw1）/ index_constituents（指数按成分股聚合）/
  * fund_holdings（基金按最新报告期持仓占净值比聚合）。
  */

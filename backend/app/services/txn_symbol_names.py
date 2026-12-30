@@ -44,7 +44,7 @@ from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.funds.models import Fund
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import identity_key
+from app.services.dangling.dangling_identity import identity_key
 
 #: 名录三张表的 `(代码列, 名称列)`——「证券 / 可转债」按带前缀形态存，基金按裸码存。
 _PREFIXED_TABLES = ((Security.symbol, Security.name), (ConvertibleBondTerm.symbol, ConvertibleBondTerm.name))

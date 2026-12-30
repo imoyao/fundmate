@@ -33,7 +33,7 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app.domains.indices.models import IndexValuation, IndexValuationBaseline
-from app.services.index_percentile import MIN_BASELINE_POINTS, compute_percentile, window_cutoff
+from app.services.index.index_percentile import MIN_BASELINE_POINTS, compute_percentile, window_cutoff
 
 #: 估值来源标识（与 ``index_valuations.source`` / ``market_multi_items.source`` 对齐）
 VALUATION_SOURCE_OFFICIAL = 'csindex'
@@ -100,7 +100,7 @@ def latest_wind_valuation(db: Session, code: str) -> Optional[Dict[str, Any]]:
     """本地已落库的 Wind 指数估值（``market_multi_items``，``source='wind_valuation'``）。
 
     数据由每日 ``TemperatureJob`` 写入（目标池 = 宽基 + 申万一级 + 用户触达/核心池，
-    见 :mod:`app.services.index_valuation_pool`）。取不到 / 该行标 ``stale`` 一律 ``None``
+    见 :mod:`app.services.index.index_valuation_pool`）。取不到 / 该行标 ``stale`` 一律 ``None``
     ——**不拿隔日坏数据顶替官方口径**。
     """
     from app.domains.temperature.models import MarketMultiItem

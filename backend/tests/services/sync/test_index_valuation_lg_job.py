@@ -4,7 +4,7 @@
 from datetime import date, timedelta
 
 from app.domains.indices.models import IndexValuationBaseline
-from app.services.index_percentile import PERCENTILE_WINDOW_DAYS
+from app.services.index.index_percentile import PERCENTILE_WINDOW_DAYS
 from app.services.sync.jobs.index_valuation_lg_job import LG_TARGETS, IndexValuationLgSyncJob
 
 

@@ -89,7 +89,7 @@ def _project_fund(db, symbol: str) -> Dict[str, Any]:
     from app.services.fund_performance import build_fund_performance
     from app.services.fund_profile import build_fund_profile
     from app.services.fund_style_service import get_fund_style_box
-    from app.services.product_industry_profile import build_industry_profile
+    from app.services.product.product_industry_profile import build_industry_profile
 
     facts: Dict[str, Any] = {}
 
@@ -165,8 +165,8 @@ _PERF_KEYS = (
 
 def _project_index(db, symbol: str) -> Dict[str, Any]:
     """指数页的客观事实投影。"""
-    from app.services.index_profile import build_index_profile
-    from app.services.product_industry_profile import build_industry_profile
+    from app.services.index.index_profile import build_index_profile
+    from app.services.product.product_industry_profile import build_industry_profile
 
     facts: Dict[str, Any] = {}
 
@@ -198,7 +198,7 @@ def _project_index(db, symbol: str) -> Dict[str, Any]:
 
 def _project_stock_or_etf(db, symbol: str, asset_type: str) -> Dict[str, Any]:
     """股票 / ETF 页的客观事实投影。"""
-    from app.services.product_industry_profile import build_industry_profile
+    from app.services.product.product_industry_profile import build_industry_profile
     from app.services.stock_profile import build_stock_profile
 
     facts: Dict[str, Any] = {}

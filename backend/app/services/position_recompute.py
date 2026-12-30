@@ -176,7 +176,7 @@ def rebuild_position_from_txns(
     真正带场所的是持仓行本身，而它已经不在了。
     """
     # 函数内导入：同上，避免与主模块成环。
-    from app.services.dangling_identity import canonical_symbol  # noqa: PLC0415
+    from app.services.dangling.dangling_identity import canonical_symbol  # noqa: PLC0415
     from app.services.position_service import _silent_reconcile_watchlist  # noqa: PLC0415
 
     first = txns[0]

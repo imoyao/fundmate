@@ -23,7 +23,7 @@ from typing import Dict, List
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.services.index_alias import alias_match_conditions
+from app.services.index.index_alias import alias_match_conditions
 
 # 每页条数（#3817）：10 条会把用户真正想找的那只挤出结果集；30 条是「够翻一屏、
 # 又不淹没其他品种」的折中。**第 31 条起走分页**（`page` 参数，前端「加载更多」），

@@ -40,12 +40,12 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.services import dangling_ref_mislink_service as mislink_svc
-from app.services import dangling_ref_settle_service as settle_svc
-from app.services import dangling_ref_unowned_service as unowned_svc
 from app.services import orphan_coverage_service as coverage_svc
 from app.services import unowned_reattach_service as unowned_reattach_svc
-from app.services.dangling_ref_rebuild_service import (
+from app.services.dangling import dangling_ref_mislink_service as mislink_svc
+from app.services.dangling import dangling_ref_settle_service as settle_svc
+from app.services.dangling import dangling_ref_unowned_service as unowned_svc
+from app.services.dangling.dangling_ref_rebuild_service import (
     preview_rebuild,
     preview_rebuild_batch,
     rebuild_batch,
@@ -53,7 +53,7 @@ from app.services.dangling_ref_rebuild_service import (
     undo_rebuild,
     undo_rebuild_batch,
 )
-from app.services.dangling_ref_remediation_service import (
+from app.services.dangling.dangling_ref_remediation_service import (
     delete_transactions,
     enrich_transactions,
     preview_delete,
@@ -61,7 +61,7 @@ from app.services.dangling_ref_remediation_service import (
     undo_delete,
     undo_enrichment,
 )
-from app.services.dangling_ref_service import (
+from app.services.dangling.dangling_ref_service import (
     preview_reattach,
     reattach_transactions,
     scan_dangling_refs,

@@ -25,7 +25,7 @@ class IndexValuation(Base, PrimaryKeyMixin, TimestampMixin):
     **原样落库**、不做主观口径命名，避免把官方口径写错；前端展示取 pe_1 / dividend_yield_1。
     历史分位（percentile）**不在本表计算**：官方文件仅下发近约 20 个交易日，长历史基线
     由乐咕乐股月频序列另表承载（见 IndexValuationBaseline，#1407 拍板「组合方案」），
-    分位在读路径上现算（services/index_percentile.py）。
+    分位在读路径上现算（services/index/index_percentile.py）。
     """
 
     __tablename__ = 'index_valuations'
@@ -67,7 +67,7 @@ class IndexValuationBaseline(Base, PrimaryKeyMixin, TimestampMixin):
     - 数据源：乐咕乐股（akshare ``stock_index_pe_lg``，月频、约 21 年历史），
       只取**滚动市盈率**单列（#1407 拍板：口径列不堆砌）；
     - 仅导入**近 5 年**（分位窗口同长，更长的市场结构不可比）；
-    - 读路径：``services/index_profile.py`` 按窗口取序列 → ``index_percentile`` 现算；
+    - 读路径：``services/index/index_profile.py`` 按窗口取序列 → ``index_percentile`` 现算；
     - 回填链路：``services/sync/jobs/index_valuation_lg_job.py``（覆盖式 upsert）。
 
     股息率分位不在本表：乐咕无股息率序列，待自建日频 ``index_valuations`` 积累满

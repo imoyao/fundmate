@@ -841,7 +841,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
     # 2026-12-20 指数搜索收口（#3817）：指数检索（码归一化 / 前缀码 / 空白归一 / 别名命中 /
-    # 相关性定档）整体下沉到新增模块 `services/index_search.py`（#3802 的别名条件下沉到
+    # 相关性定档）整体下沉到新增模块 `services/index/index_search.py`（#3802 的别名条件下沉到
     # `services/index_alias.alias_match_conditions` 一并由新模块 extend，本文件不再引用），
     # asset_search 只留 Provider 注册表与扇出编排；`page` 只透传给指数源（3 行分支），
     # 262→199（max_func 63→29 / max_cc 9→7 同步收紧）。收紧非放宽。
@@ -912,7 +912,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 指数名录排期（#3817）：新增 index_catalog 的开关/cron 常量、默认 cron、
     # _JOB_TEMPLATES 条目（原只在 _NOT_SCHEDULED 登记「月度 / 手动」，三个月无人执行）与
     # REST_DAY_JOB_NAMES 一条，1459→1486。max_func/max_cc 未变。同 PR 已把指数检索下沉到
-    # services/index_search.py，services 层总体净减。纯接线（抓取/去重/白名单保留全在
+    # services/index/index_search.py，services 层总体净减。纯接线（抓取/去重/白名单保留全在
     # jobs/index_catalog_job.py）。
     # 2026-12-20 万得系详情页填充：新增 index_wind_profile 月度 job 的常量 / 默认值 /
     # 模板 / 休市照跑登记（注册类改动，无法下沉；与 index_catalog 同类先例）。
@@ -954,12 +954,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # remediation 显式传 True；max_func 80 / max_cc 15 未变，没有放大任何既有函数
     # 职责）。都是真实代码增长，非放宽阈值：test_baseline_matches_current_metrics
     # 要求基线与实测逐项相等，留余量同样判红。
-    "backend/app/services/dangling_ref_remediation_service.py": {'lines': 563, 'max_func': 59, 'max_cc': 11},
+    "backend/app/services/dangling/dangling_ref_remediation_service.py": {'lines': 563, 'max_func': 59, 'max_cc': 11},
     # 2026-12-02 #3384：挂回的「写指针 + 按需重算 + 写审计 + 返回体」整体搬到
     # services/reattach_recompute.py（两条挂回路径复用），原地只留一行调用 ⇒
     # dangling_ref_service 599→578 行、max_func 80→59（原 reattach_transactions 的
     # 写库段整段外移，是真实瘦身不是放宽）；max_cc 15→14 同源。
-    "backend/app/services/dangling_ref_service.py": {'lines': 576, 'max_func': 59, 'max_cc': 14},
+    "backend/app/services/dangling/dangling_ref_service.py": {'lines': 576, 'max_func': 59, 'max_cc': 14},
     # #3126 新增「无归属卖出」只读检出服务（scan_unowned_flows），谓词复用
     # dangling_identity.unowned_condition，组结构复用 dangling_ref_service 的
     # _txn_brief/_shares/_net_min_units/_build_batches。实测 {174, 53, 12}，远低于
@@ -967,7 +967,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # orphan_ledger_service #2875 先例），而不是靠 800 行余量给未来堆职责。
     # 2026-12-02 `candidates` 裸传 ORM 导致端点 500（真机实测）：改走 `_pos_brief`
     # 序列化，顺带把 5 行的 import 折成 1 行 ⇒ 174→172，按 `--report` 实测收紧。
-    "backend/app/services/dangling_ref_unowned_service.py": {'lines': 171, 'max_func': 53, 'max_cc': 12},
+    "backend/app/services/dangling/dangling_ref_unowned_service.py": {'lines': 171, 'max_func': 53, 'max_cc': 12},
     "backend/app/services/dividend_service.py": {'lines': 465, 'max_func': 112, 'max_cc': 25},
     # 2026-11-08：货基免税判定（#1661）曾把服务推到 662 行 / cc 34，触发本守卫。
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
@@ -1143,15 +1143,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 当日涨跌」这两个字段的计算与 docstring，纯增量、非职责膨胀（同一函数内计算）。
     # 2026-12-20 万得系详情页收益填充：三段抓取下沉到 index_local_daily，
     # 本文件只留一次委托调用 + 测试 monkeypatch 锚点 import，426→421（净减）。
-    "backend/app/services/index_metrics.py": {'lines': 421, 'max_func': 82, 'max_cc': 15},
-    "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
+    "backend/app/services/index/index_metrics.py": {'lines': 421, 'max_func': 82, 'max_cc': 15},
+    "backend/app/services/index/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
     # 2026-12-20：官方估值「最近一条非空行」回落逻辑下沉到
-    # services/index_valuation_lookup.py（原内联使 lines 191 / max_func 84 /
+    # services/index/index_valuation_lookup.py（原内联使 lines 191 / max_func 84 /
     # max_cc 21 三值齐涨），主函数净减为 176 / 69 / 13，按只减不增收紧。
     # 2026-12-20 #3804 再把「官方缺失 → 本地 Wind 兜底」与乐咕分位现算一并下沉
     # 同一模块（主函数只留一次调用 + `**valuation`）⇒ 按 --report 实测回写
     # 176→146 / 69→43 / 13→9（三值齐降，继续收紧）。
-    "backend/app/services/index_profile.py": {'lines': 146, 'max_func': 43, 'max_cc': 9},
+    "backend/app/services/index/index_profile.py": {'lines': 146, 'max_func': 43, 'max_cc': 9},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},
     "backend/app/services/industry_pbroe_service.py": {'lines': 41, 'max_func': 19, 'max_cc': 3},
     "backend/app/services/insight/__init__.py": {'lines': 12, 'max_func': 0, 'max_cc': 0},
@@ -1348,7 +1348,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 392, 'max_func': 61, 'max_cc': 14},
     # 2026-12-23 #1943 portfolios.risk_profile：create/update 写路径各带一个字段，另加
     # 「显式传 null = 清空」的 model_fields_set 判据（D202）。真实字段增长，不是放宽阈值。
-    "backend/app/services/portfolio_service.py": {'lines': 524, 'max_func': 118, 'max_cc': 19},
+    "backend/app/services/portfolio/portfolio_service.py": {'lines': 524, 'max_func': 118, 'max_cc': 19},
     # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
     # 同日 Ruff 格式化后按 --report 再收紧：610→607 / 163→160（签名保持 Ruff 单行
@@ -1414,13 +1414,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
     # 2026-12-25 #4060 经理码小写归一：职责下沉到 services/common/manager_symbol.py，
     # 本文件反而收紧 289→288 / 134→132 / 29→27。
-    "backend/app/services/product_identity.py": {'lines': 288, 'max_func': 132, 'max_cc': 27},
+    "backend/app/services/product/product_identity.py": {'lines': 288, 'max_func': 132, 'max_cc': 27},
     # 2026-12-23 84→88：MODULE_PHASES 增 `diagnosis`（phase 3）、AVAILABLE_MODULES 增
     # `diagnosis`（基金体检迁入付费框），module 注释两行。max_func / max_cc 未变。
-    "backend/app/services/product_pro_status.py": {'lines': 88, 'max_func': 35, 'max_cc': 5},
+    "backend/app/services/product/product_pro_status.py": {'lines': 88, 'max_func': 35, 'max_cc': 5},
     # 2026-12-21 386→388（#1864）：场外前缀剥离改走唯一入口 strip_exchange_prefix
     # （import + 一处调用）；max_func / max_cc 未动。
-    "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
+    "backend/app/services/product/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
@@ -1526,7 +1526,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_valuation_reconcile_job.py": {'lines': 159, 'max_func': 44, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_valuation_snapshot_job.py": {'lines': 206, 'max_func': 50, 'max_cc': 17},
     # 2026-12-20 #3802 指数别名：+2 行（import + 名录重建后一行调用），34→35
-    # （同一处调用）。派生 / 消歧逻辑在新文件 `services/index_alias.py`（走 NEW_FILE_LIMITS），
+    # （同一处调用）。派生 / 消歧逻辑在新文件 `services/index/index_alias.py`（走 NEW_FILE_LIMITS），
     # job 只留接线，不再内置规则。
     # 2026-12-21 境外指数名录（#3851）：加 7 条静态行（恒生/日经/富时/DAX/CAC/标普/纳指100），
     # 149→173、max_func 35→39（多一个列表推导）。纯配置，无新逻辑。
@@ -1653,7 +1653,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 613 行 / 最长函数 78 行 / 最高 cc 18，**全部落在 NEW_FILE_LIMITS 内**，故整条基线
     # 删除、不另立新条目（存量基线只减不增，拆完就该退出基线）。
     # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
-    # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
+    # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index/index_quote.py`，
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
     # 2026-12-25 #4060：经理 symbol 归一与查重下沉到 services/common/manager_symbol.py，
     # 本文件行数收紧 1021→1018。

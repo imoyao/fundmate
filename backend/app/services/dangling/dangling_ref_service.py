@@ -74,7 +74,7 @@ from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import (
+from app.services.dangling.dangling_identity import (
     block_reason,
     dangling_condition,
     display_name,

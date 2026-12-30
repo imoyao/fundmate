@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # File : product_industry_profile.py
-# app/services/product_industry_profile.py
+# app/services/product/product_industry_profile.py
 """产品行业背景（详情页「市场背景」卡 · 形态二）。
 
 ## 回答的问题

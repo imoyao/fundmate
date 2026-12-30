@@ -26,9 +26,10 @@ from sqlalchemy.pool import QueuePool
 
 from app.core.database import Base, get_session
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_APP, DOMAIN_MARKET, DOMAIN_USER, DatabaseFactory
-from app.services import index_daily_outlier_check, local_checks, position_share_audit
+from app.services import local_checks, position_share_audit
 from app.services.common import cold_set_guard
 from app.services.hot_codes import HotCodesUnavailable, read_hot_codes
+from app.services.index import index_daily_outlier_check
 from app.services.manager import manager_cache_prune
 
 

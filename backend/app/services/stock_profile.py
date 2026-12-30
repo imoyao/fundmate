@@ -18,7 +18,7 @@
 
 数据口径（与既有实现对齐，**不另起链路**）：
 
-- 收盘价取 ``adj_close``（前复权），缺失时回退 ``close``——同 ``services/product_trend``
+- 收盘价取 ``adj_close``（前复权），缺失时回退 ``close``——同 ``services/product/product_trend``
   与 ``pnl_calendar`` 的理由：除权日用 ``close`` 会跳空，算出来的区间涨跌幅是假的；
 - 区间高低用 ``high`` / ``low`` 原值（**不**复权）：展示口径与持仓页「当日最高 / 最低」
   一致，复权后的高低对用户没有解释成本；

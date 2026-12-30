@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from app.services.portfolio_structure_checklist import (
+from app.services.portfolio.portfolio_structure_checklist import (
     LEVEL_ALERT,
     LEVEL_LABELS,
     LEVEL_OK,

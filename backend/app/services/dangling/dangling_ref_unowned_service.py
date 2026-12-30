@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import (
+from app.services.dangling.dangling_identity import (
     display_name,
     identity_count,
     name_symbol_index,
@@ -49,7 +49,7 @@ from app.services.dangling_identity import (
 
 # 同包内部复用既有 helper 是本域既有风格（dangling_ref_mislink_service 同款）；
 # 不复制净额 / 批次 / 序列化逻辑，保证两个清单的数字口径一致。
-from app.services.dangling_ref_service import _build_batches, _net_min_units, _pos_brief, _shares, _txn_brief
+from app.services.dangling.dangling_ref_service import _build_batches, _net_min_units, _pos_brief, _shares, _txn_brief
 
 #: 组级说明不预设单一修法：写死「只能补全标的或删除」在 rebuild 放开后就是假话；
 #: 「补全后自动挂回」由 flag ``auto_attach_after_enrich`` 表达（仅同账本唯一持仓时成立）。

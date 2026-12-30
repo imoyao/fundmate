@@ -19,7 +19,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services import dangling_ref_service as svc
+from app.services.dangling import dangling_ref_service as svc
 from app.services.position_recompute_entry import recompute_with_audit
 from app.services.position_share_audit import VERIFY_FLOWS, report_to_summary, scan_disproved_shares
 from app.services.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation

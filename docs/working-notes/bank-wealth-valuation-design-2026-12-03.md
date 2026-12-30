@@ -159,7 +159,7 @@ title: 银行理财二期：市值与结清口径（#931 续）
 
 ## 6. 双入口防重（P2）
 
-`assets` 表「投资理财·银行理财」子类与 `positions` 里的 `bank_wealth` **都计入总资产**（`services/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），两处同时记会翻倍。一期设计文档 §6 要求「文案写明记账入口只有一个」，实际未落地（`views/asset/AssetEntry.vue` 与 `assetEntryModel.ts` 均无相关提示）。
+`assets` 表「投资理财·银行理财」子类与 `positions` 里的 `bank_wealth` **都计入总资产**（`services/portfolio/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），两处同时记会翻倍。一期设计文档 §6 要求「文案写明记账入口只有一个」，实际未落地（`views/asset/AssetEntry.vue` 与 `assetEntryModel.ts` 均无相关提示）。
 
 二期口径二选一：
 

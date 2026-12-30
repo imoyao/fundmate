@@ -186,7 +186,7 @@ def _price_points(etf_code: str) -> List[Tuple[date, float]]:
 
 
 def _index_points(db: Session, index_code: str, exchange: Optional[str]) -> List[Tuple[date, float]]:
-    from app.services import index_metrics
+    from app.services.index import index_metrics
 
     rows, _source = index_metrics._fetch_daily_series(db, index_code, exchange)
     out: List[Tuple[date, float]] = []

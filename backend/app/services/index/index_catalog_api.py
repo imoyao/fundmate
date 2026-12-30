@@ -99,7 +99,7 @@ def list_index_quotes(db: Session, symbols: List[str]) -> Dict[str, Dict[str, An
     （前端显示 `—`，不编数）。组装也放在这里而不是视图里：视图只做 HTTP 编排
     （`scripts/check_view_thickness.py` 的判据）。
     """
-    from app.services.index_quote import fetch_index_quotes
+    from app.services.index.index_quote import fetch_index_quotes
 
     quotes = fetch_index_quotes(db, symbols)
     return {

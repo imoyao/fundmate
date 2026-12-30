@@ -34,7 +34,7 @@ from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import exclude_shadow
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.common.transaction_symbol_scope import build_transaction_scope
-from app.services.index_percentile import (
+from app.services.index.index_percentile import (
     DIRECTION_ASC,
     MIN_BASELINE_POINTS,
     compute_percentile,

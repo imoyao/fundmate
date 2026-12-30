@@ -32,7 +32,7 @@ from loguru import logger
 
 from app.core.database import get_db
 from app.services.importer.orchestrator import ImportOrchestrator
-from app.services.portfolio_service import collect_family_map_symbols
+from app.services.portfolio.portfolio_service import collect_family_map_symbols
 from app.services.securities_catalog import trigger_catalog_backfill_async
 
 

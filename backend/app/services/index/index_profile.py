@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/11
 # File : index_profile.py
-# app/services/index_profile.py
+# app/services/index/index_profile.py
 """指数资料聚合（#2028 · 详情页指数详情区块）。
 
 沿用 #1968 / #1969 的硬规则「拼不出首屏就在本卡内补端点」：指数的资料散在
@@ -15,7 +15,7 @@
 市盈率；股息率分位本期**恒为 None**（乐咕无股息率序列，自建日频积累未满 1 年），
 前端降级「—」（#1407 拍板第 3 条）。**官方估值整块缺失时回落本地 Wind 缓存**
 （主题/行业指数，#3804）；两条口径的取舍、0 值处理与口径元数据全部收在
-``services/index_valuation_lookup.py``——本函数只做一次调用，不在这里各写一份。
+``services/index/index_valuation_lookup.py``——本函数只做一次调用，不在这里各写一份。
 
 字段缺失一律返回 ``None``，前端降级为「—」，不编造占位值（设计 §10）。
 ``description``（指数简介）是唯一的例外：它是散文不是指标，``None`` 时前端
@@ -39,7 +39,7 @@ from app.domains.indices.models import (
     INDEX_PUBLISHER_LABELS,
     IndexCatalog,
 )
-from app.services.index_valuation_lookup import latest_index_valuation
+from app.services.index.index_valuation_lookup import latest_index_valuation
 
 
 def _bare_index_code(symbol: str) -> str:
@@ -123,7 +123,7 @@ def build_index_profile(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
     basic = fetch_csi_index_basic(code)
 
     # 估值 + 历史分位：官方（中证 pe_1 / dividend_yield_1）优先，整块缺失才回落本地
-    # Wind（#3804）。逐字段回落、口径切换与 0 值处理全部收在 services/index_valuation_lookup.py
+    # Wind（#3804）。逐字段回落、口径切换与 0 值处理全部收在 services/index/index_valuation_lookup.py
     # ——那是唯一实现，别在这里再写一份（本文件在体量基线里，只减不增）。
     valuation = latest_index_valuation(db, code)
 

@@ -71,15 +71,15 @@ from app.domains.positions.state import derive_state_from_txns
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import order_by_effective_day
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import (
+from app.services.dangling.dangling_identity import (
     canonical_symbol,
     identity_count,
     identity_key,
     name_symbol_index,
     unclaimed_flows,
 )
-from app.services.dangling_ref_remediation_service import _load_log, _require_confirm
-from app.services.dangling_ref_service import (
+from app.services.dangling.dangling_ref_remediation_service import _load_log, _require_confirm
+from app.services.dangling.dangling_ref_service import (
     _load_dangling_by_ids,
     _normalize_ids,
     scan_dangling_refs,

@@ -20,13 +20,13 @@ import pytest
 from app.core.db_factory import market_session_factory
 from app.domains.indices.models import IndexCatalog, IndexValuation, IndexValuationBaseline
 from app.domains.temperature.models import MarketMultiItem
-from app.services import index_profile as ip
-from app.services.index_percentile import PERCENTILE_WINDOW_DAYS
-from app.services.index_profile import build_index_profile
-from app.services.index_profile import (
+from app.services.index import index_profile as ip
+from app.services.index.index_percentile import PERCENTILE_WINDOW_DAYS
+from app.services.index.index_profile import build_index_profile
+from app.services.index.index_profile import (
     fetch_csi_index_basic as _real_fetch_csi_basic,
 )
-from app.services.index_valuation_lookup import (
+from app.services.index.index_valuation_lookup import (
     VALUATION_SOURCE_OFFICIAL,
     VALUATION_SOURCE_WIND,
     WIND_METRIC,

@@ -113,7 +113,7 @@
 ### 6.1 已落地（价值明确、无歧义）
 
 **① 产品页页内解读（端点 + 服务 + 区块）**
-- 后端只读服务 `backend/app/services/product_narrative.py`：`build_page_facts` 按四类逐块投影本页客观事实，`_safe_fact` 逐块降级（缺口如实暴露、不补 0），`run_page_narrative` 复用 `narrative_runner.run_narrative` + `fallback_replies.ensure_narrative` + `safety.filter_output` + `narrative_blocks.parse_narrative_blocks`（【结论】/【明细】/【风险提示】三小节）。新增 `_PAGE_L1_TRUTH` 在通用 L1 铁律上钉死「只依据本页 facts、禁预测/禁因果归因/禁买卖方向」。`NARRATIVE_LABEL = 'AI 生成 · 待核对'`、`CALIBER_VERSION = 1`。
+- 后端只读服务 `backend/app/services/product/product_narrative.py`：`build_page_facts` 按四类逐块投影本页客观事实，`_safe_fact` 逐块降级（缺口如实暴露、不补 0），`run_page_narrative` 复用 `narrative_runner.run_narrative` + `fallback_replies.ensure_narrative` + `safety.filter_output` + `narrative_blocks.parse_narrative_blocks`（【结论】/【明细】/【风险提示】三小节）。新增 `_PAGE_L1_TRUTH` 在通用 L1 铁律上钉死「只依据本页 facts、禁预测/禁因果归因/禁买卖方向」。`NARRATIVE_LABEL = 'AI 生成 · 待核对'`、`CALIBER_VERSION = 1`。
 - 独立蓝图 `backend/app/domains/products/narrative_views.py`（`POST /api/products/narrative/`），在 `llm_user_scope.user_llm_scope(..., allow_text=True)` 内执行，与账本精灵共用大模型额度（BYOK 优先、未配置走系统试用、BYOK 失败 fail-loud）；`schemas.py` 追加 `ProductNarrativeRequest`（`extra='forbid'`、`asset_type` 限四类）；`main.py` 注册蓝图；`docs/spec/api.md` 自动段在合并最新 `dev`（含 #4148 / #4150 / #4154 / #4158）后重生成到 **413** 条。
 - 前端 `frontend/src/api/products/narrative.ts` + `api/products.ts` barrel（契约网 `productsBarrel.spec.ts` 合并后 42 个函数 / 17 个子域）；`ProductNarrativeSection.vue`（按需「生成解读 / 重新解读」、展示 `label`/`as_of`/三小节块、「继续追问 →」跳 Agent）；`ProductDetailSections.vue` 对四类渲染并挂锚点 `id="nav-narrative"`；`useProductPageNav.ts` 登记「页内解读」。
 - 单测 `backend/tests/services/test_product_narrative.py`（10 passed），覆盖逐块降级、品类分流、L1 铁律、三小节解析、schema 校验。

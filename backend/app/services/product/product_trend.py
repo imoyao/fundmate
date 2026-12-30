@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : product_trend.py
-# app/services/product_trend.py
+# app/services/product/product_trend.py
 """产品历史走势取数（#1967 · 产品详情页走势区块）。
 
 与 ``/api/watchlist/trends/``（#990 迷你走势图）的差别，也正是本模块存在的理由：

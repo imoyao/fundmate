@@ -8,7 +8,7 @@
 from datetime import date, timedelta
 
 from app.domains.indices.models import IndexCatalog, IndexDaily
-from app.services.index_catalog_api import list_index_catalog, quote_codes, symbol_of
+from app.services.index.index_catalog_api import list_index_catalog, quote_codes, symbol_of
 
 
 def _catalog(db, **kw):

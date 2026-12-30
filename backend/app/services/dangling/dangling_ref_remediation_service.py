@@ -53,8 +53,8 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import matching_positions, require_single_identity, symbol_forms
-from app.services.dangling_ref_service import (
+from app.services.dangling.dangling_identity import matching_positions, require_single_identity, symbol_forms
+from app.services.dangling.dangling_ref_service import (
     _load_dangling_by_ids,
     _normalize_ids,
     _shares,

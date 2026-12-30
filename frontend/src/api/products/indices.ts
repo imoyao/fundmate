@@ -189,7 +189,7 @@ export function fetchIndexEtfCompare(symbol: string) {
 
 // ── 指数名录浏览（#3854）────────────────────────────────────────────────────
 // 自选页「指数条个性化设置」的候选池：`/api/products/index-catalog/`。
-// 与 `/api/search/assets/` 的分工见后端 `services/index_catalog_api.py`。
+// 与 `/api/search/assets/` 的分工见后端 `services/index/index_catalog_api.py`。
 // `quote` 给不出码时是空串——前端据此把该条降级为「无行情」，**不要自己拼码**。
 
 /** 单条名录的行情码（腾讯 qt 码 / 东财 secid；给不出为空串） */

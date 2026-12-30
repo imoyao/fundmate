@@ -75,7 +75,7 @@ def _ma_row(window: int, series: Sequence[Tuple[date, float]]) -> Dict[str, Any]
 
 def _momentum(series: Sequence[Tuple[date, float]]) -> Dict[str, Any]:
     """区间动量：复用 index_metrics.compute_period_returns 的窗口算法（不写第二份）。"""
-    from app.services.index_metrics import compute_period_returns
+    from app.services.index.index_metrics import compute_period_returns
 
     rows = [(d.isoformat(), float(c)) for d, c in series if c is not None]
     result = compute_period_returns(rows, windows=MOMENTUM_WINDOWS, volatility=False)

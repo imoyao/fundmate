@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/17
 # File : index_metrics.py
-# app/services/index_metrics.py
+# app/services/index/index_metrics.py
 """指数详情页指标（#2278 · 阶段性收益 + 年化波动率 + 十大权重）。
 
 数据策略（L3/L4 口径，用户已授权）：**按需抓 + TTL 缓存 + 不入库 + 可降级**——
@@ -88,7 +88,7 @@ def _catalog_entry(db: Session, symbol: str) -> Optional[Tuple[str, Optional[str
     只取两列轻量字段；``exchange`` 可能是 ``NULL``（历史数据未回填）→ 上层按
     裸码启发式兜底。``_bare_index_code`` 与 index-profile 同源归一。
     """
-    from app.services.index_profile import _bare_index_code
+    from app.services.index.index_profile import _bare_index_code
 
     code = _bare_index_code(symbol)
     if not code:
@@ -104,9 +104,9 @@ def _fetch_daily_series(
 ) -> Tuple[List[Tuple[str, float]], Optional[str]]:
     """拉全历史日线：中证官网 → 腾讯 → 本地 index_daily（万得码）。
 
-    三段实现下沉到 :mod:`app.services.index_local_daily`（本文件冻结，须净减）。
+    三段实现下沉到 :mod:`app.services.index.index_local_daily`（本文件冻结，须净减）。
     """
-    from app.services.index_local_daily import fetch_daily_series
+    from app.services.index.index_local_daily import fetch_daily_series
 
     return fetch_daily_series(db, code, exchange)
 

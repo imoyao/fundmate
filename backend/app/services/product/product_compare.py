@@ -33,20 +33,20 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.services.product_compare_helpers import (
+from app.services.product.product_compare_helpers import (
     CLOSE_RATIO,
     RISK_ROWS,
     verdicts,
 )
-from app.services.product_compare_helpers import block as _block
-from app.services.product_compare_helpers import direction_flag as _direction_flag
-from app.services.product_compare_helpers import facts_row as _facts_row
-from app.services.product_compare_helpers import normalized_points as _normalized_points  # noqa: F401
-from app.services.product_compare_helpers import num as _num
-from app.services.product_compare_helpers import safe_blocks as _safe_blocks
-from app.services.product_compare_helpers import table_row as _table_row
-from app.services.product_compare_helpers import trend_block as _trend_block
-from app.services.product_compare_manager import assemble_manager as _assemble_manager
+from app.services.product.product_compare_helpers import block as _block
+from app.services.product.product_compare_helpers import direction_flag as _direction_flag
+from app.services.product.product_compare_helpers import facts_row as _facts_row
+from app.services.product.product_compare_helpers import normalized_points as _normalized_points  # noqa: F401
+from app.services.product.product_compare_helpers import num as _num
+from app.services.product.product_compare_helpers import safe_blocks as _safe_blocks
+from app.services.product.product_compare_helpers import table_row as _table_row
+from app.services.product.product_compare_helpers import trend_block as _trend_block
+from app.services.product.product_compare_manager import assemble_manager as _assemble_manager
 
 #: 测试与既有调用点读 `pc._verdicts` / `pc._normalized_points`；实现已下沉到 helpers 纯函数模块
 _verdicts = verdicts
@@ -446,7 +446,7 @@ def _fund_as_of(perfs: Sequence[Optional[Dict[str, Any]]]) -> Optional[str]:
 
 
 def _fund_trend(db: Session, symbols: Sequence[str], range_key: str) -> Dict[str, Any]:
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     series = []
     for code in symbols:
@@ -461,7 +461,7 @@ def _fund_trend(db: Session, symbols: Sequence[str], range_key: str) -> Dict[str
 
 def _index_columns(db: Session, symbols: Sequence[str]) -> List[Dict[str, Any]]:
     from app.domains.indices.models import IndexCatalog
-    from app.services.index_profile import _bare_index_code
+    from app.services.index.index_profile import _bare_index_code
 
     columns: List[Dict[str, Any]] = []
     for raw in symbols:
@@ -483,7 +483,7 @@ def _index_columns(db: Session, symbols: Sequence[str]) -> List[Dict[str, Any]]:
 
 
 def _index_returns_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
-    from app.services.index_metrics import build_index_returns
+    from app.services.index.index_metrics import build_index_returns
 
     results = [_fund_safe(build_index_returns, db, code) for code in codes]
     rows = []
@@ -496,7 +496,7 @@ def _index_returns_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
 
 
 def _index_valuation_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
-    from app.services.index_profile import build_index_profile
+    from app.services.index.index_profile import build_index_profile
 
     profiles = [_fund_safe(build_index_profile, db, code) for code in codes]
     rows = [
@@ -518,7 +518,7 @@ def _index_valuation_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
 
 
 def _index_weights_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
-    from app.services.index_metrics import build_index_weights
+    from app.services.index.index_metrics import build_index_weights
 
     results = [_fund_safe(build_index_weights, db, code) for code in codes]
     rows = [
@@ -561,7 +561,7 @@ def _index_weights_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
 
 
 def _index_trend(db: Session, codes: Sequence[str], range_key: str) -> Dict[str, Any]:
-    from app.services import product_compare_trend
+    from app.services.product import product_compare_trend
 
     series = []
     for code in codes:
@@ -609,7 +609,7 @@ _ASSEMBLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
 
 def _validate_args(kind: str, raw_symbols: Any, range_key: str) -> tuple:
     """品类 / 区间 / 人数闸门（整页与增量走势共用，避免两套口径漂移）。"""
-    from app.services.product_trend import RANGE_DAYS
+    from app.services.product.product_trend import RANGE_DAYS
 
     normalized_kind = (kind or '').strip().lower()
     if normalized_kind not in KINDS:
@@ -682,7 +682,7 @@ def build_compare_trend(
     与 :func:`build_compare` 共用 ``_validate_args`` 与各品类 ``_*_trend``，
     保证同一区间的曲线与整页请求逐点一致；``caveat`` 为该区间需追加的口径提示。
     """
-    from app.services.product_compare_manager import build_manager_trend
+    from app.services.product.product_compare_manager import build_manager_trend
 
     normalized_kind, range_upper, symbols = _validate_args(kind, raw_symbols, range_key)
     caveat: Optional[str] = None

@@ -3,7 +3,7 @@
 
 独立蓝图、单独文件（与 ``overlap_views`` 同款理由：既有视图文件已顶在厚度基线）。
 视图只做「作用域参数 → 调 service → 组信封」；阈值与覆盖率口径全在
-``services/portfolio_source_concentration.py``。
+``services/portfolio/portfolio_source_concentration.py``。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.portfolio_source_concentration import build_portfolio_source_concentration
+from app.services.portfolio.portfolio_source_concentration import build_portfolio_source_concentration
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 

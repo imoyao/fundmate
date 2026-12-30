@@ -38,7 +38,7 @@ from app.services.analytics.var import compute_var_metrics
 from app.services.bias.calculator import BiasCalculator
 from app.services.bias.constants import ITEM_TYPE_ETF, ITEM_TYPE_FUND, ITEM_TYPE_STOCK
 from app.services.performance.calculators import calculate_symbol_xirr
-from app.services.product_trend import fetch_product_trend
+from app.services.product.product_trend import fetch_product_trend
 
 #: 品类 → bias 引擎的品种类型（引擎原生支持 index/etf/fund/stock/industry；
 #: Pro 面板一期只对 fund/etf 挂载——前端 PRO_ASSET_TYPES 门控，stock 顺带支持

@@ -33,7 +33,7 @@
   归到「同 family 下无匹配」，**没有**单独的「跨 family」分支（否则即与 CLI 漂移）。
 - **批次**：按 ``created_at`` 升序，相邻间隔 > 600 秒切新批；``label`` 取该批首条
   ``created_at`` 的 ``YYYY-MM-DD HH:MM``。口径来源为
-  ``services/dangling_ref_service.py::_cluster_batches``（#2866），本模块按语义重写、
+  ``services/dangling/dangling_ref_service.py::_cluster_batches``（#2866），本模块按语义重写、
   与之**逻辑等价**，不是照抄的第三份实现：created_at 为空的流水不参与间隔判定、附到当前批
   （无时间无法证明属于同一次写入），label 降级为 '未知时间'。若那份规则变更，请同步本处。
 - **单位**：``amount`` 只在序列化边界经 ``Money.cents_to_yuan`` /100 换成「元」；其余字段
@@ -169,7 +169,7 @@ def _sort_key(t: Transaction):
 def _cluster_batches(rows: list[Transaction]) -> list[list[Transaction]]:
     """按 created_at 聚簇：相邻间隔 > BATCH_GAP_SECONDS 切新批。
 
-    口径来源 ``services/dangling_ref_service.py::_cluster_batches``（#2866），本实现按语义
+    口径来源 ``services/dangling/dangling_ref_service.py::_cluster_batches``（#2866），本实现按语义
     重写、与之**逻辑等价**，不是照抄的第三份实现。rows 须已按 created_at 升序；created_at
     为空的流水不参与间隔判定、附到当前批（无时间无法证明属于同一次写入），且不推进时间基准。
     """

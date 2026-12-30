@@ -31,7 +31,7 @@ from app.domains.funds.models import DailyWorth, Fund
 from app.services.analytics.var import MIN_RETURNS, compute_var_metrics
 from app.services.bias.calculator import BiasCalculator, bias_label, bias_to_position, logbias
 from app.services.pro_risk import build_symbol_pro_risk
-from app.services.product_pro_status import build_pro_status
+from app.services.product.product_pro_status import build_pro_status
 
 # 「近一年」基准日：相对今天倒推，避免写死日期导致窗口断言随运行日漂移
 TODAY = date.today()

@@ -6,15 +6,15 @@
 而这里只有两个只读端点、与详情页那批 `index-*` 端点诉求不同（配置页要「空 q 出池」）。
 新文件按新上限（lines ≤ 400 / query ≤ 10 / commit ≤ 5）受同一道判据约束。
 
-组装全部在 `services/index_catalog_api`：视图只做入参解析与信封。
+组装全部在 `services/index/index_catalog_api`：视图只做入参解析与信封。
 """
 
 from apiflask import APIBlueprint
 from flask import jsonify, request
 
 from app.core.database import get_db
-from app.services.index_catalog_api import list_index_catalog, list_index_quotes
-from app.services.index_daily_on_demand import ensure_index_daily
+from app.services.index.index_catalog_api import list_index_catalog, list_index_quotes
+from app.services.index.index_daily_on_demand import ensure_index_daily
 
 bp = APIBlueprint('products_index_catalog', __name__, url_prefix='/api/products')
 

@@ -7,7 +7,7 @@ from app.core.time_utils import today_shanghai
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
-from app.services.portfolio_service import (
+from app.services.portfolio.portfolio_service import (
     PortfolioNameConflict,
     assert_portfolio_name_available,
 )

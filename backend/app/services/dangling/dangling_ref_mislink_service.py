@@ -73,9 +73,9 @@ from app.domains.positions.state import derive_state_from_txns, mark_position_cl
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import order_by_effective_day
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import unclaimed_flows
-from app.services.dangling_ref_remediation_service import _load_log, _require_confirm
-from app.services.dangling_ref_service import (
+from app.services.dangling.dangling_identity import unclaimed_flows
+from app.services.dangling.dangling_ref_remediation_service import _load_log, _require_confirm
+from app.services.dangling.dangling_ref_service import (
     _net_min_units,
     _normalize_ids,
     _pos_brief,

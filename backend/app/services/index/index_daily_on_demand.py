@@ -70,7 +70,7 @@ _OVERSEAS_SECID = {
 
 def channel_for(symbol: str) -> Optional[Tuple[str, str, str]]:
     """symbol → `(source, 取数参数, index_daily 落库码)`；无通道返回 None。"""
-    from app.services.index_quote import index_daily_candidates
+    from app.services.index.index_quote import index_daily_candidates
 
     codes = index_daily_candidates(symbol)
     if not codes:

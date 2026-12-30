@@ -18,15 +18,15 @@ from typing import Any, Dict, List, Optional, Sequence
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.services import product_compare_trend
-from app.services.product_compare_helpers import RISK_ROWS
-from app.services.product_compare_helpers import block as _block
-from app.services.product_compare_helpers import direction_flag as _direction_flag
-from app.services.product_compare_helpers import facts_row as _facts_row
-from app.services.product_compare_helpers import num as _num
-from app.services.product_compare_helpers import safe_blocks as _safe_blocks
-from app.services.product_compare_helpers import table_row as _table_row
-from app.services.product_compare_helpers import trend_block as _trend_block
+from app.services.product import product_compare_trend
+from app.services.product.product_compare_helpers import RISK_ROWS
+from app.services.product.product_compare_helpers import block as _block
+from app.services.product.product_compare_helpers import direction_flag as _direction_flag
+from app.services.product.product_compare_helpers import facts_row as _facts_row
+from app.services.product.product_compare_helpers import num as _num
+from app.services.product.product_compare_helpers import safe_blocks as _safe_blocks
+from app.services.product.product_compare_helpers import table_row as _table_row
+from app.services.product.product_compare_helpers import trend_block as _trend_block
 
 #: 同类分位块的行（与旧内联「经理横向对比」同一批指标；方向一律越大越好）
 PERCENTILE_ROWS: Sequence[tuple] = (

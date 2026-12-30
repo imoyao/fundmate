@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.cache import CacheService
 from app.services.analytics.index_signals import DISCLAIMER, dca_backtest, erp_signal
 from app.services.analytics.index_trend import build_trend_position
-from app.services.index_percentile import window_cutoff
+from app.services.index.index_percentile import window_cutoff
 from app.services.market.bond_yield_series import SOURCE_YIELD, load_cn_10y_series
 
 SOURCE_SIGNALS = 'index_valuation_baselines（乐咕月频 PE）/ 10Y 国债 / index_daily'
@@ -54,7 +54,7 @@ def _pe_series(db: Session, code: str) -> List[Tuple[date, Optional[float]]]:
 
 def _index_daily(db: Session, code: str, exchange: Optional[str]) -> List[Tuple[date, float]]:
     """指数日线（与 ``/api/products/index-returns/`` 同一条取数链，不另起口径）。"""
-    from app.services import index_metrics
+    from app.services.index import index_metrics
 
     rows, _source = index_metrics._fetch_daily_series(db, code, exchange)
     out: List[Tuple[date, float]] = []
@@ -109,7 +109,7 @@ def _drawdown_position(series: List[Tuple[date, float]]) -> Dict[str, Any]:
 
 
 def _build(db: Session, code: str) -> Dict[str, Any]:
-    from app.services import index_metrics
+    from app.services.index import index_metrics
 
     pe = _pe_series(db, code)
     yield_series = load_cn_10y_series(db)
@@ -139,7 +139,7 @@ def _build(db: Session, code: str) -> Dict[str, Any]:
 
 def build_index_signals(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
     """单只指数的衍生信号（ERP / 定投回测 / 回撤位置）；名录未命中返回 None。"""
-    from app.services import index_metrics
+    from app.services.index import index_metrics
 
     entry = index_metrics._catalog_entry(db, symbol)
     if entry is None:

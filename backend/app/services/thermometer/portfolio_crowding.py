@@ -55,7 +55,7 @@ from app.services.penetration import (
     _load_holding_map,
     _share,
 )
-from app.services.product_industry_profile import _load_sw1  # 复用同一张 sw1 读取（勿另写一份）
+from app.services.product.product_industry_profile import _load_sw1  # 复用同一张 sw1 读取（勿另写一份）
 
 #: 市场拥挤度源（申万一级 31 行业，item_code = 801010 这类裸六位码）
 CROWDING_SOURCE = 'industry_crowding'

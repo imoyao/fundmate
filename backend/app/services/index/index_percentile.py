@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/11
 # File : index_percentile.py
-# app/services/index_percentile.py
+# app/services/index/index_percentile.py
 """指数估值历史分位计算（#1407 拍板「组合方案」，#2028 消费）。
 
 分位不是落库字段，而是**读路径现算**：基线序列存 ``index_valuation_baselines``
