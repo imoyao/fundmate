@@ -31,7 +31,7 @@ _MAX_PAGES = 40
 #: 分页礼貌限速（秒）；批量回填遇上游限流时可由脚本调大
 PAGE_INTERVAL = 1.0
 
-PARSE_VERSION = 'em-notice-periodic-v2'
+PARSE_VERSION = 'em-notice-periodic-v3'
 
 #: 所有可空指标字段统一预置 `None`，缺失显式留空，不靠缺键暗示
 _METRIC_FIELDS = (
@@ -74,11 +74,13 @@ _HOLDER_ACCOUNTS = re.compile(r'(\d{1,3}(?:,\d{3})+)\s+([\d,]+\.\d{2})')
 _HOLDER_TOTAL_PAIRS = re.compile(r'([\d,]+\.\d{2})\s+(\d+\.\d+)(%?)\s+([\d,]+\.\d{2})\s+(\d+\.\d+)(%?)')
 # ③ PDF 折行丢失个人份额，或精简版式仅给两个相邻占比：只取占比，份额不估算。
 _HOLDER_TOTAL_COMPACT = re.compile(r'(?:[\d,]+\.\d{2}\s+)?(\d+\.\d+)%\s+(\d+\.\d+)%')
-# ③ §3.1.1 多列表头被 PDF 转文本拆成「标签前半 + 百分比序列 + 标签后半」
-_WAVG_CONT = re.compile(r'本期加权平均净值利润率\s+' + _PCT)
-_NAV_CONT = re.compile(r'本期基金份额净值增长率\s+' + _PCT)
-_WAVG_SPLIT = re.compile(r'本期加权平均(净)?((?:-?[\d,]+\.\d+%)+)(净)?值利润率')
-_NAV_SPLIT = re.compile(r'本期基金份额(净)?((?:-?[\d,]+\.\d+%)+)(净)?值增长率')
+# ③ §3.1.1 多列表头被 PDF 转文本拆成「标签前半 + 百分比序列 + 标签后半」，
+#    标签可在百分比序列前/后分拆：「本期加权平均 74.41% 净值利润率」或
+#    「本期加权 平均净值 37.32% 利润率」。
+_WAVG_CONT = re.compile(r'本期加权平均净\s*值利润率\s+' + _PCT)
+_NAV_CONT = re.compile(r'本期基金份额净\s*值增长率\s+' + _PCT)
+_WAVG_SPLIT = re.compile(r'本期加权平均(?:净值|净)?((?:-?[\d,]+\.\d+%)+)(?:净值|值)?利润率')
+_NAV_SPLIT = re.compile(r'本期基金份额(?:净值|净)?((?:-?[\d,]+\.\d+%)+)(?:净值|值)?增长率')
 # ④ 盈利投资者占比列头可能带「（%）」而数值无 `%`
 _PROFIT_INVESTOR = re.compile(r'盈利投资者数量占比\s*(?:（%）|\(%\)|%)?\s*' + _NUM)
 # ⑤ 从业人员持有占比同样可能无 `%`
@@ -161,29 +163,31 @@ def _range_from_row(window: str, row_key: str = '合计') -> Optional[str]:
 
 
 def _parse_holder_total(sec_holder: str, row: Dict[str, Any]) -> None:
-    """§8.1「合计」行按列序结构化，兼容带 `%`、列头「（%）」无 `%` 与 PDF 跨列折行。"""
-    total_idx = sec_holder.rfind('合计')
-    scope = sec_holder[total_idx : total_idx + 300] if total_idx >= 0 else ''
-    if not scope:
-        return
-    accounts = _HOLDER_ACCOUNTS.search(scope)
-    if accounts:
+    """§8.1「合计」行按列序结构化，兼容带 `%`、列头「（%）」无 `%` 与 PDF 跨列折行。
+
+    表下注释也含「对合计数」，故从后往前挑**首个带户数+户均份额**的「合计」数据行，
+    不能被注释里的「合计数」抢占。
+    """
+    for m in reversed(list(re.finditer('合计', sec_holder))):
+        scope = sec_holder[m.start() : m.start() + 300]
+        accounts = _HOLDER_ACCOUNTS.search(scope)
+        if accounts is None:
+            continue
         row['holder_accounts'] = int(accounts.group(1).replace(',', ''))
         row['avg_shares_per_account'] = _num(accounts.group(2))
         rest = scope[accounts.end() :]
-    else:
-        rest = scope
-    full = _HOLDER_TOTAL_PAIRS.search(rest)
-    if full and full.group(3) == full.group(6):
-        row['institution_shares'] = _num(full.group(1))
-        row['institution_share_ratio'] = _num(full.group(2))
-        row['retail_shares'] = _num(full.group(4))
-        row['retail_share_ratio'] = _num(full.group(5))
+        full = _HOLDER_TOTAL_PAIRS.search(rest)
+        if full and full.group(3) == full.group(6):
+            row['institution_shares'] = _num(full.group(1))
+            row['institution_share_ratio'] = _num(full.group(2))
+            row['retail_shares'] = _num(full.group(4))
+            row['retail_share_ratio'] = _num(full.group(5))
+            return
+        compact = _HOLDER_TOTAL_COMPACT.search(rest)
+        if compact:
+            row['institution_share_ratio'] = _num(compact.group(1))
+            row['retail_share_ratio'] = _num(compact.group(2))
         return
-    compact = _HOLDER_TOTAL_COMPACT.search(rest)
-    if compact:
-        row['institution_share_ratio'] = _num(compact.group(1))
-        row['retail_share_ratio'] = _num(compact.group(2))
 
 
 def _split_label_pct(window: str, contiguous: re.Pattern[str], split: re.Pattern[str]) -> Optional[float]:
@@ -193,10 +197,10 @@ def _split_label_pct(window: str, contiguous: re.Pattern[str], split: re.Pattern
         return _num(m.group(1))
     compact = re.sub(r'\s+', '', window)
     m = split.search(compact)
-    if m and bool(m.group(1)) != bool(m.group(3)):
-        pct = re.search(_PCT, m.group(2))
-        return _num(pct.group(1)) if pct else None
-    return None
+    if not m:
+        return None
+    pct = re.search(_PCT, m.group(1))
+    return _num(pct.group(1)) if pct else None
 
 
 def _profit_investor_ratio(body: str) -> Optional[float]:
