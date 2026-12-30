@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """P6-3 深度证据复用出口（#4196）：基金详情页「持有人与利润」+ 经理详情页矩阵与代表作自持。
 
-视图只做 HTTP 编排；口径全在 `app.services.product_evidence`，与经理深度报告共用同一
+视图只做 HTTP 编排；口径全在 `app.services.product.product_evidence`，与经理深度报告共用同一
 真相源。公开只读，不引入买卖口吻，缺失显式 `null + reason`。
 """
 
@@ -13,7 +13,7 @@ from apiflask import APIBlueprint
 from flask import abort, jsonify, request
 
 from app.core import db_factory as db_f
-from app.services.product_evidence import build_fund_holder_profit, build_manager_evidence_reuse
+from app.services.product.product_evidence import build_fund_holder_profit, build_manager_evidence_reuse
 
 fund_evidence_bp = APIBlueprint('fund_evidence', __name__, url_prefix='/api/products')
 

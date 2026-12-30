@@ -48,7 +48,7 @@ from app.services.adapters.xalpha_adapter import XalphaAdapter
 from app.services.bias.job import BiasJob
 from app.services.fund.fund_utils import normalize_fund_code
 from app.services.pnl import pnl_snapshot_store
-from app.services.price_depth import held_symbols
+from app.services.price.price_depth import held_symbols
 from app.services.sync.jobs.advisor_portfolio_job import AdvisorPortfolioSyncJob
 from app.services.sync.jobs.advisor_portfolio_nav_job import AdvisorPortfolioNavSyncJob
 from app.services.sync.jobs.amac_institution_job import AmacInstitutionJob

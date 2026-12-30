@@ -24,8 +24,8 @@ priority = "P0"
 doc_ref = "docs/spec/tech-debt.md:79"
 issue = 0
 verified_at = "2026-11-10"
-evidence = "backend/app/services/money_fund_income.py:19 定义日收益=持有金额×万份收益÷10000；money_fund_yield.py / fund_performance.py / sync/jobs/asset_snapshot_job.py 等 13 个文件消费"
-criterion = { type = "grep", path = "backend/app/services/money_fund_income.py", text = "nav_per_10k", present = true }
+evidence = "backend/app/services/money_fund/money_fund_income.py:19 定义日收益=持有金额×万份收益÷10000；money_fund_yield.py / fund_performance.py / sync/jobs/asset_snapshot_job.py 等 13 个文件消费"
+criterion = { type = "grep", path = "backend/app/services/money_fund/money_fund_income.py", text = "nav_per_10k", present = true }
 
 [[debt]]
 id = "TD-002"
@@ -68,8 +68,8 @@ priority = "P2"
 doc_ref = "docs/spec/tech-debt.md:81"
 issue = 0
 verified_at = "2026-11-10"
-evidence = "已下沉 backend/app/services/position_display.py::build_position_list_impl（#1642 B 块）；views.py 只传 q.group_by，不再手写字典"
-criterion = { type = "file", path = "backend/app/services/position_display.py", present = true }
+evidence = "已下沉 backend/app/services/position/position_display.py::build_position_list_impl（#1642 B 块）；views.py 只传 q.group_by，不再手写字典"
+criterion = { type = "file", path = "backend/app/services/position/position_display.py", present = true }
 
 [[debt]]
 id = "TD-006"

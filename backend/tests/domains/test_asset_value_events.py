@@ -208,7 +208,7 @@ def test_a10_rename_writes_no_event_and_keeps_totals(client):
 def test_a11_domain_registry_and_append_only_source():
     """A11：新表登记 user 域；服务层不存在事件行的 UPDATE / DELETE 路径。"""
     assert DATA_DOMAIN_REGISTRY['asset_value_events'] == DOMAIN_USER
-    src = Path(__file__).parents[2] / 'app' / 'services' / 'asset_value_event_service.py'
+    src = Path(__file__).parents[2] / 'app' / 'services' / 'asset' / 'asset_value_event_service.py'
     body = src.read_text(encoding='utf-8')
     assert 'db.delete(AssetValueEvent' not in body
     assert 'update(AssetValueEvent' not in body

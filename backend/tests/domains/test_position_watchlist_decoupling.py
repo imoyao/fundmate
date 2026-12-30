@@ -15,7 +15,7 @@ from datetime import date, datetime
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def _ledger(db, ledger_id=1, name='测试账户', ledger_type='stock'):
@@ -132,7 +132,7 @@ def test_gate_off_by_default_and_restorable(db, monkeypatch):
     """
     _ledger(db)
     _buy(db)
-    from app.services.position_service import _silent_ensure_watchlist
+    from app.services.position.position_service import _silent_ensure_watchlist
 
     _silent_ensure_watchlist(db, 1, 'SH600519')
     db.flush()

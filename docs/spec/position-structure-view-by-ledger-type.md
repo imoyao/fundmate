@@ -73,7 +73,7 @@ channel_category 分布：fund_platform 8 / bank 4 / securities 1 / other 1 / NU
   卫星E / 科技HK / 创新药E / 证券ETF / 养殖ETF），对证券账户是重大信息损失。
 
 ⚠️ ~~该改写**只在账户级生效**，组合/家庭级维持 `etf → fund`。~~
-**2026-11-04 更新（D77）**：`services/asset_class` 已按**定价方式**统一分桶
+**2026-11-04 更新（D77）**：`services/asset/asset_class` 已按**定价方式**统一分桶
 （`stock/etf/bond → 场内权益`、`fund → 场外基金`），家庭级与账户级同桶。
 账户级不再需要二次改写——「只在账户级生效」这条规则已被推翻；
 本节其余理由（ETF 是场内品种、合并排名不违反股基约束）仍然成立。
@@ -81,7 +81,7 @@ channel_category 分布：fund_platform 8 / bank 4 / securities 1 / other 1 / NU
 **2026-11-06 更新（D91）**：分桶口径与 `CLASS_*` key 一律不变，仅把**用户可见
 标签**改为「股票 / 基金 / 其他」（`CLASS_LABELS` 单一出口）。本文及旧决策中
 「场内权益 / 场外基金」是 D77 当时的标签名，作为口径沿革保留；读实现时以
-`services/asset_class.py` 为准，用户可见文案一律以 D91 为准。
+`services/asset/asset_class.py` 为准，用户可见文案一律以 D91 为准。
 
 ### 3.2 货基走类现金（owner 裁定）
 
@@ -104,12 +104,12 @@ channel_category 分布：fund_platform 8 / bank 4 / securities 1 / other 1 / NU
 
 ## 4. 实现
 
-### 4.1 后端 `backend/app/services/position_structure.py`
+### 4.1 后端 `backend/app/services/position/position_structure.py`
 
 - 新增 `_LEDGER_TYPE_VIEW`：`stock→stock`、`fund/bank/e_account→fund`。
   `property` / `family` 不在表内（不持有可排名的持仓）⇒ 返回 `None`（无固定视角）。
 - `_resolve_ledger_view()`：按 `ledger_id` 取该账户的 `ledger_type` → 视角。
-- 分类归属（全作用域，`services/asset_class` 单一出口）：
+- 分类归属（全作用域，`services/asset/asset_class` 单一出口）：
   - `stock` / `etf` / `bond` → `stock`（场内权益），`fund` → `fund`（场外基金）；
   - 账户级**不再**单独改写 ETF（2026-11-04 D77：家庭级与账户级同桶）；
   - 现金等价物（`is_cash_equivalent_position`）排除出持仓榜，市值计入 `cash_like_cny`。

@@ -3,7 +3,7 @@
 
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.services.securities_type_backfill import backfill_securities_asset_type
+from app.services.securities.securities_type_backfill import backfill_securities_asset_type
 
 _TEST_SYMBOLS = ('SH510050', 'SZ159915', 'SH600519', 'SH110067', 'SZ128063', 'SH511990', '110011', 'SH588000')
 

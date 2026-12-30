@@ -16,7 +16,7 @@ from app.services.adapters.qiangungun_stockbond_fetcher import (
     API_HISTORY,
     QiangungunStockBondFetcher,
 )
-from app.services.qiangungun_stockbond_service import (
+from app.services.qiangungun.qiangungun_stockbond_service import (
     DETAIL_SOURCE,
     SCORE_NAME,
     SCORE_SOURCE,

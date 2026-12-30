@@ -17,7 +17,7 @@ from datetime import date, datetime
 import pytest
 
 from app.models.bank_wealth_product import BankWealthProduct
-from app.services import bank_wealth_store as store
+from app.services.bank import bank_wealth_store as store
 
 #: 实测行（2026-12-03 采样，招银理财 002 号 C 款）
 _WIDE_ROW = {

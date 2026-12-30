@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from app.core.database import get_db
 from app.core.symbol_utils import get_normalizer
 from app.domains.securities.models import Security
-from app.services.price_range_service import resolve_security_price_range
+from app.services.price.price_range_service import resolve_security_price_range
 
 bp = APIBlueprint('securities', __name__, url_prefix='/api/securities')
 

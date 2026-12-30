@@ -35,8 +35,8 @@ from app.domains.watchlist.schemas import (
     WatchlistTagDefOut,
     WatchlistTagDefUpdate,
 )
-from app.services import asset_metadata as asset_metadata_service
 from app.services import watchlist_display as display
+from app.services.asset import asset_metadata as asset_metadata_service
 from app.services.watchlist import watchlist_trends as trends
 from app.services.watchlist.watchlist_service import (
     build_groups_data,

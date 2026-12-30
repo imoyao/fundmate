@@ -17,8 +17,8 @@ import pytest
 from app.domains.funds.models import FundHolding
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
-from app.services.holding_correlation import portfolio_holding_correlation
-from app.services.holding_overlap import portfolio_holding_overlap
+from app.services.holding.holding_correlation import portfolio_holding_correlation
+from app.services.holding.holding_overlap import portfolio_holding_overlap
 from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 
 REPORT_DATE = date(2026, 6, 30)

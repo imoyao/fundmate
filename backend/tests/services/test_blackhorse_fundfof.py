@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import fundfof_manager_tenure as provider
+from app.services.fundfof import fundfof_manager_tenure as provider
 from app.services.manager.representative_fund import pick_representative_fund
 
 

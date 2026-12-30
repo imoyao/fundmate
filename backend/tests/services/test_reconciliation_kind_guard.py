@@ -25,7 +25,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_service import apply_decision
+from app.services.reconciliation.reconciliation_service import apply_decision
 
 _FAMILY = 1
 _SYMBOL = 'SH600027'

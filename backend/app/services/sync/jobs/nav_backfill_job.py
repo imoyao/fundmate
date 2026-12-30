@@ -43,7 +43,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.job_base import IN_CHUNK_SIZE, SyncJob
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def _parse_nav_date(item: dict) -> date:

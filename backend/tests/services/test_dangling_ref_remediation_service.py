@@ -18,10 +18,10 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import dangling_ref_rebuild_service as rebuild_svc
-from app.services import dangling_ref_remediation_service as svc
-from app.services import dangling_ref_service as dangling_ref_svc
-from app.services.dangling_ref_unowned_service import scan_unowned_flows
+from app.services.dangling import dangling_ref_rebuild_service as rebuild_svc
+from app.services.dangling import dangling_ref_remediation_service as svc
+from app.services.dangling import dangling_ref_service as dangling_ref_svc
+from app.services.dangling.dangling_ref_unowned_service import scan_unowned_flows
 
 _FAMILY = 1
 _OTHER_FAMILY = 2

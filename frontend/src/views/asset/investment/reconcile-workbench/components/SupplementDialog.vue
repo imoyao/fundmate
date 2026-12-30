@@ -240,7 +240,7 @@ const assetType = computed(() => props.target?.asset_type ?? "");
 const priceInput = computed(() => priceInputMeta(assetType.value));
 
 /**
- * `set` 是覆盖式 SET 锚点（backend/services/reconciliation_service.py:383-398），
+ * `set` 是覆盖式 SET 锚点（backend/services/reconciliation/reconciliation_service.py:383-398），
  * 不新增流水；且后端 `resolve_snapshot_intent` 要求 ledger_id 非空、份额 > 0、
  * 单价 > 0。缺账本时直接挡住，别让用户填完表单才吃一个 400。
  */

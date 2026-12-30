@@ -31,7 +31,7 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.position_recompute_entry import reattach_payload, recompute_with_audit
+from app.services.position.position_recompute_entry import reattach_payload, recompute_with_audit
 
 #: 自动挂回（建仓时）写进审计的动作名，与手动挂回的 ``dangling_ref_reattach`` 区分开：
 #: 前者没有用户点过按钮，复盘时要能一眼看出是「系统顺手挂的」。

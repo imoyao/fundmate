@@ -22,13 +22,13 @@ import pytest
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.position_sell_oversell import (
+from app.services.position.position_sell_oversell import (
     FULL_EXIT_KEY,
     OVERSOLD_KEY,
     is_full_redemption,
     recompute_after_attach,
 )
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 from app.tools.attach_orphan_sells import apply_plans, scan
 from app.tools.snap_sell_dust import apply_plans as apply_dust_plans
 from app.tools.snap_sell_dust import scan as scan_dust

@@ -25,9 +25,9 @@ import pytest
 from app.core.cache import CacheService
 from app.core.db_factory import market_session_factory
 from app.domains.indices.models import IndexCatalog
-from app.services import etf_compare as ec
-from app.services import index_metrics as im
-from app.services.etf_compare import _pick_nav, _pick_spot, build_etf_compare
+from app.services.etf import etf_compare as ec
+from app.services.etf.etf_compare import _pick_nav, _pick_spot, build_etf_compare
+from app.services.index import index_metrics as im
 
 FIXED_TODAY = date(2026, 10, 17)
 

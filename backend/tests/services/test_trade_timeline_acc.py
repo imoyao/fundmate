@@ -19,8 +19,8 @@
 
 from datetime import date, datetime
 
-from app.services.trade_timeline import build_trade_timeline
-from app.services.trade_timeline_values import CumDividendSeries
+from app.services.timeline.trade_timeline import build_trade_timeline
+from app.services.timeline.trade_timeline_values import CumDividendSeries
 
 
 def _day(y, m, d):

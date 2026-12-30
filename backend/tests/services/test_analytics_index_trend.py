@@ -91,7 +91,7 @@ class TestMomentum:
         assert block['momentum']['y1'] is None
 
     def test_momentum_matches_index_returns_same_windows(self):
-        from app.services.index_metrics import compute_period_returns
+        from app.services.index.index_metrics import compute_period_returns
 
         series = _series(400)
         rows = [(d.isoformat(), c) for d, c in series]

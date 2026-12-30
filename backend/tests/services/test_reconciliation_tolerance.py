@@ -20,9 +20,9 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_consistency import get_ledger_snapshot_consistency
-from app.services.reconciliation_service import run_reconciliation
-from app.services.reconciliation_theory import (
+from app.services.reconciliation.reconciliation_consistency import get_ledger_snapshot_consistency
+from app.services.reconciliation.reconciliation_service import run_reconciliation
+from app.services.reconciliation.reconciliation_theory import (
     EXCHANGE_TOL_UNITS,
     OTC_TOL_UNITS_PER_FLOW,
     diff_needs_report,

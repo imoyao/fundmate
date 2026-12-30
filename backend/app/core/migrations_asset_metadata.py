@@ -141,7 +141,7 @@ def migrate_asset_metadata_copy(engine: Engine) -> str:
         return '[SKIP] asset_metadata / watchlist 表不存在（空库，create_all 将按新模型建表）'
 
     # core → services 的函数体内延迟导入：导入期不建立分层反向依赖（R1 已登记写法）
-    from app.services.asset_identity import canonical_identity
+    from app.services.asset.asset_identity import canonical_identity
 
     with engine.connect() as conn:
         rows = conn.execute(

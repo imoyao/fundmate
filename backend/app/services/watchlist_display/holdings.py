@@ -21,7 +21,7 @@ from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.watchlist.models import WatchlistItem
-from app.services.asset_identity import canonical_identity, identity_string
+from app.services.asset.asset_identity import canonical_identity, identity_string
 from app.services.common.position_scope import active_holdings
 from app.services.watchlist.watchlist_service import compute_latest_quote, lookup_manager, resolve_display_name
 from app.services.watchlist_display.batch import BatchContext
@@ -395,7 +395,7 @@ def _enrich_holding_with_watchlist(row: dict, db, family_id: int, ctx: Optional[
     """
     symbol = row['symbol']
     row = dict(row)
-    # 业务键四段按**唯一口径**归一（`services/asset_identity`）：持仓行落库的 market 可能是空串，
+    # 业务键四段按**唯一口径**归一（`services/asset/asset_identity`）：持仓行落库的 market 可能是空串，
     # 而元数据表里存的是归一后的值——直接用行上的原值拼 key 会让前端 PUT 到另一个键上（重复行）。
     identity = canonical_identity(symbol, row.get('market'), row.get('venue'), row.get('asset_type'))
     row['metadata_key'] = identity_string(identity)

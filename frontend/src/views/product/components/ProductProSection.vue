@@ -37,7 +37,7 @@ import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
  *
  * 两条已拍板约束（#994 评论 2026-10-08；第 1 条已随 #2324 权益落地改写）：
  * 1. **付费墙由后端权益驱动，env / URL 只是显式覆盖**：`GET /api/products/pro/` 的
- *    `paywall_required` 已按家庭权益算（`backend/app/services/product_pro_status.py`），
+ *    `paywall_required` 已按家庭权益算（`backend/app/services/product/product_pro_status.py`），
  *    未配置 `VITE_PRO_PAYWALL_ENABLED` 时以它为准；env 传 "true" / "false" 可强制开 / 关
  *    （e2e 与本地预览用，见 `playwright.config.ts` 的 webServer env），URL
  *    `?pro_paywall=0|1` 同义且优先级更高（免重建dev server 的运行时放行口）。

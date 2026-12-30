@@ -4,8 +4,8 @@
 ## 为什么单独一个 blueprint
 
 `views.py` 在 `scripts/check_view_thickness.py` 的基线里冻结（只减不增）。本次要加
-5 个端点，全部是 HTTP 编排——扫描与忽略判定在 `services/bond_conversion_candidates.py`、
-落库口径在 `services/bond_conversion_carryover.py`——与既有 A~F 端点没有共享状态，
+5 个端点，全部是 HTTP 编排——扫描与忽略判定在 `services/bond/bond_conversion_candidates.py`、
+落库口径在 `services/bond/bond_conversion_carryover.py`——与既有 A~F 端点没有共享状态，
 故按 `freshness_views.py` / `integrity_views.py` 的同一先例拆成独立 blueprint，
 而不是把既有视图压榨到基线以下、也不是重取基线。
 `VIEWS_GLOB = backend/app/domains/*/views.py` 不匹配本文件是守卫的既有口径，
@@ -30,19 +30,19 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.services.bond_conversion_candidates import (
+from app.services.bond.bond_conversion_candidates import (
     ignore_pair,
 )
-from app.services.bond_conversion_candidates import (
+from app.services.bond.bond_conversion_candidates import (
     list_ignores as list_bond_conversion_ignores,
 )
-from app.services.bond_conversion_candidates import (
+from app.services.bond.bond_conversion_candidates import (
     list_visible_candidates as list_bond_conversion_candidates,
 )
-from app.services.bond_conversion_candidates import (
+from app.services.bond.bond_conversion_candidates import (
     undo_ignore_by_id as undo_bond_conversion_ignore,
 )
-from app.services.bond_conversion_carryover import apply_carryover
+from app.services.bond.bond_conversion_carryover import apply_carryover
 
 bp = APIBlueprint('bond_conversion', __name__, url_prefix='/api/reconciliation')
 
@@ -51,7 +51,7 @@ bp = APIBlueprint('bond_conversion', __name__, url_prefix='/api/reconciliation')
 def list_bond_conversions():
     """待确认的转股候选（实时派生，减掉已忽略）。
 
-    数据源是 `services.bond_conversion_candidates.scan_candidates`：把同日同账本的
+    数据源是 `services.bond.bond_conversion_candidates.scan_candidates`：把同日同账本的
     `withdraw` + `deposit` 配对，逐对跑 `plan_carryover` 的面值守恒判据。
     判据只有一份——这里不另算容差（#3608 的教训：同一判断两套容差，
     落在缝隙里的数据两侧都看不见）。

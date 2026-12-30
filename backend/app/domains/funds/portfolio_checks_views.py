@@ -8,7 +8,7 @@
 
 单独一个视图文件（既有 ``source_concentration_views.py`` 与 ``views.py`` 都已顶在
 「视图只做 HTTP 编排」的厚度基线上，加端点不往里塞）。业务口径全部在
-``services/portfolio_cost.py`` 与 ``services/analytics/portfolio_risk.py``。
+``services/portfolio/portfolio_cost.py`` 与 ``services/analytics/portfolio_risk.py``。
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.portfolio_cost import build_portfolio_cost
-from app.services.portfolio_risk_service import build_portfolio_risk
+from app.services.portfolio.portfolio_cost import build_portfolio_cost
+from app.services.portfolio.portfolio_risk_service import build_portfolio_risk
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 

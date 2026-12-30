@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.services.index_percentile import (
+from app.services.index.index_percentile import (
     DIRECTION_ASC,
     MIN_BASELINE_POINTS,
     compute_percentile,

@@ -3,7 +3,7 @@
 # Date : 2026/10/9
 # File : views.py
 # app/domains/products/views.py
-"""产品域视图层：只做 HTTP 编排（判定的业务规则全在 services/product_identity.py）。
+"""产品域视图层：只做 HTTP 编排（判定的业务规则全在 services/product/product_identity.py）。
 
 视图层职责边界见 `docs/spec/decisions.md`（2026-09-19「视图层职责边界」，#1606）：
 入参解析 → 调 service → 组响应信封。本文件零 `db.query`、零业务分支。
@@ -40,9 +40,9 @@ from app.domains.products.schemas import (
     RelatedSymbolsRequest,
     StockProfileRequest,
 )
-from app.services.advisor_profile import build_advisor_profile
+from app.services.advisor.advisor_profile import build_advisor_profile
 from app.services.entitlements_flask import get_pro_status_for_family, require_pro_feature
-from app.services.etf_compare import build_etf_compare
+from app.services.etf.etf_compare import build_etf_compare
 from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund.fund_performance import build_fund_performance
 from app.services.fund.fund_profile import build_fund_profile
@@ -52,8 +52,8 @@ from app.services.fund.fund_risk_ranking import (
     list_fund_types,
     user_flags_for_codes,
 )
-from app.services.index_metrics import build_index_returns, build_index_weights
-from app.services.index_profile import build_index_profile
+from app.services.index.index_metrics import build_index_returns, build_index_weights
+from app.services.index.index_profile import build_index_profile
 from app.services.manager.manager_cap_tier_override import (
     clear_override as clear_cap_tier_override,
 )
@@ -66,17 +66,17 @@ from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
 from app.services.manager.manager_say_do import build_manager_say_do
 from app.services.manager.manager_score import build_manager_score
-from app.services.manager_tenure_overlay import build_manager_tenure_overlay
-from app.services.pro_allocation import build_symbol_pro_allocation
-from app.services.pro_insight import build_symbol_pro_insight
-from app.services.pro_risk import build_symbol_pro_risk
-from app.services.product_identity import resolve_product_identity
-from app.services.product_industry_profile import build_industry_profile
-from app.services.product_pro_status import build_pro_status
-from app.services.product_trend import empty_product_trend, fetch_product_trend
+from app.services.manager.manager_tenure_overlay import build_manager_tenure_overlay
+from app.services.pro.pro_allocation import build_symbol_pro_allocation
+from app.services.pro.pro_insight import build_symbol_pro_insight
+from app.services.pro.pro_risk import build_symbol_pro_risk
+from app.services.product.product_identity import resolve_product_identity
+from app.services.product.product_industry_profile import build_industry_profile
+from app.services.product.product_pro_status import build_pro_status
+from app.services.product.product_trend import empty_product_trend, fetch_product_trend
 from app.services.related_symbols import build_related_symbols
-from app.services.stock_profile import build_stock_profile
-from app.services.trade_timeline import build_trade_timeline_for_request, empty_trade_timeline
+from app.services.stock.stock_profile import build_stock_profile
+from app.services.timeline.trade_timeline import build_trade_timeline_for_request, empty_trade_timeline
 
 bp = APIBlueprint('products', __name__, url_prefix='/api/products')
 
@@ -593,7 +593,7 @@ def industry_profile():
 
     股票 / ETF 直查 ``security_industry_maps(sw1)``；指数经 ``index_constituents``
     聚合成分股归属（按只数、披露覆盖率，非指数官方行业权重）。口径与降级全在
-    ``services/product_industry_profile``，视图只做入参解析 + 调服务 + 组信封。
+    ``services/product/product_industry_profile``，视图只做入参解析 + 调服务 + 组信封。
 
     无映射 / 无成分数据 → 200 + ``data: null``（不是 404）：「没有申万行业背景」
     与「标的不存在」是两件事，前端渲染诚实空态，不把「没数」显示成 0。
@@ -640,7 +640,7 @@ def manager_tenures():
     """基金经理任期分段（#3719 · 净值图色带叠加）：本地优先，缺口按需取 fundfof。
 
     视图只做「入参解析 → 调 service → 信封」：本地/远端取舍、TTL 缓存、禁用、
-    失败降级、共管/在任判定全在 ``services.manager_tenure_overlay``。无任期数据
+    失败降级、共管/在任判定全在 ``services.manager.manager_tenure_overlay``。无任期数据
     时 service 返回空段空带，前端不叠加、不报错（诚实降级）。
     """
     query: ManagerTenureRequest = parse_query(ManagerTenureRequest)
@@ -730,7 +730,7 @@ def product_trade_timeline():
 def pro_status():
     """高级洞察 Pro 状态位（#2272 骨架 → #2324 接入权益）。
 
-    形状沿用一期契约（见 ``services/product_pro_status.py``），
+    形状沿用一期契约（见 ``services/product/product_pro_status.py``），
     ``paywall_required`` 由家庭权益驱动；骨架/权益合并/契约说明都在 service。
     """
     query: ProStatusRequest = parse_query(ProStatusRequest)
@@ -804,7 +804,7 @@ def pro_allocation():
     Pearson 相关系数（|ρ| 降序），并显示「ρ ≥ 0.8 的只数」——那些才是账面分散、
     风险仍集中的部分。
 
-    - 计算全在 ``services/pro_allocation.py`` + ``analytics/correlation.py``；
+    - 计算全在 ``services/pro/pro_allocation.py`` + ``analytics/correlation.py``；
       相关性按**日收益日期交集**配对（停牌/发布延迟只丢样本、不错配同期）；
       相关系数的收益率算法与模块二 ``var.py`` 同源，不许出现第二套日收益；
     - **诚实降级**：同期交易日 <60 天、或某只收益零方差（货基/停牌）⇒ 该只跳过，

@@ -88,7 +88,7 @@ class GhostDuplicateIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMi
       没有「本期 run 重建」这一步，不需要 `discrepancies` 的状态机（pending/cleared）。
 
     因此本表**只存「忽略」这一个事实**：扫描结果减去本表已忽略的指纹，即为对用户可见的组。
-    `fingerprint` 由 `services.ghost_duplicate_service.build_fingerprint` 生成，
+    `fingerprint` 由 `services.ghost.ghost_duplicate_service.build_fingerprint` 生成，
     含账本集合 → 「忽略了 2 家，第 3 家又导入」会得到新指纹，不会被旧忽略静默吞掉。
     """
 
@@ -115,7 +115,7 @@ class BondConversionIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMi
 
     WHY 单独一张表，而不是复用 `discrepancies` / `ghost_duplicate_ignores`：
 
-    - 转股候选是**实时派生**的（`services.bond_conversion_candidates` 现扫同日
+    - 转股候选是**实时派生**的（`services.bond.bond_conversion_candidates` 现扫同日
       `withdraw` + `deposit`，再逐对跑 `plan_carryover`），没有「本期 run 重建」这一步，
       `discrepancies` 的业务键（按账本 + 标的 + 差异类型）与 pending/cleared 状态机都用不上；
     - `ghost_duplicate_ignores` 的键是**内容指纹**（金额 / 账本集合参与哈希），
@@ -146,7 +146,7 @@ class DividendTaxAck(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
 
     WHY 单独一张表，而不是复用 `discrepancies` 或 `notifications`：
 
-    - 域 E 的行是**实时派生**（`services.dividend_tax_service` 现算），没有「本期 run
+    - 域 E 的行是**实时派生**（`services.dividend.dividend_tax_service` 现算），没有「本期 run
       重建」这一步，`discrepancies` 的业务键与状态机都用不上；硬塞还会造出一列假的
       「应有税额」——那正是域 E 刻意不做的事。
     - 「用户看过通知」不等于「账务上确认无需记账」：通知会被清理、会按新 dedup_key

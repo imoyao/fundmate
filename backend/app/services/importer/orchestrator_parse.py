@@ -41,7 +41,7 @@ from app.services.importer.nav_fill import fill_missing_nav_and_shares
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.importer.value_consistency import reconcile_amount_share_nav
-from app.services.txn_name_resolver import display_asset_name
+from app.services.txn.txn_name_resolver import display_asset_name
 
 _KNOWN_SOURCES = frozenset(source.value for source in PositionSource)  # 已登记来源值（未登记者透传会被校验拒收）
 

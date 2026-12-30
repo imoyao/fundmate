@@ -23,7 +23,7 @@ from app.core.exceptions import ErrorCode, SBException
 from app.core.validation import parse_body
 from app.domains.products.schemas import ProductNarrativeRequest
 from app.services.ai_recognizer import llm_user_scope, thinking
-from app.services.product_narrative import (
+from app.services.product.product_narrative import (
     build_page_facts_from_factory,
     run_page_narrative,
 )

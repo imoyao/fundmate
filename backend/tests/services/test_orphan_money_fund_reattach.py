@@ -21,7 +21,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 @pytest.fixture
@@ -195,7 +195,7 @@ def test_find_orphan_cash_flows_fallback_for_unparsable_symbol(db, fund_ledger):
     `test_summary_money_fund.py::TestOrphanFlowReattach` 用 `MF001` 造数，正是靠这条退化行为
     「碰巧通过」。但直接把它短路成空又会破坏该用例，故正解是退回精确相等。
     """
-    from app.services.position_service import find_orphan_cash_flows
+    from app.services.position.position_service import find_orphan_cash_flows
 
     nonstandard = _orphan_money_fund_txn(db, fund_ledger, symbol='MF001')
     other = _orphan_money_fund_txn(db, fund_ledger, symbol='ABCDEF')

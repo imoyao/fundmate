@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """可转债转股「账面价值结转」的扫描与落库工具（#3607 的一次性修复入口 + 常态化 CLI）。
 
-口径与判据**全部在** `app.services.bond_conversion_carryover`，本文件只做取数、打印、
+口径与判据**全部在** `app.services.bond.bond_conversion_carryover`，本文件只做取数、打印、
 确认与提交——不在这里重算任何金额（否则又长出第二份实现）。
 
 ## 用法
@@ -35,7 +35,7 @@ def scan(family_id: int) -> list[dict]:
     from app.core.database import get_db
     from app.domains.transactions.dates import txn_day
     from app.domains.transactions.models import Transaction
-    from app.services.bond_conversion_carryover import BOND_OUT_TYPE, STOCK_IN_TYPE, plan_carryover
+    from app.services.bond.bond_conversion_carryover import BOND_OUT_TYPE, STOCK_IN_TYPE, plan_carryover
 
     out: list[dict] = []
     with get_db() as db:
@@ -153,7 +153,7 @@ def main(argv=None) -> int:
     import app.domains.users.models  # noqa: F401
     import app.domains.watchlist.models  # noqa: F401
     from app.core.database import get_db, init_db
-    from app.services import bond_conversion_carryover as svc
+    from app.services.bond import bond_conversion_carryover as svc
 
     init_db()
 

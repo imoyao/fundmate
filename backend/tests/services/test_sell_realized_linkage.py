@@ -16,7 +16,7 @@ import pytest
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def _make(db, make_position, name='兴业成长动力混合C', account='天天基金', qty=1000, avg=1.0):

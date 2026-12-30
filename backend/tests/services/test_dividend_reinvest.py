@@ -15,7 +15,7 @@ import pytest
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def _base_data(**overrides):

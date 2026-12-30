@@ -2,7 +2,7 @@
 /**
  * 分红与股息（#872）API。
  *
- * 金额字段一律**整数分**（`*_cents`，见后端 `services/dividend_service.py`），
+ * 金额字段一律**整数分**（`*_cents`，见后端 `services/dividend/dividend_service.py`），
  * 展示前经 `utils/currency.ts` 的 `centsToYuan` 换算，页面内禁止散写 `/ 100`；
  * 比率字段（`*_pct`）是百分比数值（`5.0` 表示 5%），分母非正时后端返回 `null`。
  */

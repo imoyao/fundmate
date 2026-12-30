@@ -22,11 +22,11 @@ from app.services.analytics.benchmark_excess import build_scope_excess
 from app.services.analytics.cleared_cycles import build_cleared_cycles
 from app.services.analytics.excess_range import resolve_scope_start
 from app.services.bias.constants import BENCHMARK_INDICES
-from app.services.cash_flow_service import build_cash_flow
+from app.services.cash.cash_flow_service import build_cash_flow
 from app.services.penetration import SCHEME_LABELS, build_penetration
 from app.services.pnl.pnl_calendar import GRANULARITY_DAY, build_pnl_series, compute_range_attribution
 from app.services.pnl.today_pnl import build_today_pnl
-from app.services.position_structure import build_position_structure
+from app.services.position.position_structure import build_position_structure
 from app.services.sankey_service import get_sankey_data
 from app.services.summary_service import (
     get_account_groups,
@@ -106,7 +106,7 @@ def position_structure():
     查询参数：`ledger_id` / `portfolio_id`（互斥，同时传 400；均不传=家庭级）、
     `top_n`（每组榜单条数，默认 5，夹取 1–50）。股票与基金**分开排名**
     （份额与价格不可比）；同一标的跨账户先合并再排序。口径见
-    `services/position_structure.py`。
+    `services/position/position_structure.py`。
     """
     raw_top_n = request.args.get('top_n')
     try:

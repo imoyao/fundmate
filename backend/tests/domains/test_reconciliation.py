@@ -12,8 +12,8 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscrepancy, ReconciliationRun
 from app.domains.transactions.models import Transaction
-from app.services.reconciliation_consistency import get_ledger_snapshot_consistency
-from app.services.reconciliation_service import (
+from app.services.reconciliation.reconciliation_consistency import get_ledger_snapshot_consistency
+from app.services.reconciliation.reconciliation_service import (
     run_domain_b_reconciliation,
     run_reconciliation,
 )
@@ -1645,7 +1645,7 @@ class TestLedgerSnapshotConsistency:
 # ── 2026-11-07 第二轮：差异列表出参批量补产品名 ──────────────────────
 def test_resolve_display_names_prefers_position_name(db, make_position):
     """持仓里用户自己记的名字优先；查不到返回空串，由前端降级显示代码、不丢行。"""
-    from app.services.reconciliation_query import resolve_display_names
+    from app.services.reconciliation.reconciliation_query import resolve_display_names
 
     make_position(
         symbol='600519',
@@ -1664,7 +1664,7 @@ def test_resolve_display_names_prefers_position_name(db, make_position):
 def test_resolve_display_names_strips_exchange_prefix(db):
     """场内基金带 SH/SZ 前缀时，按裸 6 位码回退查基金名录。"""
     from app.domains.funds.models import Fund
-    from app.services.reconciliation_query import resolve_display_names
+    from app.services.reconciliation.reconciliation_query import resolve_display_names
 
     db.add(Fund(fund_code='511990', name='华宝添益'))
     db.commit()
@@ -1676,7 +1676,7 @@ def test_resolve_display_names_strips_exchange_prefix(db):
 def test_resolve_asset_types_prefers_position_then_fund_directory(db, make_position):
     """持仓里的品种优先；没有持仓行时按基金名录回退 `fund`；都没有就留空（不猜）。"""
     from app.domains.funds.models import Fund
-    from app.services.reconciliation_query import resolve_asset_types
+    from app.services.reconciliation.reconciliation_query import resolve_asset_types
 
     make_position(
         symbol='600519',

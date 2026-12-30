@@ -29,7 +29,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.fund import fund_nav_resolve
 from app.services.ledger import ledger_write_service
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
 
 LEDGER_NAME = '净值测试基金账户'

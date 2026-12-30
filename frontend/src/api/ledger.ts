@@ -622,7 +622,7 @@ export function updateLedgerTransaction(
 }
 
 // ── 持仓聚合视图（#1101 场外基金 / #1132 场内证券 共用）──
-// 后端两品类共用 services/position_aggregation.py，返回结构完全一致，故前端类型统一为 Aggregation*。
+// 后端两品类共用 services/position/position_aggregation.py，返回结构完全一致，故前端类型统一为 Aggregation*。
 // 金额字段单位均为「分」（整数），前端展示需 /100 转「元」交给 MoneyDisplay；
 // 份额字段 quantity 为 Position.quantity 原始最小单位（份×10000），前端需 /10000 转可读份额。
 

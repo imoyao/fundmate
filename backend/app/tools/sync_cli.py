@@ -217,7 +217,7 @@ def cmd_bank_wealth(args):
     - 不带 ``--keyword`` 是全量刷新，**按需执行**（周级即可，不要挂进每小时任务）；
     - ``--dry-run`` 只报库内现状，不发请求。
     """
-    from app.services import bank_wealth_store as store
+    from app.services.bank import bank_wealth_store as store
 
     # 建表必须先于查询：bank_wealth_products 是新表，存量库不会自动补（#2534）
     init_db()

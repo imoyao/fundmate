@@ -95,7 +95,7 @@ from app.core.money import Money
 from app.core.time_utils import now_shanghai
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
-from app.services.asset_class import (
+from app.services.asset.asset_class import (
     CLASS_FUND,
     CLASS_LABELS,
     CLASS_OTHER,
@@ -111,7 +111,7 @@ from app.services.pnl.pnl_calendar import (
     _positions,
     _price_presence,
 )
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope, resolve_scope_label
 
 # 家庭口径（总资产 / 总负债 / 净资产）与占比口径的唯一出口。

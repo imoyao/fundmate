@@ -19,7 +19,7 @@ from app.core.validation import parse_body
 from app.domains.assets.models import Asset
 from app.domains.assets.schemas import AssetCreate, AssetOut, AssetUpdate
 from app.domains.ledgers.models import Ledger
-from app.services.asset_value_event_service import apply_patch_value_change, list_value_events, value_asof
+from app.services.asset.asset_value_event_service import apply_patch_value_change, list_value_events, value_asof
 
 bp = APIBlueprint('assets', __name__, url_prefix='/api/assets')
 

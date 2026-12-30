@@ -4,7 +4,7 @@
 单独一个视图文件的原因：`positions/views.py` 已在视图厚度冻结基线（306 行，
 只减不增），新增端点的体积只能放进同域兄弟视图（沿用 `recompute_views.py` /
 `transfer_views.py` 的范式）。视图只做 HTTP 编排，校验与落账在
-`services/bank_wealth_settle.py`。
+`services/bank/bank_wealth_settle.py`。
 """
 
 from apiflask import APIBlueprint
@@ -15,7 +15,7 @@ from app.core.database import get_db
 from app.core.retry import retry_on_db_locked
 from app.core.validation import parse_body
 from app.domains.positions.schemas import BankWealthSettleRequest
-from app.services.bank_wealth_settle import SettleError, settle_bank_wealth, settle_message
+from app.services.bank.bank_wealth_settle import SettleError, settle_bank_wealth, settle_message
 
 bp = APIBlueprint('positions_settle', __name__, url_prefix='/api/positions')
 

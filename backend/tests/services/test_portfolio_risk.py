@@ -18,7 +18,7 @@ import pytest
 
 from app.domains.funds.models import DailyWorth
 from app.services.analytics.portfolio_risk import compute_portfolio_risk
-from app.services.portfolio_risk_service import build_portfolio_risk
+from app.services.portfolio.portfolio_risk_service import build_portfolio_risk
 
 DAY_ONE = dt.date(2026, 1, 5)
 

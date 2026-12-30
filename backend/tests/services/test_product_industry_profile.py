@@ -25,7 +25,7 @@ from app.core.db_factory import market_session_factory
 from app.domains.funds.models import FundHolding
 from app.domains.indices.models import IndexConstituent
 from app.domains.securities.models import SecurityIndustryMap
-from app.services.product_industry_profile import build_industry_profile
+from app.services.product.product_industry_profile import build_industry_profile
 
 # 专用测试段：实测真实库为空
 STOCK = '990501'

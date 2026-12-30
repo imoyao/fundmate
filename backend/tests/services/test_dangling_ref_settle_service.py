@@ -20,8 +20,8 @@ from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
-from app.services import dangling_ref_settle_service as svc
-from app.services.dangling_identity import unowned_condition
+from app.services.dangling import dangling_ref_settle_service as svc
+from app.services.dangling.dangling_identity import unowned_condition
 
 _FAMILY = 1
 _BASE = datetime(2026, 1, 1, 9, 0, 0)

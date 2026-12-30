@@ -39,7 +39,7 @@ from app.core.venues import EXCHANGE, OTC
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import active_holdings
-from app.services.dividend_buy_evidence import dividend_shares_on
+from app.services.dividend.dividend_buy_evidence import dividend_shares_on
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.job_base import SyncJob

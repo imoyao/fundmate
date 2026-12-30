@@ -92,7 +92,7 @@ from app.domains.funds.models import DailyWorth
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
-from app.services.asset_class import CLASS_ORDER, class_of_position
+from app.services.asset.asset_class import CLASS_ORDER, class_of_position
 from app.services.pnl import pnl_snapshot_store
 from app.services.pnl.pnl_cash_leg import (
     CashLeg,

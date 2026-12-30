@@ -15,7 +15,7 @@ import type { TradeTimelineResult } from "@/api/products";
 /**
  * 累计收益面板（#2171 P1 · 走势卡内第二面板）。
  *
- * 口径（与后端 `services/trade_timeline.py` 同一真相源，前端只排版）：
+ * 口径（与后端 `services/timeline/trade_timeline.py` 同一真相源，前端只排版）：
  * - **累计已实现盈亏** = 现金分红 + 净回款（卖出/取出金额−费）− 释放成本；
  *   **不做市值估计**——浮动盈亏在「我的持仓」卡（unit_nav 口径，NavService 标准
  *   口径），同页不造第二个收益数字（#2171 决策）；

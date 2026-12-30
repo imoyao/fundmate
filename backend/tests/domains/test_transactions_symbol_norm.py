@@ -22,7 +22,7 @@ from app.services.common.symbol_scope import (
     build_position_symbol_conditions,
     build_transaction_symbol_conditions,
 )
-from app.services.position_service import list_position_transactions
+from app.services.position.position_service import list_position_transactions
 
 
 def test_mapper_event_fills_symbol_norm_without_caller(make_transaction):

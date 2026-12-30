@@ -52,7 +52,7 @@ from app.services.adapters.advisor_source import (
 )
 from app.services.job_base import JobStatus, SyncJob
 from app.services.mcp.errors import McpError, McpTokenMissing
-from app.services.rebalance_alert import adjust_dates, emit_for_watched_families
+from app.services.rebalance.rebalance_alert import adjust_dates, emit_for_watched_families
 
 #: 数据来源标识（落 advisor_holdings / advisor_adjust_histories / advisor_industry_allocs 的 source 列）。
 #: 自动抓取统一取 ``platform.lower()``——tiantian / qieman，与 #1167/#1468 起已落库的数据同口径；

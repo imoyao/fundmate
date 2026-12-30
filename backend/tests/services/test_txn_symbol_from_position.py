@@ -19,7 +19,7 @@
 import datetime as dt
 
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 def _sell_data(pos, **overrides):

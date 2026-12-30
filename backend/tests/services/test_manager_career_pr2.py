@@ -22,7 +22,7 @@ from app.services.manager.manager_career_service import (
     build_career_fact_blocks,
     build_manager_career_result,
 )
-from app.services.product_evidence import build_manager_evidence_reuse
+from app.services.product.product_evidence import build_manager_evidence_reuse
 
 TODAY = date(2026, 12, 29)
 MGR_A = 'p7a000000001'

@@ -37,7 +37,7 @@ from app.core.venues import (
 )
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
-from app.services.position_service import PositionService, _find_existing_position
+from app.services.position.position_service import PositionService, _find_existing_position
 
 
 # ── 辅助 ──────────────────────────────────────────────

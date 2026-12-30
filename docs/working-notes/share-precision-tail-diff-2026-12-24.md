@@ -31,9 +31,9 @@
 
 ### 2.2 对账判据是 `diff != 0`，最小单位也算差异（刷屏的真身）
 
-- `backend/app/services/reconciliation_service.py@origin/dev:114`（域 B）
+- `backend/app/services/reconciliation/reconciliation_service.py@origin/dev:114`（域 B）
   `diff = pos.quantity - theoretical_qty` → `if diff != 0:` 就建 `quantity` 差异卡；
-- `backend/app/services/reconciliation_consistency.py@origin/dev:142`（快照一致性巡检）同款。
+- `backend/app/services/reconciliation/reconciliation_consistency.py@origin/dev:142`（快照一致性巡检）同款。
 
 份额是整数最小单位（0.0001 份），**只要有 1 个最小单位尾差就必进待办队列**，
 并且每轮对账都会重建同一张卡（upsert 同业务键）——这就是「老在提示」。
@@ -90,7 +90,7 @@
    （与 `Money` 同口径，与平台「四舍五入」一致）；`connector_flow.py:169` 那份
    份额同时改到 4 位（它现在写 2 位，是把平台确认值当成了记账值）。
 2. **单一判据** `share_rounding_tolerance(n_flows, venue, position)` 落在
-   `backend/app/services/reconciliation_theory.py`（与 `theoretical_qty` 同源，不另起一份）：
+   `backend/app/services/reconciliation/reconciliation_theory.py`（与 `theoretical_qty` 同源，不另起一份）：
    - OTC：`50 × max(n_flows, 1)` 最小单位（0.005 份 × 笔数）；
    - EXCHANGE：`5000` 最小单位（0.5 份）；
    - 有锚点：只数**快照日之后**的份额级流水（口径同 `theoretical_qty`）；
@@ -139,9 +139,9 @@ python scripts/audit_share_tail_diff.py --db invest.db --json-out tail_diff.json
 
 用户说的「比如分红有问题之类的」——分红类的提示有两条独立通道，它们**不是**尾差：
 
-- 红利税待核对：`backend/app/services/dividend_tax_scan.py@origin/dev:452`
+- 红利税待核对：`backend/app/services/dividend/dividend_tax_scan.py@origin/dev:452`
   `scan_dividend_tax`（待办 `STATUS_PENDING='待核对'` / `已记-比例异常`）；
-- 分红记账证据缺口：`backend/app/services/dividend_evidence_audit.py@origin/dev:98`
+- 分红记账证据缺口：`backend/app/services/dividend/dividend_evidence_audit.py@origin/dev:98`
   `scan_dividend_evidence_gaps`（无买入流水 / 分红早于建仓）。
 
 它们的判据与份额精度无关；分红**金额**是整数「分」，分红**份额**是 4 位最小单位，

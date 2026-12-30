@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import product_narrative as pn
+from app.services.product import product_narrative as pn
 
 
 class _FakeDB:

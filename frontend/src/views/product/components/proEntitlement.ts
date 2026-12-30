@@ -17,7 +17,7 @@ import {
  *    「暂时取不到，稍后再来看看」——对着一条**权益边界**说「稍后再来」，
  *    等于让用户无限期地等一个不会自己变好的状态。
  * 2. **付费墙不再是纯前端 flag**：后端 `/api/products/pro/` 的 `paywall_required`
- *    已按家庭权益计算（`backend/app/services/product_pro_status.py` 的
+ *    已按家庭权益计算（`backend/app/services/product/product_pro_status.py` 的
  *    `build_pro_status`）。env `VITE_PRO_PAYWALL_ENABLED` 与 URL
  *    `?pro_paywall=0|1` 都退化为**显式覆盖**（只管遮罩显隐），两者都未配置时
  *    才以后端为准；覆盖优先级见 `resolvePaywallEnabled` 的判据表。

@@ -18,7 +18,7 @@ from datetime import date
 
 from app.domains.funds.models import AdvisorPortfolio
 from app.services.notification import notification_service as ns
-from app.services.rebalance_alert import (
+from app.services.rebalance.rebalance_alert import (
     CATEGORY_REBALANCE,
     SOURCE_TYPE_REBALANCE,
     emit_rebalance_alerts,
@@ -140,7 +140,7 @@ def test_duplicate_adjust_dates_deduped(db):
 def test_dedup_key_contains_code_and_day(db):
     """去重键含组合 code + 日期：同组合跨天是新的提醒，不同组合互不覆盖。"""
     # 直接验证 rebalance_alert 的去重键构造口径（通过 service 内部函数）
-    from app.services.rebalance_alert import _build_dedup_key
+    from app.services.rebalance.rebalance_alert import _build_dedup_key
 
     assert _build_dedup_key(1, 'ZH012926', date(2026, 11, 24)) == 'rebalance:1:ZH012926:2026-11-24'
     assert _build_dedup_key(1, 'ZH012926', date(2026, 11, 25)) != _build_dedup_key(1, 'ZH012926', date(2026, 11, 24))

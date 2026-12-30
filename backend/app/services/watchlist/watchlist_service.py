@@ -89,7 +89,7 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
     # 而点位在 index_daily 存原生形态（000300.SH / 930950.CSI / 881001.WI）——
     # 上面两条按原样 symbol 的链路都查不到，万得指数加自选后最新价恒 `—`。
     # 候选映射只做同命名空间推导（不跨交易所回退），见 services/index_quote。
-    from app.services.index_quote import index_quote_for_symbol
+    from app.services.index.index_quote import index_quote_for_symbol
 
     return index_quote_for_symbol(db, symbol)
 

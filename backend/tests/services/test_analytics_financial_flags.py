@@ -12,7 +12,7 @@ from app.services.analytics.financial_flags import (
     build_financial_flags,
     build_key_metrics,
 )
-from app.services.portfolio_structure_checklist import (
+from app.services.portfolio.portfolio_structure_checklist import (
     LEVEL_ALERT,
     LEVEL_OK,
     LEVEL_UNKNOWN,

@@ -13,7 +13,7 @@
 
 from datetime import date, datetime, timedelta
 
-from app.services.price_depth import (
+from app.services.price.price_depth import (
     BASELINE_HISTORY_YEARS,
     FIRST_TXN_BUFFER_DAYS,
     desired_start,

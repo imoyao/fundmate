@@ -13,8 +13,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.domains.indices.models import IndexDaily
-from app.services import index_daily_outlier_check as check
 from app.services import local_checks
+from app.services.index import index_daily_outlier_check as check
 
 _SYNC_LOG_DDL = """
 CREATE TABLE sync_logs (

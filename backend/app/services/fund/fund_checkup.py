@@ -164,7 +164,7 @@ def holdings_by_fund(
     """
     from app.domains.positions.models import Position
     from app.services.common.position_scope import active_holdings
-    from app.services.position_valuation import market_value_cents
+    from app.services.position.position_valuation import market_value_cents
 
     if family_id is None:
         return {}

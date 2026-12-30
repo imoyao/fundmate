@@ -26,7 +26,7 @@ sqlalchemy.exc.IntegrityError: UNIQUE constraint failed: positions.ledger_id, po
   - `PositionImportMeta` 子表 FK `ondelete='CASCADE'`。
 - `backend/app/domains/assets/models.py:23` `Asset`：**无唯一约束**，按
   `(name, major_category, minor_category)` 判重。
-- `backend/app/services/position_service.py:155` `PositionService.upsert_from_holding`：
+- `backend/app/services/position/position_service.py:155` `PositionService.upsert_from_holding`：
   `(ledger_id, symbol)` 业务键、SET 整条替换、写 `PositionImportMeta`。
 - `backend/app/services/importer/records.py:41` `compute_position_hash(source, ledger_id, symbol, snapshot_date, source_broker)`：
   哈希 `f"{source}|{ledger_id}|{symbol}|{snapshot_date}"`。

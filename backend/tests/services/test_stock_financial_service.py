@@ -10,7 +10,7 @@ import pytest
 
 from app.core.cache import CacheService
 from app.domains.watchlist.models import WatchlistItem
-from app.services import stock_financial_service as sfs
+from app.services.stock import stock_financial_service as sfs
 
 URL = '/api/stocks/financials/'
 

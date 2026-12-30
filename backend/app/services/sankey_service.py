@@ -19,7 +19,7 @@ from app.core.asset_types import normalize_major_category
 from app.core.constants import CATEGORY_META, EXCHANGE_RATES, TYPE_LABELS
 from app.core.money import Money
 from app.services.fund.fund_utils import is_cash_equivalent_position
-from app.services.position_valuation import market_value_cents
+from app.services.position.position_valuation import market_value_cents
 from app.services.summary_service import (
     _load_user_assets,
     family_totals,

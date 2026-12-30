@@ -18,7 +18,7 @@
 `securities` 是行情链路的准入表，`PriceHistorySyncJob` 查不到名录里的标就
 **静默跳过** —— 表现为「这笔持仓永远没有走势图」。缺口只有「流水进来」那一刻
 才产生，故触发点挂在导入 confirm 成功之后；口径与理由见
-:mod:`app.services.securities_catalog`。
+:mod:`app.services.securities.securities_catalog`。
 
 放在本函数（而非 `DailyScheduler`）的另一条硬理由：日程器是**进程内单实例**
 （文件锁），补录必须发生在收到导入请求的那个进程里，硬套会得到
@@ -32,8 +32,8 @@ from loguru import logger
 
 from app.core.database import get_db
 from app.services.importer.orchestrator import ImportOrchestrator
-from app.services.portfolio_service import collect_family_map_symbols
-from app.services.securities_catalog import trigger_catalog_backfill_async
+from app.services.portfolio.portfolio_service import collect_family_map_symbols
+from app.services.securities.securities_catalog import trigger_catalog_backfill_async
 
 
 def commit_import_rows(rows: List[Dict], family_id: int) -> Dict:

@@ -19,7 +19,7 @@ import pytest
 
 CONSUMERS = (
     'app.services.watchlist.watchlist_service',
-    'app.services.position_service',
+    'app.services.position.position_service',
     'app.services.importer.orchestrator_commit',
 )
 

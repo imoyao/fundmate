@@ -12,7 +12,7 @@
 from datetime import date, timedelta
 
 from app.domains.indices.models import IndexDaily
-from app.services.index_quote import fetch_index_quotes, index_daily_candidates
+from app.services.index.index_quote import fetch_index_quotes, index_daily_candidates
 from app.services.watchlist.watchlist_service import compute_latest_quote
 
 D1 = date(2026, 12, 18)

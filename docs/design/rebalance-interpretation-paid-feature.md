@@ -210,7 +210,7 @@ L3 是整个功能能否成立的**地基**——先跑通「我的持仓 vs 投
 
 ### 落地形态
 
-- 服务层 `app/services/advisor_comparison.py`（独立文件，参照 `advisor_profile.py`）；
+- 服务层 `app/services/advisor/advisor_comparison.py`（独立文件，参照 `advisor_profile.py`）；
 - 端点 `GET /api/funds/advisors/<code>/compare/`（独立蓝图 `advisor_comparison_views.py`，
   funds/views.py 已顶到视图厚度基线上限，不能加行）；
 - 降级契约：投顾组合不存在 → 404；取数失败 → `degraded=True`（不拿 0 冒充）。
@@ -259,7 +259,7 @@ L3 是整个功能能否成立的**地基**——先跑通「我的持仓 vs 投
 ### 9.2 关键文件索引
 
 - 适配器：`backend/app/services/adapters/tiantian_advisor_adapter.py`、`qieman_advisor_adapter.py`、`howbuy_advisor_adapter.py`、`advisor_source.py`
-- 净值：`backend/app/services/advisor_nav.py`（`SOURCE_BY_PLATFORM={'QIEMAN':'qieman'}`）、`backend/app/services/sync/jobs/advisor_portfolio_nav_job.py`
+- 净值：`backend/app/services/advisor/advisor_nav.py`（`SOURCE_BY_PLATFORM={'QIEMAN':'qieman'}`）、`backend/app/services/sync/jobs/advisor_portfolio_nav_job.py`
 - 指标：`backend/app/services/fund/fund_risk_metrics.py`
 - 合规：`backend/app/services/ai_recognizer/safety/intent_guard.py`、`output_filter.py`
 - 调仓理由字段：`advisor_adjust_histories.reason`（String 300）

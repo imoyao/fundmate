@@ -18,7 +18,7 @@ from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
 from app.domains.watchlist.schemas import WatchlistItemOut
 from app.services.common.position_scope import active_holdings
-from app.services.product_evidence import build_fund_evidence_summaries
+from app.services.product.product_evidence import build_fund_evidence_summaries
 from app.services.watchlist.watchlist_service import (
     compute_latest_quote,
     get_filtered_items_query,

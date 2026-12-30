@@ -19,7 +19,7 @@ import pytest
 
 from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, FundStyleExposure
 from app.domains.positions.models import Position
-from app.services import advisor_style_compare as asc
+from app.services.advisor import advisor_style_compare as asc
 
 
 def _seed_portfolio(db, code='ZHTEST', **fields):

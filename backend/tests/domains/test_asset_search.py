@@ -177,7 +177,7 @@ class TestSearchAssets:
     def test_single_source_failure_does_not_block(self, client, db, monkeypatch):
         """单源抛错不阻断其他品种（Partial failure 容忍）。"""
         _seed(db)
-        import app.services.asset_search as mod
+        import app.services.asset.asset_search as mod
 
         def _boom(db, q):
             raise RuntimeError('boom')

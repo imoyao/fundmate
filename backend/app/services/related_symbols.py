@@ -20,7 +20,7 @@
 ## 层 4（股票 → 持股基金）是按需取
 
 股票端不在建链 job 里预抓全市场——详情页要时才调东财取前 20 只并写缓存，
-口径、缓存与降级全在 `services/stock_fund_links.py`。
+口径、缓存与降级全在 `services/stock/stock_fund_links.py`。
 
 ## 覆盖率的诚实说明
 
@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.services.channel_link_types import build_link_dicts, candidate_rows, code_variants, select_rows
-from app.services.stock_fund_links import ensure_stock_fund_links
+from app.services.stock.stock_fund_links import ensure_stock_fund_links
 
 # 裸代码最大长度：ETF / 联接基金 6 位，指数可能带后缀（如 931637 / H30178），留余量到 10
 MAX_BARE_CODE_LEN = 10

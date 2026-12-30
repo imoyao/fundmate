@@ -33,9 +33,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
-from app.services import industry_index
 from app.services.ai_recognizer import param_slots
 from app.services.ai_recognizer.tool_session import tool_session
+from app.services.industry import industry_index
 
 #: 只吃自然语言问句的指数工具（上游 inputSchema 只有 question 一个入参）
 _QUESTION_TOOLS = frozenset({'get_index_fundamentals', 'get_index_basicinfo', 'get_index_technicals'})

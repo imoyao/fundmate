@@ -20,7 +20,7 @@
 
 from datetime import datetime
 
-from app.services.transaction_service import build_transaction_list
+from app.services.transaction.transaction_service import build_transaction_list
 
 
 def _day(y, m, d):

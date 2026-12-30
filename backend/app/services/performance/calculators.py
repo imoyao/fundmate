@@ -496,7 +496,7 @@ def calculate_portfolio_xirr_by_id(
     # 显式 portfolio_id 优先，未指派时继承账户默认组合。
     # 为什么必须同源：历史实现这里按 ledger_ids 取市值、而持仓列表按 portfolio_id 取，
     # 同一账户下分属两个组合时会算出两套数（市值含整账户、列表只含本组合持仓）。
-    from app.services.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
+    from app.services.portfolio.portfolio_service import portfolio_ledger_ids, portfolio_position_conditions
 
     ledger_ids = portfolio_ledger_ids(db, family_id, portfolio_id)
 

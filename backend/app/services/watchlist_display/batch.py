@@ -33,8 +33,8 @@ from app.services.display_names import (
 )
 from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund.fund_type_names import lookup_fund_type_names
-from app.services.index_quote import fetch_index_quotes
-from app.services.manager_display_enrich import batch_representative_funds
+from app.services.index.index_quote import fetch_index_quotes
+from app.services.manager.manager_display_enrich import batch_representative_funds
 from app.services.watchlist.watchlist_service import (
     _build_quote,
 )

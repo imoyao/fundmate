@@ -22,7 +22,7 @@ if BACKEND not in sys.path:
 
 from app.core.database import market_session  # noqa: E402
 from app.domains.indices.models import IndexAlias, IndexCatalog  # noqa: E402
-from app.services.index_alias import CURATED_INDEX_ALIASES, alias_variants, normalize_alias  # noqa: E402
+from app.services.index.index_alias import CURATED_INDEX_ALIASES, alias_variants, normalize_alias  # noqa: E402
 
 
 def _expected_count(db) -> int:
@@ -47,7 +47,7 @@ def main() -> int:
     parser.add_argument('--apply', action='store_true', help='真正写库（默认只报告）')
     args = parser.parse_args()
 
-    from app.services.index_alias import rebuild_aliases
+    from app.services.index.index_alias import rebuild_aliases
 
     with market_session() as db:
         catalog = db.query(IndexCatalog).count()

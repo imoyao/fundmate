@@ -68,7 +68,7 @@ from app.services.fund.fund_risk_metrics import (
     shape_gain,
     shape_gain2,
 )
-from app.services.money_fund_yield import CALIBER_NOTE, WINDOW_DAYS
+from app.services.money_fund.money_fund_yield import CALIBER_NOTE, WINDOW_DAYS
 
 # 区间档位（近 N + 今年以来 + 成立以来）。``days`` 为自然数日，用于定位起点；
 # ``ytd`` / ``since`` 为特殊档（当年 1/1 / 序列首点）。标签与后端返回 key 一一对应。

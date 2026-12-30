@@ -400,7 +400,7 @@
 - 错误契约：`backend/app/main.py:87-138`（处理器在 `create_app` 外）· `app/` 内 `abort()` 共 65 处（watchlist21/ledgers14/importers7/positions5/portfolios5/strategy4/assets3/utils3/performance3）
 - 视图偏重：`backend/app/domains/positions/views.py:25,49-99`
 - 性能：`backend/app/services/ledger_service.py:236-245,26-41`
-- 持仓身份：`backend/app/services/position_service.py:164-177`
+- 持仓身份：`backend/app/services/position/position_service.py:164-177`
 - 前端反向色：`frontend/src/views/account/InvestmentAnalysis.vue:58-69,113,224`
 - 云端范围：`frontend/src/composables/useSupabaseAuth.ts:126-179`（仅 watchlist 表）
 - 测试覆盖：`backend/tests/core/test_money.py` · `tests/domains/test_portfolios.py` · `test_ledgers.py` · `test_summary.py` · `test_watchlist.py`

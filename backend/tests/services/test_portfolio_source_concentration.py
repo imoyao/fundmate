@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from app.domains.funds.models import Fund, FundCompany, FundManager, Manager
-from app.services.portfolio_source_concentration import (
+from app.services.portfolio.portfolio_source_concentration import (
     COMPANY_RED_PCT,
     COMPANY_YELLOW_PCT,
     MANAGER_RED_PCT,
@@ -112,7 +112,7 @@ def test_portfolio_source_concentration_degraded_and_value_error(db, monkeypatch
     def boom(*args, **kwargs):
         raise RuntimeError('db down')
 
-    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', boom)
+    monkeypatch.setattr('app.services.portfolio.portfolio_source_concentration.get_fund_aggregation', boom)
     result = build_portfolio_source_concentration(db, family_id=1)
     assert result['degraded'] is True
     assert result['manager_concentration']['available'] is False
@@ -122,7 +122,7 @@ def test_portfolio_source_concentration_degraded_and_value_error(db, monkeypatch
     def bad_scope(*args, **kwargs):
         raise ValueError('投资组合不存在')
 
-    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', bad_scope)
+    monkeypatch.setattr('app.services.portfolio.portfolio_source_concentration.get_fund_aggregation', bad_scope)
     try:
         build_portfolio_source_concentration(db, family_id=1, portfolio_id=999)
     except ValueError as exc:
@@ -144,7 +144,7 @@ def test_source_concentration_endpoint_empty_ok(client):
 
 
 def test_fund_weight_concentration_hhi_and_effective_count():
-    from app.services.portfolio_source_concentration import fund_weight_concentration
+    from app.services.portfolio.portfolio_source_concentration import fund_weight_concentration
 
     rows = {
         'A': {'name': '基金A', 'market_value_cents': 5000},
@@ -166,7 +166,7 @@ def test_fund_weight_concentration_hhi_and_effective_count():
 
 
 def test_fund_weight_concentration_single_fund_and_empty():
-    from app.services.portfolio_source_concentration import fund_weight_concentration
+    from app.services.portfolio.portfolio_source_concentration import fund_weight_concentration
 
     one = fund_weight_concentration({'A': {'market_value_cents': 100}}, 100)
     assert one['hhi'] == 1.0 and one['effective_fund_count'] == 1.0
@@ -177,7 +177,7 @@ def test_fund_weight_concentration_single_fund_and_empty():
 
 
 def test_equity_exposure_weights_and_coverage_not_normalized():
-    from app.services.portfolio_source_concentration import equity_exposure
+    from app.services.portfolio.portfolio_source_concentration import equity_exposure
 
     rows = {
         'A': {'name': '基金A', 'market_value_cents': 6000, 'equity_position': 80.0},
@@ -201,7 +201,7 @@ def test_equity_exposure_weights_and_coverage_not_normalized():
 
 
 def test_equity_exposure_all_money_fund_and_empty():
-    from app.services.portfolio_source_concentration import equity_exposure
+    from app.services.portfolio.portfolio_source_concentration import equity_exposure
 
     assert equity_exposure({}, 0)['available'] is False
     rows = {'M': {'name': '货基', 'market_value_cents': 1000, 'equity_position': None}}
@@ -231,7 +231,7 @@ def test_source_concentration_degraded_keeps_new_blocks_unavailable(db, monkeypa
     def boom(*args, **kwargs):
         raise RuntimeError('db down')
 
-    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', boom)
+    monkeypatch.setattr('app.services.portfolio.portfolio_source_concentration.get_fund_aggregation', boom)
     result = build_portfolio_source_concentration(db, family_id=1)
     assert result['degraded'] is True
     assert result['fund_weight_concentration']['available'] is False
@@ -289,7 +289,7 @@ def test_structure_checklist_degraded_marks_all_unknown(db, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError('db down')
 
-    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', boom)
+    monkeypatch.setattr('app.services.portfolio.portfolio_source_concentration.get_fund_aggregation', boom)
     result = build_portfolio_source_concentration(db, family_id=1)
     checklist = result['structure_checklist']
     assert checklist['available'] is False

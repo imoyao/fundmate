@@ -18,7 +18,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.position_recompute_entry import recompute_with_audit
+from app.services.position.position_recompute_entry import recompute_with_audit
 
 _FAMILY = 1
 _OTHER_FAMILY = 2

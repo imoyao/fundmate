@@ -17,12 +17,12 @@ title: 银行理财录入落地设计（#931）
 | 能力 | 状态 | 证据 |
 |---|---|---|
 | `asset_type` 有 `bank_wealth`（与 `bank`=银行存款 分离） | ✅ 已有 | `backend/app/core/asset_types.py` |
-| 只允许 `balance` 记账，`nav` 直接拒 | ✅ 已有 | `services/position_buy_command.py` `_BALANCE_ONLY_ASSET_TYPES` |
+| 只允许 `balance` 记账，`nav` 直接拒 | ✅ 已有 | `services/position/position_buy_command.py` `_BALANCE_ONLY_ASSET_TYPES` |
 | 无市场 / 无交易场所 | ✅ 已有 | `core/venues.py` `_NO_VENUE_ASSET_TYPES` |
 | 投资分层判据（稳健档） | ✅ 已有 | `core/investment_tiers.py`（#2850） |
-| 显式 `asset_type` 优先于代码推断 | ✅ 已有 | `services/position_write_support.py` `_SPECIFIC_ASSET_TYPES` |
+| 显式 `asset_type` 优先于代码推断 | ✅ 已有 | `services/position/position_write_support.py` `_SPECIFIC_ASSET_TYPES` |
 | **前端能录出 `bank_wealth`** | ❌ 缺失 | `useSecuritySearch.ts` 手填标的恒推 `fund`/`money_fund`；`buyFormPayload.ts` 只对 `portfolio` 发 `valuation_mode='balance'` |
-| **产品名检索命中** | ❌ 缺失 | `services/asset_search.py` 无 `bank_wealth` Provider |
+| **产品名检索命中** | ❌ 缺失 | `services/asset/asset_search.py` 无 `bank_wealth` Provider |
 | **期限 / 基准 / 风险等级 / 登记编码 字段** | ❌ 缺失 | `positions` 无对应列；`maturity_date` 注释写死「仅 reverse_repo 使用」 |
 | 前端「手动建仓」入口 | ❌ 不存在 | 全仓无「新增持仓」入口，持仓只由买入 / 导入产生 |
 
@@ -42,7 +42,7 @@ title: 银行理财录入落地设计（#931）
 
 ## 3. 检索通路（「产品名可以正常搜索」怎么实现）
 
-新增 Provider `_search_bank_wealth(db, q)`，写入 `services/asset_search.py`：
+新增 Provider `_search_bank_wealth(db, q)`，写入 `services/asset/asset_search.py`：
 
 - **数据源**：`positions` 中 `asset_type='bank_wealth'` 的行，按 `(symbol, name)` 去重（一个产品多次申购只有一行持仓）。
 - **匹配**：`symbol ILIKE %q%` OR `name ILIKE %q%` —— 用户输产品名或粘贴登记编码都能命中。
@@ -83,7 +83,7 @@ title: 银行理财录入落地设计（#931）
 ## 6. 与「资产盘点」的边界（防重复计资产）
 
 `assets` 表（大类 `investment` / 子类 `bank_wealth`）**也计入总资产**
-（`services/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），但**不进收益口径**。
+（`services/portfolio/portfolio_service.py` 汇总含 `Asset`，仅排除 `liability`），但**不进收益口径**。
 
 ⇒ 同一笔银行理财若两处都记，总资产会翻倍。一期口径：
 

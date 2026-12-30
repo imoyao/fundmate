@@ -4,7 +4,7 @@ import type { ApiResponse } from "@/api/types";
 /**
  * 组合体检（#1941）：加权持有成本 + 组合级风险。
  *
- * 口径全在后端（`services/portfolio_cost.py` / `services/analytics/portfolio_risk.py`）：
+ * 口径全在后端（`services/portfolio/portfolio_cost.py` / `services/analytics/portfolio_risk.py`）：
  * - 加权年化费率 = Σ 持仓权重 × 该基金（管理费+托管费+销售服务费），分母固定为全部
  *   基金持仓市值、**不归一化**，缺费率的基金进 `missing` 并拉低 `coverage_pct`；
  * - 组合风险由收益日历的逐日盈亏/净资产派生（与 TWR 同源），年化波动率 ×√252，

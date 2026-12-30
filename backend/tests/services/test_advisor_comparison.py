@@ -20,7 +20,7 @@ from datetime import date
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, Fund, FundType
-from app.services.advisor_comparison import build_advisor_comparison
+from app.services.advisor.advisor_comparison import build_advisor_comparison
 
 
 def _seed_fund_type(market_db, name):

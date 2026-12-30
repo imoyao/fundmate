@@ -18,7 +18,7 @@ import pytest
 
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
-from app.services.cash_flow_service import build_cash_flow
+from app.services.cash.cash_flow_service import build_cash_flow
 
 # 外部入金日 / 组合内互转日（同日同额反向才会被配对剔除）
 DAY = dt.date(2026, 3, 2)

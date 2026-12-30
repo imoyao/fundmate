@@ -22,7 +22,7 @@ import pytest
 from app.core.db_factory import market_session_factory
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
-from app.services.stock_profile import DEFAULT_WINDOW, build_stock_profile
+from app.services.stock.stock_profile import DEFAULT_WINDOW, build_stock_profile
 
 PROFILE_URL = '/api/products/stock-profile/'
 

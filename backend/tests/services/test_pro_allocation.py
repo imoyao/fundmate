@@ -29,8 +29,8 @@ import pytest
 from app.domains.funds.models import DailyWorth, Fund
 from app.domains.watchlist.models import WatchlistItem
 from app.services.analytics.correlation import MIN_OVERLAP, pearson_correlation
-from app.services.pro_allocation import build_symbol_pro_allocation
-from app.services.product_pro_status import build_pro_status
+from app.services.pro.pro_allocation import build_symbol_pro_allocation
+from app.services.product.product_pro_status import build_pro_status
 
 # 「近一年」基准日：相对今天倒推，避免写死日期导致窗口断言随运行日漂移。
 # ⚠️ 只用于**构造**序列，绝不拿它与「运行期另算出来的日期」互比（#2317 教训：

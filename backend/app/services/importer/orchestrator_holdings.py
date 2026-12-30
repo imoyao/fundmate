@@ -42,7 +42,7 @@ from app.services.importer.orchestrator_reconcile import HoldingsReconcileMixin
 from app.services.importer.registry import get_holding_parser
 from app.services.importer.stale_snapshot_guard import is_stale_cleared_snapshot
 from app.services.institution_resolver import resolve_sales_institution_id
-from app.services.position_service import PositionService
+from app.services.position.position_service import PositionService
 
 
 class HoldingsMixin(HoldingsReconcileMixin):

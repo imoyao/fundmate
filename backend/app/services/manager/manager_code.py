@@ -15,7 +15,7 @@
   见 :data:`app.core.constants.MANAGER_SYMBOL_PREFIX`。
 
 详情页路由 ``/:assetType/:symbol`` 拿到的 symbol 还会被
-:func:`app.services.product_identity.resolve_product_identity` **大写化**
+:func:`app.services.product.product_identity.resolve_product_identity` **大写化**
 （``symbol.strip().upper()``），所以最终传到 ``manager-profile`` / ``manager-holdings``
 的入参是 ``MGR_4202A53A90FB``（带前缀）或 ``4202A53A90FB``（裸但大写）。
 

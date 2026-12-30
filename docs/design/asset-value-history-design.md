@@ -121,7 +121,7 @@
 
 ### 5.1 单一写者
 
-新增 `services/asset_value_event_service.py` 作为**唯一写者**：一个事务内完成「插入事件行 + 更新 `assets.amount`」。`PATCH /api/assets/<id>/` 中涉及金额的部分改委托该服务；**其余字段（name / notes / minor_category）仍走原 `setattr` 路径**，不混入事件写入（AGENTS.md:963：同一字段只有一个写者）。
+新增 `services/asset/asset_value_event_service.py` 作为**唯一写者**：一个事务内完成「插入事件行 + 更新 `assets.amount`」。`PATCH /api/assets/<id>/` 中涉及金额的部分改委托该服务；**其余字段（name / notes / minor_category）仍走原 `setattr` 路径**，不混入事件写入（AGENTS.md:963：同一字段只有一个写者）。
 
 事务边界沿用 `core/database.py` 的 teardown；并发写按 D71 的教训用**数据库原生约束**（`client_token` UNIQUE + `ON CONFLICT DO NOTHING`），不做「先 SELECT 再 INSERT」的先查后写。
 

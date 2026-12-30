@@ -4,7 +4,7 @@
 独立蓝图 + 单独文件：``products/views.py`` 已顶在视图厚度基线上（只减不增），
 新端点走「新增视图文件」通道（与 ``fund_diagnosis_views`` / ``index_catalog_views`` 同款）。
 视图只做「取参数 → 调 service → 组信封」；口径全部在 services 层：
-``services/index_signals_service`` / ``services/etf_tracking_service``。
+``services/index/index_signals_service`` / ``services/etf/etf_tracking_service``。
 
 两个端点都**只读、零写入、不新增抓取链路**：按需抓 + TTL 缓存 + 不入库
 （与 ``/api/products/index-returns/`` 同一数据策略）。
@@ -20,8 +20,8 @@ from flask import abort, jsonify
 from app.core import db_factory as db_f
 from app.core.validation import parse_query
 from app.domains.products.schemas import IndexProfileRequest
-from app.services.etf_tracking_service import build_etf_tracking
-from app.services.index_signals_service import build_index_signals
+from app.services.etf.etf_tracking_service import build_etf_tracking
+from app.services.index.index_signals_service import build_index_signals
 
 index_signals_bp = APIBlueprint('products_index_signals', __name__, url_prefix='/api/products')
 

@@ -19,7 +19,7 @@ from app.core.allocation_rules import (
 from app.domains.assets.schemas import AssetCreate, AssetUpdate
 from app.domains.positions.models import Position
 from app.domains.positions.schemas import PositionUpdate
-from app.services.position_edit_service import apply_position_edit
+from app.services.position.position_edit_service import apply_position_edit
 
 
 class TestResolveAllocationSource:

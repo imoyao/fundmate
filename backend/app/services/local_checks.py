@@ -133,7 +133,7 @@ def _run_share_integrity_guard() -> Dict[str, Any]:
     它不是执行失败，但必须被看见（同 `bloated` 的处理）。
     """
     from app.core.database import get_session
-    from app.services import position_share_audit
+    from app.services.position import position_share_audit
 
     db = get_session()
     try:
@@ -154,7 +154,7 @@ def _run_index_daily_outlier_check() -> Dict[str, Any]:
     只查 `index_daily`、只写自己的审计行；命中即 `flagged`，不碰上游数据源。
     """
     from app.core.database import get_session  # noqa: PLC0415 - 同 `_run_cold_set_bloat_guard`
-    from app.services import index_daily_outlier_check
+    from app.services.index import index_daily_outlier_check
 
     db = get_session()
     try:
@@ -202,7 +202,7 @@ def build_checks(env: Optional[Mapping[str, str]] = None) -> Tuple[LocalCheckSpe
             )
         )
     if _enabled(source.get(ENV_SHARE_INTEGRITY_ENABLED), True):
-        from app.services import position_share_audit  # noqa: PLC0415 - 与 runner 同理由，惰性导入
+        from app.services.position import position_share_audit  # noqa: PLC0415 - 与 runner 同理由，惰性导入
 
         checks.append(
             LocalCheckSpec(
@@ -214,7 +214,7 @@ def build_checks(env: Optional[Mapping[str, str]] = None) -> Tuple[LocalCheckSpe
             )
         )
     if _enabled(source.get(ENV_INDEX_DAILY_OUTLIER_ENABLED), True):
-        from app.services import index_daily_outlier_check  # noqa: PLC0415 - 与 runner 同理由
+        from app.services.index import index_daily_outlier_check  # noqa: PLC0415 - 与 runner 同理由
 
         checks.append(
             LocalCheckSpec(

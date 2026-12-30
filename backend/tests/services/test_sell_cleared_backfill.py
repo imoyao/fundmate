@@ -42,8 +42,8 @@ from app.domains.positions.models import Position
 from app.domains.positions.state import is_backfill_of_past
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
-from app.services.position_service import PositionService
-from app.services.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation
+from app.services.position.position_service import PositionService
+from app.services.reconciliation.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation
 
 SYMBOL = 'SH600027'
 CLEARED_AT = datetime(2026, 9, 28)
