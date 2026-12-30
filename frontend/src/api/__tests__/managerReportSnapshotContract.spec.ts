@@ -17,7 +17,8 @@ describe("报告快照与按需归档接线", () => {
     );
     expect(report).toContain("ManagerReportArchivePanel");
     expect(report).toContain("toggle-archive");
-    expect(bar).toContain("历史版本 / 归档");
+    expect(bar).toContain("历史版本");
+    expect(bar).not.toContain("历史版本 / 归档");
   });
 
   it("IMA 归档必须显式勾选，不随导出/打印自动触发", () => {

@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * 经理报告页回归网（2026-12-27 用户实测两缺陷 + 目录语言对齐）。
+ * 经理报告页回归网（2026-12-27 用户实测两缺陷 + 目录语言对齐；2026-12-30 目录改形态 B）。
  *
  * 1. 锚点跳转错误：原生 `<a href="#id">` 在本仓 hash 路由下会把
  *    `location.hash` 从 `#/manager/<code>/report` 改成 `#id`（冲掉路由），
- *    且滚动宿主是 `.el-scrollbar__wrap`；修法是复用站点形态 A
- *    （`PageNav` <xl 胶囊 + `PageToc` xl+ rail）与 `nav-*` 锚点，本测试钉住接线。
+ *    且滚动宿主是 `.el-scrollbar__wrap`；修法是复用站点统一目录形态 B
+ *    （页头右上角 `PageTocMenu` 下拉）与 `nav-*` 锚点，本测试钉住接线。
  * 2. 报告页一直等待：叙事与事实层同在一个 `Promise.allSettled` 里，冷启动 LLM
  *    实测 305s，页面一直停在「正在计算…」；前端轮询 30s 又提前放弃。
  */
@@ -22,10 +22,13 @@ const backendTaskSource = read(
   "../../../../../backend/app/services/manager/manager_report_task.py"
 );
 
-describe("报告页章节目录（站点形态 A：PageNav + PageToc）", () => {
-  it("复用通用 PageNav / PageToc，不再自绘目录样式", () => {
-    expect(reportSource).toContain("<PageNav");
-    expect(reportSource).toContain("<PageToc");
+describe("报告页章节目录（站点形态 B：页头 PageTocMenu 下拉）", () => {
+  it("复用通用 PageTocMenu，不再用顶部胶囊 PageNav / 右侧 rail PageToc，也不自绘目录", () => {
+    expect(reportSource).toContain("<PageTocMenu");
+    expect(reportSource).not.toMatch(/<PageNav\b/);
+    expect(reportSource).not.toMatch(/<PageToc(?!Menu)\b/);
+    expect(reportSource).not.toContain("components/PageNav/");
+    expect(reportSource).not.toContain("components/PageToc/");
     expect(reportSource).not.toContain('<nav class="rpt__toc"');
     expect(reportSource).not.toContain("ReportToc");
   });
