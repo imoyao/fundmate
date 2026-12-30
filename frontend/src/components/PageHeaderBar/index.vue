@@ -4,6 +4,10 @@
     - title: 页面主标题
     - subtitle: 副标题（一句话说明这个页面是做什么的，面向小白用户）
     - updatedAt: 更新时间字符串（如 "2026-08-02 更新"），可选
+  slots:
+    - subtitle: 富内容副标题（多行结构时用，如眉题 + 副信息 + 元信息）；传了该槽
+      即渲染槽内容，否则回退 subtitle prop 文案
+    - action: 页头右侧页面级操作区
 
   ⚠️ 摆放约束：本组件**必须挂在页面的块级根节点下**，不要塞进 `display: flex`
   的定宽容器里。它自带 `margin: 0 auto`，而 flex 子项在交叉轴上有 auto 外边距时
@@ -27,7 +31,19 @@
       >
         {{ title }}
       </h1>
-      <p v-if="subtitle" class="page-header__subtitle" :class="subtitleClass">
+      <!-- 富内容副标题：用 div 而非 p，槽内可含段落 / 列表等块级结构 -->
+      <div
+        v-if="$slots.subtitle"
+        class="page-header__subtitle"
+        :class="subtitleClass"
+      >
+        <slot name="subtitle" />
+      </div>
+      <p
+        v-else-if="subtitle"
+        class="page-header__subtitle"
+        :class="subtitleClass"
+      >
         {{ subtitle }}
       </p>
     </div>

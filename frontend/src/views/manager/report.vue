@@ -4,7 +4,8 @@
   ## 页面骨架
   结论 → 分析 → 数据 → 附录，每页五件套（页头 / 小结框 / 图表区 / 分析段落 / 翻页），
   左上角切换「分页浏览 / 连续滚动」，方向键翻页，`?section=` 深链直达。
-  滚动/spy 仍由站点统一形态 A（PageNav <xl 胶囊 + PageToc xl+ rail）承担，
+  页头统一走 PageHeaderBar；连续滚动模式的页内目录走页头右上角 PageTocMenu
+  （形态 B，与其他页面一致），滚动/spy 仍由 usePageNav 承担，
   前端不做任何指标换算，数字唯一真相源仍是事实层与序列。
 
   ## 数据来源
@@ -15,65 +16,66 @@
 -->
 <template>
   <div class="rpt">
-    <header class="rpt__mast">
-      <p class="rpt__eyebrow">基金经理研究报告</p>
-      <h1 class="rpt__h1">{{ report?.name || series?.name || "—" }}</h1>
-      <p v-if="report" class="rpt__sub">
-        {{ report.company || "—" }} · 代表作
-        <FundRef
-          :code="report.subject.fund_code"
-          :name="report.subject.fund_name"
+    <PageHeaderBar :title="report?.name || series?.name || '—'">
+      <template #subtitle>
+        <p class="rpt__eyebrow">基金经理研究报告</p>
+        <p v-if="report" class="rpt__sub">
+          {{ report.company || "—" }} · 代表作
+          <FundRef
+            :code="report.subject.fund_code"
+            :name="report.subject.fund_name"
+          />
+          <span v-if="!report.subject.is_representative" class="rpt__flag">
+            代表作取不到，已退化为净值点最多的基金
+          </span>
+        </p>
+        <div v-if="series?.window" class="rpt__meta">
+          <span
+            >窗口 <b>{{ series.window.start }}</b> →
+            <b>{{ series.window.end }}</b></span
+          >
+          <span
+            >比较基准
+            <b>{{
+              series.benchmark?.label || series.benchmark?.code || "—"
+            }}</b></span
+          >
+        </div>
+      </template>
+      <template #action>
+        <PageTocMenu
+          v-if="mode === 'scroll' && navItems.length > 1"
+          :items="navItems"
+          :active-id="navActiveId"
+          @navigate="goToSection"
         />
-        <span v-if="!report.subject.is_representative" class="rpt__flag">
-          代表作取不到，已退化为净值点最多的基金
-        </span>
-      </p>
-      <div v-if="series?.window" class="rpt__meta">
-        <span
-          >窗口 <b>{{ series.window.start }}</b> →
-          <b>{{ series.window.end }}</b></span
-        >
-        <span
-          >比较基准
-          <b>{{
-            series.benchmark?.label || series.benchmark?.code || "—"
-          }}</b></span
-        >
-      </div>
-      <ManagerReportExportBar
-        v-if="report"
-        :mgr-code="report.mgr_code"
-        @toggle-archive="archiveOpen = !archiveOpen"
-      />
-    </header>
-
-    <ManagerReportArchivePanel
-      v-if="report && archiveOpen"
-      :mgr-code="report.mgr_code"
-      @close="archiveOpen = false"
-    />
-
-    <ReportNavBar
-      v-if="report"
-      :mode="mode"
-      :tabs="tabs"
-      :active-tab="activeTab"
-      :index="activeIndex"
-      :page-info="pageInfo"
-      @update:mode="setMode"
-      @navigate="navigate"
-      @step="step"
-    />
-
-    <!-- 连续滚动模式保留站点统一形态 A；分页模式由 ReportNavBar 独占导航 -->
-    <PageNav
-      v-if="mode === 'scroll' && navItems.length > 1"
-      :items="navItems"
-      :active-id="navActiveId"
-      @navigate="goToSection"
-    />
+        <ManagerReportExportBar
+          v-if="report"
+          :mgr-code="report.mgr_code"
+          @toggle-archive="archiveOpen = !archiveOpen"
+        />
+      </template>
+    </PageHeaderBar>
 
     <div class="rpt__body">
+      <ManagerReportArchivePanel
+        v-if="report && archiveOpen"
+        :mgr-code="report.mgr_code"
+        @close="archiveOpen = false"
+      />
+
+      <ReportNavBar
+        v-if="report"
+        :mode="mode"
+        :tabs="tabs"
+        :active-tab="activeTab"
+        :index="activeIndex"
+        :page-info="pageInfo"
+        @update:mode="setMode"
+        @navigate="navigate"
+        @step="step"
+      />
+
       <div ref="pageMain" class="rpt__main">
         <p v-if="loading" class="rpt__state">正在计算…</p>
         <p v-else-if="failure === 'entitlement'" class="rpt__state">
@@ -301,12 +303,6 @@
           </div>
         </template>
       </div>
-      <PageToc
-        v-if="mode === 'scroll' && navItems.length > 1"
-        :items="navItems"
-        :active-id="navActiveId"
-        @navigate="goToSection"
-      />
     </div>
   </div>
 </template>
@@ -314,8 +310,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import PageNav from "@/components/PageNav/index.vue";
-import PageToc from "@/components/PageToc/index.vue";
+import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
+import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import FundRef from "./components/FundRef.vue";
 import ManagerReportArchivePanel from "./components/ManagerReportArchivePanel.vue";
 import ManagerReportExportBar from "./components/ManagerReportExportBar.vue";

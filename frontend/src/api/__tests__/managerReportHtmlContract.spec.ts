@@ -11,15 +11,19 @@ const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("单文件 HTML 导出接线", () => {
-  it("报告页挂导出栏，导出栏提供下载与打印两个入口", () => {
+  it("报告页挂导出栏，导出栏收为「导出 ▾」下拉（HTML 单文件 / 保存为 PDF）", () => {
     const report = read("../../views/manager/report.vue");
     const bar = read(
       "../../views/manager/components/ManagerReportExportBar.vue"
     );
     expect(report).toContain("ManagerReportExportBar");
     expect(report).toContain('v-if="report"');
-    expect(bar).toContain("导出单文件 HTML");
-    expect(bar).toContain("打印 / 存 PDF");
+    expect(bar).toContain('trigger="click"');
+    expect(bar).toContain("el-dropdown-menu");
+    expect(bar).toContain("HTML 单文件");
+    expect(bar).toContain("保存为 PDF");
+    expect(bar).not.toContain("导出单文件 HTML");
+    expect(bar).not.toContain("打印 / 存 PDF");
     expect(bar).toMatch(/@media print[\s\S]*?display:\s*none/);
   });
 

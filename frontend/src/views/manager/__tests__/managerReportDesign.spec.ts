@@ -58,6 +58,14 @@ describe("四段式 IA 与双模式导航", () => {
     expect(scssSource).toContain("@media print");
   });
 
+  it("页头统一走 PageHeaderBar，正文宽度引站点令牌（不再写死窄列字面量）", () => {
+    expect(reportSource).toContain("<PageHeaderBar");
+    expect(reportSource).not.toContain('class="rpt__mast"');
+    expect(scssSource).toContain("var(--layout-content-width)");
+    expect(scssSource).not.toContain("1120px");
+    expect(scssSource).not.toContain("1300px");
+  });
+
   it("深链走 ?section=，不写 location.hash；滚动仍交 usePageNav", () => {
     expect(viewSource).toContain("route.query.section");
     expect(navSource).toContain('sectionQuery: "section"');
