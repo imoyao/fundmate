@@ -19,7 +19,7 @@ from loguru import logger
 
 from app.services.ai_recognizer import skills_bridge, time_scope, tool_errors
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
-from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
+from app.services.rebalance.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 MAX_STEPS = 4
 _REF_KEY = '$from_step'

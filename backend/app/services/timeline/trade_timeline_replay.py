@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from app.domains.transactions.models import Transaction
-from app.services.trade_timeline_values import (
+from app.services.timeline.trade_timeline_values import (
     CumDividendSeries,
     acc_value,
     avg_cost_yuan,

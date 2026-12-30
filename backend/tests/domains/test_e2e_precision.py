@@ -24,7 +24,7 @@ class TestE2EPrecision:
         # 单位换算链路、与真实行情无关 → mock 掉以隔离网络。否则测试结果会随
         # 行情漂移（1600 元未必落在 2026-06-15 的真实区间内，曾致 400 失败）。
         with patch(
-            'app.services.price_range_service.resolve_security_price_range',
+            'app.services.price.price_range_service.resolve_security_price_range',
             return_value=None,
         ):
             resp = client.post(

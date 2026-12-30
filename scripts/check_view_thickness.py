@@ -485,7 +485,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （指数有独立 `index_daily` 分支，不再误列为「无序列数据源」），顺手把同段说明压到
     # 原有行数——lines 639 → 638，`orm_queries` / `commits` / `max_func` 不动（0/0/30）。
     # 2026-12-14 #3625 收紧 638 → 637：走势叠加层的「累计分红折算」不在视图层做，
-    # 编排下沉到 `services.trade_timeline.build_trade_timeline_for_request`（market 域取
+    # 编排下沉到 `services.trade_timeline.trade_timeline.build_trade_timeline_for_request`（market 域取
     # 分红序列 + user 域取流水），视图只留 `_is_authenticated` 判定 + 调服务 + ValueError→400。
     # 明细浮动成因（不手工倒推）：import 由两行合成一行、服务调用改单行后净减 1 行。
     # 2026-12-16 形态二「市场背景」（**新增端点**，非放宽）：给 products 加

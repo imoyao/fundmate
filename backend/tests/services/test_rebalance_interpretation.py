@@ -19,7 +19,7 @@ from datetime import date
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import AdvisorAdjustHistory, AdvisorPortfolio, Fund, FundType
-from app.services.rebalance_interpretation import (
+from app.services.rebalance.rebalance_interpretation import (
     _reason_direction,
     _resolve_divergence,
     build_rebalance_interpretation,

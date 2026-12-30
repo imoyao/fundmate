@@ -15,7 +15,7 @@ from sqlalchemy import case, func
 from app.core.constants import DIVIDEND_TXN_TYPES
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.conversion_meta import conversion_leg_condition, transfer_leg_condition
+from app.services.conversion.conversion_meta import conversion_leg_condition, transfer_leg_condition
 from app.services.transaction_service import filtered_transaction_query
 
 

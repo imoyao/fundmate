@@ -24,8 +24,8 @@ priority = "P0"
 doc_ref = "docs/spec/tech-debt.md:79"
 issue = 0
 verified_at = "2026-11-10"
-evidence = "backend/app/services/money_fund_income.py:19 定义日收益=持有金额×万份收益÷10000；money_fund_yield.py / fund_performance.py / sync/jobs/asset_snapshot_job.py 等 13 个文件消费"
-criterion = { type = "grep", path = "backend/app/services/money_fund_income.py", text = "nav_per_10k", present = true }
+evidence = "backend/app/services/money_fund/money_fund_income.py:19 定义日收益=持有金额×万份收益÷10000；money_fund_yield.py / fund_performance.py / sync/jobs/asset_snapshot_job.py 等 13 个文件消费"
+criterion = { type = "grep", path = "backend/app/services/money_fund/money_fund_income.py", text = "nav_per_10k", present = true }
 
 [[debt]]
 id = "TD-002"

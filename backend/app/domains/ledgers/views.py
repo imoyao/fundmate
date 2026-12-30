@@ -25,7 +25,7 @@ from app.services import cash_like_settle as cash_like_svc
 from app.services.common.position_presenter import enrich_position_dict
 
 # #1132 场内证券聚合：与 #1101 基金聚合并列，纯 position 级聚合，零 schema 迁移。
-from app.services.family_member_service import member_name_map
+from app.services.family.family_member_service import member_name_map
 from app.services.ledger import ledger_migration_service as migration_svc
 from app.services.ledger import ledger_write_service as ledger_write_svc
 from app.services.ledger.ledger_presenter import ledger_to_dict

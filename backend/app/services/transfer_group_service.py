@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from app.domains.transactions.models import Transaction
-from app.services.conversion_meta import transfer_meta
+from app.services.conversion.conversion_meta import transfer_meta
 from app.services.position_service import PositionService
 
 

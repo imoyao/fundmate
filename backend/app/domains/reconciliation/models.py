@@ -88,7 +88,7 @@ class GhostDuplicateIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMi
       没有「本期 run 重建」这一步，不需要 `discrepancies` 的状态机（pending/cleared）。
 
     因此本表**只存「忽略」这一个事实**：扫描结果减去本表已忽略的指纹，即为对用户可见的组。
-    `fingerprint` 由 `services.ghost_duplicate_service.build_fingerprint` 生成，
+    `fingerprint` 由 `services.ghost.ghost_duplicate_service.build_fingerprint` 生成，
     含账本集合 → 「忽略了 2 家，第 3 家又导入」会得到新指纹，不会被旧忽略静默吞掉。
     """
 

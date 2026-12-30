@@ -11,7 +11,7 @@ import pytest
 
 from app.domains.funds.models import DailyWorth
 from app.domains.summary.models import PeriodicReviewReport
-from app.services import periodic_review_service as svc
+from app.services.periodic_review import periodic_review_service as svc
 
 
 class TestGenerateAndStoreEndToEnd:

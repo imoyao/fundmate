@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.core.time_utils import today_shanghai
-from app.services.trade_timeline import build_trade_timeline, empty_trade_timeline
+from app.services.timeline.trade_timeline import build_trade_timeline, empty_trade_timeline
 
 TL_URL = '/api/products/trade-timeline/'
 

@@ -12,7 +12,7 @@ from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.core.validation import parse_query
 from app.domains.performance.schemas import MoneyFundIncomeRequest, TwrRequest, XirrRequest
-from app.services.money_fund_income import calculate_money_fund_income, resolve_money_fund_scope
+from app.services.money_fund.money_fund_income import calculate_money_fund_income, resolve_money_fund_scope
 from app.services.performance import XirrScopeParameterError, calculate_return_by_scope, calculate_twr
 
 bp = APIBlueprint('performance', __name__, url_prefix='/api/performance')

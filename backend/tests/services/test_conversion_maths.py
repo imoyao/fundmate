@@ -19,7 +19,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.services.conversion_service import compute_conversion_maths
+from app.services.conversion.conversion_service import compute_conversion_maths
 
 
 def _dec(**kwargs) -> dict:

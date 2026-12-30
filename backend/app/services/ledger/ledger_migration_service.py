@@ -30,8 +30,8 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
 from app.domains.transactions.models import Transaction
 from app.services.pnl import pnl_snapshot_store
-from app.services.txn_name_resolver import display_asset_name, resolve_transaction_display_names
-from app.services.txn_symbol_names import apply_unified_names
+from app.services.txn.txn_name_resolver import display_asset_name, resolve_transaction_display_names
+from app.services.txn.txn_symbol_names import apply_unified_names
 
 # 决议动作白名单：持仓支持 merge，资产无 merge（金额无「加权平均」语义）
 _POSITION_ACTIONS = ('keep_source', 'keep_target', 'merge')

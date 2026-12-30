@@ -38,8 +38,8 @@ from app.services.analytics.period_key import (
     resolve_last_trading_day,
 )
 from app.services.job_base import JobStatus, SyncJob
-from app.services.periodic_review_notify import emit_periodic_report_notice
-from app.services.periodic_review_service import generate_and_store
+from app.services.periodic_review.periodic_review_notify import emit_periodic_report_notice
+from app.services.periodic_review.periodic_review_service import generate_and_store
 
 
 def _due_period_key(today: dt.date, kind: str) -> Optional[str]:

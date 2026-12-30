@@ -23,7 +23,7 @@ def _no_live_price(monkeypatch):
     在 CI 里既是噪音也是 flaky 源。需要区间的用例在用例内部再 patch 一次覆盖本夹具。
     """
     monkeypatch.setattr(
-        'app.services.price_range_service.resolve_security_price_range',
+        'app.services.price.price_range_service.resolve_security_price_range',
         lambda *args, **kwargs: None,
     )
 
@@ -277,7 +277,7 @@ class TestPreviewSoftErrors:
                 'close': 105.902,
             }
 
-        monkeypatch.setattr('app.services.price_range_service.resolve_security_price_range', fake_range)
+        monkeypatch.setattr('app.services.price.price_range_service.resolve_security_price_range', fake_range)
         created = _create(
             client,
             {

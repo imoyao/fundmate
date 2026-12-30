@@ -42,11 +42,11 @@ from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_t
 from app.services.common.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
 # 成员切片的账户集合唯一出口（#1173）
-from app.services.family_member_service import ledger_ids_for_member
+from app.services.family.family_member_service import ledger_ids_for_member
 
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
-from app.services.ghost_display_name import first_display_name, ghost_display_names
+from app.services.ghost.ghost_display_name import first_display_name, ghost_display_names
 from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
 
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
@@ -1101,7 +1101,7 @@ def _money_fund_daily_income_cents(db: Session, family_id: int, target: date, le
 
     仅作展示列写入快照，不参与 total_assets（总资产含的是渠道 is_income 收益桶）。
     """
-    from app.services.money_fund_income import calculate_money_fund_income
+    from app.services.money_fund.money_fund_income import calculate_money_fund_income
 
     result = calculate_money_fund_income(
         db,

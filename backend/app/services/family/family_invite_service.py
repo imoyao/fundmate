@@ -24,7 +24,7 @@ from sqlalchemy import func
 from app.domains.families.models import FamilyMember
 from app.domains.users.identity import UserIdentity
 from app.domains.users.models import ROLE_MEMBER, User
-from app.services.family_member_service import (
+from app.services.family.family_member_service import (
     FamilyMemberError,
     _validate_name,
     _validate_role,

@@ -32,7 +32,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import orphan_ledger_service as svc
+from app.services.orphan import orphan_ledger_service as svc
 
 _FAMILY = 1
 _OTHER_FAMILY = 2

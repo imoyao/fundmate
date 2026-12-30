@@ -33,21 +33,21 @@ from app.domains.transactions.dates import (
 from app.domains.transactions.models import Transaction
 from app.services import dividend_pair
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
-from app.services.conversion_meta import (
+from app.services.conversion.conversion_meta import (
     conversion_leg_condition,
     group_fields,
     non_grouped_leg_condition,
     transfer_leg_condition,
 )
-from app.services.trade_timeline import build_contribution_map
-from app.services.txn_name_resolver import (
+from app.services.timeline.trade_timeline import build_contribution_map
+from app.services.txn.txn_name_resolver import (
     POSITION_STATE_CLEARED,
     display_asset_name,
     resolve_transaction_asset_types,
     resolve_transaction_display_names,
     resolve_transaction_position_states,
 )
-from app.services.txn_symbol_names import apply_unified_names
+from app.services.txn.txn_symbol_names import apply_unified_names
 
 # #2137 费用拆分：Transaction 列名 → 输出键（元）
 _FEE_BREAKDOWN_FIELDS = (

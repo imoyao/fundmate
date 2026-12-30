@@ -44,7 +44,7 @@ from app.services.performance.cashflow_layers import (
 )
 from app.services.position_service import PositionService
 from app.services.position_write_support import _resolve_family_id
-from app.services.price_range_service import validate_trade_price_within_range
+from app.services.price.price_range_service import validate_trade_price_within_range
 
 
 def _snapshot(position: Optional[Position]) -> Optional[dict]:

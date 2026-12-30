@@ -9,7 +9,7 @@
 """
 
 from app.services.ai_recognizer.safety.output_filter import filter_output
-from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
+from app.services.rebalance.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 
 def test_rebalance_narrative_guide_exists_and_constrains_wording():

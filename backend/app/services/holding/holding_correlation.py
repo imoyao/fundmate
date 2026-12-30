@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
 from app.services.analytics.correlation import MIN_OVERLAP, correlation_caveats, pearson_correlation
-from app.services.holding_overlap import merge_fund_positions
+from app.services.holding.holding_overlap import merge_fund_positions
 from app.services.matrix_members import (
     MATRIX_COVERAGE_TARGET,
     MATRIX_MAX_MEMBERS,

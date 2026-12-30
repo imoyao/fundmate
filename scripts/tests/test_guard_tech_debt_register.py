@@ -43,7 +43,7 @@ CLONE_FILES = (
     'docs/working-notes/issue-triage/auto/2026-11-06.md',
     'docs/working-notes/auto-merge-attribution-and-events-2026-11-01.md',
     'docs/working-notes/amac-encoding-incident-2026-08-17.md',
-    'backend/app/services/money_fund_income.py',
+    'backend/app/services/money_fund/money_fund_income.py',
     'frontend/src/style/dark.scss',
     'backend/app/services/pnl/today_pnl.py',
     'backend/app/services/position_display.py',
@@ -173,7 +173,7 @@ class MutationTest(unittest.TestCase):
     def test_missing_criterion_is_red(self) -> None:
         _mutate(
             self.root,
-            'criterion = { type = "grep", path = "backend/app/services/money_fund_income.py", '
+            'criterion = { type = "grep", path = "backend/app/services/money_fund/money_fund_income.py", '
             'text = "nav_per_10k", present = true }',
             '',
         )
@@ -223,7 +223,7 @@ class MutationTest(unittest.TestCase):
     def test_criterion_missing_path_is_exit2(self) -> None:
         _mutate(
             self.root,
-            'path = "backend/app/services/money_fund_income.py"',
+            'path = "backend/app/services/money_fund/money_fund_income.py"',
             'path = "backend/app/services/no_such_file.py"',
         )
         self.assertEqual(self._run(), 2)
@@ -239,7 +239,7 @@ class MutationTest(unittest.TestCase):
 
     def test_grep_text_only_in_comment_is_red(self) -> None:
         """集成层：把判据符号只留在注释里，done 必须判「假闭环」。"""
-        target = self.root / 'backend/app/services/money_fund_income.py'
+        target = self.root / 'backend/app/services/money_fund/money_fund_income.py'
         target.write_text('# nav_per_10k 只写在注释里\n', encoding='utf-8')
         self.assertEqual(self._run(), 1)
 

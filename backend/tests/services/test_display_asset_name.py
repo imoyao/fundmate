@@ -14,7 +14,7 @@ from datetime import date
 
 from app.core.money import Money
 from app.services.transaction_service import build_transaction_list
-from app.services.txn_name_resolver import display_asset_name
+from app.services.txn.txn_name_resolver import display_asset_name
 
 TODAY = date(2026, 11, 3)
 

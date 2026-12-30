@@ -31,7 +31,7 @@ from app.services.analytics.rebalance_reference_rules import (
     level_label,
     weight_level,
 )
-from app.services.holding_overlap import merge_fund_positions
+from app.services.holding.holding_overlap import merge_fund_positions
 from app.services.portfolio_risk_profile import resolve_risk_profile
 from app.services.portfolio_structure_checklist import build_structure_checklist
 from app.services.position_aggregation import get_fund_aggregation

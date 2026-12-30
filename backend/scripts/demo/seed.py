@@ -523,7 +523,7 @@ def _seed_instrument(
         # process_sell_or_withdraw → validate_sell（fund 是 1 份起、步长 1），
         # 小数份额会被判「步长不符」。两处口径不一致，这里按更严的一方取整。
         out_qty = float(int(position.quantity / 10000.0 * conv['out_fraction']))
-        from app.services.conversion_service import ConversionService  # noqa: PLC0415
+        from app.services.conversion.conversion_service import ConversionService  # noqa: PLC0415
 
         ConversionService.submit_conversion(
             db,

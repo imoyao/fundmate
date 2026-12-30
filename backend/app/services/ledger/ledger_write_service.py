@@ -35,7 +35,7 @@ from app.domains.positions.models import Position, PositionImportMeta, SalesInst
 from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
 from app.services import dividend_pair, transaction_edit
-from app.services.family_member_service import (
+from app.services.family.family_member_service import (
     FamilyMemberError,
     get_member,
     resolve_owner_member,

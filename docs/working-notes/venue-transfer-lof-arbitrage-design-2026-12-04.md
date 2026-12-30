@@ -58,7 +58,7 @@
 
 ```
 domains/positions/views.py:136   validate_trade_price_within_range(data)   # 唯一调用点
-services/price_range_service.py:180  if resolve_venue(venue, asset_type) != EXCHANGE: return
+services/price/price_range_service.py:180  if resolve_venue(venue, asset_type) != EXCHANGE: return
 ```
 
 前端只发 `SZ161715` + `type='etf'` → `venue_of_asset_type('etf') = EXCHANGE` → 拿场内高低价校验 2.561。

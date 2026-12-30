@@ -17,7 +17,7 @@ from app.services.adapters.qiangungun_guide_fetcher import (
     API_WORTH_INVESTING,
     QiangungunGuideFetcher,
 )
-from app.services.qiangungun_guide_service import (
+from app.services.qiangungun.qiangungun_guide_service import (
     GUIDE_SOURCE,
     SIGNAL_SOURCE,
     get_latest_industry_score,

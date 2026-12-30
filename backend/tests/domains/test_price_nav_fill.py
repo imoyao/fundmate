@@ -209,7 +209,7 @@ class TestBackendPriceRangeInterception:
         db.commit()
         # 模拟「本地无数据 + 实时兜底也不可达」的降级情形
         monkeypatch.setattr(
-            'app.services.price_range_service.resolve_security_price_range',
+            'app.services.price.price_range_service.resolve_security_price_range',
             lambda symbol, trade_date, use_live_fallback=False: None,
         )
         resp = client.post(
@@ -239,8 +239,8 @@ class TestBackendPriceRangeInterception:
         db.add(Ledger(name='测试账户', ledger_type='stock'))
         db.commit()
         fallback = {'symbol': 'SH600519', 'date': self.TRADE_DATE, 'low': 1500.0, 'high': 1700.0, 'close': 1650.0}
-        monkeypatch.setattr('app.services.price_range_service.fetch_tencent_price_range', lambda s, t: fallback)
-        monkeypatch.setattr('app.services.price_range_service.fetch_live_price_range', lambda s, t: fallback)
+        monkeypatch.setattr('app.services.price.price_range_service.fetch_tencent_price_range', lambda s, t: fallback)
+        monkeypatch.setattr('app.services.price.price_range_service.fetch_live_price_range', lambda s, t: fallback)
         resp = client.post(
             '/api/positions/',
             json={
@@ -272,7 +272,7 @@ class TestPriceRangeVenueScope:
 
     @staticmethod
     def _spy(monkeypatch):
-        from app.services import price_range_service
+        from app.services.price import price_range_service
 
         calls = []
         monkeypatch.setattr(
@@ -310,7 +310,7 @@ class TestPriceRangeVenueScope:
 
     def test_exchange_fund_still_checked(self, monkeypatch):
         """场内 LOF（fund + 显式 EXCHANGE）仍要校验——不能一刀切按 asset_type 关掉。"""
-        from app.services import price_range_service
+        from app.services.price import price_range_service
 
         monkeypatch.setattr(
             price_range_service,
@@ -374,7 +374,7 @@ class TestPriceRangePriceBasis:
     RANGE = {'symbol': 'SZ161715', 'date': TRADE_DATE, 'low': 2.8, 'high': 3.026, 'close': 3.026}
 
     def _spy(self, monkeypatch):
-        from app.services import price_range_service
+        from app.services.price import price_range_service
 
         calls = []
         monkeypatch.setattr(
@@ -442,38 +442,38 @@ class TestPriceRangeFallbackChain:
     """实时兜底链：腾讯财经优先（仅当日），历史日退 akshare（mock 验证，避免依赖网络）。"""
 
     def test_tencent_preferred_for_today(self, db, monkeypatch):
-        from app.services.price_range_service import resolve_security_price_range
+        from app.services.price.price_range_service import resolve_security_price_range
 
         _seed_security(db, 'SH600519')
         today = date.today().isoformat()
         tencent = {'symbol': 'SH600519', 'date': today, 'low': 10.0, 'high': 20.0, 'close': 15.0}
         akshare = {'symbol': 'SH600519', 'date': today, 'low': 1.0, 'high': 2.0, 'close': 1.5}
-        monkeypatch.setattr('app.services.price_range_service.fetch_tencent_price_range', lambda s, t: tencent)
-        monkeypatch.setattr('app.services.price_range_service.fetch_live_price_range', lambda s, t: akshare)
+        monkeypatch.setattr('app.services.price.price_range_service.fetch_tencent_price_range', lambda s, t: tencent)
+        monkeypatch.setattr('app.services.price.price_range_service.fetch_live_price_range', lambda s, t: akshare)
         # 本地无 PriceHistory → 走实时兜底，腾讯优先
         assert resolve_security_price_range('SH600519', today, use_live_fallback=True) == tencent
 
     def test_akshare_used_for_past_date(self, db, monkeypatch):
-        from app.services.price_range_service import resolve_security_price_range
+        from app.services.price.price_range_service import resolve_security_price_range
 
         _seed_security(db, 'SH600519')
         akshare = {'symbol': 'SH600519', 'date': '2026-06-15', 'low': 10.0, 'high': 20.0, 'close': 15.0}
         tencent = {'symbol': 'SH600519', 'date': date.today().isoformat(), 'low': 1.0, 'high': 2.0, 'close': 1.5}
         # 真实 fetch_tencent_price_range 仅当日有效；mock 复刻该约束，历史日返回 None
         monkeypatch.setattr(
-            'app.services.price_range_service.fetch_tencent_price_range',
+            'app.services.price.price_range_service.fetch_tencent_price_range',
             lambda s, t: tencent if t == date.today() else None,
         )
-        monkeypatch.setattr('app.services.price_range_service.fetch_live_price_range', lambda s, t: akshare)
+        monkeypatch.setattr('app.services.price.price_range_service.fetch_live_price_range', lambda s, t: akshare)
         # 历史日：腾讯实时不适用 → 应取 akshare 历史日线
         assert resolve_security_price_range('SH600519', '2026-06-15', use_live_fallback=True) == akshare
 
     def test_no_fallback_when_disabled(self, db, monkeypatch):
-        from app.services.price_range_service import resolve_security_price_range
+        from app.services.price.price_range_service import resolve_security_price_range
 
         _seed_security(db, 'SH600519')
         monkeypatch.setattr(
-            'app.services.price_range_service.fetch_tencent_price_range',
+            'app.services.price.price_range_service.fetch_tencent_price_range',
             lambda s, t: {
                 'symbol': 'SH600519',
                 'date': date.today().isoformat(),

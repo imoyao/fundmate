@@ -25,7 +25,7 @@ from app.domains.positions.schemas import (
 )
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
 from app.services.common.position_presenter import enrich_position_dict
-from app.services.conversion_service import ConversionService
+from app.services.conversion.conversion_service import ConversionService
 from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
 from app.services.position_preview import build_preview
 from app.services.position_service import (
@@ -35,7 +35,7 @@ from app.services.position_service import (
 )
 from app.services.position_txn_read import serialize_position_transactions
 from app.services.position_valuation import allocate_value
-from app.services.price_range_service import validate_trade_price_within_range
+from app.services.price.price_range_service import validate_trade_price_within_range
 from app.services.trading import TradeService
 from app.services.transfer_group_service import delete_position_transactions
 

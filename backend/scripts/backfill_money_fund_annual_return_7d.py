@@ -7,7 +7,7 @@
 `FundNavSyncJob._save_data` 一直写死 `None  # 暂不计算`，`async_backfill` 干脆
 不写这个键——于是 **121 万行、填充率 0.00%**（实测 2026-10-13）。而详情页
 `fund_performance._money_fund_performance` 读的正是它，导致**货基「七日年化」恒为 `—`**。
-本脚本用 `app/services/money_fund_yield.py` 的统一口径把存量补齐。
+本脚本用 `app/services/money_fund/money_fund_yield.py` 的统一口径把存量补齐。
 
 口径（不在脚本里另写一套，见 `money_fund_yield` 模块 docstring）
 --------------------------------------------------------------
@@ -42,7 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core import database  # noqa: E402
-from app.services.money_fund_yield import recompute_annual_return_7d  # noqa: E402
+from app.services.money_fund.money_fund_yield import recompute_annual_return_7d  # noqa: E402
 
 
 def main() -> int:

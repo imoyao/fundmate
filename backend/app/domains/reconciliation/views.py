@@ -32,7 +32,7 @@ from app.core.auth import get_family_id
 from app.core.database import user_session
 from app.services import reconciliation_ignore
 from app.services.dividend_tax_service import ack_from_payload, record_tax_from_payload, revoke_from_payload
-from app.services.ghost_duplicate_service import (
+from app.services.ghost.ghost_duplicate_service import (
     ignore_group,
     list_ignores,
     scan_visible_groups,

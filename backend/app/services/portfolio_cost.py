@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import to_float_or_none
 from app.core.time_utils import today_shanghai
-from app.services.holding_overlap import merge_fund_positions
+from app.services.holding.holding_overlap import merge_fund_positions
 from app.services.position_aggregation import get_fund_aggregation
 
 DISCLAIMER = '客观参考，非投资建议'

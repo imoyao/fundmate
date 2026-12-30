@@ -16,7 +16,7 @@ import json
 from datetime import datetime
 
 from app.domains.transactions.models import Transaction
-from app.services.conversion_meta import display_type_of, transfer_meta
+from app.services.conversion.conversion_meta import display_type_of, transfer_meta
 from app.services.transaction_service import build_transaction_list
 from app.services.transaction_summary import build_transaction_summary
 

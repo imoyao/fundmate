@@ -9,9 +9,9 @@ import pytest
 
 from app.domains.securities.models import Security
 from app.domains.transactions.models import Transaction
-from app.services import securities_catalog
 from app.services.adapters import eastmoney_security_lookup as lookup
-from app.services.securities_catalog import missing_catalog_symbols
+from app.services.securities import securities_catalog
+from app.services.securities.securities_catalog import missing_catalog_symbols
 
 
 def _seed_txn(db, symbol, asset_type='stock', quantity=100):

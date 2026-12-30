@@ -142,7 +142,7 @@ def test_submit_conversion_rejects_when_mirror_buy_exists(db, make_position, mak
     用户再录同一笔转换 → 落库前 409，而不是两条流水互相抵消。
     """
     from app.core.exceptions import SBException
-    from app.services.conversion_service import ConversionService
+    from app.services.conversion.conversion_service import ConversionService
 
     _seed_fund(db, '022365', '永赢科技智选混合C', 0.0)
     _seed_fund(db, '010710', '安信医药健康主题股票C', 0.015)

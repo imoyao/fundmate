@@ -25,7 +25,7 @@
 写操作一律 admin-only；档案读对全角色开放（viewer 也要能看见账户归属是谁，
 否则账户列表里会出现无名账户）。
 
-业务规则全在 ``services/family_member_service.py``；本文件只做「入参解析 +
+业务规则全在 ``services/family/family_member_service.py``；本文件只做「入参解析 +
 调服务 + 组信封」。
 """
 
@@ -42,8 +42,8 @@ from app.domains.families.schemas import (
     FamilyMemberUpdate,
 )
 from app.domains.users.models import ROLE_ADMIN
-from app.services.family_invite_service import enrich_members_with_account, invite_member
-from app.services.family_member_service import (
+from app.services.family.family_invite_service import enrich_members_with_account, invite_member
+from app.services.family.family_member_service import (
     FamilyMemberError,
     create_member,
     deactivate_member,

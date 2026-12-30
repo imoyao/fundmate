@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import fundfof_fund_health as health
+from app.services.fundfof import fundfof_fund_health as health
 
 
 class TestParsers:

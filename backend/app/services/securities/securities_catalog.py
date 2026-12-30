@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# app/services/securities_catalog.py
+# app/services/securities/securities_catalog.py
 """证券名录的**缺口计算**与**定向补录触发**。
 
 ## 缺口是什么
@@ -45,7 +45,7 @@ from app.core.symbol_utils import (
 )
 from app.domains.securities.models import Security
 from app.services.job_base import IN_CHUNK_SIZE
-from app.services.price_depth import held_symbols
+from app.services.price.price_depth import held_symbols
 
 #: 补录线程的名字（运维排查时 `threading.enumerate()` 能认出来）
 THREAD_NAME = 'securities-catalog-backfill'

@@ -31,8 +31,8 @@ from app.domains.transactions.models import Transaction
 from app.services.common.position_presenter import enrich_position_dict
 from app.services.common.position_scope import active_holdings
 from app.services.common.symbol_scope import build_position_symbol_conditions
-from app.services.conversion_meta import group_fields
-from app.services.family_member_service import ledger_ids_for_member
+from app.services.conversion.conversion_meta import group_fields
+from app.services.family.family_member_service import ledger_ids_for_member
 from app.services.portfolio_service import portfolio_position_conditions
 from app.services.scope import member_ledger_ids as portfolio_member_ledger_ids
 

@@ -776,11 +776,11 @@ class TestCatalogBackfillRealChain:
     """
 
     def test_backfill_queries_the_imported_symbol(self, client, db, monkeypatch):
-        from app.services import securities_catalog
         from app.services.adapters.eastmoney_security_lookup import (
             NOT_LISTED,
             EastmoneySecurityLookupAdapter,
         )
+        from app.services.securities import securities_catalog
 
         csv_content = TestStandardCSVParse.STOCK_HEADER + (
             '2025-01-10,2025-01-10,601318,中国平安,买入,200,50.00,10000.00,5.00,华泰证券,\n'

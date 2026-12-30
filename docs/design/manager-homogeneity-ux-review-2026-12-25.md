@@ -13,7 +13,7 @@ title: 经理页「在管基金同质性」重构与页内口径说明归位（2
 |---|---|---|---|---|---|
 | 经理页「在管基金同质度」 | `backend/app/services/manager/manager_deep_analysis.py:446-474` → `manager_returns.py:194-224` | **本地自算** Pearson（累计净值优先、单位净值兜底，日收益按日期交集配对） | 经理名下在管 + 曾管全部基金（含 A/C 份额），最多 20 只 | 250（不足标 `sample_short`，数值照给） | 6 行纯文本列表，只显示 6 位基金代码 |
 | 投资复盘「持仓相关性」 | `backend/app/services/analytics/correlation.py` → `HoldingCorrelationPanel.vue` / `HoldingCorrelationMatrix.vue` | **本地自算** Pearson（复用 `var._daily_returns`） | 用户持仓基金 | 60（不足不出数，标原因） | 基金名称为行、序号为列的相关性矩阵 + 分档染色 |
-| 投资复盘「持仓重叠度」 | `backend/app/services/holding_overlap.py` → `HoldingOverlapPanel.vue` | **本地自算** 重仓股加权/集合重叠；同基金 A/C 份额归为 `same-series` 不参与阈值判定 | 用户持仓基金 | — | `SegmentedControl` 列表 / 矩阵双视图 |
+| 投资复盘「持仓重叠度」 | `backend/app/services/holding/holding_overlap.py` → `HoldingOverlapPanel.vue` | **本地自算** 重仓股加权/集合重叠；同基金 A/C 份额归为 `same-series` 不参与阈值判定 | 用户持仓基金 | — | `SegmentedControl` 列表 / 矩阵双视图 |
 
 **结论**：
 1. 「在管基金同质性」与「持仓相关性」是**同一类指标**（净值日收益 Pearson），只是样本池与阈值不同；

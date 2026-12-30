@@ -19,7 +19,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.domains.funds.models import DailyWorth, FeeRatio, Fund, PurchaseRule, RedeemRule
-from app.services.conversion_service import ConversionService
+from app.services.conversion.conversion_service import ConversionService
 
 TRADE_DATE = date(2026, 10, 15)
 BUY_CONFIRM_DATE = TRADE_DATE - timedelta(days=3)

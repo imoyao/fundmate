@@ -14,7 +14,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.money_fund_income import calculate_money_fund_income
+from app.services.money_fund.money_fund_income import calculate_money_fund_income
 
 # -------------------- 测试辅助 --------------------
 
