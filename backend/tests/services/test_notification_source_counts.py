@@ -11,8 +11,8 @@
 
 from datetime import datetime, timedelta
 
-from app.services import notification_service as ns
-from app.services import notification_source_counts as nsc
+from app.services.notification import notification_service as ns
+from app.services.notification import notification_source_counts as nsc
 
 
 def _watchlist(source_key='519690', day=None):

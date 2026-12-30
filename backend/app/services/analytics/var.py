@@ -39,7 +39,7 @@ import math
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from app.services.fund_risk_metrics import TRADING_DAYS_PER_YEAR
+from app.services.fund.fund_risk_metrics import TRADING_DAYS_PER_YEAR
 
 #: 窗口内最少日收益样本（约一季度交易日）。低于此值不出值（诚实降级）。
 MIN_RETURNS = 60

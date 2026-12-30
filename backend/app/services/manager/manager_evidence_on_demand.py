@@ -195,7 +195,7 @@ def ensure_periodic_report(db: Any, fund_code: str) -> bool:
 def backfill_periodic_report(fund_code: str, *, max_reports: int = 2) -> bool:
     """worker：单只最新 N 期 CSRC PDF 内存抽取 → 补空写库；PDF 不落盘。"""
     from app.services.adapters.csrc_eid_periodic_report import fetch_fund_reports  # noqa: PLC0415
-    from app.services.fund_periodic_report_store import save_csrc_periodic_report_metrics  # noqa: PLC0415
+    from app.services.fund.fund_periodic_report_store import save_csrc_periodic_report_metrics  # noqa: PLC0415
 
     code = (fund_code or '').strip()
     if not enabled() or len(code) != 6 or not code.isdigit() or _is_negative('periodic_report', code):

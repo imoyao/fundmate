@@ -47,10 +47,10 @@ from sqlalchemy.orm import Session
 
 from app.core.notification_categories import NotificationSourceType
 from app.domains.funds.models import Fund, Manager, ManagerTenure
-from app.services import notification_service
 from app.services.alerts import events as event_cfg
 from app.services.alerts.targets import collect_targets
 from app.services.manager.manager_code import bare_manager_code
+from app.services.notification import notification_service
 
 #: 回看窗口（天）。用途不是「让事件晚 30 天报」，而是**首次开启时不灌历史**：
 #: 任期表里存量 500+ 行横跨数年，没有窗口的话，用户刚打开开关就会收到半年前的换帅消息。

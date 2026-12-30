@@ -23,9 +23,9 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.watchlist.models import WatchlistItem
 from app.services.asset_identity import canonical_identity, identity_string
 from app.services.common.position_scope import active_holdings
+from app.services.watchlist.watchlist_service import compute_latest_quote, lookup_manager, resolve_display_name
 from app.services.watchlist_display.batch import BatchContext
 from app.services.watchlist_display.fields import _write_advisor_fields, apply_deferred_display_fields
-from app.services.watchlist_service import compute_latest_quote, lookup_manager, resolve_display_name
 
 
 def _compute_holding_stats(symbol, db, family_id: int) -> dict | None:

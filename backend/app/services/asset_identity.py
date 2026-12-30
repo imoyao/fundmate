@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.core.asset_types import normalize_asset_type
-from app.services.watchlist_service import normalize_for_position
+from app.services.watchlist.watchlist_service import normalize_for_position
 
 
 def clean(value: Optional[Any]) -> str:

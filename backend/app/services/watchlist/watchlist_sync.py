@@ -338,7 +338,7 @@ def apply(
     db.commit()
     # 存量自愈：补名模块上线前同步的天天投顾行 name 为空、展示退化为编码。
     # 主同步提交后单独补名回填（本地目录优先，不重复打外网；独立 commit 不牵连主同步）。
-    from app.services.watchlist_sync_advisor_names import heal_empty_advisor_names_on_apply
+    from app.services.watchlist.watchlist_sync_advisor_names import heal_empty_advisor_names_on_apply
 
     heal_empty_advisor_names_on_apply(db, family_id, src)
     return {
@@ -387,7 +387,7 @@ def fetch_ttfund_follows(user_id: int, db=None) -> List[FollowItem]:
     预览与落库的 ``FollowItem.name`` 是名称而不是编码。
     """
     from app.services.connectors.registry import get_connector
-    from app.services.watchlist_sync_advisor_names import resolve_ttfund_advisor_names
+    from app.services.watchlist.watchlist_sync_advisor_names import resolve_ttfund_advisor_names
 
     connector = get_connector('ttfund')
     zx = connector.invoke(user_id, 'TTFUND_FAVOR_ZX', 'query', fields={'zx_query': {}})

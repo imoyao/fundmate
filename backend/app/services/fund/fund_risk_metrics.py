@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from app.services.fund_metrics import compute_max_drawdown
+from app.services.fund.fund_metrics import compute_max_drawdown
 
 # ── 常量与口径 ────────────────────────────────────────────────────────────────
 

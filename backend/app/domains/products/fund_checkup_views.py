@@ -3,7 +3,7 @@
 
 独立蓝图、单独文件：`products/views.py` 已顶到视图厚度基线上限，新端点必须走
 「新增视图文件」通道。视图只做「查登录家庭 → 读用户域 symbol → 调 service →
-组信封」；体检口径全部在 `services/fund_checkup.py`。
+组信封」；体检口径全部在 `services/fund/fund_checkup.py`。
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ from flask import g, jsonify, request
 
 from app.core import db_factory as db_f
 from app.core.auth import get_family_id
-from app.services.fund_checkup import (
+from app.services.fund.fund_checkup import (
     build_checkup,
     holdings_by_fund,
     investment_total_market_value,
 )
-from app.services.fund_risk_ranking import user_flags_for_codes
+from app.services.fund.fund_risk_ranking import user_flags_for_codes
 
 fund_checkup_bp = APIBlueprint('fund_checkup', __name__, url_prefix='/api/products')
 

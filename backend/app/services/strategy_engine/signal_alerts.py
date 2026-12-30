@@ -45,7 +45,7 @@ from sqlalchemy.orm import Session
 from app.core.message_specs import subject_label
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
 from app.core.time_utils import today_shanghai
-from app.services.notification_service import build_dedup_key, emit_many
+from app.services.notification.notification_service import build_dedup_key, emit_many
 from app.services.strategy_engine.data_provider import DataProvider
 from app.services.strategy_engine.diagnosis import diagnose_holdings, list_strategies
 from app.services.strategy_engine.signal_state import (

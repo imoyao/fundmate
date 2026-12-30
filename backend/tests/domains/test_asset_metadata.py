@@ -134,7 +134,7 @@ def test_legacy_item_endpoint_dual_writes_metadata(client, db):
 
 def test_audit_reports_candidates_without_mutating(db):
     """只读盘点：列出疑似「持仓自动入自选」的行，且**一行都不动**。"""
-    from app.services.watchlist_audit import audit_auto_join_candidates
+    from app.services.watchlist.watchlist_audit import audit_auto_join_candidates
 
     _holding(db)
     _holding(db, symbol='SZ000001')

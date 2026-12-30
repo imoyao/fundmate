@@ -78,7 +78,7 @@ def test_begin_qieman_uses_partner_gateway_and_business_scope(keys, fake_upstrea
     """且慢 OAuth：端点来自实测元数据（#3304），scope 取 level2（自选同步的消费者）。
 
     2026-12-23 真机实测两档工具面：`level1`=71（纯公开数据），`level2`=86（多出 15 个
-    用户账户工具）。升档的唯一消费者是自选同步（`services/watchlist_sync.py` 调
+    用户账户工具）。升档的唯一消费者是自选同步（`services/watchlist/watchlist_sync.py` 调
     `GetUserFollowProductCodes`）——没有消费者之前不得申请账户权限。
 
     两侧边界都钉住：不申请 `level3`（只多私募研究 6），也不**回退**到 `level1`

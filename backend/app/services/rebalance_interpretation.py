@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from app.services.fund_utils import _lookup_market_type_names, normalize_fund_code
+from app.services.fund.fund_utils import _lookup_market_type_names, normalize_fund_code
 
 # ── 方向关键词（reason 文本 → 方向） ──────────────────────────────────────
 # 增权益/进攻方向：reason 里出现这些词，倾向「说的 = 加权益/进攻」。

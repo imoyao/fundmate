@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Set
 from app.core.money import Money
 from app.domains.watchlist.models import WatchlistItem
 from app.services.ai_recognizer.tool_session import tool_session
-from app.services.watchlist_service import (
+from app.services.watchlist.watchlist_service import (
     _symbol_holding_stats,
     compute_latest_quote,
     get_filtered_items_query,

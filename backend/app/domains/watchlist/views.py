@@ -37,8 +37,8 @@ from app.domains.watchlist.schemas import (
 )
 from app.services import asset_metadata as asset_metadata_service
 from app.services import watchlist_display as display
-from app.services import watchlist_trends as trends
-from app.services.watchlist_service import (
+from app.services.watchlist import watchlist_trends as trends
+from app.services.watchlist.watchlist_service import (
     build_groups_data,
     build_home_summary,
     create_watchlist_item,
@@ -58,7 +58,7 @@ _STATUS_LABELS = {'HOLDING': '持仓中', 'WATCHING': '观察中'}
 # 不再在此私藏局部副本，避免与全局枚举漂移（#1171 枚举一致性）。
 # 本文件只做 HTTP 编排：解析入参 → 归属校验 → 调服务 → 组织响应信封。
 # 自选域三层分工（判据见 `decisions.md` 2026-09-19「视图层职责边界」）：
-#   - `services.watchlist_service`：查询 / 写入 / 状态机（筛选查询、买入即入自选、状态降级）；
+#   - `services.watchlist.watchlist_service`：查询 / 写入 / 状态机（筛选查询、买入即入自选、状态降级）；
 #   - `services.watchlist_display`：展示行组装（enrich / 持仓虚拟行 / 页内补算 / 用户列内排序）；
 #   - 本文件：路由与响应（不再持有 enrich、排序、DB 聚合等业务规则）。
 # 展示名解析（resolve_display_name）与经理回查（lookup_manager）亦收口在 service：

@@ -54,7 +54,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 
 # 单用户遗留口径：离线脚本（无请求上下文）且入参也没给 family_id 时的唯一退路。
 _LEGACY_SINGLE_FAMILY_ID = 1

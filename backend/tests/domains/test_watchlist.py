@@ -13,7 +13,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup
-from app.services.watchlist_service import lookup_manager, resolve_display_name
+from app.services.watchlist.watchlist_service import lookup_manager, resolve_display_name
 
 normalizer = get_normalizer()
 
@@ -2176,7 +2176,7 @@ class TestNameSnapshot:
 
     def test_ensure_from_position_fills_snapshot(self, db):
         """买入自动入自选：新行直接带 positions.name 快照（不再落回读时反查）。"""
-        from app.services.watchlist_service import ensure_watchlist_for_positions
+        from app.services.watchlist.watchlist_service import ensure_watchlist_for_positions
 
         db.add(
             Position(
@@ -2199,7 +2199,7 @@ class TestNameSnapshot:
 
     def test_ensure_from_position_backfills_existing_blank_snapshot(self, db):
         """存量补写：已有自选行但快照为空时，买入路径顺手回填一次（只补不改）。"""
-        from app.services.watchlist_service import ensure_watchlist_for_positions
+        from app.services.watchlist.watchlist_service import ensure_watchlist_for_positions
 
         db.add(WatchlistItem(symbol='SH600519', market='CN_A', venue='EXCHANGE', status='WATCHING', family_id=1))
         db.add(
@@ -2227,7 +2227,7 @@ class TestResolveItemDisplayName:
     """resolve_item_display_name：快照优先、缺失回退（#1508 单元级）。"""
 
     def test_snapshot_preferred(self, db):
-        from app.services.watchlist_service import resolve_item_display_name
+        from app.services.watchlist.watchlist_service import resolve_item_display_name
 
         item = WatchlistItem(symbol='SZ159857', name='自定义快照名', market='CN_A', venue='EXCHANGE')
         db.add(item)
@@ -2236,7 +2236,7 @@ class TestResolveItemDisplayName:
 
     def test_blank_snapshot_falls_back(self, db):
         from app.domains.funds.models import Fund
-        from app.services.watchlist_service import resolve_item_display_name
+        from app.services.watchlist.watchlist_service import resolve_item_display_name
 
         db.add(Fund(fund_code='159857', name='光伏ETF天弘'))
         item = WatchlistItem(symbol='SZ159857', name='   ', market='CN_A', venue='EXCHANGE')
@@ -2246,7 +2246,7 @@ class TestResolveItemDisplayName:
         assert resolve_item_display_name(item, db) == '光伏ETF天弘'
 
     def test_none_snapshot_falls_back_to_symbol(self, db):
-        from app.services.watchlist_service import resolve_item_display_name
+        from app.services.watchlist.watchlist_service import resolve_item_display_name
 
         item = WatchlistItem(symbol='SZ999999', market='CN_A', venue='EXCHANGE')
         db.add(item)
@@ -2396,7 +2396,7 @@ class TestWatchlistIndexQuote:
 
         两条路径分叉时，列表页与详情/首页会显示不同价——比缺失更贵的错。
         """
-        from app.services.watchlist_service import compute_latest_quote
+        from app.services.watchlist.watchlist_service import compute_latest_quote
 
         self._seed_index_daily(db, '881001.WI', [5000.0, 4000.0])
         _post(client, '/api/watchlist/items/', {'symbol': '881001', 'name': '万得全A', 'asset_type': 'index'})

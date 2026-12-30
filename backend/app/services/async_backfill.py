@@ -208,7 +208,7 @@ def _backfill_scale_history(fund_code: str):
     写入口径复用 `fund_scale_history_store.save_scale_history`（唯一写入口）。
     """
     from app.services.adapters.em_f10_scale import fetch_scale_history
-    from app.services.fund_scale_history_store import save_scale_history
+    from app.services.fund.fund_scale_history_store import save_scale_history
 
     db = database.get_session()
     try:
@@ -351,7 +351,7 @@ def trigger_backfill(asset_type: str, code: str):
         target_func = _backfill_scale_history
     elif asset_type == 'fee':
         # 费率（2026-12-25）：搜索框进来的基金本地常无费率，体检「持有成本」只剩「—」；同一闸门，单只 2 个 HTTP。
-        from app.services.fund_fee_backfill import backfill_fund_fee
+        from app.services.fund.fund_fee_backfill import backfill_fund_fee
 
         target_func = backfill_fund_fee
     elif asset_type in ('stock', 'etf', 'bond'):

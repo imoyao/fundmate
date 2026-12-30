@@ -46,7 +46,7 @@
 
 - **DailyWorth model** (`domains/funds/models.py`)：净值持久化层
 - **XalphaAdapter** (`services/adapters/xalpha_adapter.py`)：远程数据源
-- **FundService** (`services/fund_service.py`)：保留其 _fetch_one_nav / _persist_navs
+- **FundService** (`services/fund/fund_service.py`)：保留其 _fetch_one_nav / _persist_navs
   作为底层原语，NavService 在上层编排
 """
 
@@ -62,7 +62,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domains.funds.models import DailyWorth
-from app.services.fund_service import FundService
+from app.services.fund.fund_service import FundService
 
 
 class NavService:

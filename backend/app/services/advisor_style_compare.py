@@ -45,7 +45,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.funds.models import AdvisorPortfolio
 from app.services.advisor_comparison import _load_advisor_holdings
-from app.services.fund_style_service import _rows_at_latest, portfolio_style_exposure
+from app.services.fund.fund_style_service import _rows_at_latest, portfolio_style_exposure
 
 #: 展示层的五个方向及其对应的上游风格名（顺序即渲染顺序，勿随手排序）
 DIRECTIONS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (

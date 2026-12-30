@@ -40,7 +40,7 @@ from app.services.family_member_service import (
     get_member,
     resolve_owner_member,
 )
-from app.services.fund_service import FundService
+from app.services.fund.fund_service import FundService
 from app.services.ledger import ledger_category_guard as guard
 from app.services.ledger.ledger_fund_swap import swap_linked_money_fund
 from app.services.position_service import PositionService

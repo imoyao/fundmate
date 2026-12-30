@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 from app.domains.transactions.models import Transaction
 from app.services.transaction_service import build_transactions_csv
-from app.services.watchlist_service import smart_prompt_conditions
+from app.services.watchlist.watchlist_service import smart_prompt_conditions
 
 
 def _txn(db, *, trade_date=None, confirm_date=None, symbol='000001', txn_type='buy'):

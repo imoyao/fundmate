@@ -28,7 +28,7 @@ from app.core.symbol_utils import symbol_identity
 from app.core.venues import venue_of_asset_type
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 
 #: 候选持仓最多返回条数。
 MAX_CANDIDATES = 20

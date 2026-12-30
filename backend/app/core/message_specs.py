@@ -7,7 +7,7 @@ WHY 需要这张表
 全部由各生产方自己拍。加第二种消息时又重写一套，第三次就没人记得口径了。
 
 本模块把「一条消息长什么样」收敛成一张声明表。新增一种消息 = 在这里加一条 spec，
-呈现层（`services/notification_presenter.py`）与前端都由这张表驱动，前端零改动。
+呈现层（`services/notification/notification_presenter.py`）与前端都由这张表驱动，前端零改动。
 
 **最关键的一条约束**：`path` 返回 None 的消息**不允许发出**——
 `notification_service.emit_many` 会抛 `ValueError`。理由是同一条设计判据：

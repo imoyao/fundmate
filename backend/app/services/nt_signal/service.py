@@ -26,7 +26,7 @@ from typing import Any, Dict, List
 from sqlalchemy.orm import Session
 
 from app.domains.national_team.models import NtSignalSubscription
-from app.services import notification_service
+from app.services.notification import notification_service
 from app.services.nt_signal import derive
 
 

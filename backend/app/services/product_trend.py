@@ -49,7 +49,7 @@ from app.domains.funds.models import AdvisorPortfolio, DailyWorth
 from app.domains.indices.models import IndexDaily
 from app.domains.price_history.models import PriceHistory
 from app.services import advisor_nav
-from app.services.fund_nav_on_demand import maybe_trigger_nav_backfill
+from app.services.fund.fund_nav_on_demand import maybe_trigger_nav_backfill
 
 # 区间 → 自然日天数（设计 §5 B 区块：1M / 3M / 6M / 1Y；3Y / 5Y 为长区间补充档，
 # 数据源按需回看——场外基金 daily_worth 全量留存，长档历史不足由前端降级）

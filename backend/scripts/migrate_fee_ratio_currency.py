@@ -19,7 +19,7 @@ import os
 import sqlite3
 import sys
 
-# 与 app/services/fund_service.py 的 _CURRENCY_MARKERS 保持同序同义：
+# 与 app/services/fund/fund_service.py 的 _CURRENCY_MARKERS 保持同序同义：
 # "人民币"优先匹配（QDII 名称可能同时含"美元"与"人民币"，如"中银美元债债券(QDII)人民币A"）
 CURRENCY_MARKERS = (
     ('人民币', 'CNY'),

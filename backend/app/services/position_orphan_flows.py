@@ -41,7 +41,7 @@ from app.core.constants import PositionSource
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, normalize_fund_code
+from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, normalize_fund_code
 from app.services.position_write_support import (
     _fee_breakdown_kwargs,
     _find_position_by_identity,

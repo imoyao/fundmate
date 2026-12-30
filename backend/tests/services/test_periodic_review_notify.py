@@ -8,7 +8,7 @@
 
 import datetime as dt
 
-from app.services import notification_service as ns
+from app.services.notification import notification_service as ns
 from app.services.periodic_review_notify import (
     CATEGORY_REPORT,
     SOURCE_TYPE_PERIODIC_REPORT,

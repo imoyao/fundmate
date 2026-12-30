@@ -25,10 +25,10 @@ import pytest
 from app.core.cache import CacheService
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundCompany
-from app.services import fund_profile_on_demand as mod
-from app.services.fund_holdings_detail import build_fund_holdings_detail
-from app.services.fund_performance import build_fund_performance
-from app.services.fund_profile import build_fund_profile
+from app.services.fund import fund_profile_on_demand as mod
+from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
+from app.services.fund.fund_performance import build_fund_performance
+from app.services.fund.fund_profile import build_fund_profile
 from app.services.sync import company_resolver as resolver_module
 
 CODE = '021179'

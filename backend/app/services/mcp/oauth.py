@@ -146,7 +146,7 @@ PROVIDERS: Dict[str, OAuthProviderConfig] = {
     # | level2 | 86        | level1 + 用户数据 15（账户清单 / 四笔钱持仓 / 资产树 / 收益曲线 / **关注产品**） |
     # | level3 | 92        | level2 + 私募研究 6（**不申请**，与记账无关）           |
     #
-    # 升 level2 的**消费者**是自选同步（`services/watchlist_sync.py` 调
+    # 升 level2 的**消费者**是自选同步（`services/watchlist/watchlist_sync.py` 调
     # `GetUserFollowProductCodes`）。没有消费者之前不得申请账户权限——授权页会多要一项
     # 用户看不出用途的权限；有了消费者才升，且**不要回退**（回退会让自选同步在上游 403）。
     #

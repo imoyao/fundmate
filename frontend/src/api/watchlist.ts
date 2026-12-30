@@ -257,7 +257,7 @@ export function getFavorites() {
 }
 
 // ── 自选同步（S1）：从平台导入关注清单 / 解除同步 ─────────────────────────
-// 契约见 `backend/app/services/watchlist_sync.py` 的模块 docstring：
+// 契约见 `backend/app/services/watchlist/watchlist_sync.py` 的模块 docstring：
 // 超容量时 apply 返回 409 + decision='need_selection'，**一行都不写**（不允许截断）。
 export interface WatchlistSyncItem {
   code: string;

@@ -11,7 +11,7 @@ from datetime import date
 
 from app.core.trading_calendar import next_trading_day
 from app.core.utils import get_confirm_date
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 from app.services.qdii_classifier import resolve_qdii_fund_types
 
 

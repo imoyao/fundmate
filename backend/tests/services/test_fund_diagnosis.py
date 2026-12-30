@@ -30,7 +30,7 @@ from app.domains.funds.models import (
     RedeemRule,
 )
 from app.domains.indices.models import IndexDaily
-from app.services.fund_diagnosis import (
+from app.services.fund.fund_diagnosis import (
     DISCLAIMER,
     _concentration_layer,
     _position_layer,
@@ -40,9 +40,9 @@ from app.services.fund_diagnosis import (
     evaluate_red_flags,
     manager_change_events,
 )
-from app.services.fund_fee_ledger import ac_balance_days, build_fee_ledger, short_term_redeem_penalty
-from app.services.fund_performance import build_fund_performance
-from app.services.fund_service import FundService
+from app.services.fund.fund_fee_ledger import ac_balance_days, build_fee_ledger, short_term_redeem_penalty
+from app.services.fund.fund_performance import build_fund_performance
+from app.services.fund.fund_service import FundService
 
 CODE = '900001'
 BENCH = '885001.WI'

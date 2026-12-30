@@ -44,7 +44,7 @@
 | 9 | 现有 4 个投顾相关端点（**无行业配置端点**） | `GET /api/products/advisor-profile/`（`products/views.py:380`）、`GET /api/funds/advisors/<code>/holdings/`（`funds/views.py:239`）、`GET /api/funds/advisors/<code>/adjusts/`（`funds/views.py:254`）、`GET /api/positions/<id>/advisor-context/`（`positions/views.py:74`） |
 | 10 | 行业配置**无任何端点暴露** | `funds/views.py` 内 grep `industr` 零命中 |
 | 11 | 聚合出口 `build_advisor_profile` 恒返回全部字段（缺则 `null`） | `backend/app/services/advisor_profile.py:87-140`、`_NUMERIC_FIELDS:58-72` |
-| 12 | 持仓 / 调仓读取由 `fund_service` 组装 | `backend/app/services/fund_service.py:791-840`（`build_advisor_holdings`）、`:842-913`（`build_advisor_adjusts`） |
+| 12 | 持仓 / 调仓读取由 `fund_service` 组装 | `backend/app/services/fund/fund_service.py:791-840`（`build_advisor_holdings`）、`:842-913`（`build_advisor_adjusts`） |
 
 ### 1.3 三个平台适配器的能力差异（这是「数据看着有、其实没取」的根因）
 

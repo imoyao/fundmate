@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.message_specs import KIND_TODO
 from app.domains.notification.models import Notification
-from app.services import notification_presenter as presenter
+from app.services.notification import notification_presenter as presenter
 
 #: 扫描上限：与未读口径同一窗口（家庭级数据量在几十条量级，这里是防脏数据拖垮请求的兜底）。
 SCAN_LIMIT = 500

@@ -17,7 +17,7 @@ import { fetchStockProfile } from "./productProfileCache";
  * 高度同构，可复用」在**取数层同样成立**）。
  *
  * **注意不能用 `fund-profile` 取 ETF 资料**（设计 §6 那句只对 UI 展示层成立）：
- * `services/fund_profile.py` 只查 `funds` 表的 6 位场外裸码，ETF 是场内码
+ * `services/fund/fund_profile.py` 只查 `funds` 表的 6 位场外裸码，ETF 是场内码
  * （如 `510300`），挂上去直接 404。
  *
  * 取数一次到位：`GET /api/products/stock-profile/` 一次返回基本资料 + 区间行情。

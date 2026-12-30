@@ -11,7 +11,7 @@
 from datetime import date
 from unittest.mock import MagicMock
 
-from app.services.fund_holdings_detail import build_fund_holdings_detail
+from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 
 
 class _FundType:

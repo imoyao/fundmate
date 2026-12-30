@@ -11,10 +11,10 @@
 - ``POST   /api/notifications/<id>/stop-rule/`` 关闭这条消息来源的提醒规则（显式动作）
 - ``POST   /api/notifications/clear-archive/`` 清空归档（已读/过期提醒，待办不动）
 
-视图只做参数校验与编排，读写口径全在 `services/notification_service.py` /
-`notification_actions.py`，只读统计复用 `services/notification_presenter.py`、
+视图只做参数校验与编排，读写口径全在 `services/notification/notification_service.py` /
+`notification_actions.py`，只读统计复用 `services/notification/notification_presenter.py`、
 `notification_feed.py` 与 `notification_source_counts.py`，自选提醒上下文由
-`services/notification_context.py` 派生。
+`services/notification/notification_context.py` 派生。
 
 **本域不生产消息**：消息由各业务域（策略提醒 / 自选异动）调用
 `notification_service.emit_many` 写入，本域只负责存取。这样通知表不会
@@ -27,7 +27,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.notification.schemas import NotificationListOut
-from app.services import (
+from app.services.notification import (
     notification_actions,
     notification_context,
     notification_feed,

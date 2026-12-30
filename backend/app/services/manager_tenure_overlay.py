@@ -42,7 +42,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 from app.services.manager_tenure_segments import (
     build_overlay_bands,
     normalize_segments,

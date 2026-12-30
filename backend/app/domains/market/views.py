@@ -11,7 +11,7 @@ from flask import jsonify, request
 from app.core.database import get_db
 from app.core.exceptions import ErrorCode, SBException
 from app.services.blackhorse_candidate_service import resolve_blackhorse_candidates
-from app.services.fund_leaderboard_service import resolve_fund_pool
+from app.services.fund.fund_leaderboard_service import resolve_fund_pool
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.manager.manager_score_board import DEFAULT_LIMIT, resolve_manager_score_board

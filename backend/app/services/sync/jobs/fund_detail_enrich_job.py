@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import Fund, FundType
-from app.services import fund_fee_sync
-from app.services.fund_service import FundService
+from app.services.fund import fund_fee_sync
+from app.services.fund.fund_service import FundService
 from app.services.job_base import BATCH_SIZE_DETAIL_ENRICH, JobStatus, SyncJob
 from app.services.sync.company_resolver import get_or_create_fund_company
 from app.services.sync.fund_type_resolution import FundTypeResolver

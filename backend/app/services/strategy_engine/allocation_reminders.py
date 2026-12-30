@@ -33,7 +33,7 @@ from app.core.notification_categories import (
 )
 from app.domains.portfolios.models import Portfolio
 from app.domains.strategy.models import FAMILY_DEFAULT_PORTFOLIO_ID, TargetAllocation
-from app.services.notification_service import build_dedup_key
+from app.services.notification.notification_service import build_dedup_key
 from app.services.strategy_engine.allocation import (
     DEFAULT_THRESHOLD_PCT,
     compute_deviation,
@@ -128,7 +128,7 @@ def refresh_reminders(
     导入放在函数内而非模块顶层：`notification_service` 与本模块同属 services 层，
     顶层互引会在将来调整包结构时触发循环导入，延后到调用时更安全。
     """
-    from app.services import notification_service  # noqa: PLC0415
+    from app.services.notification import notification_service  # noqa: PLC0415
 
     created = notification_service.emit_many(
         db,

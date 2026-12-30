@@ -34,10 +34,10 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.families.models import Family
-from app.services import notification_retention
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.alerts import service as alert_service
 from app.services.job_base import JobStatus, SyncJob
+from app.services.notification import notification_retention
 
 #: keyset 分页页长。不用 offset：家庭数增长时深分页会反复扫，keyset 天然幂等、可中断续跑。
 PAGE_SIZE = 200

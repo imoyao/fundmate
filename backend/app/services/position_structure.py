@@ -41,7 +41,7 @@
    旧实现「只在账户级改写、家庭级维持 `etf → fund`」已删除——同一只 ETF 在两个
    作用域分属不同大类，用户无法理解首页「基金」列为何在盘中跳动。
 5. **账户级下货基走类现金**：货基本质是现金等价物（见
-   `services.fund_utils.is_cash_equivalent_position`），不是「持仓」。
+   `services.fund.fund_utils.is_cash_equivalent_position`），不是「持仓」。
    纳入持仓榜会稀释集中度（货基几乎零波动）并让「前 5 大持仓」失真。
    实测货基仅占家庭总市值 2.9%，排除出榜不损失结构信息。
 
@@ -59,7 +59,7 @@ from app.core.constants import EXCHANGE_RATES
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.services.asset_class import CLASS_LABELS, CLASS_ORDER, class_of_asset_type
-from app.services.fund_utils import is_cash_equivalent_position
+from app.services.fund.fund_utils import is_cash_equivalent_position
 from app.services.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope
 from app.services.summary_service import _load_user_assets

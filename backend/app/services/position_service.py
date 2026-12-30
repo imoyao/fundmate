@@ -46,8 +46,8 @@ from app.domains.transactions.models import Transaction
 # #2873 第三抽：孤儿流水簇已下沉到 position_orphan_flows，此处 re-export 保 facade ——
 # 内部调用点（买入的现金转移、建仓/卖出的孤儿挂回）与外部导入
 # （scripts/fix_orphan_money_fund_reattach、sync/jobs/orphan_backfill_job、测试）一行不改。
-from app.services import position_orphan_flows, watchlist_auto_join
-from app.services.fund_utils import is_money_fund_symbol
+from app.services import position_orphan_flows
+from app.services.fund.fund_utils import is_money_fund_symbol
 
 # #2873 第五抽：快照导入命令已下沉到 position_snapshot_command，类方法只留 facade。
 # #2873 第六抽：卖出/取出命令已下沉到 position_sell_command，类方法只留 facade。
@@ -109,7 +109,8 @@ from app.services.position_write_support import (  # noqa: F401
     _txn_effective_date,
 )
 from app.services.trading import TransactionService
-from app.services.watchlist_service import (
+from app.services.watchlist import watchlist_auto_join
+from app.services.watchlist.watchlist_service import (
     ensure_watchlist_for_positions,
     reconcile_watchlist_status,
 )
@@ -154,7 +155,6 @@ def _is_reinvest(data: dict) -> bool:
     shares = data.get('quantity') or 0
     nav = data.get('nav') or 0
     amount = data.get('dividend_amount') or 0
-
     if shares <= 0:
         logger.warning('红利再投资缺少份额，降级按现金分红处理')
         return False

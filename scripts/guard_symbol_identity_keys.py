@@ -60,13 +60,13 @@ ALLOW: dict[str, str] = {
     ),
     "backend/app/services/importer/nav_fill.py": "对象是待补净值的导入记录（写入前），symbol 尚未落库归一",
     "backend/app/services/importer/orchestrator_commit.py": "对象是待导入记录集合（写入前），用途是按代码批量取净值",
-    "backend/app/services/notification_context.py": "对象是自选提醒行（watchlist_alert），symbol 已是规范形态",
+    "backend/app/services/notification/notification_context.py": "对象是自选提醒行（watchlist_alert），symbol 已是规范形态",
     "backend/app/services/reconciliation_service.py": (
         "对账差异行（reconciliation_discrepancies）表上没有 asset_type / venue 列，"
         "无法判身份；升级需加列（D193 已知边界）"
     ),
     "backend/app/services/watchlist_display/batch.py": "对象是持仓 / 自选行，symbol 已按 venue 落规范形态",
-    "backend/app/services/watchlist_service.py": "对象是持仓行，symbol 已按 venue 落规范形态",
+    "backend/app/services/watchlist/watchlist_service.py": "对象是持仓行，symbol 已按 venue 落规范形态",
 }
 
 

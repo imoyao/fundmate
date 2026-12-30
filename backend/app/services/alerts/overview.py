@@ -39,7 +39,7 @@ from app.services.alerts import service as alert_service
 from app.services.alerts.business_key import canonical_identity, identity_string, rule_identity
 from app.services.alerts.targets import collect_targets, load_holding_costs
 from app.services.display_names import NameIndex
-from app.services.watchlist_service import bare_code_of
+from app.services.watchlist.watchlist_service import bare_code_of
 
 
 def _float_or_none(value: Optional[float]) -> Optional[float]:

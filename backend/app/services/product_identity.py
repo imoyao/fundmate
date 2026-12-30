@@ -15,7 +15,7 @@
 1. **user 域判身份**：自选行 / 持仓行自带 ``asset_type`` 语义——是用户自己录入的，
    最可信，优先于任何形态推断；
 2. **market 域取实体**：按定下的 ``asset_type`` 回查展示名，复用
-   :func:`~app.services.watchlist_service.resolve_display_name` 这条**单一反查链**
+   :func:`~app.services.watchlist.watchlist_service.resolve_display_name` 这条**单一反查链**
    （历史教训：同一展示需求两处实现必然漂移，见该函数 docstring）。
 
 ⚠️ **必须接两个 Session**（`docs/dev/db-data-domain.md` §2 的硬规则）：
@@ -57,7 +57,7 @@ from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
 from app.services.common.manager_symbol import normalize_resolve_symbol, variant_conditions
 from app.services.common.symbol_scope import build_position_symbol_conditions, build_transaction_symbol_conditions
-from app.services.watchlist_service import (
+from app.services.watchlist.watchlist_service import (
     bare_code_of,
     looks_like_exchange_code,
     lookup_manager,
@@ -85,7 +85,7 @@ def _resolve_market_venue(
 ) -> tuple[str, str]:
     """补全 market / venue（**读取**口径：拿不到就留空，绝不抛错）。
 
-    与写入路径的 :func:`~app.services.watchlist_service.normalize_and_infer_venue`
+    与写入路径的 :func:`~app.services.watchlist.watchlist_service.normalize_and_infer_venue`
     **有意不同**：后者是「创建自选」的前置校验，缺 venue 必须报错，否则唯一键
     ``(family_id, symbol, market, venue)`` 会缺一块；而本 resolver 是只读入口——
     用户手输 ``/stock/600519`` 时压根不会带 venue，这里若照搬那套校验就会把

@@ -19,7 +19,7 @@ from app.domains.transactions.models import Transaction
 from app.services import dividend_pair, money_fund_pending
 from app.services.common.position_scope import active_holdings, exclude_cleared
 from app.services.conversion_meta import group_fields
-from app.services.fund_utils import should_exclude_from_investment
+from app.services.fund.fund_utils import should_exclude_from_investment
 from app.services.ledger import ledger_position_metrics
 from app.services.nav_service import NavService
 from app.services.pnl.pnl_settle import is_settled_today

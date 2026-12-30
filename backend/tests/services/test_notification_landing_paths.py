@@ -12,9 +12,9 @@ from datetime import date
 
 from app.core import message_specs
 from app.domains.watchlist.models import WatchlistItem
-from app.services import notification_service as ns
 from app.services.alerts import rules as alert_rules
-from app.services.notification_context import watchlist_alert_path
+from app.services.notification import notification_service as ns
+from app.services.notification.notification_context import watchlist_alert_path
 
 
 def test_drawdown_fund_lands_performance_section():

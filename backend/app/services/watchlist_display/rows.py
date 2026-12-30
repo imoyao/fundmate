@@ -19,6 +19,12 @@ from app.domains.watchlist.models import WatchlistItem
 from app.domains.watchlist.schemas import WatchlistItemOut
 from app.services.common.position_scope import active_holdings
 from app.services.product_evidence import build_fund_evidence_summaries
+from app.services.watchlist.watchlist_service import (
+    compute_latest_quote,
+    get_filtered_items_query,
+    lookup_manager,
+    resolve_item_display_name,
+)
 from app.services.watchlist_display.batch import BatchContext
 from app.services.watchlist_display.fields import (
     _apply_advisor_fields,
@@ -33,12 +39,6 @@ from app.services.watchlist_display.holdings import (
     list_holding_items,
 )
 from app.services.watchlist_display.sort import apply_user_sort
-from app.services.watchlist_service import (
-    compute_latest_quote,
-    get_filtered_items_query,
-    lookup_manager,
-    resolve_item_display_name,
-)
 
 
 def _apply_identity_fields(out: dict, item: WatchlistItem, db, ctx: Optional[BatchContext]) -> None:

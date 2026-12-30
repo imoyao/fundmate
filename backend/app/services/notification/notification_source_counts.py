@@ -20,7 +20,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.core.notification_categories import NotificationSourceType
-from app.services import notification_presenter
+from app.services.notification import notification_presenter
 
 #: 与 presenter 内部扫描上限对齐：家庭级未读在几十条量级，这里是防御性兜底。
 _SCAN_LIMIT = 500

@@ -27,7 +27,7 @@ from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services import fund_nav_resolve
+from app.services.fund import fund_nav_resolve
 from app.services.ledger import ledger_write_service
 from app.services.position_service import PositionService
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob

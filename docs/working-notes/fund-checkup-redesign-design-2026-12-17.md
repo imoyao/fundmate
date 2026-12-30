@@ -13,7 +13,7 @@
 
 | 环节 | 证据 | 后果 |
 |---|---|---|
-| 覆盖数是全量统计 | `backend/app/services/fund_checkup.py:209-213`，`with_metrics` 统计全部 `codes` | `coverage.with_metrics=120` 描述的是全量 210 只，不描述眼前列表 |
+| 覆盖数是全量统计 | `backend/app/services/fund/fund_checkup.py:209-213`，`with_metrics` 统计全部 `codes` | `coverage.with_metrics=120` 描述的是全量 210 只，不描述眼前列表 |
 | 排序按基金代码升序 | `fund_checkup.py:63` `sorted(source)[:MAX_ITEMS]` | 前 10 条恰好都是 `000xxx` 开头的货基/债基，正是 `acc_nav` 快照覆盖不到的那批 |
 | 前端硬截前 10 条 | `frontend/src/views/asset/watchlist/components/FundCheckupCard.vue:58` `data.items.slice(0, 10)`，无翻页 | 120 只"有指标"的全被埋在代码序后面，一屏永远看不到 |
 
@@ -21,7 +21,7 @@
 
 ### 1.2 标签恒亮——体检"没意义"的根因（单位 bug）
 
-风险快照的存储单位是**百分数**：`backend/app/services/fund_risk_metrics.py:201` `(nav-peak)/peak*100`、`:164` 年化也 `*100`。实测 `000850.max_drawdown=-22.8238` 表示 -22.82%。
+风险快照的存储单位是**百分数**：`backend/app/services/fund/fund_risk_metrics.py:201` `(nav-peak)/peak*100`、`:164` 年化也 `*100`。实测 `000850.max_drawdown=-22.8238` 表示 -22.82%。
 
 但体检卡的阈值按**小数**设：
 
@@ -102,7 +102,7 @@
 
 | 判据 | 验证方式 |
 |---|---|
-| 回撤阈值错口径必败 | `git checkout origin/dev -- backend/app/services/fund_checkup.py` 跑新用例：造 `max_drawdown=-35`（百分数），旧代码阈值 0.30 会……也亮（假绿）。故判据要造 **-5** 这种"不该亮"的：旧代码 `abs(5)>=0.30` 仍亮 → 必败；新代码 `5<30` 不亮 → 通过 |
+| 回撤阈值错口径必败 | `git checkout origin/dev -- backend/app/services/fund/fund_checkup.py` 跑新用例：造 `max_drawdown=-35`（百分数），旧代码阈值 0.30 会……也亮（假绿）。故判据要造 **-5** 这种"不该亮"的：旧代码 `abs(5)>=0.30` 仍亮 → 必败；新代码 `5<30` 不亮 → 通过 |
 | 同类分位错口径必败 | 造 `percentile=25`（0~100 口径，不该亮"靠后"）：旧代码 `25<0.20` false 不亮（假绿），新代码 `25<20` false 也不亮——要造 `percentile=15`：旧 false、新 true → 必败 |
 | 前端显示单位 | 单测 `checkupModel.formatRate(5.35) === '+5.4%'`（不是 '+535%'），`formatRate(-22.82) === '-22.8%'` |
 | 异常优先排序 | 造缺数据基金代码在前（`000001`）、有异常基金代码在后（`999999`），断言 `items[0].symbol === '999999'` |

@@ -4,7 +4,7 @@
  * 纯函数模块（组件逻辑抽离，供 vitest 直测——项目既有范式，见
  * productPositionMetrics / similarSectionMetrics / industryEmotionMetrics）。
  *
- * 口径纪律（与 backend/app/services/fund_style_service.py 一致）：
+ * 口径纪律（与 backend/app/services/fund/fund_style_service.py 一致）：
  * - 8 分类固定展示顺序（晨星式大/中/小盘 × 成长/价值 + 港股风格 + 固收风格）；
  * - value 为 0-100 暴露，同一点合计应为 100；null = 该时点该风格缺失，
  *   渲染「—」，**不补 0**（「没有暴露」与「0 暴露」是两件事）；

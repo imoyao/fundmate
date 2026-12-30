@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.core import message_specs
 from app.domains.notification.models import Notification
-from app.services.notification_presenter import validate_candidates
+from app.services.notification.notification_presenter import validate_candidates
 
 # 单页返回上限：防止前端传超大 limit 拖垮请求（AGENTS.md「请求路径禁止全表扫描」）。
 MAX_LIMIT = 200

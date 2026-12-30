@@ -3,7 +3,7 @@
 
 独立蓝图、单独文件：``products/views.py`` 已顶在视图厚度基线，新端点走新增视图
 文件通道。视图只做「取参数 → 调 service → 组信封」；口径全部在
-``services/fund_diagnosis.py``（费用账在 ``services/fund_fee_ledger.py``）。
+``services/fund/fund_diagnosis.py``（费用账在 ``services/fund/fund_fee_ledger.py``）。
 
 路径是 ``/pro-diagnosis/`` 且挂 ``@require_pro_feature('pro-diagnosis')``：
 基金体检从详情页公共区块迁进「高级洞察 Pro」框——付费墙必须由后端拦截，
@@ -19,7 +19,7 @@ from flask import abort, jsonify, request
 
 from app.core import db_factory as db_f
 from app.services.entitlements_flask import require_pro_feature
-from app.services.fund_diagnosis import build_fund_diagnosis
+from app.services.fund.fund_diagnosis import build_fund_diagnosis
 
 fund_diagnosis_bp = APIBlueprint('fund_diagnosis', __name__, url_prefix='/api/products')
 

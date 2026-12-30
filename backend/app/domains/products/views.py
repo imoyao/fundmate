@@ -43,10 +43,10 @@ from app.domains.products.schemas import (
 from app.services.advisor_profile import build_advisor_profile
 from app.services.entitlements_flask import get_pro_status_for_family, require_pro_feature
 from app.services.etf_compare import build_etf_compare
-from app.services.fund_holdings_detail import build_fund_holdings_detail
-from app.services.fund_performance import build_fund_performance
-from app.services.fund_profile import build_fund_profile
-from app.services.fund_risk_ranking import (
+from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
+from app.services.fund.fund_performance import build_fund_performance
+from app.services.fund.fund_profile import build_fund_profile
+from app.services.fund.fund_risk_ranking import (
     SORTABLE_METRICS,
     list_by_metric,
     list_fund_types,
@@ -143,7 +143,7 @@ def fund_profile():
     为何要新增而不让前端拼既有端点：**日涨跌**要「最近两日净值」自己算（funds 域无端点
     直出），**基金经理**也没有对应端点（``/managers/search/`` 是按经理名模糊搜，与「某只
     基金有哪些经理」无关；该关系本身在 ``fund_managers`` 关联表里是完整的，funds 域缺的
-    只是把它读出来的出口）。详见 ``services/fund_profile.py`` 模块 docstring。
+    只是把它读出来的出口）。详见 ``services/fund/fund_profile.py`` 模块 docstring。
     """
     fund_code = (request.args.get('code') or '').strip()
     with closing(db_f.market_session_factory()()) as db:
@@ -188,7 +188,7 @@ def fund_holdings_detail():
     逻辑完全一致（``fund_position_job`` 一次写两张表）。拆成两个请求只会让
     详情页多一次往返，而两者能同时为空的情形极少。
 
-    口径不在本端点定，全部下沉到 ``services/fund_holdings_detail.py``：
+    口径不在本端点定，全部下沉到 ``services/fund/fund_holdings_detail.py``：
     行业配置按 ``scheme`` 分区（csrc 主口径 / gics 单列，**禁止跨体系相加**），
     持仓明细同期内 ``full`` 优先并下发 ``basis_label``（季报前十大 ≠ 半年报全量）。
 

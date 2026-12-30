@@ -24,7 +24,7 @@ from app.services.adapters.em_f10_holder_profit import (
     parse_holder_structure,
     parse_profit_statement,
 )
-from app.services.fund_holder_profit_store import save_holder_structure, save_profit_statement
+from app.services.fund.fund_holder_profit_store import save_holder_structure, save_profit_statement
 from app.services.manager import manager_fact_dimensions as dims
 from app.services.manager.manager_holder_financial import build_holder_structure, build_profit_fees
 from app.services.manager.manager_report_html import render_manager_report_html

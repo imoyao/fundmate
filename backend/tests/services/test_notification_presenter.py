@@ -13,8 +13,8 @@
 from datetime import datetime, timedelta
 
 from app.core import message_specs as ms
-from app.services import notification_presenter as np
-from app.services import notification_service as ns
+from app.services.notification import notification_presenter as np
+from app.services.notification import notification_service as ns
 
 
 def _cand(

@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.services import fund_nav_on_demand as mod
+from app.services.fund import fund_nav_on_demand as mod
 
 TODAY = date(2026, 10, 13)
 

@@ -236,7 +236,7 @@ export function getFundPerformance(code: string) {
 /**
  * 基金行业配置 + 持仓明细（#2029 卡 C · 详情页行业配置卡 + 持仓明细卡）。
  *
- * 口径（后端 `services/fund_holdings_detail.py` 定，前端只呈现）：
+ * 口径（后端 `services/fund/fund_holdings_detail.py` 定，前端只呈现）：
  * - `industries` **按 scheme 分区**：csrc（证监会门类，主口径）与 gics（GICS 板块）
  *   语义不重叠，**禁止跨体系相加**；`is_primary` 标出主口径，非主口径仅参考。
  * - `holdings.basis` 为披露口径：`full`（半年报/年报全量）/ `top10`（季报前十大），

@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.services.fund_style_service import portfolio_style_exposure
+from app.services.fund.fund_style_service import portfolio_style_exposure
 from app.services.insight.rules import evaluate
 from app.services.penetration import build_penetration
 from app.services.pnl.pnl_calendar import build_daily_pnl_series

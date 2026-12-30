@@ -41,7 +41,7 @@ from app.services.nav_service import NavService
 from app.services.pnl.pnl_calendar import compute_range_attribution
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
-from app.services.watchlist_service import build_home_summary
+from app.services.watchlist.watchlist_service import build_home_summary
 
 # name -> 实现函数（注册表）
 _FUNCTION_MAP: Dict[str, Callable] = {}

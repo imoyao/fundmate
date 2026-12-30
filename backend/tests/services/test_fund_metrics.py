@@ -3,7 +3,7 @@
 
 from datetime import date, timedelta
 
-from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
 
 D0 = date(2025, 1, 1)
 

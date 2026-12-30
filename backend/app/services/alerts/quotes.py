@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.funds.models import DailyWorth
 from app.domains.price_history.models import PriceHistory
-from app.services.watchlist_service import bare_code_of
+from app.services.watchlist.watchlist_service import bare_code_of
 
 # 自然日 → 交易日的放大系数（含节假日余量），见模块 docstring。
 _CALENDAR_DAYS_FACTOR = 1.5

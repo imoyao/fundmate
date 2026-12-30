@@ -27,7 +27,7 @@ from app.services.adapters.em_f10_periodic_report import (
     parse_range_bounds,
     parse_report_list,
 )
-from app.services.fund_periodic_report_store import save_periodic_report_metrics
+from app.services.fund.fund_periodic_report_store import save_periodic_report_metrics
 from app.services.manager import manager_deep_analysis as deep
 from app.services.manager import manager_fact_dimensions as dims
 from app.services.manager.manager_holder_financial import build_holder_structure, build_profit_fees

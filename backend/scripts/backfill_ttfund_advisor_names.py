@@ -3,7 +3,7 @@
 
 背景（根因）：
 上游 ``TTFUND_FAVOR_ZX`` 的 ``tg_query`` 只返回投顾码（如 ``FP14LGN``）不带名称。
-补名模块 ``services/watchlist_sync_advisor_names.py`` 于 2026-12-23 21:11 才上线，
+补名模块 ``services/watchlist/watchlist_sync_advisor_names.py`` 于 2026-12-23 21:11 才上线，
 而当天 20:08 已同步落库的 27 条 ``source='connector:ttfund'`` 组合行 ``name`` 落成空串，
 且 ``advisor_portfolios`` 目录里也无这些码 → 展示链「快照 → 反查链 → symbol」两级落空，
 界面只剩编码。本脚本一次性补齐这类存量行的 ``watchlist.name`` 快照与投顾目录行。
@@ -64,7 +64,7 @@ def _target_rows(db_path: Path):
 
 
 def dry_run(db_path: Path) -> int:
-    from app.services.watchlist_sync_advisor_names import fetch_ttfund_advisor_name
+    from app.services.watchlist.watchlist_sync_advisor_names import fetch_ttfund_advisor_name
 
     rows = _target_rows(db_path)
     conn = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
@@ -86,7 +86,7 @@ def dry_run(db_path: Path) -> int:
 
 
 def apply_fix(db_path: Path) -> int:
-    from app.services.watchlist_sync_advisor_names import backfill_empty_advisor_names
+    from app.services.watchlist.watchlist_sync_advisor_names import backfill_empty_advisor_names
 
     rows = _target_rows(db_path)
     if not rows:

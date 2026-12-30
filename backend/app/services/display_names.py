@@ -34,7 +34,7 @@ from app.domains.indices.models import IndexCatalog
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistItem
 from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
-from app.services.watchlist_service import bare_code_of, looks_like_exchange_code
+from app.services.watchlist.watchlist_service import bare_code_of, looks_like_exchange_code
 
 
 @dataclass

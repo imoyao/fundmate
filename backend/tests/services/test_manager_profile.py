@@ -629,7 +629,7 @@ def test_fund_profile_marks_representative_flag():
 
     判据仍是同一份（在任满1年 · 权益优先 · 任期年化），不在基金页另立一套。
     """
-    from app.services.fund_profile import build_fund_profile
+    from app.services.fund.fund_profile import build_fund_profile
 
     _seed_manager('rp0007', '基金页经理')
     _seed_fund_typed('9R0008', '基金页代表作', '股票型')
@@ -670,7 +670,7 @@ def test_fund_profile_manager_without_representative_basis_is_none():
     与 `is_representative=False` 区分：后者是「有代表作，但不是本页这只」——
     它仍带该经理的口径原文；「根本没有代表作」才两项都不成立。
     """
-    from app.services.fund_profile import build_fund_profile
+    from app.services.fund.fund_profile import build_fund_profile
 
     _seed_manager('rp0008', '无代表作经理')
     _seed_fund_typed('9R0010', '无代表作基金', '股票型')

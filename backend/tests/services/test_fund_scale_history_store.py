@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import date
 
 from app.domains.funds.models import FundScaleHistory
-from app.services.fund_scale_history_store import save_scale_history
+from app.services.fund.fund_scale_history_store import save_scale_history
 
 CODE = '990001'
 

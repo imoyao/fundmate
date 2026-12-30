@@ -7,7 +7,7 @@
 > **已落地**（CNB PR #210 / #238 / #267，见 `docs/dev/fund-risk-benchmark.md`）；**拟涨幅与拟涨幅2 亦均已实现**
 > （原版 K 系数的定义由参考源公式图 OCR 复原，见 §2）；
 > 本文 §5「代码侧已有」与 §6「可行性矩阵」保留的是**调研当时**的现状快照，
-> 引用前先对照实现（`services/fund_performance.py` / `fund_risk_ranking.py`），
+> 引用前先对照实现（`services/fund/fund_performance.py` / `fund_risk_ranking.py`），
 > 不要照抄「⚠️ 缺 rf」这类已过期的结论。
 
 ## 1. 背景与目标
@@ -79,13 +79,13 @@
 | 用户触达基金有净值 | 114 只中 103 只（3 只历史 <1 年，最短 `004369` 仅 2 点） |
 
 **代码侧已有（关键发现：三个原料都已具备）**
-- `app/services/fund_performance.py`（#2029 详情页业绩与风险卡）**已实现**：
+- `app/services/fund/fund_performance.py`（#2029 详情页业绩与风险卡）**已实现**：
   - 区间收益 10 档（1w/1m/3m/6m/1y/2y/3y/5y/ytd/since）
   - 最大回撤（近 3 年固定窗口）
   - **年化波动率**（近 1 年，日收益 std × √252）
   - 货基分支（万份收益 + 七日年化，不显净值型指标）
   - 已下发端点：`GET /api/products/fund-performance/?code=`
-- `app/services/fund_metrics.py`：纯计算的 `compute_max_drawdown` + `load_nav_points`（单次遍历维护 running peak 的骨架可复用）
+- `app/services/fund/fund_metrics.py`：纯计算的 `compute_max_drawdown` + `load_nav_points`（单次遍历维护 running peak 的骨架可复用）
 - 投顾侧：上游 API **已返回** `sharpe_ratio` / `volatility` / `max_drawdown`（`advisor_profile.py` 记录覆盖率 92~96%），但 `AdvisorPortfolio` 模型只存了 `return_*` + `max_drawdown`
 
 ## 6. 可行性矩阵
@@ -223,13 +223,13 @@
 | 用户触达基金有净值 | 114 只中 103 只（3 只历史 <1 年，最短 `004369` 仅 2 点） |
 
 **代码侧已有（关键发现：三个原料都已具备）**
-- `app/services/fund_performance.py`（#2029 详情页业绩与风险卡）**已实现**：
+- `app/services/fund/fund_performance.py`（#2029 详情页业绩与风险卡）**已实现**：
   - 区间收益 10 档（1w/1m/3m/6m/1y/2y/3y/5y/ytd/since）
   - 最大回撤（近 3 年固定窗口）
   - **年化波动率**（近 1 年，日收益 std × √252）
   - 货基分支（万份收益 + 七日年化，不显净值型指标）
   - 已下发端点：`GET /api/products/fund-performance/?code=`
-- `app/services/fund_metrics.py`：纯计算的 `compute_max_drawdown` + `load_nav_points`（单次遍历维护 running peak 的骨架可复用）
+- `app/services/fund/fund_metrics.py`：纯计算的 `compute_max_drawdown` + `load_nav_points`（单次遍历维护 running peak 的骨架可复用）
 - 投顾侧：上游 API **已返回** `sharpe_ratio` / `volatility` / `max_drawdown`（`advisor_profile.py` 记录覆盖率 92~96%），但 `AdvisorPortfolio` 模型只存了 `return_*` + `max_drawdown`
 
 ## 6. 可行性矩阵

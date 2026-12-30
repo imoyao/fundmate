@@ -46,7 +46,7 @@ from app.services.adapters.manager_tenure import ManagerTenureAdapter
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.adapters.xalpha_adapter import XalphaAdapter
 from app.services.bias.job import BiasJob
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 from app.services.pnl import pnl_snapshot_store
 from app.services.price_depth import held_symbols
 from app.services.sync.jobs.advisor_portfolio_job import AdvisorPortfolioSyncJob

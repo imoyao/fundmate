@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from loguru import logger
 
-from app.services.fund_service import FundService
+from app.services.fund.fund_service import FundService
 
 # 持仓视角默认只取最近 3 个调仓日：这是**提示位**不是明细页，多了会把持仓本身挤下去。
 # 与 `/api/funds/advisors/<code>/adjusts/` 的缺省 10 故意不同（那个接口就是明细页）。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# app/services/fund_profile_on_demand.py
+# app/services/fund/fund_profile_on_demand.py
 """基金基础行的**按需建档**（榜单未关注基金首访 · L3 懒加载）。
 
 ## 为什么需要它（与 fund_nav_on_demand 的分工）

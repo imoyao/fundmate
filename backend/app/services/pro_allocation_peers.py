@@ -33,7 +33,7 @@ def mark_qdii_peers(ranked: List[Dict[str, Any]], db: Session) -> None:
     标记失败一律按非 QDII 处理——缺一个 Tag 不该拖垮相关性结论。
     """
     try:
-        from app.services.fund_utils import normalize_fund_code
+        from app.services.fund.fund_utils import normalize_fund_code
         from app.services.qdii_classifier import is_qdii_symbol, resolve_qdii_fund_types
 
         fund_symbols = [r['symbol'] for r in ranked if (r.get('asset_type') or '') in ('fund', 'etf')]

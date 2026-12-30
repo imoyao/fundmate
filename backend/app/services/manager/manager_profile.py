@@ -5,7 +5,7 @@
 # app/services/manager/manager_profile.py
 """基金经理资料聚合（#1970 · 产品详情页基金经理详情区块）。
 
-反向于 :mod:`app.services.fund_profile`（那只回答「某只基金有哪些经理」）：
+反向于 :mod:`app.services.fund.fund_profile`（那只回答「某只基金有哪些经理」）：
 此处回答「**某位经理管过哪些基金**」。funds 域同样没有对应端点
 （``/api/funds/managers/search/`` 是按姓名模糊搜，与本问题无关），故在此补出口。
 

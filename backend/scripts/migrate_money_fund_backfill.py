@@ -7,7 +7,7 @@
 
 动作（默认 dry-run，仅打印 diff；--apply 才落库）：
 1. 对 positions.type IN ('fund','money_fund') 逐行解析是否货币型（market 名录 + 代码段
-   兜底，见 app/services/fund_utils.py），回填 is_money_fund；
+   兜底，见 app/services/fund/fund_utils.py），回填 is_money_fund；
 2. 对 is_money_fund=True 的持仓，把同 (ledger, symbol) 的孤儿本金流水挂回 position_id
    （is_income 收益行不挂回，收益桶独立）。
 
@@ -136,7 +136,7 @@ def plan_for(path: str, money_fund_codes: dict[str, bool]):
         # 且因为是「查不到」而不是「报错」，静默到没人发现（本机实测：改前 0 行，改后 853 行）。
         # 注意 **positions 表相反**：那里 `type` 就是资产类型（ORM 属性名 `asset_type`），
         # 所以上面 positions 的查询照旧用 `type`，不要跟着一起改。
-        from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
+        from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
 
         orphan_types = tuple(CASH_EQUIVALENT_ASSET_TYPES)
         type_placeholders = ','.join('?' * len(orphan_types))
@@ -207,7 +207,7 @@ def main() -> None:
     parser.add_argument('db', nargs='*', help='目标 SQLite 文件（缺省按 DATABASE_URL + invest.user.dev.db）')
     args = parser.parse_args()
 
-    from app.services.fund_utils import resolve_money_fund_flags  # noqa: E402
+    from app.services.fund.fund_utils import resolve_money_fund_flags  # noqa: E402
 
     paths = args.db or _resolve_db_paths()
     codes = resolve_money_fund_flags(_collect_symbols(paths))

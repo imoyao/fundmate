@@ -12,7 +12,7 @@ WHY
 
 - **成本法：移动加权平均**。建仓按 `(old_cost + new_cost) / total_qty` 重算均价
   （`position_service.process_buy_or_deposit`），**卖出不改变成本均价**。
-  不是 FIFO——FIFO 仅用于赎回费预估（`services/fund_service.py`）。
+  不是 FIFO——FIFO 仅用于赎回费预估（`services/fund/fund_service.py`）。
 - **已实现盈亏 realized**：卖出/取出时按「(成交价 − 成本均价) × 份额 − 手续费」
   结转并落库到流水的 `realized_pnl`；现金分红按分红金额全额计入已实现。
   记在**流水**而非持仓上：清仓时持仓行会被 delete，记在持仓上会随持仓一起丢失。

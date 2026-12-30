@@ -91,7 +91,7 @@ def should_exclude_from_investment(position, as_of=None) -> bool:
 ## 7. 场内货基识别缺口（必纳入范围）
 
 - 银河证券等导入的场内货基（华宝添益 511990、银华日利 511880）须确保识别为 `money_fund`（或 `is_money_fund=True`），否则本设计对其无效、仍与股票混算。
-- 判定优先级（见 `services/fund_utils.py`）：`asset_type` 显式 > market 域名录货币型 > 代码段兜底（511 等场内货币 ETF 无稳定前缀，**必须依赖名录**，禁止 51 前缀误伤普通 ETF/LOF）。名录缺失须**告警**而非静默归 `fund`。
+- 判定优先级（见 `services/fund/fund_utils.py`）：`asset_type` 显式 > market 域名录货币型 > 代码段兜底（511 等场内货币 ETF 无稳定前缀，**必须依赖名录**，禁止 51 前缀误伤普通 ETF/LOF）。名录缺失须**告警**而非静默归 `fund`。
 
 ## 8. 不变量与测试
 

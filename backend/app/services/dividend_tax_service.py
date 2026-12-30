@@ -232,7 +232,7 @@ def refresh_reminders(
     导入置于函数内：`notification_service` 与本模块同属 services 层，顶层互引会在
     将来调整包结构时触发循环导入。
     """
-    from app.services import notification_service  # noqa: PLC0415
+    from app.services.notification import notification_service  # noqa: PLC0415
 
     items = scan_pending_tax(db, family_id, today=today)
     candidates = build_notification_candidates(items, today=today)

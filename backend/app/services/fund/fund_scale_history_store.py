@@ -6,7 +6,7 @@
 同一张表现在有**两条采集路径**（都来自 F10 `gmbd` 那一个源）：
 
 - `scripts/backfill_fund_scale_history.py`（人工 / 批量回填）；
-- `services/fund_scale_on_demand.py`（用户打开基金详情时的按需回补，源 CNB #1941）。
+- `services/fund/fund_scale_on_demand.py`（用户打开基金详情时的按需回补，源 CNB #1941）。
 
 若两条路各写一份 upsert，「同一列该不该覆盖」的口径迟早分叉（历史教训：
 `fund_nav_persist` 单独成模块就是同一类问题的产物）。写入口径只留这一份，

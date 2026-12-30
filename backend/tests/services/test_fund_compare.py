@@ -13,7 +13,7 @@ from datetime import date, datetime
 import pytest
 
 from app.domains.funds.models import FundRiskMetrics
-from app.services.fund_compare import compare_funds
+from app.services.fund.fund_compare import compare_funds
 from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
@@ -151,7 +151,7 @@ def test_方向表随对比下发且方向与排行榜同源(db):
     反向压力测试的反面是「粗暴比绝对值」——波动率正数值越大越差、回撤负数越接近 0
     越好，若方向标反，对比结论就是错的。这里逐项比对同源表，不硬编码方向清单。
     """
-    from app.services.fund_risk_ranking import SORTABLE_METRICS
+    from app.services.fund.fund_risk_ranking import SORTABLE_METRICS
 
     data = compare_funds(db, 1, '000001', '000002')
     directions = data['metric_directions']
@@ -170,7 +170,7 @@ def test_分位取数失败也不让方向退化(db, monkeypatch):
     def _boom(*_args, **_kwargs):
         raise RuntimeError('peer percentile down')
 
-    monkeypatch.setattr('app.services.fund_risk_ranking.peer_percentiles_for', _boom)
+    monkeypatch.setattr('app.services.fund.fund_risk_ranking.peer_percentiles_for', _boom)
     data = compare_funds(db, 1, '000001', '000002')
     assert data['funds'][0]['peer_percentiles'] == {}
     assert data['metric_directions']['annual_volatility'] is False

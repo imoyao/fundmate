@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
 from app.domains.funds.models import FundLeaderboardSnapshot
-from app.services.fund_leaderboard_provider import BOARD_CATALOG, BOARD_KEYS
+from app.services.fund.fund_leaderboard_provider import BOARD_CATALOG, BOARD_KEYS
 from app.services.product_evidence import build_fund_evidence_summaries
 
 # 超过 N 个自然日视为陈旧（周末/节假日榜单不更新，3 天可覆盖一个周末）

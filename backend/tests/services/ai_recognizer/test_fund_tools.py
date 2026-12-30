@@ -30,7 +30,7 @@ from app.domains.funds.models import (
 from app.services.ai_recognizer import tools as tools_mod
 from app.services.ai_recognizer import tools_fund
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
-from app.services.fund_profile import build_fund_profile
+from app.services.fund.fund_profile import build_fund_profile
 
 CODE = '110011'
 
@@ -176,7 +176,7 @@ def test_profile_does_not_backfill_company(market, monkeypatch):
         calls.append(code)
         return '回填出来的公司'
 
-    monkeypatch.setattr('app.services.fund_profile.ensure_fund_company', _fake_backfill)
+    monkeypatch.setattr('app.services.fund.fund_profile.ensure_fund_company', _fake_backfill)
 
     r = ToolExecutor.run('get_fund_profile', {'fund_code': CODE})
     assert r['status'] == 'success'

@@ -7,7 +7,7 @@
 保留项（本文件不覆盖，另有既有用例）：
 - `ensure_watchlist_for_positions` / `reconcile_watchlist_status` 作为**显式工具**
   仍然可用（`POST /api/watchlist/reconcile/` 与「一键加入自选」入口）；
-- 需要恢复旧行为时置 `WATCHLIST_AUTO_FROM_POSITIONS=1`（见 `services/watchlist_auto_join.py`）。
+- 需要恢复旧行为时置 `WATCHLIST_AUTO_FROM_POSITIONS=1`（见 `services/watchlist/watchlist_auto_join.py`）。
 """
 
 from datetime import date, datetime

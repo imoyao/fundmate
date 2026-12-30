@@ -19,7 +19,7 @@ from typing import List, Optional
 
 from loguru import logger
 
-from app.services.fund_holder_profit_store import save_holder_structure, save_profit_statement
+from app.services.fund.fund_holder_profit_store import save_holder_structure, save_profit_statement
 from app.services.job_base import SyncJob
 from app.services.sync.jobs.fund_scale_history_job import FULL_PLACEHOLDER, MAX_TARGETS
 

@@ -15,7 +15,7 @@
 详情页副标题仍是「投顾组合 / QIEMAN · 基民柠檬」，标题却是基金名 —— 说明
 `resolve_product_identity` 与自选列表走的是**同一条** `resolve_display_name`。
 
-## 二、根因（`backend/app/services/watchlist_service.py::resolve_display_name`）
+## 二、根因（`backend/app/services/watchlist/watchlist_service.py::resolve_display_name`）
 
 `bare_code_of` 抹掉命名空间：`ZH012926` → `''.join(数字)` → `012926` → 等值查 `funds` 命中 → **提前 return**，
 `AdvisorPortfolio` 分支排在它后面，沦为死代码。两个缺陷叠加：

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""自选同步 S1 的行为判据（口径见 ``services/watchlist_sync.py`` 模块 docstring）。
+"""自选同步 S1 的行为判据（口径见 ``services/watchlist/watchlist_sync.py`` 模块 docstring）。
 
 四条硬边界各一条用例，另加两条解析/校验用例：
 
@@ -12,7 +12,7 @@
 import pytest
 
 from app.domains.watchlist.models import WatchlistItem
-from app.services import watchlist_sync as sync
+from app.services.watchlist import watchlist_sync as sync
 
 FAMILY = 1
 
@@ -189,7 +189,7 @@ def test_parse_ttfund_tg_uses_upstream_name_when_present():
 def test_resolve_ttfund_advisor_names_local_first_then_fetch_and_cache(db, monkeypatch):
     """本地目录命中不打外网；缺失按需查公开接口并回填目录（展示链随之可用）。"""
     from app.domains.funds.models import AdvisorPortfolio
-    from app.services import watchlist_sync_advisor_names as names
+    from app.services.watchlist import watchlist_sync_advisor_names as names
 
     db.add(AdvisorPortfolio(code='XCOVSEX', platform='TIANTIAN', name='越海'))
     db.commit()
@@ -212,8 +212,8 @@ def test_resolve_ttfund_advisor_names_local_first_then_fetch_and_cache(db, monke
 
 def test_fetch_ttfund_follows_enriches_tg_names_and_apply_writes_them(db, monkeypatch):
     """天天自选导入端到端：投顾码补成名称后落库，预览与自选列表都不再显示编码。"""
-    from app.services import watchlist_sync_advisor_names as names
     from app.services.connectors import registry
+    from app.services.watchlist import watchlist_sync_advisor_names as names
 
     zx = {
         'raw_result': {
@@ -250,7 +250,7 @@ def test_fetch_ttfund_follows_enriches_tg_names_and_apply_writes_them(db, monkey
 def test_backfill_empty_advisor_names_fills_snapshot_and_catalog(db, monkeypatch):
     """存量空名称的天天投顾行回填快照 + 目录，手工条目不被动，幂等。"""
     from app.domains.funds.models import AdvisorPortfolio
-    from app.services import watchlist_sync_advisor_names as names
+    from app.services.watchlist import watchlist_sync_advisor_names as names
 
     db.add(
         WatchlistItem(
@@ -298,7 +298,7 @@ def test_backfill_empty_advisor_names_fills_snapshot_and_catalog(db, monkeypatch
 
 def test_apply_heals_existing_empty_name_advisor_rows(db, monkeypatch):
     """补名模块上线前落库的空名称行，重同步一次即自愈。"""
-    from app.services import watchlist_sync_advisor_names as names
+    from app.services.watchlist import watchlist_sync_advisor_names as names
 
     db.add(
         WatchlistItem(

@@ -5,7 +5,7 @@
 视图厚度基线上限，新端点走「新增视图文件」上限 lines ≤ 400）。
 
 视图只做三件事：**取值 → 校验作用域 → 调 service 组信封**。同类可比性、口径
-降级、XIRR 过滤全在 ``services/fund_compare.py``，视图里一行业务判断都不该有。
+降级、XIRR 过滤全在 ``services/fund/fund_compare.py``，视图里一行业务判断都不该有。
 """
 
 from apiflask import APIBlueprint
@@ -13,7 +13,7 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.fund_compare import compare_funds
+from app.services.fund.fund_compare import compare_funds
 from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 

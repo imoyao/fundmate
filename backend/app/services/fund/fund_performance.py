@@ -54,12 +54,12 @@ from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.core.time_utils import today_shanghai
-from app.services.fund_benchmark import BENCHMARK_LABELS, load_index_points
-from app.services.fund_benchmark import resolve as resolve_benchmark
-from app.services.fund_metrics import compute_max_drawdown, load_nav_points
-from app.services.fund_nav_on_demand import maybe_trigger_nav_backfill
-from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
-from app.services.fund_risk_metrics import (
+from app.services.fund.fund_benchmark import BENCHMARK_LABELS, load_index_points
+from app.services.fund.fund_benchmark import resolve as resolve_benchmark
+from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund.fund_nav_on_demand import maybe_trigger_nav_backfill
+from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.fund.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
     WINDOW_3Y,
     RiskMetricsResult,
@@ -280,7 +280,7 @@ def _peer_percentiles(db: Session, fund_code: str) -> Optional[Dict[str, float]]
     返回 ``None`` 表示本基金不在任何同类样本里（快照还没有它 / 同类样本不足）。
     """
     try:
-        from app.services.fund_risk_ranking import peer_percentiles_for
+        from app.services.fund.fund_risk_ranking import peer_percentiles_for
 
         return peer_percentiles_for(db, [fund_code]).get(fund_code) or None
     except Exception as e:  # noqa: BLE001

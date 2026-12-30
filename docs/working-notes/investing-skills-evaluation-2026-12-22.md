@@ -24,15 +24,15 @@
 
 | 能力 | 出口 / 实现 | 说明 |
 | --- | --- | --- |
-| 身份与资料 | ProductIdentityCard.vue、ProductFundSection.vue / services/fund_profile.py | 净值/日涨跌/规模/仓位/经理/风险等级/晨星评级/申赎费率阶梯，按需建档 fund_profile_on_demand |
-| 业绩与风险 | ProductPerformanceSection.vue / services/fund_performance.py、fund_risk_metrics.py | 区间收益、最大回撤、年化波动、夏普/索提诺/卡玛/溃疡指数/UPI/胜率、当前回撤与熬坑天数 |
-| 同类与基准 | services/fund_risk_ranking.py、fund_benchmark.py | 同类分位、同类风险榜、类别→基准指数代理、年化超额/TE/IR/上下行捕获 |
-| 行业与持仓 | ProductHoldingsSections.vue / services/fund_holdings_detail.py | csrc/gics 分区行业配置、季报 top10 / 半年报 full 持仓明细、口径标签 |
-| 风格与漂移 | ProductStyleSection.vue / services/fund_style_service.py | 晨星式 8 分类风格箱、月度漂移信号、组合加权暴露 |
+| 身份与资料 | ProductIdentityCard.vue、ProductFundSection.vue / services/fund/fund_profile.py | 净值/日涨跌/规模/仓位/经理/风险等级/晨星评级/申赎费率阶梯，按需建档 fund_profile_on_demand |
+| 业绩与风险 | ProductPerformanceSection.vue / services/fund/fund_performance.py、fund_risk_metrics.py | 区间收益、最大回撤、年化波动、夏普/索提诺/卡玛/溃疡指数/UPI/胜率、当前回撤与熬坑天数 |
+| 同类与基准 | services/fund/fund_risk_ranking.py、fund_benchmark.py | 同类分位、同类风险榜、类别→基准指数代理、年化超额/TE/IR/上下行捕获 |
+| 行业与持仓 | ProductHoldingsSections.vue / services/fund/fund_holdings_detail.py | csrc/gics 分区行业配置、季报 top10 / 半年报 full 持仓明细、口径标签 |
+| 风格与漂移 | ProductStyleSection.vue / services/fund/fund_style_service.py | 晨星式 8 分类风格箱、月度漂移信号、组合加权暴露 |
 | 市场背景 | ProductMarketContextSection.vue | 行业分布 + 拥挤度 + 探市行业情绪下钻 |
 | 账户级洞察 Pro | ProductProSection.vue / pro_insight.py、pro_risk.py、pro_allocation.py | XIRR、行为画像、BIAS、VaR、相关性；**pro_risk.py 明确 Phase 2 不含蒙特卡洛** |
 | 组合结构 | holding_overlap.py、penetration.py、analytics/correlation.py | 持仓重叠（jaccard + weighted）、底层行业/个股穿透、净值相关性 |
-| 事实体检 | domains/products/fund_checkup_views.py / services/fund_checkup.py | 6 类事实异常标签（大仓位浮亏/浮亏拖累/回撤大/规模偏小/同类靠后/任期短），零外部请求 |
+| 事实体检 | domains/products/fund_checkup_views.py / services/fund/fund_checkup.py | 6 类事实异常标签（大仓位浮亏/浮亏拖累/回撤大/规模偏小/同类靠后/任期短），零外部请求 |
 | 客观参考信号 | analytics/rebalance_reference_rules.py | 单标的占比、行业集中度、历史均值偏离、估值分位；明确不生成买卖建议 |
 | 我的账户 | ProductPositionSection.vue、ProductTransactionSection.vue、ProductClearedSection.vue | 持仓成本/收益、交易流水、清仓轮次复盘 |
 

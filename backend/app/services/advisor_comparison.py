@@ -51,7 +51,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.services.fund_utils import normalize_fund_code
+from app.services.fund.fund_utils import normalize_fund_code
 
 # 剔除的基金类型名（fund_types.name 一级大类）。「混合型」刻意**不在**此列：
 # 库里无「偏股/偏债」二级分类，混合型统一归入权益类兜底（见模块 docstring 口径 2）。
@@ -91,7 +91,7 @@ def _load_advisor_holdings(db: Session, portfolio_id: int) -> tuple[Optional[str
     type_names: Dict[str, str] = {}
     if codes:
         try:
-            from app.services.fund_utils import _lookup_market_type_names
+            from app.services.fund.fund_utils import _lookup_market_type_names
 
             type_names = _lookup_market_type_names(sorted(codes))
         except Exception as exc:  # noqa: BLE001 - 名录不可达时退化为「不剔除」，不阻断对比

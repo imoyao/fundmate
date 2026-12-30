@@ -60,7 +60,7 @@ def resolve_qdii_fund_types(symbols, db) -> dict[str, bool]:
     名录不可达 / 代码不存在 → False（不猜）。单次查询，不做 N+1。
     """
     from app.domains.funds.models import Fund
-    from app.services.fund_utils import normalize_fund_code
+    from app.services.fund.fund_utils import normalize_fund_code
 
     codes = {normalize_fund_code(s) for s in symbols if s}
     codes.discard('')

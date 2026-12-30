@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.services.fund_risk_metrics import (
+from app.services.fund.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
     benchmark_diagnostics,
     compute_risk_metrics,

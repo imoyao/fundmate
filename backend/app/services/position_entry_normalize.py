@@ -40,7 +40,7 @@ def normalize_money_fund_type(data: dict, op_type: str) -> None:
     if op_type not in ('buy', 'deposit') or data.get('asset_type') != 'fund' or not data.get('symbol'):
         return
     try:
-        from app.services.fund_utils import is_money_fund_symbol
+        from app.services.fund.fund_utils import is_money_fund_symbol
 
         if is_money_fund_symbol(str(data['symbol'])):
             logger.info('货基 type 归一：symbol=%s asset_type fund -> money_fund', data['symbol'])

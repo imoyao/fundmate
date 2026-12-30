@@ -4,8 +4,8 @@
 from unittest.mock import MagicMock, patch
 
 from app.domains.funds.models import FeeRatio, Fund
-from app.services import fund_fee_sync
-from app.services.fund_service import FundService
+from app.services.fund import fund_fee_sync
+from app.services.fund.fund_service import FundService
 
 
 def _seed_fund(db):
@@ -93,7 +93,7 @@ def test_sync_fund_fees_includes_operating_fees(db):
         'custody_fee': 0.1,
         'sales_service_fee': 0.0,
     }
-    with patch('app.services.fund_service.XalphaAdapter', return_value=adapter):
+    with patch('app.services.fund.fund_service.XalphaAdapter', return_value=adapter):
         assert FundService.sync_fund_fees(db, '000001') is True
     rows = db.query(FeeRatio).filter(FeeRatio.fund_code == '000001').all()
     types = {row.fee_type for row in rows}

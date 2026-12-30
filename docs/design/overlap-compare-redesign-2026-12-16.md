@@ -10,7 +10,7 @@
 | 对比入口 | `frontend/src/views/asset/portfolio/HoldingOverlapPairItem.vue:65-73` | `el-button text size=small` 灰字「1:1 对比」，藏在 meta 行末尾；`v-if="!isWeak && pair.overlap_level === 'duplicate'"` —— **只有配置重复档有入口**，需留意/弱提醒档全无 |
 | 对比抽屉 | `frontend/src/views/asset/portfolio/FundCompareDrawer.vue` | 裸三列表格 + 1 条 note + 5 条 CAVEATS；`cellValue()`（:163-173）只做格式化，**没有任何"谁更好"判定** |
 | 筛选条 | `frontend/src/views/asset/portfolio/HoldingOverlapPanel.vue:48-67` | 5 个等权描边药丸，数字与标签同级；选中态仅换边框色；0 值档也可点 |
-| 指标方向表 | `backend/app/services/fund_risk_ranking.py:36-52` `SORTABLE_METRICS` | **权威方向表已存在**，明确"True=越大越好"；`fund_peer_rank.py:50-60` 的 `_LOWER_IS_BETTER` 是同口径镜像 —— **对比链路完全没用它**，这就是"没标注"的根因 |
+| 指标方向表 | `backend/app/services/fund/fund_risk_ranking.py:36-52` `SORTABLE_METRICS` | **权威方向表已存在**，明确"True=越大越好"；`fund_peer_rank.py:50-60` 的 `_LOWER_IS_BETTER` 是同口径镜像 —— **对比链路完全没用它**，这就是"没标注"的根因 |
 
 ## 2. 数据质疑的回答（用户问：是不是阈值太大 / 确实只有一个重叠？）
 
@@ -81,7 +81,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| `backend/app/services/fund_compare.py` | 指标元数据带方向（复用 SORTABLE_METRICS），CAVEATS 精简 |
+| `backend/app/services/fund/fund_compare.py` | 指标元数据带方向（复用 SORTABLE_METRICS），CAVEATS 精简 |
 | `frontend/src/views/asset/portfolio/holdingOverlapModel.ts` | 方向/胜负纯函数、精简备注 |
 | `frontend/src/views/asset/portfolio/HoldingOverlapPanel.vue` | 筛选条重设计 |
 | `frontend/src/views/asset/portfolio/HoldingOverlapPairItem.vue` | 入口改名 + 提升可见性 + 放行 watch |

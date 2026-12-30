@@ -62,7 +62,7 @@ def _search_funds(db: Session, q: str) -> List[Dict]:
     （= 真正的基金名检索）才打 3MB/14s 的 akshare fund_name_em；用户搜的是股票 /
     指数 / 组合 / 经理时，其它本地源必先命中，直接跳过外部源。
     """
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_service import FundService
 
     rows = FundService.search_funds(
         db,

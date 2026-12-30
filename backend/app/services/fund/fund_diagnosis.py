@@ -26,7 +26,7 @@ from app.core.coerce import to_float_or_none
 from app.core.time_utils import today_shanghai
 from app.services.analytics.scale_surge import build_scale_surge, scale_surge_flag
 from app.services.analytics.scenario import build_scenario_block
-from app.services.fund_benchmark import (
+from app.services.fund.fund_benchmark import (
     BENCH_BALANCED_HYBRID_FUND,
     BENCH_BOND_FUND,
     BENCH_CSI500,
@@ -37,14 +37,14 @@ from app.services.fund_benchmark import (
     BENCH_HYBRID_FUND,
     load_index_points,
 )
-from app.services.fund_checkup import DRAWDOWN_WARN, SCALE_WARN, TENURE_WARN_DAYS
-from app.services.fund_fee_ledger import build_fee_ledger
-from app.services.fund_fee_on_demand import maybe_trigger_fee_backfill
-from app.services.fund_holdings_detail import build_fund_holdings_detail
-from app.services.fund_metrics import load_nav_points
-from app.services.fund_performance import build_fund_performance
-from app.services.fund_risk_metrics import WINDOW_3Y
-from app.services.fund_scale_on_demand import maybe_trigger_scale_backfill
+from app.services.fund.fund_checkup import DRAWDOWN_WARN, SCALE_WARN, TENURE_WARN_DAYS
+from app.services.fund.fund_fee_ledger import build_fee_ledger
+from app.services.fund.fund_fee_on_demand import maybe_trigger_fee_backfill
+from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
+from app.services.fund.fund_metrics import load_nav_points
+from app.services.fund.fund_performance import build_fund_performance
+from app.services.fund.fund_risk_metrics import WINDOW_3Y
+from app.services.fund.fund_scale_on_demand import maybe_trigger_scale_backfill
 from app.services.manager.manager_scale import load_scale_history
 
 DISCLAIMER = '客观参考，非投资建议'
@@ -685,7 +685,7 @@ def _benchmark_deviation_block(
 def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """组装单只基金的诊断证据卡；基金不存在返回 None（视图转 404）。"""
     from app.domains.funds.models import Fund
-    from app.services.fund_service import FundService
+    from app.services.fund.fund_service import FundService
 
     code = (fund_code or '').strip()
     if not code:

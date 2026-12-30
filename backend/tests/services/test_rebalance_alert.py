@@ -17,7 +17,7 @@
 from datetime import date
 
 from app.domains.funds.models import AdvisorPortfolio
-from app.services import notification_service as ns
+from app.services.notification import notification_service as ns
 from app.services.rebalance_alert import (
     CATEGORY_REBALANCE,
     SOURCE_TYPE_REBALANCE,

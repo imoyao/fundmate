@@ -27,8 +27,8 @@ title: 统一对比页体验复盘与改造方案（2026-12-25）
 |---|---|---|
 | 何时切换到分位 | `backend/app/services/product_compare.py:183-188`、`:346-354` | 所选基金的 `fund_type_id` 不全相同（截图里 4 只股票型 + 1 只混合型）⇒ `basis='percentile'`，调 `peer_percentiles_for` |
 | 分位块怎么填值 | `backend/app/services/product_compare.py:191-216` | `basis=='percentile'` 时**整块替换**：`RISK_ROWS` 每行都填分位数，单位仍写 `'%'`，方向一律 `'higher'`，`verdict` 在分位上算 |
-| 分位怎么算 | `backend/app/services/fund_peer_rank.py:63-72`、`:103-115` | `percentile_rank` = 同类样本中「优于本值」的反面：`below / len(samples) × 100`；对「越小越好」的指标先乘 `-1` |
-| 回撤存什么符号 | `backend/app/services/fund_risk_ranking.py:36-49` | `max_drawdown` / `current_drawdown` 记为**负数**（`-8` 优于 `-25`），`sign=1.0` ⇒ 回撤越浅，分位越高 |
+| 分位怎么算 | `backend/app/services/fund/fund_peer_rank.py:63-72`、`:103-115` | `percentile_rank` = 同类样本中「优于本值」的反面：`below / len(samples) × 100`；对「越小越好」的指标先乘 `-1` |
+| 回撤存什么符号 | `backend/app/services/fund/fund_risk_ranking.py:36-49` | `max_drawdown` / `current_drawdown` 记为**负数**（`-8` 优于 `-25`），`sign=1.0` ⇒ 回撤越浅，分位越高 |
 
 所以：
 
@@ -174,7 +174,7 @@ export interface CompareCellPart {
 
 | 位置 | 证据 | 状态 |
 |---|---|---|
-| 计算口径 | `backend/app/services/fund_fee_ledger.py:91-101` `ac_balance_days` = 折后申购费 / 销售服务费 × 365 | 本地按 `fee_ratios` + `purchase_rules` 计算，**不来自 FundFOF 新接口** |
+| 计算口径 | `backend/app/services/fund/fund_fee_ledger.py:91-101` `ac_balance_days` = 折后申购费 / 销售服务费 × 365 | 本地按 `fee_ratios` + `purchase_rules` 计算，**不来自 FundFOF 新接口** |
 | 对比页 | `backend/app/services/product_compare.py:274-289` `_fund_fee_block` → `费率` 块 `A/C 平衡天数` 行 | **已接入** |
 | 产品详情页 | `frontend/src/views/product/components/diagnosisSection/DiagnosisFeePanel.vue:44` → `基金体检 → 持有成本账` | **已接入** |
 | 详情页「基金资料」费率格 | `ProductFundSection.vue:186-227` + `FundFeeGuide.vue` | 仅展示申购/赎回首档与科普，未放 A/C 平衡天数 |

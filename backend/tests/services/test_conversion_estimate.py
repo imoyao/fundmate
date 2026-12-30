@@ -248,7 +248,7 @@ def test_estimate_rejects_money_fund_as_target(db, make_position, make_transacti
     db.add(DailyWorth(fund_code='000198', date=TRADE_DATE, unit_nav=1.0))
     db.commit()
     monkeypatch.setattr(
-        'app.services.fund_utils.resolve_money_fund_flags',
+        'app.services.fund.fund_utils.resolve_money_fund_flags',
         lambda symbols: {s: True for s in symbols},
     )
     pos = _make_out_position(db, make_position, make_transaction)

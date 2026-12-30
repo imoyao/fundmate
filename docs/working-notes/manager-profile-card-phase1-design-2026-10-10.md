@@ -96,7 +96,7 @@ rec = {'mgr_code': item['mgr_code'], 'name': item['name']}   # ← 只写两个�
 - **库内存原始单位**：从业时间存天数（东财原值 5125），前端**永远拿不到** 5125 这个数。
 - **转换层落在 `services/manager_profile.py`**（唯一出口），不在前端、不在视图层。
 - 每个转换后的值**必须附带口径元数据**，让「14 年又 15 天」能被追问来源
-  （呼应 `services/fund_metrics.py` 既有做法：只给数字不给口径是不合格的）。
+  （呼应 `services/fund/fund_metrics.py` 既有做法：只给数字不给口径是不合格的）。
 
 ### 3.2 换算约定
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import fund_fee_on_demand as mod
+from app.services.fund import fund_fee_on_demand as mod
 
 _FULL_LEDGER = {
     'purchase': [{'start_quota': 0, 'end_quota': None, 'rate': 0.015}],
