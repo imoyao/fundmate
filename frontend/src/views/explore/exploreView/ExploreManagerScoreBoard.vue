@@ -1,8 +1,9 @@
 <!-- frontend/src/views/explore/exploreView/ExploreManagerScoreBoard.vue -->
 <!--
-  探市「优选基金池」档内的「经理评分」榜：7 张榜（综合评分 + 6 个能力维度）全部由后端
-  按当前维度排好序、按同类前 20%（percent ≥ 80）过滤并截断；前端只呈现，
-  不筛选、不排序、不自算总分。分项榜同时展示综合分，让「长腿将军」一眼可见。
+  探市「黑马候选」档内的「经理评分」榜（2026-12-30 从「优选基金池」档迁来）：
+  7 张榜（综合评分 + 6 个能力维度）全部由后端按当前维度排好序、按同类前 20%
+  （percent ≥ 80）过滤并截断；前端只呈现，不筛选、不排序、不自算总分。
+  分项榜同时展示综合分，让「长腿将军」一眼可见。
 -->
 <script setup lang="ts">
 import BasisTip from "@/components/BasisTip/index.vue";
@@ -154,6 +155,14 @@ const {
 @use "@/style/breakpoints" as bp;
 
 .ms-board {
+  /* 金银铜取自视觉稿；全仓暂无对应语义令牌，先收敛为组件局部变量（不再依赖宿主面板），
+     待设计系统补令牌后替换。 */
+  --ms-medal-gold-bg: #f6e7c6;
+  --ms-medal-gold-ink: #8a6a18;
+  --ms-medal-silver-bg: #ece7e0;
+  --ms-medal-bronze-bg: #f2dfce;
+  --ms-medal-bronze-ink: #9a6636;
+
   &__head {
     display: flex;
     flex-wrap: wrap;
@@ -307,19 +316,19 @@ const {
   background: var(--bg-soft);
   border-radius: 50%;
 
-  /* 金银铜复用基金池面板的局部变量（`.fp-panel` 定义，本组件在其子树内），不另开 hex。 */
+  /* 金银铜用本组件星标定义的 `--ms-medal-*` 局部变量，不再借宿主面板的 `--fp-medal-*`。 */
   &.ms-medal--gold {
-    color: var(--fp-medal-gold-ink);
-    background: var(--fp-medal-gold-bg);
+    color: var(--ms-medal-gold-ink);
+    background: var(--ms-medal-gold-bg);
   }
 
   &.ms-medal--silver {
-    background: var(--fp-medal-silver-bg);
+    background: var(--ms-medal-silver-bg);
   }
 
   &.ms-medal--bronze {
-    color: var(--fp-medal-bronze-ink);
-    background: var(--fp-medal-bronze-bg);
+    color: var(--ms-medal-bronze-ink);
+    background: var(--ms-medal-bronze-bg);
   }
 }
 

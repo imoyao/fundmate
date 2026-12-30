@@ -90,7 +90,7 @@ export function scoreTitle(
   return parts.length ? parts.join("；") : undefined;
 }
 
-/** 榜内序号前三名复用基金池的金银铜意色（局部变量由 `.fp-panel` 提供）。 */
+/** 榜内序号前三名的金银铜意色（局部变量由组件 `.ms-board` 自持）。 */
 export function medalClass(rank: number): string {
   if (!Number.isInteger(rank) || rank < 1 || rank > 3) return "";
   return ["", "ms-medal--gold", "ms-medal--silver", "ms-medal--bronze"][rank];

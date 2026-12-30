@@ -1,12 +1,17 @@
 <!-- frontend/src/views/explore/exploreView/ExploreBlackhorsePanel.vue -->
 <!--
-  探市「黑马候选」档（免登录）。只读后端季度预计算缓存，不直连 fundfof。
-  主信号是「任期年化回报」——任期累计回报按 365/任职天数折年化后的中位数；
-  页面不自行计算，也不把累计值写成长期年化收益。
+  探市「黑马候选」档（免登录）。两位经理视角的内容收在一档：
+  ① 候选池：只读后端季度预计算缓存，不直连 fundfof；主信号是「任期年化回报」——
+     任期累计回报按 365/任职天数折年化后的中位数；页面不自行计算，也不把累计值写成长期年化收益。
+  ② 经理评分：华泰 7 维同类百分位榜（原挂在「优选基金池」档，2026-12-30 按 owner 口径迁回：
+     基金的事放基金池，经理的事放黑马候选）。
 -->
 <script setup lang="ts">
+import { computed, ref } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import ExploreManagerScoreBoard from "./ExploreManagerScoreBoard.vue";
 import {
   annualizedClass,
   bareFundCode,
@@ -27,12 +32,22 @@ const DISCLAIMER =
   "数据来源：fundfof 公开任期回报与健康度事实（第三方未授权源，可能调整）· 仅供自主判断，不构成投资建议";
 const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
   useBlackhorseCandidates();
+
+/** 档内两视图：候选池（默认）/ 经理评分榜。经理评分独立取数，不受候选池空态影响。 */
+const CANDIDATE_VIEW = "candidates";
+const SCORE_VIEW = "manager_score";
+const viewOptions = [
+  { value: CANDIDATE_VIEW, label: "候选池" },
+  { value: SCORE_VIEW, label: "经理评分" }
+];
+const activeView = ref(CANDIDATE_VIEW);
+const showScoreBoard = computed(() => activeView.value === SCORE_VIEW);
 </script>
 
 <template>
   <div class="bh-layout">
     <CardBlock class="bh-panel">
-      <div class="bh-panel__head">
+      <div v-if="!showScoreBoard" class="bh-panel__head">
         <span v-if="asOf" class="bh-panel__asof" :class="{ 'is-stale': stale }">
           {{ stale ? `数据截至 ${asOf}` : `候选池更新于 ${asOf} · 季度刷新` }}
         </span>
@@ -41,7 +56,17 @@ const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
         </span>
       </div>
 
-      <p v-if="loading && !candidates.length" class="bh-state">
+      <div class="bh-panel__switch">
+        <SegmentedControl
+          v-model="activeView"
+          :options="viewOptions"
+          aria-label="黑马候选内容切换"
+        />
+      </div>
+
+      <!-- 经理评分榜：头部 as_of / 口径 / 免责声明由子组件接管，不与候选池口径混排。 -->
+      <ExploreManagerScoreBoard v-if="showScoreBoard" />
+      <p v-else-if="loading && !candidates.length" class="bh-state">
         正在读取候选池…
       </p>
       <p v-else-if="!candidates.length" class="bh-state">
@@ -136,7 +161,7 @@ const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
         <button type="button" class="bh-reload" @click="load">重新读取</button>
       </template>
 
-      <p class="bh-disclaimer">{{ DISCLAIMER }}</p>
+      <p v-if="!showScoreBoard" class="bh-disclaimer">{{ DISCLAIMER }}</p>
     </CardBlock>
   </div>
 </template>
@@ -174,6 +199,11 @@ const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
   &__note {
     font-size: var(--text-label);
     color: var(--text-tertiary-ink);
+  }
+
+  &__switch {
+    margin-top: var(--space-4);
+    overflow-x: auto;
   }
 }
 
