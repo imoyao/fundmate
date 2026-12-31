@@ -21,7 +21,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import FundCompanyObservation, Position, PositionImportMeta, SalesInstitution
 from app.services.importer.orchestrator import ImportOrchestrator
-from app.services.summary_service import get_summary_data
+from app.services.summary import get_summary_data
 
 # 内置销售机构（AMAC 名录 seed，§3.3）：蚂蚁（杭州）→ 支付宝、天天基金
 SOURCE_ALIPAY = '蚂蚁（杭州）基金销售有限公司'

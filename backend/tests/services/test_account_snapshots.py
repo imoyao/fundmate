@@ -13,7 +13,7 @@ import pytest
 from app.core.money import Money
 from app.domains.assets.models import Asset
 from app.domains.summary.models import AssetSnapshot
-from app.services.summary_service import get_snapshots, write_asset_snapshot
+from app.services.summary import get_snapshots, write_asset_snapshot
 
 SNAP_DATE = '2026-08-30'
 
@@ -183,7 +183,7 @@ class TestBalanceModeInSnapshot:
 
     def test_balance_mode_consistent_with_dashboard(self, db, make_position):
         """快照总额必须与仪表盘总额同口径（快照源自分账户聚合，不得再分叉）。"""
-        from app.services.summary_service import get_distributions, get_ledger_distributions
+        from app.services.summary import get_distributions, get_ledger_distributions
 
         make_position(
             symbol='LC002',

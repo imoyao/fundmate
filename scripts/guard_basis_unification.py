@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # (相对路径, 正则, 说明)
 CHECKS: list[tuple[str, str, str]] = [
     (
-        "backend/app/services/summary_service.py",
+        "backend/app/services/summary/totals.py",
         r"market_value_cents\(\s*p,\s*rate=rate,\s*effective_nav_yuan=effective_nav\s*\)",
         "TD-010: 家庭总资产走 T 日最新净值（effective_nav 注入 market_value_cents）",
     ),

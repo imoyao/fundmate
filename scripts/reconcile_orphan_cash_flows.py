@@ -15,7 +15,7 @@ WHY 单独成脚本：``LedgerCashLikeCard.vue`` 只给一个汇总数与一句�
 ⚠️ 本脚本**只读**：sqlite 以 ``mode=ro`` 打开，不执行任何 UPDATE/DELETE/DDL。
    导出的 CSV 由调用方自行指定路径，默认不落盘。
 
-口径真相源：``app.services.summary_service.orphan_flow_delta``（buy/deposit 正、
+口径真相源：``app.services.summary.orphan_flow_delta``（buy/deposit 正、
 sell/withdraw 负、dividend/dividend_cash 进收益桶、dividend_tax 收益桶负）。
 优先直接 import；若当前环境没有 app 包（例如只想在任意目录跑），会退到一份
 **带显式告警**的镜像实现——绝不静默用镜像冒充同源。
@@ -66,7 +66,7 @@ def verify_truth_constants(root: pathlib.Path) -> tuple[bool, str]:
     本机这些包未必齐（2026-11-10 实测 ``No module named 'dotenv'``）。只读源码字面量
     零依赖，且常量一改脚本立刻红——这才是「同源」的硬保障，而不是嘴上说同源。
     """
-    src = root / 'backend' / 'app' / 'services' / 'summary_service.py'
+    src = root / 'backend' / 'app' / 'services' / 'summary' / 'orphan.py'
     if not src.is_file():
         return False, f'找不到真相源 {src}（用 --root 指定仓库根）'
     try:
@@ -111,9 +111,9 @@ def _mirror_delta(txn_type, amount, is_income):
 def load_delta():
     """优先调用服务层真相源；不可用时回退并显式告警。"""
     try:
-        from app.services.summary_service import orphan_flow_delta  # type: ignore
+        from app.services.summary import orphan_flow_delta  # type: ignore
 
-        return orphan_flow_delta, 'app.services.summary_service.orphan_flow_delta（同源）'
+        return orphan_flow_delta, 'app.services.summary.orphan_flow_delta（同源）'
     except ImportError as exc:  # 只兜依赖缺失；其余异常直接暴露，不吞（#2988 教训）
         print(f'[warn] 无法 import 服务层真相源（{type(exc).__name__}: {exc}）', file=sys.stderr)
         print('[warn] 本次使用脚本内镜像口径；变更 orphan_flow_delta 时务必同步本脚本。', file=sys.stderr)

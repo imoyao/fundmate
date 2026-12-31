@@ -117,7 +117,7 @@ from app.services.scope import filter_positions_by_scope, resolve_scope_label
 # 家庭口径（总资产 / 总负债 / 净资产）与占比口径的唯一出口。
 # 本模块**不**自己累加家庭资产：`investment_ratio` 的分母必须是 `family_totals`
 # 那一个数，否则「投资类资产 ÷ 总资产」会与 /summary/ 的净资产/负债率不同源。
-from app.services.summary_service import family_totals, ratio_pct
+from app.services.summary import family_totals, ratio_pct
 
 # 回看窗口：覆盖国庆 / 春节（最长 8 天假）+ 一个交易日，足以找到「最近有价的一天」
 LOOKBACK_DAYS = 10

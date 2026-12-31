@@ -33,7 +33,7 @@ def test_ratio_pct_统一舍入且分母非正时给None():
     「没有负债」（0/100 = 0%）与「没有资产」（1/0 = 不可计算）在界面上是两句话，
     函数必须能分开表达，否则卡面只能要么撒谎、要么永远显示「--」。
     """
-    from app.services.summary_service import ratio_pct
+    from app.services.summary import ratio_pct
 
     assert ratio_pct(5000, 132200) == 3.78
     assert ratio_pct(0, 100) == 0.0
@@ -1527,7 +1527,7 @@ def test_cross_ledger_duplicates_display_name(db):
 
     from app.domains.ledgers.models import Ledger
     from app.domains.transactions.models import Transaction
-    from app.services.summary_service import scan_cross_ledger_duplicates
+    from app.services.summary import scan_cross_ledger_duplicates
 
     a = Ledger(name='券商A', ledger_type='stock', family_id=1)
     b = Ledger(name='券商B', ledger_type='stock', family_id=1)

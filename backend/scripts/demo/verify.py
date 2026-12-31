@@ -22,7 +22,7 @@ from app.domains.positions.models import Position
 from app.services.entitlements.check import PRO_FEATURES, check_entitlement
 from app.services.position.position_service import compute_anchored_state
 from app.services.position.position_valuation import market_value_cents
-from app.services.summary_service import get_summary_data
+from app.services.summary import get_summary_data
 from scripts.demo import reset, spec
 
 TOLERANCE = 0.02

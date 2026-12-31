@@ -30,7 +30,7 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.summary_service import (
+from app.services.summary import (
     ORPHAN_BUCKET_INCOME,
     ORPHAN_FLOW_ASSET_TYPES,
     orphan_flow_delta,

@@ -112,7 +112,7 @@ def investment_total_market_value(db: Session, family_id: Optional[int]) -> Opti
     if family_id is None:
         return None
     from app.core.constants import CATEGORY_META
-    from app.services.summary_service import get_distributions
+    from app.services.summary import get_distributions
 
     label = CATEGORY_META['investment'][0]
     for row in get_distributions(db, family_id).get('category_distribution') or []:

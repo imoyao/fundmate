@@ -17,7 +17,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
-from app.services.summary_service import get_ledger_pnl
+from app.services.summary import get_ledger_pnl
 
 
 def _ledger(db, name, ledger_type='stock'):

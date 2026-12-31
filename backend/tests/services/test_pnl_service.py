@@ -18,7 +18,7 @@ from app.services.pnl.pnl_service import (
     realized_pnl_by_position,
 )
 from app.services.position.position_service import PositionService
-from app.services.summary_service import get_summary_data
+from app.services.summary import get_summary_data
 
 TRADE_DATE = date(2026, 8, 30)
 

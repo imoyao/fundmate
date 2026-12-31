@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
 from app.domains.reconciliation.models import GhostDuplicateIgnore
-from app.services.summary_service import scan_cross_ledger_duplicates
+from app.services.summary import scan_cross_ledger_duplicates
 
 #: 单家庭忽略记录上限（写侧封顶）。
 #: 为什么需要：忽略表只增不改，而扫描器对「金额/账本集合变化」会产生新指纹——用户反复操作理论上可无限累积。真实量级是「几十条」，设 200 是给异常留余量；

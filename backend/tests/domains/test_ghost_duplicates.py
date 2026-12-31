@@ -166,7 +166,7 @@ def _mk_ledgers(db):
 
 def test_fingerprint_stable_and_ledger_set_sensitive(db):
     """指纹稳定；账本集合变化 ⇒ 新指纹（否则「第 3 家又导入」会被旧忽略静默吞掉）。"""
-    from app.services.summary_service import build_ghost_fingerprint
+    from app.services.summary import build_ghost_fingerprint
 
     f_ab = build_ghost_fingerprint(_CDATE, 'EXCHANGE:SH600519', 'buy', 100000, [1, 2])
     # 账本集合顺序无关

@@ -34,7 +34,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.domains.summary.models import AssetSnapshot
-from app.services.summary_service import write_asset_snapshot
+from app.services.summary import write_asset_snapshot
 
 SNAP_DATE = '2026-10-20'
 

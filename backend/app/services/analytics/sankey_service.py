@@ -20,7 +20,7 @@ from app.core.constants import CATEGORY_META, EXCHANGE_RATES, TYPE_LABELS
 from app.core.money import Money
 from app.services.fund.fund_utils import is_cash_equivalent_position
 from app.services.position.position_valuation import market_value_cents
-from app.services.summary_service import (
+from app.services.summary import (
     _load_user_assets,
     family_totals,
     orphan_money_fund_totals_by_ledger,

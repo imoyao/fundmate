@@ -63,7 +63,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_FILE = REPO_ROOT / 'backend' / 'app' / 'services' / 'summary_service.py'
+DEFAULT_DIR = REPO_ROOT / 'backend' / 'app' / 'services' / 'summary'
 
 SKIP_MARKER = 'summary-aggregation-allow'
 
@@ -146,7 +146,7 @@ def scan(path: Path) -> tuple[list[str], int]:
 
 def main(argv: list[str]) -> int:
     targets = [a for a in argv if not a.startswith('-')]
-    paths = [Path(t) for t in targets] if targets else [DEFAULT_FILE]
+    paths = [Path(t) for t in targets] if targets else sorted(DEFAULT_DIR.glob('*.py'))
 
     missing = [str(p) for p in paths if not p.is_file()]
     if missing:

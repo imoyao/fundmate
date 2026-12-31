@@ -8,7 +8,7 @@ import pytest
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.services.cash import cash_like_flows as svc
-from app.services.summary_service import orphan_cash_like_breakdown_all
+from app.services.summary import orphan_cash_like_breakdown_all
 
 
 def _ledger(db, name='券商账户') -> Ledger:

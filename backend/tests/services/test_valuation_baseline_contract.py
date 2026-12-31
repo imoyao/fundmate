@@ -15,7 +15,7 @@ from datetime import date as _date
 
 from app.domains.funds.models import DailyWorth
 from app.services.position.position_aggregation import aggregate_positions
-from app.services.summary_service import write_asset_snapshot
+from app.services.summary import write_asset_snapshot
 
 SNAP_DATE = '2026-08-30'
 
