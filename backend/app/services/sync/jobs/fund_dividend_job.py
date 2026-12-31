@@ -14,8 +14,8 @@ from typing import List
 from loguru import logger
 
 from app.domains.dividends.models import FundDividend
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.etf_connectors.service import invoke_etf
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 #: 红利类 ETF + 高股息基金池（策展；一次性回填 + 周增量）。空 targets 用本表。

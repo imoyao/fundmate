@@ -1,4 +1,4 @@
-# app/services/job_base.py
+# app/services/common/job_base.py
 """
 跨家族共享的同步任务基类 —— 重构版 v2.0
 

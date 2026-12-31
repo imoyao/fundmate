@@ -58,7 +58,7 @@ from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.nav import NavService
 
 # 净值新鲜度上限（天）：超过即不写（见模块 docstring 口径 2）

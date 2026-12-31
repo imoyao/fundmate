@@ -11,7 +11,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.asset_type_scope import resolve_fund_asset_type
 
 

@@ -72,7 +72,7 @@ from typing import List
 
 from loguru import logger
 
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.manager.manager_fund_scope import extend_codes_with_manager_funds
 from app.services.sync.jobs.manager_tenure_writer import save_tenure_segments
 

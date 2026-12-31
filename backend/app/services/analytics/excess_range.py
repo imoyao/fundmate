@@ -31,7 +31,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.services.scope import INCEPTION, first_investment_date
+from app.services.common.scope import INCEPTION, first_investment_date
 
 #: 无流水时的兜底窗口天数（与 `cash_flow_service.DEFAULT_RANGE_DAYS` 同值）
 DEFAULT_RANGE_DAYS = 90

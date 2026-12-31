@@ -61,8 +61,8 @@ from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.core.time_utils import now_shanghai
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.common.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.dangling.dangling_identity import venue_compatible
-from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.position.position_sell_oversell import recompute_after_attach
 
 # ledger_id 可为 NULL，而 `NULL == NULL` 在 SQL 里为假——索引键统一用哨兵 -1，

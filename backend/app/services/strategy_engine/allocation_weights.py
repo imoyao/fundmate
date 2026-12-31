@@ -29,9 +29,9 @@ from sqlalchemy.orm import Session
 from app.core.constants import EXCHANGE_RATES
 from app.domains.positions.models import Position
 from app.services.common.position_scope import active_holdings
+from app.services.common.scope import filter_positions_by_scope
 from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope
 
 
 def position_weights(

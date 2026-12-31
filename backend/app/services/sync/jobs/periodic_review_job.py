@@ -37,7 +37,7 @@ from app.services.analytics.period_key import (
     period_key_of,
     resolve_last_trading_day,
 )
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.periodic_review.periodic_review_notify import emit_periodic_report_notice
 from app.services.periodic_review.periodic_review_service import generate_and_store
 

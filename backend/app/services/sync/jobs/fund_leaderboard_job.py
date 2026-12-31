@@ -32,8 +32,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import FundLeaderboardSnapshot
 from app.services.adapters.null_adapter import NullAdapter
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.fund.fund_leaderboard_provider import fetch_all_boards, parse_nav_date
-from app.services.job_base import JobStatus, SyncJob
 
 # 分批提交：单次全量约百行，chunk 主要是防御性（上游某天扩到上千行时也不持有长事务）
 SAVE_CHUNK = 500

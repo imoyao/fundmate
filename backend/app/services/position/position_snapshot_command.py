@@ -62,8 +62,8 @@ from app.core.symbol_utils import normalize_by_venue
 from app.core.venues import resolve_venue
 from app.domains.positions.models import Position, PositionImportMeta
 from app.services.common import async_backfill
+from app.services.common.import_records import compute_position_hash
 from app.services.common.institution_resolver import resolve_sales_institution_id
-from app.services.import_records import compute_position_hash
 from app.services.position.position_orphan_flows import _reattach_orphan_flows
 from app.services.position.position_write_support import _find_existing_position, _resolve_family_id
 

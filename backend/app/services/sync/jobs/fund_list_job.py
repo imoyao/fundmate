@@ -18,7 +18,7 @@ from typing import List
 from loguru import logger
 
 from app.domains.funds.models import Fund
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked
 from app.services.sync.company_resolver import build_fund_company_index, get_or_create_fund_company
 

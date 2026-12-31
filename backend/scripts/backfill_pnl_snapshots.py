@@ -49,8 +49,8 @@ from sqlalchemy import func  # noqa: E402
 from app.core.database import SessionLocal  # noqa: E402
 from app.domains.ledgers.models import Ledger  # noqa: E402
 from app.domains.summary.models import PnlDailySnapshot  # noqa: E402
+from app.services.common.scope import first_investment_date  # noqa: E402
 from app.services.pnl.pnl_calendar import build_daily_pnl_series  # noqa: E402
-from app.services.scope import first_investment_date  # noqa: E402
 
 
 def _rows_of(db, ledger_id: int) -> int:

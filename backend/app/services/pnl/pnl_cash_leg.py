@@ -60,7 +60,7 @@ def scope_ledger_ids(db: Session, family_id: int, ledger_id=None, portfolio_id=N
     if ledger_id is not None:
         return {ledger_id}
     if portfolio_id is not None:
-        from app.services.scope import member_ledger_ids
+        from app.services.common.scope import member_ledger_ids
 
         return member_ledger_ids(db, family_id, portfolio_id)
     return None

@@ -22,8 +22,8 @@ from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
+from app.services.common.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 from app.services.pnl.today_pnl import build_today_pnl
-from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 
 TODAY = dt.date(2026, 11, 3)  # 周二
 PREV = dt.date(2026, 11, 2)  # 周一

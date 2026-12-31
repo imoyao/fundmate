@@ -34,7 +34,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.families.models import Family
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.strategy_engine.data_provider import DataProvider
 from app.services.strategy_engine.diagnosis import diagnose_holdings
 from app.services.strategy_engine.signal_alerts import refresh_signal_alerts

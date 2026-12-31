@@ -44,7 +44,7 @@ from app.core.symbol_utils import (
     market_of_cn_a_code,
 )
 from app.domains.securities.models import Security
-from app.services.job_base import IN_CHUNK_SIZE
+from app.services.common.job_base import IN_CHUNK_SIZE
 from app.services.price.price_depth import held_symbols
 
 #: 补录线程的名字（运维排查时 `threading.enumerate()` 能认出来）

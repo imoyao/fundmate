@@ -11,7 +11,7 @@ from datetime import date
 from typing import Dict, List, Optional
 
 from app.core.constants import PositionSource
-from app.services.import_records import StandardHoldingRecord
+from app.services.common.import_records import StandardHoldingRecord
 
 
 def _parse_snapshot_date(raw) -> Optional[date]:

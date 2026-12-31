@@ -37,9 +37,9 @@ from app.core.time_utils import now_shanghai
 from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.blackhorse.candidate_service import build_candidate, select_local_pool
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.fundfof.fundfof_fund_health import fetch_fund_health
 from app.services.fundfof.fundfof_manager_tenure import enabled, fetch_manager_tenures
-from app.services.job_base import JobStatus, SyncJob
 
 #: 两次经理请求之间的礼貌间隔（秒）。测试可 patch 本模块的 time.sleep 跳过等待。
 FETCH_INTERVAL_SECONDS = 0.2

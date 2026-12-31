@@ -6,7 +6,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
-from app.services.scope import resolve_scope_label
+from app.services.common.scope import resolve_scope_label
 
 # 复用 summary_service 的持仓加载器（同一过滤口径：active only）。
 # 跨模块引用「私有」函数是刻意的：口径只有一份，比各自查一遍更不容易漂。
@@ -43,7 +43,7 @@ def build_penetration(
         top_n: 个股分布截断条数，超出部分合并为一条 `其他`（`top_n <= 0` 表示不截断）。
         ledger_id: 账户级口径；与 `portfolio_id` 互斥（冲突抛 `ValueError`）。
         portfolio_id: 组合级口径（显式归属 + 成员账本继承，解析唯一出口
-            `services/scope.py`）；不存在 / 非本家庭抛 `ValueError`。
+            `services/common/scope.py`）；不存在 / 非本家庭抛 `ValueError`。
 
     Returns:
         分层穿透结果，见模块头注释与 `docs/working-notes/fund-penetration-design-2026-10-01.md`。

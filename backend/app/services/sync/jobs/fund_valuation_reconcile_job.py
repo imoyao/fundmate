@@ -37,7 +37,7 @@ from typing import Dict, List, Tuple
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth, FundValuationDaily
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 
 # 对照精度：偏差 6 位小数（与净值同精度），偏差率 4 位小数（与 change_pct 同口径）
 DEVIATION_QUANTUM = Decimal('0.000001')

@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.time_utils import now_shanghai
 from app.services.adapters import wind_fund
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 
 # 逐只抓取的硬上限：超过即截断并告警，防止一次同步变成数小时的外部请求风暴
 MAX_TARGETS = 500

@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.national_team.models import NtSignalSubscription
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.nt_signal import service as nt_service
 from app.services.nt_signal import source as nt_source
 

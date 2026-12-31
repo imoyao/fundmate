@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.core.asset_types import EXCLUDED_ASSET_TYPES
 from app.domains.transactions.models import Transaction
+from app.services.common.scope import filter_positions_by_scope, member_ledger_ids, resolve_scope_label
 from app.services.common.symbol_scope import (
     build_transaction_symbol_conditions,
     query_positions_by_symbol,
@@ -43,7 +44,6 @@ from app.services.performance.calculators import (
     _is_money_fund_for_pricing,
 )
 from app.services.performance.xirr_engine import generate_cashflows
-from app.services.scope import filter_positions_by_scope, member_ledger_ids, resolve_scope_label
 
 #: 对比表展示的快照指标（顺序即前端列顺序）。
 COMPARE_METRICS = (

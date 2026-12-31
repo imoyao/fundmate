@@ -24,15 +24,15 @@ from app.domains.funds.models import Fund, FundCompany, FundType
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
 
+# 作用域过滤经唯一出口（#2595）；局部导入避开 scope → aggregation 的潜在环。
+from app.services.common.scope import filter_positions_by_scope
+
 # 🔄 NavService 统一入口：替代此前分散在各处的净值取数逻辑
 # （见 nav_service.py 模块 docstring 的迁移指引表）
 from app.services.nav import NavService
 
 # 🔄 市值口径收口（#1174）：三处派生计算统一委托此唯一入口，禁止再各写一套
 from app.services.position.position_valuation import market_value_cents
-
-# 作用域过滤经唯一出口（#2595）；局部导入避开 scope → aggregation 的潜在环。
-from app.services.scope import filter_positions_by_scope
 
 # 合法聚合维度（app 维度已废弃，见模块 docstring）
 AGGREGATION_DIMENSIONS = ('product', 'institution')

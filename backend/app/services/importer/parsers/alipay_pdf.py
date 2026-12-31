@@ -18,7 +18,7 @@ import pdfplumber
 from app.core.constants import PositionSource
 from app.core.time_utils import today_shanghai
 from app.core.venues import OTC
-from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.common.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.alipay_type_guard import resolve_alipay_type
 from app.services.importer.base import BaseImportParser
 from app.services.importer.mappings import VALID_OP_TYPES

@@ -48,7 +48,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.mappings import BOND_INTEREST_OPS, BusinessType
 
 # 债券利息个人所得税税率：《个人所得税法》「利息、股息、红利所得」适用 20% 比例税率，

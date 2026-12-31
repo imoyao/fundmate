@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.domains.funds.models import FeeRatio, Fund, PurchaseRule, RedeemRule
-from app.services.job_base import JobStatus
+from app.services.common.job_base import JobStatus
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
 
 

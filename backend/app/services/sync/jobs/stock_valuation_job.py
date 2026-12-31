@@ -21,7 +21,7 @@ from loguru import logger
 from app.core.symbol_utils import derive_security_type, split_symbol
 from app.domains.stocks.models import StockValuation
 from app.services.adapters import wind_stock_valuation as adapter
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.stock.stock_valuation_service import _to_wind_code
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 from app.services.sync.jobs.index_valuation_job import IN_CHUNK_SIZE

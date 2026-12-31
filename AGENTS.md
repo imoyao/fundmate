@@ -287,8 +287,8 @@ job 名与 stage 名都要写（后者是查询锚点）。
   - `services/sync/`：同步编排器 + 各 `SyncJob` 实现（编排/注册类）。
   - `services/adapters/`：第三方数据适配层（xalpha / akshare / 东财直连 / 韭圈儿 / 各投顾平台）；
     与 job 家族无关，跨家族共享（#1607 批次 3 从 `sync/adapters/` 上提）。
-  - `services/job_base.py`：任务基类 `SyncJob`（sync / thermometer / bias 共用，**不属任何家族**）。
-  - `services/import_records.py`：导入标准化记录（解析器 / `position_service` / OCR 共用）。
+  - `services/common/job_base.py`：任务基类 `SyncJob`（sync / thermometer / bias 共用，**不属任何家族**）。
+  - `services/common/import_records.py`：导入标准化记录（解析器 / `position_service` / OCR 共用）。
   - `services/thermometer/`：温度计（含全 A 中位 PB 历史基线）。
   - `services/bias/`、`importer/`、`performance/`（XIRR）。
   - `services/scheduler/`：本机常驻每日调度（进程内 APScheduler；自选/持仓净值 + 温度计，#1467）。

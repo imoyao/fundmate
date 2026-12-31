@@ -23,8 +23,8 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
+from app.services.common.scope import ERR_MUTEX, ensure_portfolio
 from app.services.product.product_compare import build_compare, build_compare_trend
-from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 compare_bp = APIBlueprint('product_compare', __name__, url_prefix='/api/products')
 

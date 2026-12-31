@@ -21,7 +21,7 @@ from app.services.bias.calculator import BiasCalculator, PriceFetcher
 from app.services.bias.constants import SOURCE_BIAS
 from app.services.bias.provider import ProductProvider
 from app.services.bias.schemas import BiasResult
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.thermometer.service import TemperatureService
 
 

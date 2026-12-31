@@ -70,7 +70,7 @@ from typing import Dict, FrozenSet, List, Optional, Protocol, Sequence, Tuple
 
 from loguru import logger
 
-from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.common.import_records import SBImportError, StandardTransactionRecord
 
 ZERO = Decimal('0')
 

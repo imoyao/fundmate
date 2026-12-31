@@ -19,8 +19,8 @@ from typing import List, Optional
 
 from loguru import logger
 
+from app.services.common.job_base import SyncJob
 from app.services.fund.fund_periodic_report_store import save_periodic_report_metrics
-from app.services.job_base import SyncJob
 from app.services.sync.jobs.fund_scale_history_job import FULL_PLACEHOLDER, MAX_TARGETS
 
 #: 每只基金回溯的半年报/年报份数（按公告日期降序，2 份约覆盖最近 1 年）

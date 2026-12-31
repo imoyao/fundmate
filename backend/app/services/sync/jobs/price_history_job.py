@@ -69,7 +69,7 @@ from sqlalchemy import func, tuple_
 from app.core.time_utils import today_shanghai
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.price.price_depth import desired_start, first_transaction_dates, held_symbols
 
 # 全量 / 重算窗口的起点下限：A 股最早 1990 年开市，用它表达「要全部历史」。

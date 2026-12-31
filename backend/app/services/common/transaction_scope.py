@@ -15,7 +15,7 @@
 - 持仓显式指派到别处的 Q、流水却记在 P 的成员账户里（#1916 的历史错配形态）
   ⇒ 按账户过滤会把别人的流水算进 P。
 
-故组合档必须**逐笔判归属**，且判据与持仓侧同源。``services/scope.py`` 的模块
+故组合档必须**逐笔判归属**，且判据与持仓侧同源。``services/common/scope.py`` 的模块
 注释写明「只挂在账本上的实体（交易流水等）只有继承这一个维度」——那句话成立的
 前提是「流水不属于任何持仓」。带 ``position_id`` 的流水属于持仓，就得走本模块。
 
@@ -41,7 +41,7 @@ from typing import Optional, Sequence, TypeVar
 from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
-from app.services.scope import ERR_MUTEX, member_ledger_ids
+from app.services.common.scope import ERR_MUTEX, member_ledger_ids
 
 _T = TypeVar('_T')
 

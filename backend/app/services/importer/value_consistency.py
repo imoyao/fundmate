@@ -50,7 +50,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 
 # 「确认净值」列普遍只到 2 位 ⇒ 单项绝对误差 ≤ 0.005 元
 NAV_QUOTE_STEP = Decimal('0.005')

@@ -25,7 +25,7 @@ from sqlalchemy import func
 from app.domains.indices.models import IndexCatalog
 from app.domains.temperature.models import MarketMultiItem
 from app.services.adapters import wind_index_profile
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 
 
 class IndexWindProfileSyncJob(SyncJob):

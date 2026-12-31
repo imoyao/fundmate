@@ -22,8 +22,8 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import PUBLISHER_BY_SOURCE, IndexCatalog
+from app.services.common.job_base import SyncJob
 from app.services.index.index_alias import rebuild_aliases_best_effort
-from app.services.job_base import SyncJob
 
 # 万得系静态名录（#2217）：(index_code, name) 对，index_code 一律**裸码**（不带 .WI 后缀）。
 # 为什么是裸码：index_catalog 全表约定即裸码——搜索侧的前缀归一

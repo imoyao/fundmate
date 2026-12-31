@@ -22,7 +22,7 @@ from sqlalchemy import event
 
 from app.domains.funds.models import Fund
 from app.domains.securities.models import Security
-from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.sync.bulk_ops import (
     MAX_CHUNK_ROWS,
     MAX_PARAMS_PER_STATEMENT,

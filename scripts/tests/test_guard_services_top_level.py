@@ -75,7 +75,7 @@ class GuardServicesTopLevelTest(unittest.TestCase):
 
     def test_stale_whitelist_entry_is_blocked(self) -> None:
         """R2：白名单不许陈旧（收敛一个删一个）。"""
-        removed = next(n for n in sorted(self.guard.WHITELIST) if n != '__init__.py')
+        removed = next((n for n in sorted(self.guard.WHITELIST) if n != '__init__.py'), '__init__.py')
         (self.services / removed).unlink()
         rc, errors = self.guard.check(self.tmp)
         self.assertEqual(rc, 1)

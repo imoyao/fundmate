@@ -233,7 +233,7 @@ def get_portfolio_style():
     """组合加权风格暴露（持仓透视，家庭 / 组合 / 账户三级口径）。
 
     作用域（2026-10-27）：不传 = 家庭级；``?portfolio_id=`` = 组合口径（显式归属 +
-    成员账本继承，唯一出口 ``services/scope.py``）；``?ledger_id=`` = 单账户；同传 400
+    成员账本继承，唯一出口 ``services/common/scope.py``）；``?ledger_id=`` = 单账户；同传 400
     （``error_code=1001``，与穿透 / 归因同款）。加这两个参数是因为组合详情页此前直接
     复用家庭级结果却标题「组合风格构成」（同类问题 #2595 在穿透面板修过）。
 
@@ -250,7 +250,7 @@ def get_portfolio_style():
             )
         return jsonify({'data': data, 'message': 'ok'})
     except ValueError as e:
-        # scope 参数冲突 / 组合不存在（services/scope.py 约定），与穿透 / 归因端点同款 400
+        # scope 参数冲突 / 组合不存在（services/common/scope.py 约定），与穿透 / 归因端点同款 400
         return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
 
 
