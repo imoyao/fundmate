@@ -30,7 +30,7 @@ def resolve_identifier():
     """登录标识解析（D10）：把「邮箱 或 用户名」收敛为规范邮箱，供前端二次登录。
 
     本接口免登录（PUBLIC_EXACT）——登录前必须能调用它。解析口径（大小写不敏感 /
-    用户名歧义 409 / 不存在 404 且不泄露邮箱）在 `app/services/login_identifier.py`，
+    用户名歧义 409 / 不存在 404 且不泄露邮箱）在 `app/services/account/login_identifier.py`，
     这里只做限流与 HTTP 编排。
 
     限流（#2764）：免登录 + 返回规范邮箱，等于把「用户名 ↔ 邮箱」映射开放给任何脚本
@@ -39,7 +39,7 @@ def resolve_identifier():
     from app.core import ratelimit  # 调用期解析，便于测试替换
     from app.core.database import get_db  # 延迟导入，与测试 monkeypatch 对齐
     from app.core.validation import parse_body
-    from app.services.login_identifier import resolve_login_identifier
+    from app.services.account.login_identifier import resolve_login_identifier
 
     ip = client_ip()
     if not ratelimit.check(f'resolve:{ip}', limit=RESOLVE_RATE_LIMIT_PER_MINUTE):

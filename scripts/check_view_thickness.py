@@ -729,7 +729,7 @@ BASELINE: dict[str, dict[str, int]] = {
         "max_func": 35,
     },
     # 2026-11-03 收紧（#2850，**下沉**而非放宽）：把 `/enums/` 的载荷组装（十余张映射
-    # 拼成响应体）下沉到 `services/enums_service.build_enums_payload`，视图只留
+    # 拼成响应体）下沉到 `services/common/enums_service.build_enums_payload`，视图只留
     # jsonify 信封。lines 128 → 107。
     # 不收紧会静默失效：基线停在 128 时，后续再加行也不会红。
     # 2026-12-12 收紧（#3592，下沉而非放宽）：确认日的 QDII 判定 + 日期计算 +

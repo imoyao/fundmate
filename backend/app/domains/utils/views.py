@@ -95,9 +95,9 @@ def get_enums():
     - 免登录：探市页 /explore 免登录也展示持仓来源徽标，匿名访客需能读取。
     - 后续新增需要前后端一致的枚举标签，统一在此下发，不要在 /constants/index.ts 再写一份。
 
-    载荷组装已下沉 `services/enums_service.build_enums_payload`：本函数原先是一段 30 余行
+    载荷组装已下沉 `services/common/enums_service.build_enums_payload`：本函数原先是一段 30 余行
     的纯数据组装，顶穿了视图层厚度基线（#1606 / 视图只做 HTTP 编排）。
     """
-    from app.services.enums_service import build_enums_payload
+    from app.services.common.enums_service import build_enums_payload
 
     return jsonify({'data': build_enums_payload(), 'message': 'ok'})

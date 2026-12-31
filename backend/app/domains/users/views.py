@@ -19,7 +19,7 @@ from app.domains.transactions.models import Transaction
 from app.domains.users.models import ROLE_LABELS, User, UserPreference
 from app.domains.users.prefs import pref_to_dict
 from app.domains.users.schemas import PreferenceUpsert, ProfileUpdate, UserOut
-from app.services.user_profile import update_profile
+from app.services.account.user_profile import update_profile
 
 users_bp = APIBlueprint('users', __name__, url_prefix='/api/users')
 
@@ -43,7 +43,7 @@ def update_me():
     """更新当前登录用户资料（昵称 / 用户名 / 头像）。
 
     业务规则（敏感词 / 用户名唯一性 / GoTrue metadata 同步）在
-    `app/services/user_profile.py`；本视图只做「取当前用户 → 调服务 → 组响应」。
+    `app/services/account/user_profile.py`；本视图只做「取当前用户 → 调服务 → 组响应」。
     用户名作为登录标识必须全局唯一，冲突返回 409；头像仅存生成式 URL（D9）。
     """
     data = parse_body(ProfileUpdate)

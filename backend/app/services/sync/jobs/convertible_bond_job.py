@@ -20,7 +20,7 @@ from loguru import logger
 
 from app.core.symbol_utils import get_normalizer
 from app.domains.securities.models import ConvertibleBondTerm
-from app.services.convertible_bond_ytm import (
+from app.services.bond.convertible_bond_ytm import (
     compute_ytm,
     count_remaining_coupons,
     parse_coupon_schedule,
@@ -169,7 +169,7 @@ class ConvertibleBondSyncJob(SyncJob):
 
         任何一环缺输入 / 触发护栏 → 返回 None（**不用 0 兜底**：0 会被读成
         「收益率为零」，那是编造）。口径与三道护栏见
-        `app/services/convertible_bond_ytm.py` 的模块 docstring。
+        `app/services/bond/convertible_bond_ytm.py` 的模块 docstring。
         """
         price = r.get('price')
         coupons = parse_coupon_schedule(r.get('coupon_schedule_text'))
