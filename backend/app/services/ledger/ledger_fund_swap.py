@@ -19,7 +19,7 @@ from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 
 def swap_linked_money_fund(db, ledger: Ledger, old_fund: Fund, new_fund: Fund, family_id: int) -> None:

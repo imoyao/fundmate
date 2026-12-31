@@ -49,7 +49,7 @@ from app.services.position.position_write_support import (
     _get_asset_type,
     _resolve_family_id,
 )
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 
 def _create_cash_transfer_transaction(db: Session, data: dict, txn_type: str) -> None:

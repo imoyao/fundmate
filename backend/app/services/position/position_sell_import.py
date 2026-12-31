@@ -184,7 +184,7 @@ def _process_balance_sell(db: Session, data: dict) -> SellOutcome:
         )
         return SellOutcome(position=None, is_orphan=True)
 
-    from app.services.trading import TransactionService  # noqa: PLC0415  与通用路径同款延迟导入
+    from app.services.transaction.trading import TransactionService  # noqa: PLC0415  与通用路径同款延迟导入
 
     # 金额口径：`_build_import_data` 不带 `amount` 键，卖出金额在 `net_amount`
     # （record.net_amount 缺省回退 record.amount，见 orchestrator_parse 侧赋值）

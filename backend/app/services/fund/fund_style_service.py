@@ -38,7 +38,7 @@ from app.domains.funds.models import FundStyleExposure
 from app.domains.positions.models import Position
 from app.services.common.qdii_classifier import resolve_qdii_fund_types
 from app.services.fund.fund_utils import normalize_fund_code
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope
 

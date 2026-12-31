@@ -36,7 +36,7 @@ from app.core.constants import EXCHANGE_RATES
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
 from app.services.scope import ERR_MUTEX, filter_positions_by_scope
 

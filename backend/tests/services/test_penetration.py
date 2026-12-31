@@ -215,7 +215,7 @@ def test_money_market_etf_is_cash_equivalent_not_gap(db, make_position, monkeypa
     """
     make_position(symbol='SH511990', asset_type='etf', name='华宝添益', quantity=1000, current_price=100.0)
     monkeypatch.setattr(
-        'app.services.penetration.resolve_money_fund_flags_strict',
+        'app.services.penetration.loaders.resolve_money_fund_flags_strict',
         lambda symbols: {'511990': True},
     )
     db.commit()
@@ -240,7 +240,7 @@ def test_normal_etf_still_reports_holding_missing_when_name_directory_silent(db,
     """
     make_position(symbol='SZ159857', asset_type='etf', name='光伏ETF', quantity=1000, current_price=1.0)
     monkeypatch.setattr(
-        'app.services.penetration.resolve_money_fund_flags_strict',
+        'app.services.penetration.loaders.resolve_money_fund_flags_strict',
         lambda symbols: {'159857': None},
     )
     db.commit()

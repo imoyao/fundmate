@@ -159,7 +159,7 @@ def attach_post_clear(db, cycles: Sequence[Dict[str, Any]]) -> None:
     # 「格式错就抛 ValueError」的契约，这里复制一份迟早会漂移；延迟导入是为了
     # 避开 `cleared_cycles → post_clear → cleared_cycles` 的模块级环。
     from app.services.analytics.cleared_cycles import _parse_iso_date
-    from app.services.nav_service import NavService
+    from app.services.nav import NavService
     from app.services.price.adj_close_lookup import get_adj_close_at_or_before, symbol_of_exchange_identity
 
     otc_by_day: Dict[date, set] = {}

@@ -113,7 +113,7 @@ from app.services.position.position_write_support import (  # noqa: F401
     _resolve_ledger_name_by_id,
     _txn_effective_date,
 )
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 from app.services.watchlist import watchlist_auto_join
 from app.services.watchlist.watchlist_service import (
     ensure_watchlist_for_positions,

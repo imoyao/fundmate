@@ -30,7 +30,7 @@ from app.domains.positions.models import Position
 from app.domains.positions.state import mark_position_cleared
 from app.domains.transactions.dates import as_day
 from app.domains.transactions.models import Transaction
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 #: 结清备注（删掉流水可撤销；备注让用户认得出这两行是一笔结清）
 SETTLE_NOTE = '银行理财结清'

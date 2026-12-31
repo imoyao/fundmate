@@ -229,7 +229,7 @@ def _db_hits(db: Session, codes: List[str], target: date, mode: str) -> Dict[str
         return hits
 
     # 函数级导入：`nav_service` 模块顶部就 import 了 `fund_service`，模块级导入会成环
-    from app.services.nav_service import NavService  # noqa: PLC0415
+    from app.services.nav import NavService  # noqa: PLC0415
 
     dated = NavService.get_navs_at_or_before(db, codes, target)
     return {

@@ -56,7 +56,7 @@ from app.core.money import Money
 from app.domains.dividends.models import DividendTarget
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.pnl.pnl_service import cost_basis_cents, net_invested_by_position
 from app.services.position.position_valuation import market_value_cents
 

@@ -34,7 +34,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.services.summary import ORPHAN_FLOW_ASSET_TYPES, orphan_flow_delta
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 #: 与 ``summary_service.ORPHAN_FLOW_ASSET_TYPES`` 同值；本模块不另写一份字面量。
 CASH_LIKE_ASSET_TYPES = ORPHAN_FLOW_ASSET_TYPES

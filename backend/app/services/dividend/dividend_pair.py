@@ -38,7 +38,7 @@ from app.core.constants import PositionSource
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 DIVIDEND_MODE_CASH = 'cash'
 DIVIDEND_MODE_REINVEST = 'reinvest'

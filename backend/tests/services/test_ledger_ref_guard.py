@@ -20,7 +20,7 @@ from app.domains.transactions.ledger_guard import (
     validate_ledger_ref,
 )
 from app.domains.transactions.models import Transaction
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 
 def _ledger(db, name, family_id=1):

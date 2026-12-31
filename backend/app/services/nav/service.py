@@ -70,7 +70,7 @@ class NavService:
 
     用法::
 
-        from app.services.nav_service import NavService
+        from app.services.nav import NavService
 
         # 最新净值（持仓市值计算的标准口径）
         navs = NavService.get_latest_navs(db, ['005827', '110011'])

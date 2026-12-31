@@ -13,11 +13,11 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 from app.domains.funds.models import DailyWorth
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 
 # patch 目标：nav_service 模块内引用的名字（视图/服务内 import 的名字）
-FETCH = 'app.services.nav_service.FundService._fetch_one_nav'
-PERSIST = 'app.services.nav_service.FundService._persist_navs'
+FETCH = 'app.services.nav.service.FundService._fetch_one_nav'
+PERSIST = 'app.services.nav.service.FundService._persist_navs'
 
 
 def _seed(db, fund_code: str, nav: float, nav_date: date):

@@ -8,7 +8,7 @@
 import pytest
 
 from app.domains.ledgers.models import Ledger
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 
 
 @pytest.fixture

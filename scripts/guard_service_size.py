@@ -1253,7 +1253,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/transport.py": {'lines': 369, 'max_func': 35, 'max_cc': 10},
     "backend/app/services/money_fund/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
-    "backend/app/services/nav_service.py": {'lines': 430, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/notification/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
     "backend/app/services/notification/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
     # #2875 缺账本孤儿流水服务（只读暴露 / 显式回填 / 可撤销）。新增文件实测
@@ -1263,7 +1262,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 架构审计批次 4（P1）：build_penetration 拆为 8 个同模块辅助函数，
     # 按 --report 实测：max_func 404→180、max_cc 96→21 大幅收紧；lines 729→844
     # 来自 8 个函数签名、返回解包与分隔空行的结构成本（84 项穿透测试全绿）。
-    "backend/app/services/penetration.py": {'lines': 950, 'max_func': 112, 'max_cc': 21},
     # `#3287 B0`：门面两支共用的作用域参数收成 `**common` 字典（原先逐个写两遍，
     # 于是「新增 scope 维度」= 两处改动，漏一处就是静默错口径——`scope=ledger` 正是
     # 这样永远回家庭级的）。行数与最长函数都随之回落，按 --report 收紧。
@@ -1624,7 +1622,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 取数 + 顶层编排；按 --report 实测收紧：lines 587→380、max_func 87→63、max_cc 12→10。
     # 两个新文件均远低于绝对上限（158/27/6 与 288/93/13），不额外登记基线。
     "backend/app/services/timeline/trade_timeline.py": {'lines': 380, 'max_func': 63, 'max_cc': 10},
-    "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     # 2026-12-19 按 --report 回写：filtered_transaction_query 增加 ledger_id 过滤。
     # 2026-12-19 同批按 --report 再回写 464→469：列表与详情各加一行
     # `apply_unified_names`（同一代码多写法收敛，判据在 services/txn/txn_symbol_names.py），

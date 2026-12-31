@@ -365,7 +365,7 @@ def test_never_triggers_remote_fetch(job, db, make_position):
     make_position(symbol='023887', asset_type='fund', quantity=1000, avg_price=1.0, current_price=1.0)
 
     with patch(
-        'app.services.nav_service.NavService._fetch_remote_batch',
+        'app.services.nav.NavService._fetch_remote_batch',
         side_effect=AssertionError('position_price job 不得联网'),
     ):
         result = job.run()
