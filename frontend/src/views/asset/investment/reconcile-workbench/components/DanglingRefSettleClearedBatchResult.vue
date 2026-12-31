@@ -47,9 +47,7 @@
       </el-button>
       <p v-else-if="undone" class="dscbr__undone">这次处理已撤销</p>
     </div>
-    <p class="dscbr__note">
-      关闭弹窗后仍可在对账中心「最近补建的已清仓持仓」里逐条撤销。
-    </p>
+    <p class="dscbr__note">关闭弹窗后仍可在对账中心「已处理」里逐条撤销。</p>
   </div>
 </template>
 

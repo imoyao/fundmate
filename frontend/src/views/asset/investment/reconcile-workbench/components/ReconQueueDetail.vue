@@ -107,7 +107,7 @@
             @recorded="emit('refresh', 'tax')"
           />
           <ReconStagePanel
-            v-else-if="detailDomain === 'F'"
+            v-else-if="detailDomain === 'F' && !isSettleCleared"
             ref="stagePanelRef"
             :stage="activeStage"
             :buckets="stageBuckets"
@@ -166,6 +166,7 @@
           @fix-orphan="emit('fixOrphan', $event)"
           @clear-share="emit('clearShare', $event)"
           @reattach="openReattach"
+          @settle-undo="emit('settleUndo', $event)"
           @refresh="emit('refresh', $event)"
         />
       </div>
@@ -184,6 +185,7 @@ import type {
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
   GhostDuplicateTxn,
+  SettleClearedHistoryItem,
   ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
@@ -242,6 +244,7 @@ const emit = defineEmits<{
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
   clearShare: [row: ShareIntegrityItem];
+  settleUndo: [item: SettleClearedHistoryItem];
 }>();
 
 const detailDomain = computed(
@@ -265,10 +268,16 @@ const showItemAction = computed(
   () => !drawerItem.value || hasReconActionPanel(drawerItem.value)
 );
 
+/** 补建已清仓持仓历史项（#3962）：不是域 F 待办，不渲染阶段面板，但要保留底部撤销栏 */
+const isSettleCleared = computed(
+  () => drawerItem.value?.payload.kind === "settleCleared"
+);
+
 /** 底部固定操作栏：非 F 域的单条动作直接消费；F 域只给聚焦组消费 */
 const footerItem = computed(() => {
   if (!drawerItem.value || !showItemAction.value) return null;
-  if (detailDomain.value === "F" && !focusItem.value) return null;
+  if (detailDomain.value === "F" && !focusItem.value && !isSettleCleared.value)
+    return null;
   return drawerItem.value;
 });
 const showFooter = computed(() => Boolean(focusItem.value || footerItem.value));

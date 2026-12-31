@@ -35,7 +35,7 @@
         <p class="dsc__note">
           操作编号 #{{
             result.log_id
-          }}；关闭弹窗后仍可在对账中心「最近补建的已清仓 持仓」里撤销
+          }}；关闭弹窗后仍可在对账中心「已处理」里撤销
         </p>
         <div class="dsc__actions">
           <el-button v-if="ledgerRoute" type="primary" plain @click="goLedger">

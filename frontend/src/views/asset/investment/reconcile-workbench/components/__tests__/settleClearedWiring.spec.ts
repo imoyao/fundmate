@@ -21,10 +21,11 @@ const actionSource = read("../ReconItemAction.vue");
 const buttonSource = read("../DanglingRefSettleClearedButton.vue");
 const batchDialogSource = read("../DanglingRefSettleClearedBatchDialog.vue");
 const batchResultSource = read("../DanglingRefSettleClearedBatchResult.vue");
-const historySource = read("../DanglingRefSettleClearedHistory.vue");
 const indexSource = read("../../index.vue");
 const domainsSource = read("../../composables/useWorkbenchDomains.ts");
 const panelSource = read("../ReconStagePanel.vue");
+const queueSourceSource = read("../../utils/reconQueue.ts");
+const detailSource = read("../ReconQueueDetail.vue");
 
 describe("建清仓持仓并挂回：入口与端点接线", () => {
   it("执行区按 settle 判据分派到专用组件，不走通用主按钮", () => {
@@ -92,11 +93,11 @@ describe("补建已清仓持仓（#3962）：改名、去向引导与持久撤�
     expect(batchResultSource).toContain("补建已清仓持仓");
     expect(batchResultSource).toContain("操作编号 #{{ row.log_id }}");
     expect(batchResultSource).toContain("去该账本查看");
-    expect(batchResultSource).toContain("最近补建的已清仓持仓");
+    expect(batchResultSource).toContain("「已处理」");
     expect(batchResultSource).toContain("settleClearedLedgerRoute(");
   });
 
-  it("历史查询端点在 API 层且带 /api 前缀，工作台持久展示并接入刷新", () => {
+  it("历史查询端点在 API 层且带 /api 前缀，并接入刷新", () => {
     expect(apiSource).toContain(
       '"/api/reconciliation/dangling-refs/unowned/settle-cleared/history/"'
     );
@@ -105,11 +106,19 @@ describe("补建已清仓持仓（#3962）：改名、去向引导与持久撤�
     expect(domainsSource).toContain("undoSettleClearedHistory");
     expect(domainsSource).toContain("settleHistory");
     expect(domainsSource).toContain("loadSettleHistory()");
-    expect(indexSource).toContain("DanglingRefSettleClearedHistory");
-    expect(indexSource).toContain("settleHistory");
-    expect(historySource).toContain("最近补建的已清仓持仓");
-    expect(historySource).toContain("item.log_id");
-    expect(historySource).toContain("settleClearedLedgerRoute(");
-    expect(historySource).toContain("emit('undo', item)");
+  });
+
+  it("撤销入口并入队列「已处理」段，不再占首屏常驻卡", () => {
+    // 原 DanglingRefSettleClearedHistory 已删：历史项作为 done 队列项接入
+    expect(indexSource).not.toContain("DanglingRefSettleClearedHistory");
+    expect(indexSource).toContain("settleHistory: settleHistory.value");
+    expect(indexSource).toContain('@settle-undo="undoSettleClearedHistory"');
+    expect(queueSourceSource).toContain("settleClearedItem");
+    expect(queueSourceSource).toContain('kind: "settleCleared"');
+    expect(queueSourceSource).toContain("source.settleHistory");
+    expect(detailSource).toContain("isSettleCleared");
+    expect(detailSource).toContain(
+      "@settle-undo=\"emit('settleUndo', $event)\""
+    );
   });
 });

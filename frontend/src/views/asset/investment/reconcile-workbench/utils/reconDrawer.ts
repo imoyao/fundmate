@@ -66,6 +66,11 @@ export function reconItemAsset(
       };
     case "eaccount":
       return { symbol: payload.row.symbol, name: payload.row.name || null };
+    case "settleCleared":
+      return {
+        symbol: payload.row.symbol ?? "",
+        name: payload.row.name ?? null
+      };
     default:
       return null;
   }
@@ -140,6 +145,11 @@ export function reconLedgerRef(
       return {
         ledgerId: null,
         ledgerName: payload.row.attributed_to?.trim() || null
+      };
+    case "settleCleared":
+      return {
+        ledgerId: payload.row.ledger_id ?? null,
+        ledgerName: payload.row.ledger_name ?? null
       };
     default:
       return null;

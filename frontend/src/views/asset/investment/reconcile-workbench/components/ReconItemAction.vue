@@ -2,7 +2,13 @@
   <!-- 抽屉底部固定栏「处理动作」聚焦版：只给这一条一个明确动作；差异/E账户/重复/孤儿的弹窗在
        index.vue 收口（这里 emit），补记红利税/补全信息弹窗自包含就地打开。 -->
   <div class="recon-item-action">
-    <p v-if="isDone" class="recon-item-action__done">{{ doneText }}</p>
+    <!-- 补建已清仓持仓（#3962）：从首屏卡片折进「已处理」段后的抽屉动作区 -->
+    <SettleClearedAction
+      v-if="settleRow"
+      :row="settleRow"
+      @settle-undo="emit('settleUndo', $event)"
+    />
+    <p v-else-if="isDone" class="recon-item-action__done">{{ doneText }}</p>
 
     <!-- 域 E：补记红利税（自包含弹窗，已抽 TaxItemActionPanel，守 400 行体量门禁） -->
     <TaxItemActionPanel
@@ -103,6 +109,7 @@ import type {
   DanglingRefGroup,
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
+  SettleClearedHistoryItem,
   ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
@@ -126,6 +133,7 @@ import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
 import DanglingRefRebuildDialog from "./DanglingRefRebuildDialog.vue";
 import DanglingRefMislinkDialog from "./DanglingRefMislinkDialog.vue";
 import DanglingRefSettleClearedButton from "./DanglingRefSettleClearedButton.vue";
+import SettleClearedAction from "./SettleClearedAction.vue";
 import ReconIgnoreAction from "./ReconIgnoreAction.vue";
 
 defineOptions({ name: "ReconItemAction" });
@@ -150,6 +158,8 @@ const emit = defineEmits<{
   clearShare: [row: ShareIntegrityItem];
   /** 无归属组的「核对并挂回」：弹窗归抽屉底部固定栏持有 */
   reattach: [group: DanglingRefGroup];
+  /** 撤销一次「补建已清仓持仓」（#3962） */
+  settleUndo: [item: SettleClearedHistoryItem];
   refresh: [key: string];
 }>();
 
@@ -160,6 +170,13 @@ const doneText = computed(() => {
     return "这组重复交易已经忽略，可在下方撤销。";
   return "这条待办已经处理过了。";
 });
+
+/** 补建已清仓持仓历史项（#3962）：done 态但需保留撤销 / 去账本入口 */
+const settleRow = computed<SettleClearedHistoryItem | null>(() =>
+  kind.value === "settleCleared"
+    ? (props.item.payload as { row: SettleClearedHistoryItem }).row
+    : null
+);
 
 const tax = computed(() => kind.value === "tax");
 const taxRow = computed(
