@@ -7,80 +7,18 @@
   与经理深度报告共用后端 `services/product_evidence.build_fund_holder_profit` 单一真相源。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { toRef } from "vue";
 import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import {
-  getFundEvidence,
-  type FundHolderProfitResult
-} from "@/api/products/fundEvidence";
-import {
-  feeTurnoverRows,
-  holderFactRows,
-  institutionTrendRows,
-  returnCaliberRows,
-  scaleFactRows,
-  type FactRow
-} from "./holderProfitFacts";
+import { useHolderProfit } from "../composables/useHolderProfit";
 
 const props = defineProps<{ symbol: string }>();
 
-const loading = ref(false);
-const data = ref<FundHolderProfitResult | null>(null);
-const failed = ref(false);
-
-async function load() {
-  if (!props.symbol) return;
-  loading.value = true;
-  failed.value = false;
-  try {
-    const res = await getFundEvidence(props.symbol);
-    data.value = res.data;
-  } catch {
-    data.value = null;
-    failed.value = true;
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(() => props.symbol, load, { immediate: true });
-
-const blocks = computed<
-  Array<{ key: string; title: string; rows: FactRow[]; note?: string }>
->(() => {
-  if (!data.value) return [];
-  return [
-    {
-      key: "holders",
-      title: "持有人结构",
-      rows: holderFactRows(data.value),
-      note: data.value.holder_structure?.manager_holding_reason || undefined
-    },
-    {
-      key: "return-caliber",
-      title: "基金层面收益口径",
-      rows: returnCaliberRows(data.value),
-      note: data.value.fund_return_caliber?.basis
-    },
-    {
-      key: "scale",
-      title: "规模三分解",
-      rows: scaleFactRows(data.value),
-      note: data.value.profit_fees?.scale_decomposition?.basis
-    },
-    {
-      key: "fees",
-      title: "费用与换手",
-      rows: feeTurnoverRows(data.value),
-      note: data.value.profit_fees?.trading_discipline?.basis
-    }
-  ].filter(block => block.rows.length > 0);
-});
-
-const trend = computed(() => institutionTrendRows(data.value));
-const completeness = computed(() => data.value?.evidence_completeness ?? null);
+// 状态与派生全部收进 composable（2026-12-31 拆分：本文件越过 400 行门禁线，
+// 首选抽 composable，别删注释凑数）。
+const { loading, failed, data, blocks, kpis, trend, completeness, basisNotes } =
+  useHolderProfit({ symbol: toRef(props, "symbol") });
 </script>
 
 <template>
@@ -106,9 +44,11 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
         </span>
       </div>
 
+      <!-- 2026-12-31 改版：单色进度条升级为机构/个人堆叠条（占位即占比，
+           个人段 = retail_ratio），段内标数值，右侧数值列取消 -->
       <div v-if="trend.length" class="holder-profit-section__trend">
         <div class="holder-profit-section__trend-title">
-          机构占比趋势（占总份额 %）
+          机构与个人持有占比（占总份额 %）
         </div>
         <div
           v-for="row in trend"
@@ -122,15 +62,55 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
             <div
               class="holder-profit-section__bar"
               :style="{ width: row.width }"
-            />
+            >
+              <span
+                v-if="row.institution_ratio !== null"
+                class="holder-profit-section__seg-label"
+              >
+                {{ row.institution_ratio.toFixed(1) }}%
+              </span>
+            </div>
+            <div class="holder-profit-section__bar-rest">
+              <span
+                v-if="row.retail_ratio !== null"
+                class="holder-profit-section__seg-label"
+              >
+                {{ row.retail_ratio.toFixed(1) }}%
+              </span>
+              <span v-else class="holder-profit-section__seg-label">
+                机构占比未披露
+              </span>
+            </div>
           </div>
-          <span class="holder-profit-section__trend-val">
-            {{
-              row.institution_ratio === null
-                ? "—"
-                : `${row.institution_ratio.toFixed(2)}%`
-            }}
+        </div>
+        <div class="holder-profit-section__legend" aria-hidden="true">
+          <span class="holder-profit-section__legend-item">
+            <span
+              class="holder-profit-section__swatch holder-profit-section__swatch--inst"
+            />
+            机构持有
           </span>
+          <span class="holder-profit-section__legend-item">
+            <span
+              class="holder-profit-section__swatch holder-profit-section__swatch--rest"
+            />
+            个人持有
+          </span>
+        </div>
+      </div>
+
+      <!-- 首屏 KPI 卡：六个最值得先看的数字（2026-12-31 改版） -->
+      <div v-if="kpis.length" class="holder-profit-section__kpis">
+        <div
+          v-for="card in kpis"
+          :key="card.label"
+          class="holder-profit-section__kpi"
+          :title="card.hint || undefined"
+        >
+          <p class="holder-profit-section__kpi-label">{{ card.label }}</p>
+          <p class="holder-profit-section__kpi-value" :class="card.tone">
+            {{ card.value }}
+          </p>
         </div>
       </div>
 
@@ -153,24 +133,32 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
               </dd>
             </div>
           </dl>
-          <p v-if="block.note" class="holder-profit-section__note">
-            {{ block.note }}
-          </p>
         </section>
       </div>
 
-      <p
-        v-if="completeness?.missing?.length"
-        class="holder-profit-section__note"
-      >
-        未披露项：{{ completeness.missing.join(" / ") }}；缺失字段保持为空，不以
-        0 或估算值回填。
-      </p>
-      <BasisTip
-        class="holder-profit-section__basis"
-        :text="data.account_caliber_note"
-        aria-label="口径区分说明"
-      />
+      <details class="holder-profit-section__basis">
+        <summary>口径说明（点击展开）</summary>
+        <p
+          v-for="note in basisNotes"
+          :key="note"
+          class="holder-profit-section__note"
+        >
+          {{ note }}
+        </p>
+        <p
+          v-if="completeness?.missing?.length"
+          class="holder-profit-section__note"
+        >
+          未披露项：{{
+            completeness.missing.join(" / ")
+          }}；缺失字段保持为空，不以 0 或估算值回填。
+        </p>
+        <BasisTip
+          class="holder-profit-section__basis-tip"
+          :text="data.account_caliber_note"
+          aria-label="口径区分说明"
+        />
+      </details>
     </template>
   </CardBlock>
 </template>
@@ -213,33 +201,113 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
 
 .holder-profit-section__trend-row {
   display: grid;
-  grid-template-columns: 88px 1fr 64px;
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: var(--space-2);
   align-items: center;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
 
-.holder-profit-section__trend-period,
-.holder-profit-section__trend-val {
+.holder-profit-section__trend-period {
   color: var(--text-tertiary-ink);
 }
 
-.holder-profit-section__trend-val {
-  text-align: right;
-}
-
+/* 堆叠条：机构段（品牌色）+ 个人段（浅底），占位即占比，段内标数值 */
 .holder-profit-section__track {
-  height: 8px;
+  display: flex;
+  height: 16px;
   overflow: hidden;
-  background: var(--border-light);
+  background: var(--bg-subtle);
   border-radius: 4px;
 }
 
 .holder-profit-section__bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--brand-500);
-  border-radius: 4px;
+}
+
+.holder-profit-section__bar-rest {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.holder-profit-section__seg-label {
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.holder-profit-section__legend {
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.holder-profit-section__legend-item {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.holder-profit-section__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.holder-profit-section__swatch--inst {
+  background: var(--brand-500);
+}
+
+.holder-profit-section__swatch--rest {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+
+/* 首屏 KPI 卡 */
+.holder-profit-section__kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+
+.holder-profit-section__kpi {
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.holder-profit-section__kpi-label {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.holder-profit-section__kpi-value {
+  margin: 0;
+  font-family: var(--font-number, monospace);
+  font-size: var(--text-num-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.holder-profit-section__kpi-value.is-up {
+  color: var(--color-rise-ink);
+}
+
+.holder-profit-section__kpi-value.is-down {
+  color: var(--color-fall-ink);
 }
 
 .holder-profit-section__grid {
@@ -288,7 +356,24 @@ const completeness = computed(() => data.value?.evidence_completeness ?? null);
 }
 
 .holder-profit-section__basis {
-  align-self: flex-end;
   margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  border-top: 1px solid var(--border-light);
+}
+
+.holder-profit-section__basis summary {
+  padding-top: var(--space-2);
+  cursor: pointer;
+}
+
+.holder-profit-section__basis .holder-profit-section__note {
+  margin-top: var(--space-2);
+  line-height: 1.6;
+}
+
+.holder-profit-section__basis-tip {
+  align-self: auto;
+  margin-top: var(--space-2);
 }
 </style>

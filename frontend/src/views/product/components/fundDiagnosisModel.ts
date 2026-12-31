@@ -122,9 +122,11 @@ export function fundDiagnosisConclusion(
   if (available.length < 3) {
     return "同类分位样本不足，暂不生成诊断结论。";
   }
+  // 2026-12-31：分位条上线后分数在条旁直观可读，结论里不再复述「（N 分）」
+  // 避免同一数字出现两次；档位文案（前列 / 中上 / 中下 / 靠后）保留。
   const top = available[0];
   const low = available[available.length - 1];
-  let text = `同类分位看，${top.label}${levelText(top.score)}（${top.score} 分），${low.label}${levelText(low.score)}（${low.score} 分）。`;
+  let text = `同类分位看，${top.label}${levelText(top.score)}，${low.label}${levelText(low.score)}。`;
   if (perf?.current_drawdown != null) {
     if (Math.abs(perf.current_drawdown) < 0.005) {
       text += "当前净值接近区间新高。";

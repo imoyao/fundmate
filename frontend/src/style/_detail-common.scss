@@ -8,6 +8,7 @@
 
    - .facts-grid：label(12px tertiary-ink) / value(14px tabular-nums) 两行结构
    - .facts-grid--narrow：窄容器变体（原 minmax(96px) 实现）
+   - .facts-grid--compact：紧凑变体（轨道按内容收窄，不随容器拉伸）
    - .section-footnote：脚注 / 提示行（12px tertiary-ink）
    ============================================ */
 
@@ -26,6 +27,14 @@
 .facts-grid--narrow {
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: var(--space-3) var(--space-4);
+}
+
+/* 紧凑变体：格子少而旁边有「第一数字」等大块内容时（识别卡）。
+   基础版的 `1fr` 会把 2~3 个小字段拉满整行、中段全是空洞（2026-12-31 用户实测
+   「代码 / 场所」各占半屏）；本变体轨道按内容收窄（下限仍 140px），整簇靠左，
+   容器变窄时 auto-fit 照常折行。 */
+.facts-grid--compact {
+  grid-template-columns: repeat(auto-fit, minmax(140px, max-content));
 }
 
 .facts-grid__cell {

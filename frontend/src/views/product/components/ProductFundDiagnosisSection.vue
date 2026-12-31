@@ -95,6 +95,9 @@ watch(() => props.product.symbol, load, { immediate: true });
         </div>
         <div class="fund-diagnosis__side">
           <p class="fund-diagnosis__conclusion">{{ conclusion }}</p>
+          <!-- 2026-12-31 用户反馈：五个灰色数字块「根本看不明白」——分位是
+               0–100 的量表，天生该用条形承载。label / 条 / 数值三列，50 分位
+               虚线 = 同类中位参考，低于中位的条与数值转告警色。 -->
           <dl class="fund-diagnosis__dims">
             <div
               v-for="item in dimensions"
@@ -103,11 +106,34 @@ watch(() => props.product.symbol, load, { immediate: true });
               :title="item.basisNote"
             >
               <dt class="fund-diagnosis__dim-label">{{ item.label }}</dt>
-              <dd class="fund-diagnosis__dim-score">
-                {{ item.score == null ? "—" : item.score }}
+              <dd
+                class="fund-diagnosis__dim-score"
+                :class="{
+                  'is-below-median': item.score !== null && item.score < 50
+                }"
+              >
+                <span
+                  v-if="item.score !== null"
+                  class="fund-diagnosis__dim-track"
+                  aria-hidden="true"
+                >
+                  <span
+                    class="fund-diagnosis__dim-fill"
+                    :style="{ width: `${item.score}%` }"
+                  />
+                  <span class="fund-diagnosis__dim-median" />
+                </span>
+                <span class="fund-diagnosis__dim-value">
+                  {{ item.score == null ? "—" : item.score }}
+                </span>
               </dd>
             </div>
           </dl>
+          <p class="fund-diagnosis__dim-legend" aria-hidden="true">
+            <span>0</span>
+            <span>50 · 同类中位</span>
+            <span>100</span>
+          </p>
         </div>
       </div>
 
@@ -190,19 +216,15 @@ watch(() => props.product.symbol, load, { immediate: true });
 
 .fund-diagnosis__dims {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-2);
   margin: 0;
 }
 
 .fund-diagnosis__dim {
-  display: flex;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 36px;
   gap: var(--space-2);
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 4px var(--space-2);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-sm);
+  align-items: center;
 }
 
 .fund-diagnosis__dim-label {
@@ -211,12 +233,65 @@ watch(() => props.product.symbol, load, { immediate: true });
 }
 
 .fund-diagnosis__dim-score {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
   margin: 0;
+}
+
+/* 0–100 分位条：轨道为浅底，50 分位虚线做同类中位参考线 */
+.fund-diagnosis__dim-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.fund-diagnosis__dim-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--brand-500);
+  border-radius: var(--radius-sm);
+}
+
+/* 低于同类中位的维度：条与数值都转告警色（数值另有位置与长度双重编码，
+   不单靠颜色区分） */
+.fund-diagnosis__dim-score.is-below-median .fund-diagnosis__dim-fill {
+  background: var(--color-warning-fill);
+}
+
+.fund-diagnosis__dim-score.is-below-median .fund-diagnosis__dim-value {
+  color: var(--color-warning-ink);
+}
+
+.fund-diagnosis__dim-median {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  border-left: 1px dashed var(--text-tertiary-ink);
+}
+
+.fund-diagnosis__dim-value {
   font-family: var(--font-number, monospace);
   font-size: var(--text-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  text-align: right;
+}
+
+/* 刻度说明行：与条形列对齐（label 列 72px + 两倍 gap 让出） */
+.fund-diagnosis__dim-legend {
+  display: flex;
+  justify-content: space-between;
+  padding-left: calc(72px + var(--space-2));
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
 .fund-diagnosis__actions {

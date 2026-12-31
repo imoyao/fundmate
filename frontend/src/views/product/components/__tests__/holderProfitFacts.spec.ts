@@ -4,6 +4,7 @@ import type { FundHolderProfitResult } from "@/api/products/fundEvidence";
 import {
   feeTurnoverRows,
   holderFactRows,
+  holderKpiCards,
   institutionTrendRows,
   returnCaliberRows,
   scaleFactRows
@@ -199,5 +200,44 @@ describe("P6-3 基金详情页持有人与利润展示行", () => {
     expect(holderFactRows(empty)).toEqual([]);
     expect(scaleFactRows(empty)).toEqual([]);
     expect(feeTurnoverRows(empty)).toEqual([]);
+  });
+});
+
+describe("holderKpiCards：首屏 KPI 卡（2026-12-31 改版）", () => {
+  it("六张卡齐全且口径与行函数同源", () => {
+    const cards = holderKpiCards(fixture());
+    expect(cards.map(c => c.label)).toEqual([
+      "资金加权收益",
+      "时间加权收益",
+      "资金加权 − 时间加权",
+      "净申赎倒轧（亿元）",
+      "年化单边换手",
+      "合计运作费率（年化）"
+    ]);
+    expect(cards[0].value).toBe("+8.25%");
+    expect(cards[0].tone).toBe("is-up");
+    expect(cards[3].value).toBe("0.80");
+  });
+
+  it("缺数用「—」占位并携带口径 hint，不填 0", () => {
+    const cards = holderKpiCards(
+      fixture({
+        weighted_minus_time_pp: null,
+        weighted_gap_reason: "缺其一不给资金加权差",
+        profit_fees: null
+      })
+    );
+    const gap = cards.find(c => c.label === "资金加权 − 时间加权");
+    expect(gap?.value).toBe("—");
+    expect(gap?.hint).toBe("缺其一不给资金加权差");
+    expect(cards.find(c => c.label === "净申赎倒轧（亿元）")).toBeUndefined();
+    expect(cards.find(c => c.label === "年化单边换手")).toBeUndefined();
+    expect(cards.find(c => c.label === "合计运作费率（年化）")).toBeUndefined();
+  });
+
+  it("无数据时返回空数组", () => {
+    // available 门在组件层（与 returnCaliberRows 同口径：行函数只判引用空），
+    // available:false 但子块在场时仍产出卡片，由组件的 v-if 链兜底不渲染。
+    expect(holderKpiCards(null)).toEqual([]);
   });
 });

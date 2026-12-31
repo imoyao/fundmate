@@ -71,9 +71,11 @@ const showDiagnosisEntry = computed(
 
 <template>
   <CardBlock v-if="hasIdentity" class="product-detail__hero">
-    <!-- 统一走详情页 facts-grid（_detail-common.scss）：等宽列 + label/value 上下左对齐，
-         组件内不再自写同款网格与字号（用户 2026-12-25 反馈手写 flex 排版文字不对齐）。 -->
-    <dl class="facts-grid product-detail__facts">
+    <!-- 统一走详情页 facts-grid（_detail-common.scss）：label/value 上下左对齐，
+         组件内不再自写同款网格与字号（用户 2026-12-25 反馈手写 flex 排版文字不对齐）。
+         --compact 变体（2026-12-31）：基础版 1fr 轨道把 2 个格子拉满半屏、
+         中段全是空洞（用户截图实测），这里轨道按内容收窄、整簇靠左。 -->
+    <dl class="facts-grid facts-grid--compact product-detail__facts">
       <!-- 代码项按品类隐藏（#2216 / #2228 · 设计 §2.6）：组合 / 经理类的 symbol 是
            **内部编码**（`MGR_98CE0328FFF1` 经 resolve 大写化、投顾组合的平台原生码），
            对使用者没有任何意义 —— 这两类靠「名称 + 品类 + 平台 / 主理人」识别
@@ -133,18 +135,29 @@ const showDiagnosisEntry = computed(
 </template>
 
 <style scoped>
-/* 识别卡只有 facts + 可选 hero 锚点，无卡内标题（标题由页头承担，见组件头注释） */
+/* 识别卡只有 facts + 可选 hero 锚点，无卡内标题（标题由页头承担，见组件头注释）。
+   垂直居中：facts 收窄后整簇变矮，与右侧 quote 块顶对齐会显得左轻右重。 */
 .product-detail__hero {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-compact) var(--space-loose);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 
 /* 仅补 flex 子项几何；列网格 / label / value 字号颜色全部来自全局 .facts-grid */
 .product-detail__facts {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 右侧「第一数字」锚点列（此前零样式，纯靠外层 space-between 吊在最右）：
+   纵向排布 quote 与诊断入口，列宽由最宽子项（诊断入口）决定。 */
+.product-detail__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
 }
 
