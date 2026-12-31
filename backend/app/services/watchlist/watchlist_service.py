@@ -222,8 +222,7 @@ def build_groups_data(db: Session, family_id: int) -> list[dict]:
     custom_groups = (
         db.query(WatchlistGroup)
         .filter(WatchlistGroup.is_system.is_(False), WatchlistGroup.family_id == family_id)
-        # id 兜底：历史分组 sort_order 全是默认 0，同值时必须保持稳定顺序（否则每次查询次序不定）
-        .order_by(WatchlistGroup.sort_order, WatchlistGroup.id)
+        .order_by(WatchlistGroup.sort_order, WatchlistGroup.id)  # 同值按 id 兜底：历史 sort_order=0 保持稳定顺序
         .all()
     )
     for g in custom_groups:

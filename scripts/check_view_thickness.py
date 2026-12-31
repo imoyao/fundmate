@@ -748,9 +748,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # #1864：`/trends/` 取数下沉到 `services/watchlist/watchlist_trends.py`（裸码 / 场所判据），
     # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /
     # 14→12 query / 53→46 max_func。
+    # 2026-12-31 收紧（#4298，**下沉**而非放宽）：自定义分组拖拽排序的规则
+    # （名称唯一校验 / 新建 sort_order=max+1 / 按 ordered_ids 落库）下沉到
+    # `services/watchlist/watchlist_groups.py`，视图只留入参解析 + 调服务 + 组信封；
+    # lines 仍为 570 / max_func 46 不动，orm_queries 12→10（分组相关 4 处直接查询移出视图）。
     "backend/app/domains/watchlist/views.py": {
         "lines": 570,
-        "orm_queries": 12,
+        "orm_queries": 10,
         "commits": 0,
         "max_func": 46,
     },
