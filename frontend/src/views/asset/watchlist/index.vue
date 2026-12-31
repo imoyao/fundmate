@@ -62,16 +62,6 @@
           @manage-group-items="actions.onManageGroupItems"
         />
 
-        <!-- 持仓未入自选提示（#1458 后续：持仓即自选）：内联前 3 条明细 + 一键补齐，
-             缺口多于 3 条时由「查看全部」打开 HoldingGapDialog（明细弹窗） -->
-        <HoldingGapBanner
-          v-if="holdingGaps.length > 0"
-          :gaps="holdingGaps"
-          :reconciling="reconciling"
-          @add-all="handleAddAllToWatchlist"
-          @view-all="actions.openGapDialog"
-        />
-
         <!-- 合规横幅：仅在开启实时时出现（未开启实时时它没有意义） -->
         <RealtimeWarningBanner v-if="realtimeEnabled" />
         <!-- 状态 + 汇总数据条：**常驻**（不再 v-if realtimeEnabled）。
@@ -152,7 +142,6 @@ import WatchlistFundFlowCard from "@/views/asset/watchlist/components/WatchlistF
 import WatchlistTableSection from "@/views/asset/watchlist/components/WatchlistTableSection.vue";
 import WatchlistTableFooter from "@/views/asset/watchlist/components/WatchlistTableFooter.vue";
 import WatchlistDialogs from "@/views/asset/watchlist/components/WatchlistDialogs.vue";
-import HoldingGapBanner from "@/views/asset/watchlist/components/HoldingGapBanner.vue";
 import { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import { useWatchlistTags } from "@/composables/useWatchlistTags";
 import { useWatchlistData } from "@/composables/useWatchlistData";
@@ -259,12 +248,7 @@ const {
   handleManualRefresh,
   onRefreshIntervalChange
 } = valuation;
-const {
-  holdingGaps,
-  reconciling,
-  handleAddAllToWatchlist,
-  isEmptyCustomGroup
-} = actions;
+const { isEmptyCustomGroup } = actions;
 
 // ─────────────────────────────────────────────
 // 生命周期：首屏取数顺序 + 持仓分组类型约束 + 分组切换刷新 + 吸顶/拖拽接线
@@ -276,7 +260,6 @@ useWatchlistPageInit({
   tags,
   toolbar,
   data,
-  actions,
   sticky,
   realtimeEnabled
 });

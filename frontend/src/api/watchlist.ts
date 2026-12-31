@@ -9,7 +9,6 @@ import type {
   WatchlistItem,
   HomeSummaryItem,
   WatchlistGroup,
-  HoldingGap,
   WatchlistTag
 } from "@/api/types";
 
@@ -17,7 +16,6 @@ export type {
   WatchlistItem,
   HomeSummaryItem,
   WatchlistGroup,
-  HoldingGap,
   WatchlistTag
 } from "@/api/types";
 
@@ -205,21 +203,6 @@ export function getHomeSummary() {
     "get",
     "/api/watchlist/home-summary/"
   );
-}
-
-export function getHoldingGaps() {
-  return http.request<ApiResponse<HoldingGap[]>>(
-    "get",
-    "/api/watchlist/holding-gaps/"
-  );
-}
-
-/** 一键补齐：为活跃持仓创建 HOLDING 自选记录（买入即入自选的批量版）。
- *  demote=true 时同时把无持仓的 HOLDING 项降级为 WATCHING。返回 { created, promoted, demoted }。 */
-export function reconcileWatchlist(demote = true) {
-  return http.request<
-    ApiResponse<{ created: number; promoted: number; demoted: number }>
-  >("post", "/api/watchlist/reconcile/", { data: { demote } });
 }
 
 /** 获取标签 */

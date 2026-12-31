@@ -65,9 +65,6 @@ async function stubWatchlist(page: Page) {
   await page.route("**/api/watchlist/tags/**", route =>
     route.fulfill({ status: 200, json: { data: [] } })
   );
-  await page.route("**/api/watchlist/holding-gaps/**", route =>
-    route.fulfill({ status: 200, json: { data: [] } })
-  );
   await page.route(
     "**/api/users/preferences/watchlist_quick_filters/**",
     route =>

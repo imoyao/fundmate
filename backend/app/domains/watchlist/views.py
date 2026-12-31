@@ -44,9 +44,6 @@ from app.services.watchlist.watchlist_service import (
     build_groups_data,
     build_home_summary,
     create_watchlist_item,
-    ensure_watchlist_for_positions,
-    get_holding_gaps,
-    reconcile_watchlist_status,
     smart_prompt_conditions,
 )
 
@@ -74,42 +71,6 @@ def home_summary():
     with get_db() as db:
         data = build_home_summary(db, get_family_id())
     return jsonify({'data': data, 'message': 'ok'})
-
-
-@watchlist_bp.get('/holding-gaps/')
-def holding_gaps():
-    """「有活跃持仓但未加入自选」的缺口列表（前端 banner 引导一键加入）。
-
-    仅读取、幂等；不修改任何数据。缺口判定见 watchlist_service.get_holding_gaps。
-    """
-    with get_db() as db:
-        gaps = get_holding_gaps(db, get_family_id())
-    return jsonify({'data': gaps, 'count': len(gaps), 'message': 'ok'})
-
-
-@watchlist_bp.post('/reconcile/')
-def reconcile_watchlist():
-    """一键补齐：为活跃持仓创建 HOLDING 自选记录（买入即入自选的批量版）。
-
-    同时对齐卖出/清仓后的状态：无活跃持仓的 HOLDING 项降级为 WATCHING。
-    单标的失败仅记录日志、不中断，返回汇总供前端提示（#1458 后续）。
-    请求体可选：{"demote": true} 控制是否执行降级（默认 true）。
-    """
-    body = request.get_json(silent=True) or {}
-    demote = body.get('demote', True)
-    with get_db() as db:
-        family_id = get_family_id()
-        created = ensure_watchlist_for_positions(db, family_id)
-        promoted = demoted = 0
-        if demote:
-            promoted, demoted = reconcile_watchlist_status(db, family_id)
-        db.flush()
-    return jsonify(
-        {
-            'data': {'created': created, 'promoted': promoted, 'demoted': demoted},
-            'message': 'ok',
-        }
-    )
 
 
 @watchlist_bp.get('/trends/')

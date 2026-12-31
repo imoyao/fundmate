@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **436** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **434** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -488,7 +488,6 @@ title: 核心 API 端点清单（api）
 | DELETE | `/api/watchlist/groups/<int:group_id>/` | `delete_group` |
 | PATCH | `/api/watchlist/groups/<int:group_id>/` | `update_group` |
 | PATCH | `/api/watchlist/groups/reorder/` | `reorder_groups` |
-| GET | `/api/watchlist/holding-gaps/` | `holding_gaps` |
 | GET | `/api/watchlist/home-summary/` | `home_summary` |
 | POST | `/api/watchlist/import/<provider>/apply/` | `apply_import` |
 | POST | `/api/watchlist/import/<provider>/detach/` | `detach_import` |
@@ -506,7 +505,6 @@ title: 核心 API 端点清单（api）
 | DELETE | `/api/watchlist/items/<int:item_id>/tags/<int:tag_id>/` | `remove_tag_from_item` |
 | POST | `/api/watchlist/items/<int:item_id>/tags/<int:tag_id>/` | `add_tag_to_item` |
 | GET | `/api/watchlist/items/export/` | `export_items` |
-| POST | `/api/watchlist/reconcile/` | `reconcile_watchlist` |
 | GET | `/api/watchlist/tags/` | `list_tags` |
 | POST | `/api/watchlist/tags/` | `create_tag` |
 | DELETE | `/api/watchlist/tags/<int:tag_id>/` | `delete_tag` |

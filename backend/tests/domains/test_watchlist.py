@@ -1161,8 +1161,17 @@ class TestHoldingGroupRealPositions:
         assert tencent['status'] == 'HOLDING'
         assert tencent['display_name'] == '腾讯'
 
-    def test_reconcile_creates_holding_items_and_gaps(self, client, db, make_position):
-        """持仓自动入自选：缺口检测 + 一键补齐 + 持仓行回填真实 id + 清仓降级。"""
+    def test_reconcile_services_remain_available(self, client, db, make_position):
+        """服务层显式对齐工具仍可用（原 HTTP 端点与缺口横幅已随 #3855 下线）。
+
+        `ensure_watchlist_for_positions` / `reconcile_watchlist_status` 不再是写路径的
+        静默副作用，但仍是 `WATCHLIST_AUTO_FROM_POSITIONS=1` 回滚路径依赖的服务函数。
+        """
+        from app.services.watchlist.watchlist_service import (
+            ensure_watchlist_for_positions,
+            reconcile_watchlist_status,
+        )
+
         make_position(
             symbol='SH600519',
             name='茅台',
@@ -1174,31 +1183,29 @@ class TestHoldingGroupRealPositions:
             current_price=18,
         )
 
-        # 缺口检测：有持仓但未入自选
-        gaps_resp = _get(client, '/api/watchlist/holding-gaps/')
-        assert gaps_resp.status_code == 200
-        assert gaps_resp.get_json()['count'] == 1
-        assert gaps_resp.get_json()['data'][0]['symbol'] == 'SH600519'
+        # 显式补齐：为活跃持仓建 HOLDING 自选行
+        created = ensure_watchlist_for_positions(db, 1)
+        db.commit()
+        assert created == 1
 
-        # 一键补齐
-        rec_resp = _post(client, '/api/watchlist/reconcile/', {})
-        assert rec_resp.status_code == 200
-        assert rec_resp.get_json()['data']['created'] == 1
-
-        # 补齐后无缺口
-        assert _get(client, '/api/watchlist/holding-gaps/').get_json()['count'] == 0
-
-        # 持仓分组该行现已回填真实自选记录（id 非空，可打标签/备注）
+        # 持仓分组该行回填真实自选记录（id 非空，可打标签/备注）
         items_resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING'})
         rows = {d['symbol']: d for d in items_resp.get_json()['data']}
         assert rows['SH600519']['id'] is not None
 
-        # 仅观察、无持仓的 HOLDING 项应降级为 WATCHING（清仓后对齐）
+        # 仅观察、无持仓的 HOLDING 项对齐为 WATCHING
         db.add(WatchlistItem(symbol='HK00700', market='HK', status='HOLDING'))
         db.commit()
-        _post(client, '/api/watchlist/reconcile/', {'demote': True})
-        demoted = db.query(WatchlistItem).filter_by(symbol='HK00700', market='HK').first()
-        assert demoted.status == 'WATCHING'
+        _, demoted = reconcile_watchlist_status(db, 1)
+        db.commit()
+        assert demoted == 1
+        row = db.query(WatchlistItem).filter_by(symbol='HK00700', market='HK').first()
+        assert row.status == 'WATCHING'
+
+    def test_holding_gap_endpoints_removed(self, client):
+        """缺口横幅下线后两个端点不再存在（GET 404 / POST 404），避免死接口残留。"""
+        assert _get(client, '/api/watchlist/holding-gaps/').status_code == 404
+        assert _post(client, '/api/watchlist/reconcile/', {}).status_code == 404
 
     def test_holding_group_aggregates_multi_account_symbol(self, client, db, make_position):
         """同一 symbol 多账户多行按 symbol 聚合为一行"""
