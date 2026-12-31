@@ -236,7 +236,7 @@ async function save() {
     visible.value = false;
     emit("saved");
   } catch (e) {
-    ElMessage.error(errorMessageOf(e, "保存失败"));
+    ElMessage.error(errorMessageOf(e) || "保存失败");
   } finally {
     saving.value = false;
   }

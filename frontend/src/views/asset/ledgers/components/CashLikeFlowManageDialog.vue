@@ -75,7 +75,7 @@
             type="primary"
             size="small"
             :disabled="row.covered"
-            @click="openEdit(row)"
+            @click="openEdit(row as CashLikeFlow)"
           >
             编辑
           </el-button>
@@ -180,7 +180,7 @@ async function load() {
     flows.value = res.data.items;
     total.value = res.data.total;
   } catch (e) {
-    ElMessage.error(errorMessageOf(e, "加载类现金流水失败"));
+    ElMessage.error(errorMessageOf(e) || "加载类现金流水失败");
   } finally {
     loading.value = false;
   }
@@ -222,7 +222,7 @@ async function removeFlow(row: CashLikeFlow) {
     emit("saved");
     await load();
   } catch (e) {
-    ElMessage.error(errorMessageOf(e, "删除失败"));
+    ElMessage.error(errorMessageOf(e) || "删除失败");
   }
 }
 
