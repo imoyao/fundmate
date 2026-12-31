@@ -132,12 +132,45 @@ def clean_fund_name(name: str) -> str:
     return re.sub(r'\s+', '', name)
 
 
-def _matches(name: str, needle: str) -> bool:
-    """Python 侧复刻 SQL `ilike('%needle%')` 语义：大小写不敏感的子串命中。
+#: SQL 预筛时剥掉的份额类别尾巴（只用于**生成 pattern**，不参与正式比对）。
+_CLASS_TAIL_RE = re.compile(r'[A-Z]$')
+#: 与 `clean_fund_name` 同一份噪词清单（改口径时两处同步；守卫：测试已钉含噪词命中）。
+_NAME_NOISE_WORDS = ('LOF', 'ETF', '联接', '发起', '指数')
 
-    基金名里不含 `%` / `_`，故此处普通子串判定与 SQL 通配符等价（原实现口径）。
+
+def _candidate_needle(raw_name: str) -> str:
+    """SQL 预筛用的核心串：取原名在**首个噪词之前**的骨架（无噪词时去份额尾巴）。
+
+    WHY：清洗后的「易方达沪深300A」不是原名「易方达沪深300ETF联接A」的子串，
+    直接拿 clean_input 做 ILIKE 永远查不到；取噪词前的「易方达沪深300」才是原名
+    子串。无噪词短名（「易方达沪深300A」）去掉份额尾巴，才能命中含噪词的库内原名。
+    只用于**放宽 SQL 预筛**（仍是一条 LIKE 条件对应一个名称），正式匹配仍以
+    ``_matches`` 的清洗后比对为准，不靠 pattern 做最终判定。
     """
-    return needle.lower() in name.lower()
+    text = raw_name.replace('（', '(').replace('）', ')')
+    hit_positions = [text.find(word) for word in _NAME_NOISE_WORDS if word in text]
+    if hit_positions:
+        head = text[: min(hit_positions)]
+        if len(head) >= 2:
+            return head
+    cleaned = clean_fund_name(raw_name)
+    core = _CLASS_TAIL_RE.sub('', cleaned)
+    return core if len(core) >= 2 else cleaned
+
+
+def _matches(name: str, needle: str) -> bool:
+    """名称命中的**双口径**：原名含 needle，或清洗后（去噪词）含 needle。
+
+    为什么不能只查原名：账单名常带 `ETF联接` / `LOF` / `指数` 这类噪词，而
+    ``clean_fund_name`` 会把它们从输入里剥掉——「易方达沪深300A」永远不是
+    「易方达沪深300ETF联接A」的原名子串（2026-12-14 真库 000950/110020 错配的缺口）。
+    候选侧同样清洗一次再比，既补回这类命中，又保持 A/C 份额类别不可混同：
+    「易方达沪深300ETF联接C」清洗为「易方达沪深300C」，不含「…A」的 needle。
+    """
+    lower = needle.lower()
+    if lower in name.lower():
+        return True
+    return lower in clean_fund_name(name).lower()
 
 
 def _first_in(symbols: Set[str], candidates: Sequence[Tuple[str, str]], needle: str) -> Optional[str]:
@@ -155,6 +188,10 @@ def match_funds_by_names(db, fund_names: Sequence[str]) -> Dict[str, Optional[st
     条件数线性增长（79 条件 764ms），那会把预览页顶穿 10s 超时（#3611）。
     要提升覆盖率请走 :func:`guess_funds_by_names`（按需触发，全表一次取回）。
 
+    含噪词名称（ETF联接 / LOF / 指数 / 发起 …）的命中由「预筛 pattern 去份额尾巴
+    ``_candidate_needle`` + 候选侧也清洗一次（``_matches``）」承担：仍是一条
+    LIKE 条件对应一个名称，**不增加条件数**，只是把串放宽到原名里的骨架。
+
     Args:
         db: 路由会话（`_RoutingSessionMaker`），按表把查询发往 market / user 引擎。
         fund_names: 待匹配的产品名（可含重复，内部去重保序）。
@@ -167,8 +204,9 @@ def match_funds_by_names(db, fund_names: Sequence[str]) -> Dict[str, Optional[st
         return {}
 
     # 清洗后可能为空串（纯噪词名），此时 pattern='%%' 全命中——与原实现一致。
+    # pattern 用 _candidate_needle（取噪词前骨架 / 无噪词去份额尾巴），否则含噪词名称查不到原名。
     cleaned = [(name, clean_fund_name(name)) for name in unique_names]
-    patterns = [f'%{c}%' for _, c in cleaned]
+    patterns = [f'%{_candidate_needle(name)}%' for name in unique_names]
 
     # 1 + 2. user 域 symbol 集合各取一次（旧实现是每条名称各取一次全表）
     holding: Set[str] = {s for (s,) in db.query(Position.symbol).filter(Position.symbol.isnot(None)).all()}
