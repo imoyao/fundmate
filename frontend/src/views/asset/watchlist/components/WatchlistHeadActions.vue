@@ -5,9 +5,9 @@
  *
  * 分层判据（不要凭感觉挪）：主操作常驻、有状态的操作常驻；「进去一次就用完」的低频动作
  * 收进下拉，靠空态入口与一次性引导补发现性（后者在 EmptyState 里）。
- * - 常驻：刷新、记一笔、导入▾、更多▾、添加自选（primary 由父级渲染）
+ * - 常驻：刷新、实时估值、记一笔、提醒中心、导入▾、更多▾、添加自选（primary 由父级渲染）
  * - 导入▾：AI 导入 / 从且慢导入自选 / 从天天基金导入自选
- * - 更多▾：自选体检、提醒中心、导出、管理、解除同步（两个来源）
+ * - 更多▾：自选体检、导出、管理、解除同步（两个来源）
  *
  * 纯展示 + 事件转发：业务状态全部在 toolbar/data 两个 composable 里。
  */
@@ -41,6 +41,9 @@ function importFrom(provider: "qieman" | "ttfund") {
 function detachFrom(provider: "qieman" | "ttfund") {
   syncEntry.value?.openDetach(provider);
 }
+
+// 页面级入口（空态「从平台导入」）也要唤起同一份弹窗：暴露给父级，不另长一份。
+defineExpose({ openProvider: importFrom, openDetach: detachFrom });
 </script>
 
 <template>
@@ -83,6 +86,18 @@ function detachFrom(provider: "qieman" | "ttfund") {
       记一笔
     </el-button>
 
+    <!-- 提醒中心：用户 2026-12-19 明确要求这里是**带文字**的入口（纯图标看不出是按钮），
+         故此按钮常驻，不进下拉；它也是「有什么事发生」的唯一视觉提示位。 -->
+    <el-button
+      plain
+      class="head-secondary-btn"
+      aria-label="提醒中心"
+      @click="emit('open-alert-center')"
+    >
+      <IconifyIconOffline icon="ep:bell" class="mr-1" />
+      提醒中心
+    </el-button>
+
     <!-- 导入：把数据带进来（AI 截图 / 平台关注），一个入口三种来源 -->
     <el-dropdown trigger="click">
       <el-button plain class="head-secondary-btn">
@@ -117,10 +132,6 @@ function detachFrom(provider: "qieman" | "ttfund") {
             <IconifyIconOffline icon="ep:data-analysis" class="mr-1" />
             自选体检
           </el-dropdown-item>
-          <el-dropdown-item @click="emit('open-alert-center')">
-            <IconifyIconOffline icon="ep:bell" class="mr-1" />
-            提醒中心
-          </el-dropdown-item>
           <el-dropdown-item @click="props.data.exportData()">
             <IconifyIconOffline icon="ep:document" class="mr-1" />
             导出自选
@@ -152,8 +163,10 @@ function detachFrom(provider: "qieman" | "ttfund") {
 }
 
 .head-divider {
+  flex-shrink: 0;
   width: 1px;
-  height: 16px;
+  height: 20px;
+  margin: 0 2px;
   background-color: var(--border-light);
 }
 </style>
