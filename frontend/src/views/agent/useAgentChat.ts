@@ -19,10 +19,11 @@ import {
   agentCancel,
   agentChat,
   getAgentSession,
+  getAgentTraces,
   listAgentFeedback
 } from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
-import type { AgentThinkingMode, AgentTurn } from "@/api/agent";
+import type { AgentThinkingMode, AgentTraceRow, AgentTurn } from "@/api/agent";
 import {
   applyFeedbackRatings,
   describeError,
@@ -106,6 +107,8 @@ export function useAgentChat() {
   });
   /** 兼容旧调用方的别名：当前展示的服务端会话 id（首轮 meta 前为 null） */
   const sessionId = currentSessionId;
+  /** 历史会话的决策时间轴（D176）：只在回放历史时加载，当前对话不发请求 */
+  const traceRows = ref<AgentTraceRow[]>([]);
 
   const messages = computed<ChatMessage[]>(() => {
     const key = currentKey.value;
@@ -551,12 +554,14 @@ export function useAgentChat() {
     // 该会话有在途轮次：直接用实时缓存切换，绝不 abort 流、也不拿旧的详情覆盖流式中间态
     if (turns[id]) {
       currentKey.value = id;
+      traceRows.value = [];
       clearUnread(id);
       historyOpen.value = false;
       scrollChat();
       return;
     }
     const mine = ++switchSeq;
+    traceRows.value = [];
     sessionLoadingId.value = id;
     try {
       const res = await getAgentSession(id);
@@ -585,6 +590,13 @@ export function useAgentChat() {
       currentKey.value = detail.session_id;
       clearUnread(detail.session_id);
       void attachFeedbackRatings(detail.session_id);
+      // 时间轴是旁路：trace 端点失败（旧后端 / 会话刚被清理）不影响文本回放
+      try {
+        const traces = await getAgentTraces(detail.session_id);
+        if (mine === switchSeq) traceRows.value = traces.data;
+      } catch {
+        if (mine === switchSeq) traceRows.value = [];
+      }
       historyOpen.value = false;
       scrollChat();
     } catch (e: unknown) {
@@ -616,6 +628,7 @@ export function useAgentChat() {
 
   function resetSession(): void {
     currentKey.value = null;
+    traceRows.value = []; // 新对话不带上一会话的 trace
     historyOpen.value = false;
     historyRefreshToken.value += 1;
   }
@@ -626,6 +639,7 @@ export function useAgentChat() {
     pending,
     sessionId,
     currentSessionId,
+    traceRows,
     historyOpen,
     historyRefreshToken,
     listRef,

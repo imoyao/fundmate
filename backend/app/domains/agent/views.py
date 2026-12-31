@@ -7,6 +7,7 @@
 路由：POST /api/agent/chat/（尾斜杠；不在 check_api_conventions 例外清单内）
       POST /api/agent/chat/stream/（D144 块级 SSE）
       GET  /api/agent/sessions/、GET /api/agent/sessions/{session_id}/（#1719 历史栏读路径）
+      GET  /api/agent/sessions/{session_id}/traces/（D176 历史决策时间轴）
       DELETE /api/agent/sessions/{session_id}/（2026-11 用户反馈「历史记录无法删除」）
 三态响应：data = {type: clarify|result|error, content, data?, missing_params?, session_id}
 S2 契约演化（#1121 步骤卡 #4 文档化，同 PR 已同步前端 / 测试）：
@@ -39,6 +40,7 @@ from app.services.ai_recognizer import (
     agent_concurrency,
     agent_feedback,
     agent_memory,
+    agent_trace_reader,
     cancellation,
     chat_stream,
     llm_free_quota,
@@ -276,6 +278,20 @@ def agent_session_detail(session_id: str):
         row = session_store.get_owned(db, session_id=session_id, user_id=user_id)
         payload = session_store.to_detail(row)
     return jsonify({'data': payload, 'message': 'ok'})
+
+
+@agent_bp.get('/sessions/<session_id>/traces/', strict_slashes=False)
+def agent_session_traces(session_id: str):
+    """单会话决策 trace（D176）：按时间正序的历史时间轴；越权 / 不存在一律 404。
+
+    只读既有脱敏字段，不回传工具返回值；查询与投影在 agent_trace_reader，
+    视图层保持 orm_queries=0（check_view_thickness 口径）。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        session_store.get_owned(db, session_id=session_id, user_id=user_id)
+        rows = agent_trace_reader.session_trace_rows(db, session_id)
+    return jsonify({'data': rows, 'message': 'ok'})
 
 
 @agent_bp.delete('/sessions/<session_id>/', strict_slashes=False)
