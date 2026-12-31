@@ -1867,7 +1867,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-29 #4197：登记经理职业生涯身份层 5 张新表（manager_persons / manager_stints /
     # manager_fund_history / manager_identity_candidates / manager_identity_audits，均 market 域，
     # 无 user_id/family_id），1161→1168（5 行表名 + 2 行理由注释）；max_func / max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1168, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-31 黑马候选池分批续跑：登记 blackhorse_candidate_runs（market 域，无家庭字段），
+    # 1168→1170（1 行表名 + 1 行理由注释）；max_func / max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1170, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
