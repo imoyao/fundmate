@@ -11,7 +11,8 @@ import { pctText, plainBasisText, scaleTrendGeometry } from "../deepModel";
  * 两者共用后端同一份回归口径——前端只画，不重算 α。
  *
  * 红正绿负遵循 A 股涨跌语义；α 折线本身用墨色，避免把「跨 0 的一段」笼统涂成一种颜色，
- * 每个节点的圆点按正负着色。缺 α 的点直接断线，不跨缺口插值制造假趋势。
+ * 每个节点的圆点按正负着色。前几期因滚动窗口不足算不出 α，直接从首个有 α 的
+ * 报告期起画；中途缺 α 的点直接断线，不跨缺口插值制造假趋势。
  */
 const props = defineProps<{ block: ManagerScaleTrendBlock | null }>();
 
@@ -19,26 +20,31 @@ const WIDTH = 600;
 const HEIGHT = 150;
 
 const points = computed(() => props.block?.points ?? []);
-const geometry = computed(() =>
-  scaleTrendGeometry(points.value, WIDTH, HEIGHT)
-);
 
-const alphaDots = computed(() => {
-  const step =
-    points.value.length > 1 ? (WIDTH - 28) / (points.value.length - 1) : 0;
-  return points.value
-    .map((p, i) => ({
-      x: 14 + i * step,
-      y:
-        geometry.value.zeroY -
-        ((p.rolling_alpha_annual ?? 0) / geometry.value.maxAlphaAbs) *
-          ((HEIGHT - 28) / 2),
-      value: p.rolling_alpha_annual
-    }))
-    .filter(d => d.value != null && Number.isFinite(d.value));
+/**
+ * 滚动 α 需要最近 252 个共同交易日中至少 200 天，前几条季报天然算不出 α。
+ * 这些期只画柱子会让折线悬在右半边、左半边像「没数据」，因此有 α 时直接从
+ * 第一期有 α 的报告期起画，柱与线共用同一段横轴。
+ */
+const plotted = computed(() => {
+  const all = points.value;
+  if (!props.block?.alpha_available) return all;
+  const first = all.findIndex(
+    p =>
+      p.rolling_alpha_annual != null && Number.isFinite(p.rolling_alpha_annual)
+  );
+  return first > 0 ? all.slice(first) : all;
 });
 
-const recent = computed(() => points.value.slice(-8).reverse());
+const geometry = computed(() =>
+  scaleTrendGeometry(plotted.value, WIDTH, HEIGHT)
+);
+
+const recent = computed(() => plotted.value.slice(-8).reverse());
+const firstDate = computed(() => plotted.value[0]?.report_date || "");
+const lastDate = computed(
+  () => plotted.value[plotted.value.length - 1]?.report_date || ""
+);
 
 const basisTip = computed(
   () =>
@@ -60,7 +66,7 @@ const basisTip = computed(
       <p v-if="!block.alpha_available" class="dstrend__reason">
         {{ block.reason }}
       </p>
-      <div class="dstrend__chart">
+      <div v-if="plotted.length" class="dstrend__chart">
         <div class="dstrend__legend">
           <span class="dstrend__legend-item">
             <span class="dstrend__swatch dstrend__swatch--bar" />
@@ -68,7 +74,7 @@ const basisTip = computed(
           </span>
           <span class="dstrend__legend-item">
             <span class="dstrend__swatch dstrend__swatch--line" />
-            滚动 52 周年化超额（%，红正绿负）
+            滚动 52 周年化超额（%，圆点红正绿负）
           </span>
         </div>
         <svg
@@ -100,14 +106,18 @@ const basisTip = computed(
             class="dstrend__line"
           />
           <circle
-            v-for="(dot, i) in alphaDots"
+            v-for="(dot, i) in geometry.alphaDots"
             :key="`dot-${i}`"
             :cx="dot.x"
             :cy="dot.y"
             r="2.6"
-            :class="dot.value! >= 0 ? 'is-rise' : 'is-fall'"
+            :class="dot.value >= 0 ? 'is-rise' : 'is-fall'"
           />
         </svg>
+        <div v-if="firstDate && lastDate" class="dstrend__axis-labels">
+          <span>{{ firstDate }}</span>
+          <span>{{ lastDate }}</span>
+        </div>
       </div>
 
       <div v-if="recent.length" class="dstrend__table-wrap">
@@ -220,6 +230,15 @@ const basisTip = computed(
   display: block;
   width: 100%;
   height: auto;
+}
+
+.dstrend__axis-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
 }
 
 .dstrend__zero {

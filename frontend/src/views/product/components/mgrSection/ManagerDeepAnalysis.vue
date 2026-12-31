@@ -136,7 +136,7 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
   <CardBlock class="mda">
     <SectionHeader
       title="深度分析"
-      info="看这位经理的超额靠什么赚、在什么风格环境下顺、什么环境下容易失灵。各块独立取数，缺数据的会说明原因。"
+      info="看这位经理的超额靠什么赚、在什么风格环境下顺、什么环境下容易失灵。"
     >
       <!-- 详情页是索引、报告页是叙事（#4056）：同一份数据两种容器，入口放在这里 -->
       <template #action>
@@ -203,8 +203,9 @@ const capTier = computed(() => data.value?.cap_tier ?? null);
         说与做对照暂时取不到，稍后再试。
       </p>
 
-      <!-- 强制出处标注：说与做一节的原文与对账明细来自该源，不得省略或改写 -->
+      <!-- 强制出处标注；合规口径同样收进页脚，不占主卡位 -->
       <p v-if="sayDo?.source_note" class="mda__foot">{{ sayDo.source_note }}</p>
+      <p class="mda__foot">档位表示跟踪强度，不是买卖建议。</p>
     </template>
   </CardBlock>
 </template>
