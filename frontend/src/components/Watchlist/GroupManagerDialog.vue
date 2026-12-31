@@ -1,18 +1,20 @@
 <!--
   GroupManagerDialog · 自选分组管理弹窗（强制复用，见 docs/design/components.md）
   - GitHub Labels 风格：白底卡片列表 + 顶部搜索/新建，与「表单填写」彻底解耦。
-  - 列表只负责展示：名称胶囊（颜色底）、系统分组标识、hover 行内「编辑/删除」。
-  - 新建/编辑由 GroupFormDialog 轻量弹窗承担（点击「新建分组」或某行「编辑」调起）。
-  - 自定义分组支持**拖拽 / 键盘（↑↓ Home/End）排序**，顺序落库为 sort_order 并反映到
-    自选页顶部 Tab（系统分组固定在前、不参与排序）。
-  - props：modelValue(显隐)、allGroups(全部分组，含系统分组)。
+  - **只列自定义分组**：系统分组（全部/持仓/…）固定在前、不可改，不在此弹窗出现。
+  - 列表只负责展示：名称胶囊（颜色底）、弱化计数、hover 行内图标「编辑/删除」。
+  - 新建/编辑由 GroupFormDialog 轻量弹窗承担（点击顶部「新建分组」或某行「编辑」调起）。
+  - **整行可拖拽**（行内按钮区除外）/ 键盘（↑↓ Home/End）排序，顺序落库为 sort_order
+    并反映到自选页顶部 Tab（系统分组固定在前、不参与排序）。
+  - 分组多：搜索过滤 + 列表限高滚动；「新建分组」常驻列表外，不随长列表滚走。
+  - props：modelValue(显隐)、allGroups(全部分组，含系统分组——组件内只取自定义分组)。
   - emits：update:modelValue、groups-changed(增删改/排序后触发，父组件刷新分组列表)。
 -->
 <template>
   <el-dialog
     :model-value="modelValue"
     title="管理分组"
-    :width="'var(--dialog-width-wide)'"
+    :width="'var(--dialog-width-compact)'"
     class="group-manager-dialog"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"
@@ -30,121 +32,100 @@
           <el-icon><Search /></el-icon>
         </template>
       </el-input>
+      <el-button
+        type="primary"
+        size="large"
+        class="group-create-btn"
+        @click="openCreate"
+      >
+        <el-icon class="mr-1"><Plus /></el-icon>新建分组
+      </el-button>
     </div>
 
     <div class="group-list-card">
-      <div v-if="noMatches" class="group-empty">未找到匹配的分组</div>
-      <template v-else>
-        <section v-if="displayedSystem.length" class="group-section">
-          <div class="group-section__title">系统分组</div>
-          <ul class="group-list">
-            <li
-              v-for="group in displayedSystem"
-              :key="group.key"
-              class="group-row group-row--system"
-            >
-              <span class="group-pill" :style="pillStyle(group.color)">
-                {{ group.name }}
-              </span>
-              <span class="group-badge">系统分组</span>
-              <div class="group-row__actions">
-                <el-button size="small" text bg disabled>
-                  <el-icon class="mr-1"><Edit /></el-icon>编辑
-                </el-button>
-                <el-button
-                  size="small"
-                  text
-                  bg
-                  type="danger"
-                  disabled
-                  title="系统分组不可删除"
-                >
-                  <el-icon class="mr-1"><Delete /></el-icon>删除
-                </el-button>
-              </div>
-            </li>
-          </ul>
-        </section>
-
-        <section class="group-section">
-          <div class="group-section__title">自定义分组</div>
-          <ul
-            v-if="displayedCustom.length"
-            ref="customListEl"
-            class="group-list"
-            aria-label="自定义分组（可拖动排序）"
+      <div v-if="displayedCustom.length === 0" class="group-empty">
+        {{
+          searching
+            ? "未找到匹配的分组"
+            : "暂无自定义分组，点击上方「新建分组」创建"
+        }}
+      </div>
+      <ul
+        v-else
+        ref="customListEl"
+        class="group-list"
+        aria-label="自定义分组（可拖动排序）"
+      >
+        <li
+          v-for="(group, gi) in displayedCustom"
+          :key="group.id"
+          class="group-row group-row--custom"
+          :class="{
+            'group-row--dragging': draggingId === group.id,
+            'group-row--static': dragDisabled
+          }"
+          :data-group-id="group.id"
+        >
+          <!-- 抓手只做键盘入口与视觉提示；鼠标/触屏拖整行都可以 -->
+          <span
+            class="group-drag-handle"
+            :class="{ 'is-disabled': dragDisabled }"
+            role="button"
+            tabindex="0"
+            :aria-label="`调整分组顺序：${group.name}，当前第 ${gi + 1} / ${displayedCustom.length} 位，用上下方向键移动`"
+            :title="
+              dragDisabled
+                ? '搜索或保存中不可调整顺序'
+                : `拖动整行或用方向键调整顺序：${group.name}`
+            "
+            @click.stop
+            @keydown.enter.stop
+            @keydown.up.stop.prevent="onKeyMove(group, gi, 'up')"
+            @keydown.down.stop.prevent="onKeyMove(group, gi, 'down')"
+            @keydown.home.stop.prevent="onKeyMove(group, gi, 'home')"
+            @keydown.end.stop.prevent="onKeyMove(group, gi, 'end')"
           >
-            <li
-              v-for="(group, gi) in displayedCustom"
-              :key="group.id"
-              class="group-row group-row--custom"
-              :class="{ 'group-row--dragging': draggingId === group.id }"
-              :data-group-id="group.id"
+            <el-icon><Rank /></el-icon>
+          </span>
+
+          <span class="group-pill" :style="pillStyle(group.color)">
+            {{ group.name }}
+          </span>
+          <span class="group-stat">{{ group.count ?? 0 }} 项</span>
+
+          <div class="group-row__actions">
+            <el-button
+              circle
+              text
+              size="small"
+              :aria-label="`编辑分组：${group.name}`"
+              :title="`编辑分组：${group.name}`"
+              @click="openEdit(group)"
             >
-              <!-- 拖拽抓手：hover/focus 高亮，键盘 ↑↓ Home/End 与拖拽共用同一落库路径 -->
-              <span
-                class="group-drag-handle"
-                :class="{ 'is-disabled': dragDisabled }"
-                role="button"
-                tabindex="0"
-                :aria-label="`调整分组顺序：${group.name}，当前第 ${gi + 1} / ${displayedCustom.length} 位，用上下方向键移动`"
-                :title="
-                  dragDisabled
-                    ? '搜索或保存中不可调整顺序'
-                    : `拖动或用方向键调整顺序：${group.name}`
-                "
-                @click.stop
-                @keydown.enter.stop
-                @keydown.up.stop.prevent="onKeyMove(group, gi, 'up')"
-                @keydown.down.stop.prevent="onKeyMove(group, gi, 'down')"
-                @keydown.home.stop.prevent="onKeyMove(group, gi, 'home')"
-                @keydown.end.stop.prevent="onKeyMove(group, gi, 'end')"
-              >
-                <el-icon><Rank /></el-icon>
-              </span>
-
-              <span class="group-pill" :style="pillStyle(group.color)">
-                {{ group.name }}
-              </span>
-              <span class="group-stat">{{ group.count ?? 0 }} 项</span>
-
-              <div class="group-row__actions">
-                <el-button size="small" text bg @click="openEdit(group)">
-                  <el-icon class="mr-1"><Edit /></el-icon>编辑
-                </el-button>
-                <el-popconfirm
-                  title="确定删除该分组？"
-                  confirm-button-text="删除"
-                  cancel-button-text="取消"
-                  @confirm="deleteGroup(group.id)"
+              <el-icon><Edit /></el-icon>
+            </el-button>
+            <el-popconfirm
+              title="确定删除该分组？"
+              confirm-button-text="删除"
+              cancel-button-text="取消"
+              @confirm="deleteGroup(group.id)"
+            >
+              <template #reference>
+                <el-button
+                  circle
+                  text
+                  size="small"
+                  type="danger"
+                  :aria-label="`删除分组：${group.name}`"
+                  :title="`删除分组：${group.name}`"
                 >
-                  <template #reference>
-                    <el-button size="small" text bg type="danger">
-                      <el-icon class="mr-1"><Delete /></el-icon>删除
-                    </el-button>
-                  </template>
-                </el-popconfirm>
-              </div>
-            </li>
-          </ul>
-          <div v-else class="group-empty group-empty--inline">
-            暂无自定义分组，点击下方「新建分组」
+                  <el-icon><Delete /></el-icon>
+                </el-button>
+              </template>
+            </el-popconfirm>
           </div>
-          <!-- 新建分组：置于自定义分组段末尾，紧挨分组名（GitHub Labels 风格） -->
-          <ul class="group-list">
-            <li
-              class="group-row group-row--create"
-              role="button"
-              tabindex="0"
-              @keydown.enter="openCreate"
-              @click="openCreate"
-            >
-              <el-icon class="mr-1"><Plus /></el-icon>
-              新建分组
-            </li>
-          </ul>
-        </section>
-      </template>
+        </li>
+      </ul>
       <!-- 键盘重排结果播报（视觉上只是换位；不播报则屏幕阅读器用户感知不到） -->
       <p class="a11y-live" role="status" aria-live="polite">{{ announce }}</p>
     </div>
@@ -198,17 +179,8 @@ function matchesKeyword(group: WatchlistGroup): boolean {
   return !kw || (group.name ?? "").toLowerCase().includes(kw);
 }
 
-const displayedSystem = computed(() =>
-  props.allGroups.filter(g => g.is_system && matchesKeyword(g))
-);
 const displayedCustom = computed(() =>
   customList.value.filter(g => matchesKeyword(g))
-);
-const noMatches = computed(
-  () =>
-    searching.value &&
-    displayedSystem.value.length === 0 &&
-    displayedCustom.value.length === 0
 );
 
 const customListEl = ref<HTMLElement | null>(null);
@@ -234,7 +206,7 @@ function onKeyMove(
 }
 
 const usedColors = computed(
-  () => props.allGroups.map(g => g.color).filter(Boolean) as string[]
+  () => customList.value.map(g => g.color).filter(Boolean) as string[]
 );
 
 function pillStyle(color: string | null) {

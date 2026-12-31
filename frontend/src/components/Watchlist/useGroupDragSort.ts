@@ -35,8 +35,13 @@ export function useGroupDragSort(opts: GroupDragSortOptions) {
     if (!el || opts.disabled.value) return;
     sortable = Sortable.create(el, {
       animation: 180,
-      handle: ".group-drag-handle",
+      // 整行可拖（任意位置按下即可排序）；行内操作区（编辑/删除按钮）排除在外，
+      // 否则点按钮会被当成起拖，按钮点击也被吞掉。
       draggable: ".group-row--custom",
+      filter: ".group-row__actions",
+      // 列表限高可滚动：触屏上按住 150ms 才起拖，快速滑动仍然滚动列表
+      delay: 150,
+      delayOnTouchOnly: true,
       ghostClass: "group-row--ghost",
       chosenClass: "group-row--chosen",
       onStart: (evt: Sortable.SortableEvent) => {
