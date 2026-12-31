@@ -37,7 +37,7 @@ OCR_RATE_LIMIT_MAX = int(os.getenv('OCR_RATE_LIMIT_MAX', '3'))
 # ② 连续失败熔断：连续失败 N 次后冷却 OCR_MELTDOWN_COOLDOWN 秒（防「失败返还→无限重试→token 空耗」）
 OCR_MELTDOWN_THRESHOLD = int(os.getenv('OCR_MELTDOWN_THRESHOLD', '5'))
 OCR_MELTDOWN_COOLDOWN = int(os.getenv('OCR_MELTDOWN_COOLDOWN', '1800'))
-# ③ 全站 token 预算：判定已落库（token_budget.py，#3253）；此常量仅供 ocr_service re-export
+# ③ 全站 token 预算：判定已落库（token_budget.py，#3253）；此常量保留为兼容常量（原 ocr_service 门面已删）
 ARK_DAILY_TOKEN_BUDGET = daily_budget()
 # ④ 多轮收敛上限（G4，账本精灵 AgentLoop）：S2 起计数落库（agent_session.turn_count，
 #    重启不丢、多实例一致），本处只保留上限配置；工具失败重试不额外计（见 agent_loop.py 设计）。
