@@ -62,6 +62,7 @@ CAVEATS = (
     '同一只基金的多位共管经理共享同一份代表作业绩与持仓，对比结果会重合。',
     '重仓重叠度只在两边的披露口径相同时计算（季报前十大 / 半年报全量不混算）。',
     '「—」表示该项缺数据或算不出，不是 0，也不代表该项更差。',
+    '华泰综合评分是上游（恒生聚源）同类基金池的百分位记录，非自算分数，时点以 as_of 为准。',
 )
 
 
@@ -153,6 +154,59 @@ def _risk_snapshot(db: Session, fund_code: Optional[str]) -> Optional[Dict[str, 
     from app.services.fund.fund_compare import _risk_snapshot as risk_snapshot
 
     return risk_snapshot(db, fund_code)
+
+
+def _htbr_overall(db: Session, mgr_code: str) -> Optional[Dict[str, Any]]:
+    """华泰综合评分（``ManagerScore`` htbr 的 ``overall`` 维度，上游独立记录非加权总分）。
+
+    与 watchlist 卡片（``watchlist_display/category_fields._overall_dimension``）同一真相源
+    同一提取口径；库里没快照返回 ``None``（展示「—」），**不在请求里等上游**。
+    """
+    from app.domains.funds.models import ManagerScore
+
+    row = db.query(ManagerScore).filter(ManagerScore.mgr_code == mgr_code, ManagerScore.provider == 'htbr').first()
+    payload = row.payload_json if row is not None else None
+    if not isinstance(payload, dict):
+        return None
+    dimensions = payload.get('dimensions')
+    if not isinstance(dimensions, list):
+        return None
+    overall = next((d for d in dimensions if isinstance(d, dict) and d.get('key') == 'overall'), None)
+    if not overall:
+        return None
+    return {
+        'percent': overall.get('percent'),
+        'rank': overall.get('rank'),
+        'peer_count': overall.get('peer_count'),
+        'as_of': row.as_of or payload.get('as_of'),
+    }
+
+
+def _ensure_htbr_score(db: Session, mgr_code: str) -> bool:
+    """缺快照时经既有懒加载闸门丢后台线程（系统 Key，``usage_ledger`` 管额度）。
+
+    Returns:
+        True = 已在取数（前端可按 ``score_pending`` 轮询）；False = 近期失败/派发异常，
+        短期内不重试。评分是加分项：任何异常都不让对比页 500。
+    """
+    try:
+        from app.services.manager.manager_score import ensure_background_fetch
+
+        return ensure_background_fetch(db.get_bind(), mgr_code, 'htbr')
+    except Exception:  # noqa: BLE001 — 按需回填是加分项，不让对比页 500
+        return False
+
+
+def _attach_htbr_scores(db: Session, columns: List[Dict[str, Any]]) -> List[str]:
+    """给每列挂 ``htbr_score``，返回本轮派发后台回填的 ``mgr_code`` 列表。"""
+    pending: List[str] = []
+    for col in columns:
+        code = col.get('mgr_code') or ''
+        score = _htbr_overall(db, code) if code else None
+        col['htbr_score'] = score
+        if score is None and code and _ensure_htbr_score(db, code):
+            pending.append(code)
+    return pending
 
 
 def _company_name(db: Session, company_id: Optional[int]) -> Optional[str]:
@@ -353,6 +407,7 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
 
     columns = [_manager_column(db, manager) for manager in managers]
     overlaps = _overlaps(db, columns)
+    score_pending = _attach_htbr_scores(db, columns)
 
     type_ids = [((col.get('risk') or {}).get('fund_type_id')) for col in columns]
     known_types = [t for t in type_ids if t is not None]
@@ -371,6 +426,8 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
         'metric_directions': _metric_directions(COMPARE_METRICS),
         #: 本次派发了后台回填的代表作基金代码（非空 = 部分指标「准备中」）
         'metrics_pending': _metrics_pending(db, rep_codes),
+        # 华泰综合评分缺快照的经理：本轮已派发后台回填，前端可局部轮询（语义同 metrics_pending）
+        'score_pending': score_pending,
         'caveats': list(CAVEATS),
         'source': SOURCE,
         'disclaimer': DISCLAIMER,
