@@ -43,7 +43,7 @@
       <p class="rev__miss">{{ missingReason(fund) }}</p>
     </template>
     <p class="rev__src">
-      来源：{{ fund?.basis || "P6-2 事实层 · 定期报告正文" }}
+      来源：{{ sourceText(fund?.basis, "本地定期报告正文") }}
     </p>
   </section>
 </template>
@@ -56,6 +56,7 @@ import {
   fmt,
   missingReason,
   pct,
+  sourceText,
   tone
 } from "../composables/useManagerReportEvidence";
 import type { EvidenceFundReturnCaliber } from "@/api/products/managerEvidence";

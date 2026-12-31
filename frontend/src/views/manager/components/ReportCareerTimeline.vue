@@ -71,6 +71,17 @@ const gapReason = (kind: string | null) =>
       : kind === "gap"
         ? "任职日期空档，水平延续不插值"
         : "断点";
+
+/** 后端 reason 枚举不直接上屏，统一翻成人话 */
+const dataReason = computed(() => {
+  const reason = data.value?.reason;
+  if (!reason) return "本地暂无该经理的跨公司任职段。";
+  if (reason === "no_stint_record") return "本地暂无该经理的任职段记录。";
+  if (reason === "manager_not_found") return "未找到该经理的任职档案。";
+  if (reason === "identity_unconfirmed")
+    return "同名经理身份未确认，暂不合并跨公司任职段。";
+  return reason;
+});
 </script>
 
 <template>
@@ -101,7 +112,7 @@ const gapReason = (kind: string | null) =>
       职业履历暂时取不到，请稍后重试。
     </p>
     <p v-else-if="!hasData" class="career-timeline__hint">
-      {{ data?.reason || "本地暂无该经理的跨公司任职段。" }}
+      {{ dataReason }}
     </p>
 
     <template v-else>

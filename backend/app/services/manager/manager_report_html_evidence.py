@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """单文件报告的「证据核对」页渲染（#4177 / P4）。
 
-把 P0 #4165 已算出的六个事实维度如实呈现，让每条判断都能回溯到持仓、
+把 P0 #4165 已算出的五个事实维度如实呈现，让每条判断都能回溯到持仓、
 规模、同类分位与季报原文。本模块**只做展示，不做任何二次计算**：
 
 - 数字全部来自 fact bundle 既有字段，缺值一律 `—` + `reason`，不填 0、不估算；
@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List
 
 from app.services.manager.manager_report_html_components import (
@@ -61,6 +62,23 @@ def _cov_badge(block: Dict[str, Any]) -> str:
     return f'<span class="cov {cls}">{_e(label)}</span>'
 
 
+_INTERNAL_TEXT_RE = re.compile(
+    r'(P\d(?:-\d)?\s*事实层|fund_[a-z_]+|basis\s*=|acc_nav|no_stint_record|'
+    r'manager_say_do_cache|cyrjg|无源|无风险快照|三项未齐全|[a-z_]+\.[a-z_]+)',
+    re.IGNORECASE,
+)
+
+
+def _human_text(raw: Any, fallback: str) -> str:
+    """事实层文案含表名/字段名/内部码时回落人话，旧缓存同样不漏。"""
+    text = '' if raw is None else str(raw).strip()
+    return fallback if (not text or _INTERNAL_TEXT_RE.search(text)) else text
+
+
+def _human_source(raw: Any, fallback: str = '本地定期报告与净值库') -> str:
+    return _human_text(raw, fallback)
+
+
 def _panel(title: str, block: Dict[str, Any], mini: str, source: str, body: str) -> str:
     """证据块统一外壳：标题 + coverage 徽标 + 读图卡 + 内容 + 来源。"""
     return (
@@ -68,18 +86,21 @@ def _panel(title: str, block: Dict[str, Any], mini: str, source: str, body: str)
         f'<span class="pt">{_e(title)}</span>{_cov_badge(block)}</div>'
         + render_mini(mini)
         + body
-        + render_src(source)
+        + render_src(_human_source(source))
         + '</div>'
     )
 
 
 def _missing(block: Dict[str, Any], source: str) -> str:
-    reason = block.get('reason') or block.get('statement_reason') or '本地无对应数据源'
+    reason = _human_text(
+        block.get('reason') or block.get('statement_reason'),
+        '本地暂无可核对的对应数据',
+    )
     return (
         '<p class="cap">'
         + _e(reason)
         + '</p><p class="cap">缺失字段保持为空，不以 0 或估算值回填。</p>'
-        + render_src(source)
+        + render_src(_human_source(source))
     )
 
 
@@ -161,7 +182,7 @@ def _turnover_and_deviation(block: Dict[str, Any]) -> str:
 def render_holdings_detail(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holdings_detail'))
     if not block.get('available'):
-        source = 'P0 事实层 · fund_holdings / fund_industry_allocs'
+        source = '本地定期报告与持仓披露'
         return _panel(
             '① 持仓明细与行业集中度', block, '持仓或行业披露缺失，保持空白不估算。', source, _missing(block, source)
         )
@@ -169,7 +190,7 @@ def render_holdings_detail(fact: Dict[str, Any]) -> str:
         f'最新披露前十大占净值比 {_pct(_as_dict(block.get("holdings")).get("top10_ratio"), 2)}；'
         '重合度与基准偏离按各自口径单独标注，缺覆盖不填 0。'
     )
-    source = 'P0 事实层 · ' + _e(block.get('basis_note'))
+    source = _human_source(block.get('basis_note'), '本地定期报告与规模记录')
     body = _holdings_rows(block) + _industry_rows(block) + _turnover_and_deviation(block)
     return _panel('① 持仓明细与行业集中度', block, mini, source, body)
 
@@ -215,7 +236,7 @@ def _signal_rows(block: Dict[str, Any]) -> str:
 
 def render_scale_capacity(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('scale_capacity'))
-    source = 'P0 事实层 · ' + _e(block.get('basis_note'))
+    source = _human_source(block.get('basis_note'), '本地定期报告与规模记录')
     if not block.get('available'):
         return _panel('② 规模路径与容量', block, '规模历史缺失，不做容量推断。', source, _missing(block, source))
     growth = _as_dict(block.get('growth'))
@@ -235,7 +256,7 @@ def render_scale_capacity(fact: Dict[str, Any]) -> str:
 
 def render_holder_structure(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holder_structure'))
-    source = 'P0 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(block.get('basis'), '本地定期报告与净值库')
     if block.get('available'):
         mgr_holding = _as_dict(block.get('manager_holding'))
         exec_holding = _as_dict(block.get('executive_holding'))
@@ -283,7 +304,7 @@ def render_holder_structure(fact: Dict[str, Any]) -> str:
 
 def render_profit_fees(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('profit_fees'))
-    source = 'P0 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(block.get('basis'), '本地定期报告与净值库')
     fees = _as_dict(block.get('fees'))
     actual = _as_dict(block.get('actual_fees'))
     if actual:
@@ -369,13 +390,17 @@ def _peer_metric_rows(block: Dict[str, Any]) -> str:
 
 def render_peer_quantiles(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('peer_quantiles'))
-    source = 'P0 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(
+        block.get('basis'),
+        '按基金类型分组，累计净值口径；规模取同类型最新季报净资产',
+    )
     if not block.get('available'):
         return _panel('⑤ 同类参照系分位', block, '同类池或风险快照不足，不给分位。', source, _missing(block, source))
     definition = _as_dict(block.get('peer_definition'))
+    type_name = _human_text(definition.get('fund_type_name'), '同类基金')
     mini = (
-        f'同类为 {_e(definition.get("fund_type_name") or definition.get("fund_type_id"))}'
-        f'（{_e(definition.get("basis"))}，样本不足不给分位）；分位为升序位置，只给数值不做好坏染色。'
+        f'同类为 {_e(type_name)}；收益、回撤与波动按累计净值口径，'
+        '规模取同类型最新季报净资产；样本不足不给分位，只给数值不做好坏染色。'
     )
     return _panel('⑤ 同类参照系分位', block, mini, source, _peer_metric_rows(block))
 

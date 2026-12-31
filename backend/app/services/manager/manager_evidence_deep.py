@@ -111,16 +111,16 @@ def _matrix_row(db: Session, candidate: Dict[str, Any]) -> Dict[str, Any]:
     percentile = _peer_percentile(db, code)
     missing: List[str] = []
     if risk is None or risk.max_drawdown is None:
-        missing.append('最大回撤无风险快照')
+        missing.append('最大回撤暂缺')
     if scale is None or scale.net_assets is None:
-        missing.append('规模无季报数据')
-    missing.append('股票仓位无源')
+        missing.append('规模暂无季报数据')
+    missing.append('股票仓位未披露')
     if holder is None or holder.institution_ratio is None:
-        missing.append('机构占比无持有人结构数据')
+        missing.append('机构占比暂缺')
     if manager_holding is None:
         missing.append('经理自持区间未披露')
     if fee_total is None:
-        missing.append('年化费率三项未齐全')
+        missing.append('年化费率未齐全')
     if percentile is None:
         missing.append('同类分位样本不足')
     annual = _num(candidate.get('annualized_return'))
@@ -148,8 +148,8 @@ def build_product_matrix(db: Session, mgr_code: Optional[str], mgr_id: Optional[
     base: Dict[str, Any] = {
         'coverage': 'unavailable',
         'available': False,
-        'basis': '在管基金按独立基金代码列示，A/C 份额不合并、不互推；曾管基金不进矩阵（见 P7 职业生涯卡）；任期年化复用代表作口径并转为百分数（%）',
-        'unavailable_reason': '股票仓位、经理自持区间等字段按各自数据源缺失情况显式留空，不以 0 或估算值回填',
+        'basis': '在管基金按独立基金代码列示，A/C 份额不合并；任期年化沿用代表作口径；缺失项留空，不以 0 或估算值回填。',
+        'unavailable_reason': '股票仓位、经理自持区间等按各期公开披露情况留空；同类池样本不足时不给分位，不以 0 或估算值回填。',
         'rows': [],
         'reason': '该经理无在管基金候选',
     }

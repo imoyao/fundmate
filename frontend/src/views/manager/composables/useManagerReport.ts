@@ -144,7 +144,7 @@ export function useManagerReportPresentation(
     if (!dd || dd.max_drawdown == null) return "回撤：数据不足";
     const days =
       dd.recover_days == null ? "至今未修复" : `${dd.recover_days} 天修复`;
-    return `最深处 ${fmt(dd.max_drawdown, 2)}%，${days}`;
+    return `最大回撤 ${fmt(dd.max_drawdown, 2)}%，${days}`;
   });
 
   const drawdownCaption = computed(() => {

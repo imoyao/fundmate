@@ -124,24 +124,24 @@ td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
 .gloss b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
 @media(max-width:860px){.quad,.gloss{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .acards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
-.acard{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.acard.is-sel{border-color:var(--brand-700);box-shadow:0 0 0 2px var(--brand-100)}
+.acard{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--brand-700);
+  border-radius:10px;padding:12px 14px}
 .acard .hd{display:flex;align-items:center;gap:7px;margin-bottom:8px}
 .acard .sw{width:9px;height:9px;border-radius:50%;display:inline-block}
 .acard .tag{margin-left:auto;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px}
-.acard .tag.ow{background:#fff0ed;color:var(--brand-ink)}
+.acard .tag.ow{background:var(--brand-100);color:var(--brand-ink)}
 .acard .tag.uw{background:#eef3fb;color:#2a78d6}
 .acard .tag.nw{background:#f2efe9;color:var(--muted)}
-.meter{position:relative;height:26px;margin-bottom:8px}
-.meter .track{position:absolute;left:0;right:0;top:5px;height:3px;background:var(--line);border-radius:2px}
-.meter .dot{position:absolute;top:1px;width:11px;height:11px;border-radius:50%;background:var(--brand-700);
-  transform:translateX(-50%)}
-.meter .lab{position:absolute;left:0;right:0;top:14px;display:flex;justify-content:space-between;
-  font-size:10px;color:var(--muted)}
-.acard .pc{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12.5px;color:var(--ink2)}
-.acard em{display:block;font-style:normal;font-weight:700;color:var(--ink);font-size:11.5px;margin-bottom:2px}
-.acard .chg{margin-top:8px;font-size:12px;color:var(--ink2)}
-.omap{width:100%;height:280px}
+.acard .facts{display:grid;grid-template-columns:3em minmax(0,1fr);gap:4px 8px;margin:0;
+  font-size:12px;line-height:1.6}
+.acard .facts dt{color:var(--muted)}
+.acard .facts dd{margin:0;color:var(--ink2)}
+.acard .facts .obs-ow{font-weight:700;color:var(--brand-ink)}
+.acard .facts .obs-uw{font-weight:700;color:#16884a}
+.acard .facts .obs-nw{color:var(--muted)}
+.acard .extra{margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--ink2)}
+.acard .extra b{color:var(--ink)}
+.omap{width:100%;height:220px}
 @media(max-width:860px){.acards{grid-template-columns:1fr}}
 .narrative{border-left:3px solid var(--brand-700);background:var(--brand-100);border-radius:0 8px 8px 0;
   padding:12px 16px;margin:14px 0}
@@ -340,6 +340,13 @@ REPORT_SCRIPT = r"""
     return c.mean_excess != null && c.win_rate != null && c.months != null;
   });
   if (mapPoints.length) {
+    var wins = mapPoints.map(function (c) { return Number(c.win_rate); });
+    var yMin = Math.max(0, Math.floor((Math.min.apply(null, wins) - 10) / 10) * 10);
+    var yMax = Math.min(100, Math.ceil((Math.max.apply(null, wins) + 10) / 10) * 10);
+    if (yMax - yMin < 20) {
+      yMin = Math.max(0, yMin - 10);
+      yMax = Math.min(100, yMax + 10);
+    }
     initChart('chart-omap', {
       animation: false,
       grid: { left: 48, right: 24, top: 16, bottom: 44 },
@@ -354,7 +361,7 @@ REPORT_SCRIPT = r"""
       xAxis: { type: 'value', name: '月均超额 %', nameLocation: 'middle', nameGap: 26,
         nameTextStyle: baseText, axisLine: axisLine, axisTick: { show: false }, axisLabel: baseText },
       yAxis: { type: 'value', name: '胜率 %', nameLocation: 'middle', nameGap: 34,
-        min: 0, max: 100, nameTextStyle: baseText, axisLine: { show: false },
+        min: yMin, max: yMax, nameTextStyle: baseText, axisLine: { show: false },
         axisTick: { show: false }, splitLine: splitLine, axisLabel: baseText },
       series: [{
         type: 'scatter',
@@ -373,16 +380,9 @@ REPORT_SCRIPT = r"""
       }]
     });
     charts['chart-omap'].on('mouseover', function (p) {
-      selectJudgement(p && p.data && p.data.key ? String(p.data.key) : '');
+      selectQuad(p && p.data && p.data.key ? String(p.data.key) : '');
     });
-    charts['chart-omap'].on('mouseout', function () { selectJudgement(''); });
-  }
-
-  function selectJudgement(key) {
-    var cards = document.querySelectorAll('.acard');
-    for (var i = 0; i < cards.length; i += 1) {
-      cards[i].classList.toggle('is-sel', !!key && cards[i].getAttribute('data-key') === key);
-    }
+    charts['chart-omap'].on('mouseout', function () { selectQuad(''); });
   }
 
   function selectQuad(key) {
@@ -441,8 +441,8 @@ REPORT_SCRIPT = r"""
   var quadNodes = document.querySelectorAll('.quad-cell[data-key]');
   for (var q = 0; q < quadNodes.length; q += 1) {
     (function (node) {
-      node.addEventListener('mouseenter', function () { selectJudgement(node.getAttribute('data-key')); });
-      node.addEventListener('mouseleave', function () { selectJudgement(''); });
+      node.addEventListener('mouseenter', function () { selectQuad(node.getAttribute('data-key')); });
+      node.addEventListener('mouseleave', function () { selectQuad(''); });
     })(quadNodes[q]);
   }
 

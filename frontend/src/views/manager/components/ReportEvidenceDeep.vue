@@ -1,7 +1,7 @@
 <!--
   P6-2 证据深化页（#4195）：⑦ 在管产品横向矩阵 / ⑪ 持仓分层与交易纪律。
-  只读展示，缺失显式「—」+ reason，不填 0、不估算；分位只给数值不做好坏染色；
-  言行一致性归基金详情页展示，事实层仍保留四档判定供数据复用；公开态不引入买卖口吻。
+  只读展示，缺失显式「—」，不填 0、不估算；分位只给数值不做好坏染色；
+  来源与原因统一人话化，不暴露表名、字段名与工程诊断串。
 -->
 <template>
   <section class="rev__card" data-evidence="product_matrix">
@@ -14,9 +14,9 @@
     <template v-if="matrix?.available && matrix.rows?.length">
       <p class="rev__mini">
         在管基金 {{ matrix.rows.length }} 只；A/C 份额按独立代码列示、不合并；
-        股票仓位等字段无源保持「—」+ reason，分位只给数值不做好坏染色。
+        未披露项保持「—」，分位只给数值不做好坏染色。
       </p>
-      <p class="rev__miss">{{ matrix.unavailable_reason }}</p>
+      <p class="rev__miss">{{ displayReason(matrix.unavailable_reason) }}</p>
       <table class="rev__table">
         <thead>
           <tr>
@@ -49,20 +49,13 @@
           </tr>
         </tbody>
       </table>
-      <p
-        v-for="row in matrix.rows.filter(r => r.reason)"
-        :key="'note-' + row.fund_code"
-        class="rev__miss"
-      >
-        {{ row.fund_code }}：{{ row.reason }}
-      </p>
     </template>
     <template v-else>
       <p class="rev__mini">无在管基金候选，矩阵留空。</p>
       <p class="rev__miss">{{ missingReason(matrix) }}</p>
     </template>
     <p class="rev__src">
-      来源：{{ matrix?.basis || "P6-2 事实层 · 在管基金矩阵" }}
+      来源：{{ sourceText(matrix?.basis, "在管基金定期报告与净值记录") }}
     </p>
   </section>
 
@@ -110,7 +103,7 @@
       <p class="rev__miss">{{ missingReason(layers) }}</p>
     </template>
     <p class="rev__src">
-      来源：{{ layers?.basis || "P6-2 事实层 · fund_holdings / 定期报告 §7.3" }}
+      来源：{{ sourceText(layers?.basis, "本地持仓披露与定期报告正文") }}
     </p>
   </section>
 </template>
@@ -120,9 +113,11 @@ import { computed } from "vue";
 import {
   covClass,
   covLabel,
+  displayReason,
   fmt,
   missingReason,
   pct,
+  sourceText,
   tone
 } from "../composables/useManagerReportEvidence";
 import type {

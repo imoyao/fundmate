@@ -98,8 +98,36 @@ describe("四段式 IA 与双模式导航", () => {
     // 1. withDefaults 给空数组默认值；2. 模板用可选链。
     expect(miniBoxSource).toContain("windows?:");
     expect(miniBoxSource).toContain("windows: () => []");
-    expect(miniBoxSource).toContain('v-if="windows?.length"');
+    expect(miniBoxSource).toContain('v-if="windows?.length && activeWindow"');
     expect(miniBoxSource).not.toContain('v-if="windows.length"');
+    // 时间窗口复用全站唯一 SegmentedControl，不再自绘第二套分段按钮
+    expect(miniBoxSource).toContain(
+      'import SegmentedControl from "@/components/SegmentedControl/index.vue"'
+    );
+    expect(miniBoxSource).not.toContain('class="rmb__seg"');
+  });
+
+  it("结论页去重：名词卡只留附录，关键数字/观点地图/分项判断副本不再渲染", () => {
+    const summary = read("../components/ReportSummaryContent.vue");
+    const tail = read("../components/ReportTail.vue");
+    const narrative = read("../components/ManagerNarrativeBlock.vue");
+    const analysis = read("../components/ReportAnalysisContent.vue");
+    const judgement = read("../components/ReportJudgementCards.vue");
+    expect(tail).toContain("<ReportGlossary");
+    expect(summary).not.toContain("<ReportGlossary");
+    expect(summary).not.toContain("<ReportKeyNumbers");
+    expect(summary).not.toContain("<ReportOpinionMap");
+    expect(summary).toContain("<ManagerVerdictFacts");
+    expect(summary).toContain("<ReportJudgementCards");
+    expect(narrative).toContain("核心判断");
+    expect(narrative).not.toContain("我的思路");
+    expect(narrative).not.toContain("关键数字");
+    expect(narrative).not.toContain("分项判断");
+    expect(analysis).toContain("<ReportOpinionMap");
+    expect(judgement).not.toContain("为什么不多配");
+    expect(judgement).not.toContain("跌破该判据的阈值即重新复核");
+    expect(judgement).not.toContain("coverageNote ||");
+    expect(tail).not.toContain('<footer class="rpt__foot">');
   });
 
   it("时间窗口切片只裁剪可见点，不重算数值", () => {

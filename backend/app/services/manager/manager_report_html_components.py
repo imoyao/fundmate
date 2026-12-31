@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 #: 判断词：只高亮承载结论的一句，不高亮纯数据复述与口径（design.md §6）
 _CONCLUSION_HINTS = (
@@ -163,71 +163,47 @@ def _spark(values: List[float], color: str, fill: str) -> str:
 
 
 def _key_number_items(fact: Dict[str, Any], series: Dict[str, Any]) -> List[tuple]:
-    """关键数字一览的六张卡片数据（只做展示格式化）。"""
+    """结论页四张核心 KPI（与 Vue ManagerVerdictFacts 同口径，不重复造第二套数字）。"""
     nav = series.get('nav') or []
-    dd = series.get('drawdown') or []
-    rolling = series.get('rolling_excess') or []
     attribution = fact.get('attribution') or {}
     drawdown = fact.get('drawdown') or {}
     nav_end = nav[-1][1] if nav else None
-    bench_map = dict(series.get('bench') or [])
-    bench_end = bench_map.get(nav[-1][0]) if nav else None
-    diff = None if nav_end is None or bench_end is None else (nav_end - bench_end) * 100
-    red = _spark([p[1] for p in rolling], '#e34f38', '#fff5f3')
+    bench = series.get('benchmark') or {}
+    alpha_t = attribution.get('alpha_t')
+    try:
+        significant = alpha_t is not None and float(alpha_t) >= 2
+    except (TypeError, ValueError):
+        significant = False
+    alpha_caption = f't = {_fmt(alpha_t, 2)} · ' + ('统计显著' if significant else '与运气无法区分')
+    dd_parts = []
+    if drawdown.get('peak_date'):
+        dd_parts.append('高点 ' + str(drawdown['peak_date']))
+    if drawdown.get('trough_date'):
+        dd_parts.append('低点 ' + str(drawdown['trough_date']))
+    if drawdown.get('current_drawdown') is not None:
+        dd_parts.append('当前距高点 ' + _pct(drawdown['current_drawdown'], 2))
     return [
+        ('任职以来', _pct(nav_end, 2, True), f'{len(nav)} 个净值点', '', ''),
         (
-            '任职以来累计',
-            _fmt(nav_end, 2),
-            '起点 = 1',
-            _signed_class((nav_end or 1) - 1),
-            _spark([p[1] for p in nav], '#e34f38', '#fff5f3'),
-        ),
-        (
-            '相对基准超额',
-            '—' if diff is None else _fmt(diff, 2, True) + ' pp',
-            '同期基准累计',
-            _signed_class(diff),
-            red,
-        ),
-        (
-            '年化 α',
-            _pct(attribution.get('alpha_annual'), 2, True),
-            '扣因子后历史超额',
-            _signed_class(attribution.get('alpha_annual')),
-            '',
-        ),
-        (
-            '最大回撤',
-            _pct(drawdown.get('max_drawdown')),
-            '历史最深跌幅',
-            'down',
-            _spark([p[1] for p in dd], '#16884a', '#fff5f3'),
-        ),
-        (
-            '近一年滚动超额',
-            _pct(rolling[-1][1], 2, True) if rolling else '—',
-            '252 交易日窗口',
-            _signed_class(rolling[-1][1] if rolling else None),
-            red,
-        ),
-        (
-            '归因样本',
-            '—' if attribution.get('n') is None else f'{attribution.get("n")} 天',
-            '样本偏少时统计意义有限',
+            '同期基准',
+            _pct(dict(series.get('bench') or []).get(nav[-1][0]) if nav else None, 2, True),
+            str(bench.get('label') or bench.get('code') or '—'),
             '',
             '',
         ),
+        ('年化 α', _pct(attribution.get('alpha_annual'), 2, True), alpha_caption, '', ''),
+        ('最大回撤', _pct(drawdown.get('max_drawdown'), 2), ' · '.join(dd_parts), '', ''),
     ]
 
 
 def render_key_numbers(fact: Dict[str, Any], series: Dict[str, Any]) -> str:
-    """关键数字一览（design.md §5 / §8.6）：6 张指标卡 + 迷你走势线。"""
+    """结论页四张核心 KPI（只做展示格式化，与 Vue 在线页同口径）。"""
     return (
-        '<div class="grid g6">'
+        '<div class="grid g4">'
         + ''.join(
             f'<div class="kpi"><div class="k">{_e(k)}</div>'
-            f'<div class="v num {cls}">{_e(v)}</div><div class="d">{_e(desc)}</div>{spark}</div>'
-            for k, v, desc, cls, spark in _key_number_items(fact, series)
+            f'<div class="v num {cls}">{_e(v)}</div><div class="d">{_e(desc)}</div></div>'
+            for k, v, desc, cls, _unused in _key_number_items(fact, series)
         )
         + '</div>'
     )
@@ -238,78 +214,54 @@ def _block_text(block: Any) -> Optional[str]:
     return text if isinstance(text, str) and text.strip() else None
 
 
-def _card_texts(
-    rule: Dict[str, Any],
-    index: int,
-    dims: List[Dict[str, Any]],
-    falsifiables: List[Dict[str, Any]],
-    coverage: str,
-) -> Tuple[str, str, str]:
-    """卡片三段文本：叙事维度优先、事实判据兜底（避免把两层口径混写）。"""
-    dim = dims[index] if index < len(dims) else {}
-    fact_pro = '；实测：'.join(str(x) for x in (rule.get('criterion'), rule.get('observed') or rule.get('reason')) if x)
-    pro = _block_text(dim.get('why_include')) or fact_pro
-    con = (
-        _block_text(dim.get('why_limit'))
-        or rule.get('reason')
-        or coverage
-        or '判据未满足或数据覆盖不足，不能据此推断超额可持续。'
-    )
-    passed = bool(rule.get('available') and rule.get('passed'))
-    fallback_chg = '跌破该判据的阈值即重新复核' if passed else '补齐全量数据或达到阈值后再复核'
-    chg = (
-        _block_text(dim.get('when_adjust'))
-        or (falsifiables[index].get('condition') if index < len(falsifiables) else None)
-        or fallback_chg
-    )
-    return pro, con, chg
-
-
 def _judgement_card(
     rule: Dict[str, Any],
     index: int,
-    dims: List[Dict[str, Any]],
-    falsifiables: List[Dict[str, Any]],
-    coverage: str,
+    dims_by_key: Dict[str, Dict[str, Any]],
 ) -> str:
-    """单张分项判断卡片：四要素 + 刻度，不臆造产品推荐。"""
+    """单张判据卡：实测、阈值与状态；叙事层按 key 对齐才补边界说明，不套模板凑字。"""
     passed = bool(rule.get('available') and rule.get('passed'))
     tag = '缺数据' if not rule.get('available') else ('满足' if passed else '未满足')
     cls = 'nw' if not rule.get('available') else ('ow' if passed else 'uw')
-    pos = 2 if not rule.get('available') else (3.6 if passed else 0.8)
-    pro, con, chg = _card_texts(rule, index, dims, falsifiables, coverage)
+    obs_cls = 'obs-' + cls
+    observed = _e(rule.get('observed') or rule.get('reason') or '—')
+    criterion = _e(rule.get('criterion') or '—')
+    dim = dims_by_key.get(str(rule.get('key') or '')) or {}
+    boundary = _block_text(dim.get('why_limit'))
+    adjust = _block_text(dim.get('when_adjust'))
+    extra = ''
+    if boundary:
+        extra += f'<p class="extra"><b>边界：</b>{_e(boundary)}</p>'
+    if adjust:
+        extra += f'<p class="extra"><b>何时调整：</b>{_e(adjust)}</p>'
     color = ('#e34f38', '#2a78d6', '#8d8a83', '#b7862b')[index % 4]
     return (
         f'<div class="acard" data-key="{_e(rule.get("id") or rule.get("key") or index)}"'
         f' style="--c:{color}">'
         f'<div class="hd"><span class="sw" style="background:{color}"></span>'
         f'<b>{_e(rule.get("label"))}</b><span class="tag {cls}">{_e(tag)}</span></div>'
-        f'<div class="meter"><div class="track"></div>'
-        f'<div class="dot" style="left:{pos / 4 * 100:.1f}%"></div>'
-        '<div class="lab"><span>不满足</span><span>待观察</span><span>满足</span></div></div>'
-        f'<div class="pc"><div class="pro"><em>为什么配</em>{_e(pro)}</div>'
-        f'<div class="con"><em>为什么不多配</em>{_e(con)}</div></div>'
-        f'<div class="chg"><b>何时调整：</b>{_e(chg)}</div></div>'
+        '<dl class="facts">'
+        f'<dt>实测</dt><dd class="{obs_cls}">{observed}</dd>'
+        f'<dt>判据</dt><dd>{criterion}</dd>'
+        '</dl>' + extra + '</div>'
     )
 
 
 def render_judgement_cards(fact: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
-    """分项判断卡片（design.md §4.3 / §5.3）：四要素 + 刻度，不臆造产品推荐。"""
+    """四项判据卡（design.md §4.3 / §5.3）：同一事实只呈现一次，不复读覆盖率套话。"""
     conclusion = fact.get('conclusion') or {}
     rules = conclusion.get('rules') or []
     if not rules:
         return ''
-    cards = [
-        _judgement_card(
-            rule,
-            index,
-            (narrative or {}).get('dimension_judgements') or [],
-            (narrative or {}).get('falsifiable_conditions') or [],
-            conclusion.get('coverage_note') or '',
-        )
-        for index, rule in enumerate(rules)
-    ]
-    return '<div class="acards">' + ''.join(cards) + '</div>'
+    dims_by_key = {
+        str(item.get('key') or ''): item
+        for item in ((narrative or {}).get('dimension_judgements') or [])
+        if isinstance(item, dict)
+    }
+    cards = [_judgement_card(rule, index, dims_by_key) for index, rule in enumerate(rules)]
+    coverage_note = conclusion.get('coverage_note')
+    note = f'<p class="cap">{_e(coverage_note)}</p>' if coverage_note else ''
+    return '<div class="acards">' + ''.join(cards) + note + '</div>'
 
 
 def render_annual_table(series: Dict[str, Any]) -> str:
@@ -404,10 +356,10 @@ def render_quadrants(fact: Dict[str, Any]) -> str:
 
 
 def render_opinion_map(src: str, mini: str) -> str:
-    """观点地图气泡图容器（design.md §5.4）：坐标与气泡大小由前端脚本按事实层绘制。"""
+    """观点地图气泡图容器（design.md §5.4）：与同页四象限格共用键双向高亮。"""
     return (
         '<div class="panel"><div class="ph"><span class="pt">观点地图 · 月均超额 × 胜率</span></div>'
-        '<p class="pn">气泡大小 = 样本月数；悬停气泡联动分项判断卡片</p>'
+        '<p class="pn">气泡大小 = 样本月数；悬停气泡联动同页四象限格子</p>'
         '<div id="chart-omap" class="omap"></div>' + render_src(src) + render_mini(mini) + '</div>'
     )
 
@@ -449,7 +401,7 @@ def render_appendix(fact: Dict[str, Any]) -> str:
     """附录（design.md §2 / §11）：方法说明、名词卡片与局限。"""
     attribution = fact.get('attribution') or {}
     return (
-        '<div class="appendix"><h3>方法、名词与局限</h3>'
+        '<div class="appendix"><h3>口径与局限：方法、名词与边界</h3>'
         '<div class="defs">'
         '<p><b>收益对齐</b>：净值按本基金交易日与比较基准对齐，停牌/节假日不补 0；'
         '滚动超额按 252 个交易日复利后相减。</p>'

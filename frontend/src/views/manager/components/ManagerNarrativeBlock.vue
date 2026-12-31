@@ -14,7 +14,7 @@
     </template>
     <template v-else>
       <div class="mn__group">
-        <h3 class="mn__h3">我的思路</h3>
+        <h3 class="mn__h3">核心判断</h3>
         <p class="mn__text">{{ narrative.thesis.text }}</p>
       </div>
 
@@ -57,23 +57,6 @@
         </div>
       </div>
 
-      <div v-if="narrative.dimension_judgements.length" class="mn__group">
-        <h3 class="mn__h3">分项判断</h3>
-        <div
-          v-for="item in narrative.dimension_judgements"
-          :key="item.key"
-          class="mn__card"
-        >
-          <p class="mn__label">
-            {{ item.label }}
-            <span class="mn__scale">{{ SCALE_LABELS[item.scale] }}</span>
-          </p>
-          <p class="mn__line">为什么配：{{ item.why_include.text }}</p>
-          <p class="mn__line">为什么不多配：{{ item.why_limit.text }}</p>
-          <p class="mn__line">何时调整：{{ item.when_adjust.text }}</p>
-        </div>
-      </div>
-
       <div v-if="narrative.falsifiable_conditions.length" class="mn__group">
         <h3 class="mn__h3">何时改判</h3>
         <div
@@ -86,20 +69,11 @@
         </div>
       </div>
 
-      <div v-if="narrative.key_numbers.length" class="mn__group">
-        <h3 class="mn__h3">关键数字</h3>
-        <ul class="mn__numbers">
-          <li v-for="(item, index) in narrative.key_numbers" :key="index">
-            {{ item.label }}：{{ item.value }}
-          </li>
-        </ul>
-      </div>
-
       <div
         v-if="narrative.representative_products?.by_direction?.length"
         class="mn__group"
       >
-        <h3 class="mn__h3">按分项判断的代表产品</h3>
+        <h3 class="mn__h3">代表产品</h3>
         <div
           v-for="item in narrative.representative_products.by_direction"
           :key="item.direction"
@@ -152,12 +126,6 @@ import type { ManagerNarrativePayload } from "@/api/products";
 import FundRef from "./FundRef.vue";
 
 defineOptions({ name: "ManagerNarrativeBlock" });
-
-const SCALE_LABELS: Record<string, string> = {
-  core: "核心仓",
-  satellite: "卫星仓",
-  watch: "观察仓"
-};
 
 const props = defineProps<{
   narrative: ManagerNarrativePayload | null;
@@ -229,26 +197,9 @@ const visible = computed(() =>
   color: var(--brand-700);
 }
 
-.mn__scale {
-  padding: 0 6px;
-  margin-left: var(--space-2);
-  font-size: var(--text-label);
-  font-weight: 400;
-  color: var(--text-tertiary-ink);
-  background: var(--bg-muted);
-  border-radius: var(--radius-xs);
-}
-
 .mn__line {
   margin: var(--space-1) 0;
   line-height: 1.65;
-  color: var(--text-body);
-}
-
-.mn__numbers {
-  padding-left: var(--space-5);
-  margin: var(--space-1) 0 0;
-  line-height: 1.75;
   color: var(--text-body);
 }
 

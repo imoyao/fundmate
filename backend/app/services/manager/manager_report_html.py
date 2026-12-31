@@ -38,7 +38,6 @@ from app.services.manager.manager_report_html_components import (
     render_annual_table,
     render_appendix,
     render_beta_table,
-    render_glossary,
     render_judgement_cards,
     render_key_numbers,
     render_mini_box,
@@ -146,32 +145,6 @@ def _pair_panel(label: str, block: Any) -> str:
     return f'<div class="panel"><p><b>{_e(label)}</b></p><p>{_e(text)}</p></div>'
 
 
-def _skeleton_dimensions(narrative: Dict[str, Any]) -> str:
-    dims = narrative.get('dimension_judgements') or []
-    if not dims:
-        return ''
-    panels = ['<h3>分项判断</h3>']
-    for item in dims:
-        scale = manager_narrative.SCALE_LABELS.get(item.get('scale'), item.get('scale') or '')
-        panels.append(
-            '<div class="panel"><p><b>'
-            + _e(item.get('label'))
-            + '</b> <span class="cap">'
-            + _e(scale)
-            + '</span></p>'
-            + '<p>为什么配：'
-            + _e(_as_dict(item.get('why_include')).get('text'))
-            + '</p>'
-            + '<p>为什么不多配：'
-            + _e(_as_dict(item.get('why_limit')).get('text'))
-            + '</p>'
-            + '<p>何时调整：'
-            + _e(_as_dict(item.get('when_adjust')).get('text'))
-            + '</p></div>'
-        )
-    return ''.join(panels)
-
-
 def _skeleton_conditions(narrative: Dict[str, Any]) -> str:
     conds = narrative.get('falsifiable_conditions') or []
     if not conds:
@@ -183,14 +156,6 @@ def _skeleton_conditions(narrative: Dict[str, Any]) -> str:
             '<p>作废：' + _e(item.get('invalidates')) + '</p></div>'
         )
     return ''.join(panels)
-
-
-def _skeleton_numbers(narrative: Dict[str, Any]) -> str:
-    numbers = narrative.get('key_numbers') or []
-    if not numbers:
-        return ''
-    items = ''.join(f'<li>{_e(n.get("label"))}：{_e(n.get("value"))}</li>' for n in numbers)
-    return '<h3>关键数字</h3><ul>' + items + '</ul>'
 
 
 def _skeleton_caveats(narrative: Dict[str, Any]) -> str:
@@ -208,7 +173,7 @@ def _narrative_skeleton(narrative: Dict[str, Any], fund_names: Optional[Dict[str
     picks = _as_dict(narrative.get('representative_products'))
     products = _representative_products_block(picks, fund_names) if picks else ''
     parts = [
-        _pair_panel('我的思路', narrative.get('thesis')),
+        _pair_panel('核心判断', narrative.get('thesis')),
         _pair_panel('经理能力层', verdict.get('manager_ability')),
         _pair_panel('当下买点层', verdict.get('entry_timing')),
         _pair_panel('总判断', verdict.get('overall')),
@@ -216,9 +181,7 @@ def _narrative_skeleton(narrative: Dict[str, Any], fund_names: Optional[Dict[str
         _pair_panel('节奏', approach.get('rhythm')),
         _pair_panel('收益区间', expectation.get('return_range')),
         _pair_panel('风险区间', expectation.get('risk_range')),
-        _skeleton_dimensions(narrative),
         _skeleton_conditions(narrative),
-        _skeleton_numbers(narrative),
         products,
         _skeleton_caveats(narrative),
     ]
@@ -272,17 +235,11 @@ def _section_verdict(fact: Dict[str, Any], series: Dict[str, Any], narrative: Op
     _, _, diff = _edge_values(fact, series)
     body = (
         render_key_numbers(fact, series)
-        + '<div class="verdict"><p class="stamp">'
+        + '<div class="verdict"><p class="stamp">跟踪强度：'
         + _e(conclusion.get('label') or conclusion.get('tier') or '—')
-        + '</p><p>'
-        + _e(conclusion.get('summary') or '—')
         + '</p></div>'
-        + render_glossary()
+        + '<h3>四项判据与实测</h3>'
         + render_judgement_cards(fact, narrative)
-        + render_opinion_map(
-            '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
-            '均值必须与胜率一起看，少数月份大赚会把均值拉正；悬停气泡联动分项判断卡片。',
-        )
         + _narrative_block(narrative, fund_names=fact.get('fund_names') or {})
         + (
             '<p class="cap">' + _e(series.get('reason')) + '</p>'
@@ -332,16 +289,11 @@ def _section_return(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
 
 def _section_drawdown(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
     drawdown = fact.get('drawdown') or {}
-    recover = drawdown.get('recover_days')
     body = render_mini_box(
         '回撤深度与修复',
         '从历史高点向下的跌幅面积',
         '本地库日频净值；' + _e(drawdown.get('basis')),
-        '最深处 '
-        + _pct(drawdown.get('max_drawdown'), 2)
-        + '，'
-        + ('至今未修复' if recover is None else f'{recover} 天修复')
-        + '。',
+        '曲线从高点向下累计，回到 0 才算修复；面积越深、修复越久，持有体验越煎熬。',
         '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>',
         windows=True,
     ) + _narrative_block(narrative, 'drawdown', fund_names=fact.get('fund_names') or {})
@@ -391,30 +343,24 @@ def _section_timing(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
 def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
     attribution = fact.get('attribution') or {}
     alpha_t = attribution.get('alpha_t')
-    try:
-        significant = alpha_t is not None and float(alpha_t) >= 2
-    except (TypeError, ValueError):
-        significant = False
     body = (
         render_mini_box(
             '因子暴露 β 与 t 值',
             '年化 α 扣除了市场、成长价值、大小盘三种风格',
             '本地库因子回归；' + _e(attribution.get('basis')),
-            '年化 α '
-            + _pct(attribution.get('alpha_annual'), 2, True)
-            + '（t = '
-            + _fmt(alpha_t, 2)
-            + '），统计'
-            + ('显著' if significant else '不显著，与运气无法区分')
-            + '。',
+            'β 为正表示与对应风格同向放大；t 值绝对值越大，暴露越不像是噪音。',
             render_beta_table(fact),
         )
         + render_mini_box(
             '风格象限：月均超额与胜率',
             '均值必须与胜率一起看，少数月份大赚会把均值拉正',
             '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
-            '格子内为月均超额，结合胜率判断稳定性；悬停格子联动表格与观点地图。',
-            render_quadrants(fact),
+            '格子内为月均超额，结合胜率判断稳定性；悬停格子或气泡双向高亮。',
+            render_quadrants(fact)
+            + render_opinion_map(
+                '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
+                '均值必须与胜率一起看，少数月份大赚会把均值拉正。',
+            ),
         )
         + _narrative_block(narrative, 'source', fund_names=fact.get('fund_names') or {})
     )

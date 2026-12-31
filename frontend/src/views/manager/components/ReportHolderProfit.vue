@@ -42,7 +42,7 @@
       <p class="rev__miss">{{ missingReason(holder) }}</p>
     </template>
     <p class="rev__src">
-      来源：{{ holder?.basis || "P0 事实层 · 数据源未接入" }}
+      来源：{{ sourceText(holder?.basis, "本地定期报告持有人结构") }}
     </p>
   </section>
 
@@ -102,7 +102,7 @@
       <p v-else class="rev__miss">{{ missingReason(profit) }}</p>
     </template>
     <p class="rev__src">
-      来源：{{ profit?.basis || "P0 事实层 · fee_ratios 费率快照" }}
+      来源：{{ sourceText(profit?.basis, "本地定期报告利润与费用") }}
     </p>
   </section>
 </template>
@@ -115,7 +115,8 @@ import {
   feeSnapshotRows,
   holderRows,
   missingReason,
-  profitRows
+  profitRows,
+  sourceText
 } from "../composables/useManagerReportEvidence";
 import type {
   EvidenceHolderStructure,
