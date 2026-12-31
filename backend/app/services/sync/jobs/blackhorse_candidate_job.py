@@ -16,20 +16,25 @@
 - 单人请求失败 / 结构异常 ⇒ 记 stats 继续下一位，不中断整批；
 - 任一位经理都没过门槛 ⇒ 本轮不写库，旧快照留给读侧继续展示并标 stale。
 
-## 幂等与节流
+## 幂等、分批写库与断点续跑（2026-12-31）
 
-同日重跑按唯一键覆盖（任期数据会被上游重算），不同日快照并存便于回溯。
-逐人之间留 ``FETCH_INTERVAL_SECONDS`` 间隔，避免对未授权第三方源高频连打。
+全市场一轮约半小时：候选**每处理 ``BATCH_MANAGERS`` 位就往库提交一次**
+（连同 ``blackhorse_candidate_runs`` 的游标 ``last_mgr_id``），中途重启不丢进度、续跑从游标后面继续。
+读侧只认 ``blackhorse_candidate_runs.status='complete'`` 的最新 ``as_of``，
+故中断留下的半批行不会被当成完整榜单展示；本轮成功收尾才置 complete。
+同一天重跑（上一轮已 complete）会先清掉该日旧行再从头跑，防上轮入选、本轮落选者残留。
+不同日快照并存便于回溯。逐人之间留 ``FETCH_INTERVAL_SECONDS`` 间隔，避免高频连打。
 """
 
 from __future__ import annotations
 
 import json
 import time
-from typing import Any, Dict, List, Optional
+from datetime import date
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.time_utils import now_shanghai
-from app.domains.funds.models import BlackhorseCandidate
+from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.blackhorse_candidate_service import build_candidate, select_local_pool
 from app.services.fundfof.fundfof_fund_health import fetch_fund_health
@@ -38,7 +43,8 @@ from app.services.job_base import JobStatus, SyncJob
 
 #: 两次经理请求之间的礼貌间隔（秒）。测试可 patch 本模块的 time.sleep 跳过等待。
 FETCH_INTERVAL_SECONDS = 0.2
-SAVE_CHUNK = 200
+#: 每处理多少个经理提交一批（候选行 + 续跑游标一起 commit）。
+BATCH_MANAGERS = 100
 
 
 class BlackhorseCandidateSyncJob(SyncJob):
@@ -68,7 +74,8 @@ class BlackhorseCandidateSyncJob(SyncJob):
         return data
 
     def _save_data(self, new_data: List[dict]) -> None:
-        self._upsert(new_data)
+        # run() 自己按批写入（见 _flush），不经基类保存路径
+        return None
 
     # ── 主流程 ──
 
@@ -89,52 +96,120 @@ class BlackhorseCandidateSyncJob(SyncJob):
             self.stats = self._empty_stats('粗筛为空，跳过（不取全库）')
             return self._build_result()
 
-        records: List[Dict[str, Any]] = []
+        as_of = fetched_at.date()
+        run, cursor, processed, candidates_total = self._open_run(as_of)
+        pending = [manager for manager in pool if manager['mgr_id'] > cursor]
+        if cursor:
+            self.logger.info(f'续跑：快照日 {as_of} 已有 {candidates_total} 位候选（游标 mgr_id={cursor}）')
+        else:
+            self.logger.info(f'新轮次：快照日 {as_of}，待处理 {len(pending)} / {len(pool)} 位经理')
+
         skipped_targets: List[str] = []
         errors: List[Dict[str, str]] = []
-        for index, manager in enumerate(pool):
+        buffered: List[Dict[str, Any]] = []
+        since_flush = 0
+        for index, manager in enumerate(pending):
             if index:
                 time.sleep(FETCH_INTERVAL_SECONDS)
             name = manager['manager_name']
+            processed += 1
+            since_flush += 1
             try:
                 # 公司名兼容（原名 + 归一名）由 provider 内部按顺序尝试
                 rows = fetch_manager_tenures(name, manager['company_name'])
             except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#4051 / #3600 同口径）
                 errors.append({'target': name, 'stage': 'blackhorse_tenure_fetch', 'reason': str(e)})
-                continue
-            if not rows:
+                rows = None
+            if rows is not None and not rows:
                 # 上游明确无可比任期（合法空），记 skipped_targets 供审计，不进 errors
                 skipped_targets.append(name)
-                continue
-            candidate = build_candidate(manager, rows)
-            if candidate is None:
-                continue
-            # 健康度只查最终入围的代表作，避免为整个粗筛池多发几百次请求。
-            health = fetch_fund_health(candidate['representative_fund_code'])
-            candidate['representative_max_drawdown_1y'] = health['max_drawdown_1y']
-            candidate['representative_latest_scale'] = health['latest_scale']
-            candidate['representative_scale_change'] = health['scale_change_ratio']
-            candidate['representative_health_flags'] = json.dumps(health['health_flags'], ensure_ascii=False)
-            candidate['as_of'] = fetched_at.date()
-            candidate['fetched_at'] = fetched_at
-            records.append(candidate)
+            elif rows:
+                candidate = build_candidate(manager, rows)
+                if candidate is not None:
+                    # 健康度只查最终入围的代表作，避免为整个粗筛池多发几百次请求。
+                    health = fetch_fund_health(candidate['representative_fund_code'])
+                    candidate['representative_max_drawdown_1y'] = health['max_drawdown_1y']
+                    candidate['representative_latest_scale'] = health['latest_scale']
+                    candidate['representative_scale_change'] = health['scale_change_ratio']
+                    candidate['representative_health_flags'] = json.dumps(health['health_flags'], ensure_ascii=False)
+                    candidate['as_of'] = as_of
+                    candidate['fetched_at'] = fetched_at
+                    buffered.append(candidate)
+            if since_flush >= BATCH_MANAGERS:
+                candidates_total = self._flush(run, buffered, manager['mgr_id'], processed, candidates_total)
+                buffered = []
+                since_flush = 0
+        candidates_total = self._flush(
+            run, buffered, pending[-1]['mgr_id'] if pending else cursor, processed, candidates_total
+        )
 
-        written = self._upsert(records)
+        if candidates_total == 0:
+            # 本轮无候选：不发布空快照（删掉本轮 running 行，旧快照留给读侧继续展示并标 stale）
+            self.db.delete(run)
+            self.db.commit()
+        else:
+            run.status = 'complete'
+            run.finished_at = now_shanghai()
+            self.db.commit()
+
         self.status = JobStatus.SUCCESS
         self.stats = {
             'total': len(pool),
-            'success': written,
-            'skipped': len(pool) - len(records),
+            'success': candidates_total,
+            'skipped': len(pool) - candidates_total,
             'failed': len(errors),
             'errors': errors,
             'skipped_targets': skipped_targets[:20],  # 审计样本，不把数百姓名全塞进 sync_logs
             'skipped_targets_count': len(skipped_targets),
         }
         self.logger.info(
-            f'黑马候选池完成：全市场池 {len(pool)} 位，候选 {written} 位，'
+            f'黑马候选池完成：全市场池 {len(pool)} 位，候选 {candidates_total} 位，'
             f'无可比任期 {len(skipped_targets)} 位，抓取失败 {len(errors)} 位'
         )
         return self._build_result()
+
+    def _open_run(self, as_of: date) -> Tuple[BlackhorseCandidateRun, int, int, int]:
+        """准备本轮运行：未完成的同日轮次续跑；否则清当日旧行后开新轮。
+
+        返回 ``(run, 游标 last_mgr_id, 已处理数, 已落库候选数)``。
+        """
+        run = self.db.query(BlackhorseCandidateRun).filter(BlackhorseCandidateRun.as_of == as_of).first()
+        if run is not None and run.status == 'running':
+            return run, run.last_mgr_id or 0, run.processed or 0, run.candidates or 0
+        if run is None:
+            run = BlackhorseCandidateRun(as_of=as_of, status='running', started_at=now_shanghai())
+            self.db.add(run)
+        else:
+            # 同日重跑：重置游标 / 计数，清掉旧行（防上轮入选、本轮落选者残留）
+            run.status = 'running'
+            run.last_mgr_id = None
+            run.processed = 0
+            run.candidates = 0
+            run.started_at = now_shanghai()
+            run.finished_at = None
+        self.db.query(BlackhorseCandidate).filter(BlackhorseCandidate.as_of == as_of).delete(
+            synchronize_session='fetch'
+        )
+        self.db.commit()
+        return run, 0, 0, 0
+
+    def _flush(
+        self,
+        run: BlackhorseCandidateRun,
+        buffered: List[Dict[str, Any]],
+        last_mgr_id: int,
+        processed: int,
+        candidates_total: int,
+    ) -> int:
+        """提交一批候选行 + 续跑游标（同一事务），中断最多丢最后未满一批的进度。"""
+        if buffered:
+            self.db.add_all([BlackhorseCandidate(**rec) for rec in buffered])
+            candidates_total += len(buffered)
+        run.last_mgr_id = last_mgr_id
+        run.processed = processed
+        run.candidates = candidates_total
+        self.db.commit()
+        return candidates_total
 
     def _empty_stats(self, reason: str) -> Dict[str, Any]:
         """没跑数据时的审计口径：明确写原因，不用 0 冒充「跑过且无候选」。"""
@@ -146,25 +221,6 @@ class BlackhorseCandidateSyncJob(SyncJob):
             'errors': [],
             'reason': reason,
         }
-
-    def _upsert(self, records: List[Dict[str, Any]]) -> int:
-        """按 as_of 整批替换 + 分批提交。
-
-        读侧只取 ``MAX(as_of)``，故同一天重跑必须把该批旧行**整体换掉**，
-        否则上轮入选、本轮落选的经理会残留，读侧拿到的是两轮混合的快照。
-        不同 as_of 的行保留，便于回溯某季候选；本轮无候选时不进这里，旧快照留给读侧标 stale。
-        """
-        if not records:
-            return 0
-        as_of = records[0]['as_of']
-        self.db.query(BlackhorseCandidate).filter(BlackhorseCandidate.as_of == as_of).delete(
-            synchronize_session='fetch'
-        )
-        self.db.commit()
-        for start in range(0, len(records), SAVE_CHUNK):
-            self.db.add_all([BlackhorseCandidate(**rec) for rec in records[start : start + SAVE_CHUNK]])
-            self.db.commit()
-        return len(records)
 
 
 __all__ = ['BlackhorseCandidateSyncJob']

@@ -12,7 +12,7 @@ from datetime import date, datetime
 import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_MARKET
-from app.domains.funds.models import BlackhorseCandidate, FundCompany, Manager
+from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun, FundCompany, Manager
 from app.services import blackhorse_candidate_service as service
 from app.services.blackhorse_candidate_service import (
     MIN_MEDIAN_ANNUALIZED,
@@ -327,6 +327,113 @@ class TestSyncJob:
         assert result['stats']['skipped_targets'] == []
         assert result['stats']['skipped_targets_count'] == 0
         assert result['stats']['failed'] == 1
+
+
+class TestBatchedRun:
+    """2026-12-31：全市场一轮约半小时，分批写库 + 断点续跑 + 完成闸门。"""
+
+    @pytest.fixture
+    def job(self, db):
+        return BlackhorseCandidateSyncJob(db)
+
+    HEALTH = {
+        'max_drawdown_1y': 0.2,
+        'current_drawdown': 0.1,
+        'latest_scale': 15.0,
+        'latest_report_date': '2026-09-30',
+        'scale_change_ratio': -0.1,
+        'health_flags': [],
+    }
+
+    ROWS = [
+        _row('005679', 0.09, 932, current=False),
+        _row('005682', 0.186, 2966),
+        _row('011020', 0.077, 2140),
+        _row('010715', -0.07, 1926),
+    ]
+
+    def test_interrupted_run_commits_batches_but_hides_partial_snapshot(self, job, db, monkeypatch):
+        first = _seed_manager(db, '甲经理', scale=10.0)
+        _seed_manager(db, '乙经理', scale=11.0)
+        monkeypatch.setattr(job_module, 'enabled', lambda: True)
+        monkeypatch.setattr(job_module.time, 'sleep', lambda _: None)
+        monkeypatch.setattr(job_module, 'BATCH_MANAGERS', 1)
+        fetched: list[str] = []
+
+        def fake_fetch(name, company):
+            fetched.append(name)
+            return self.ROWS
+
+        monkeypatch.setattr(job_module, 'fetch_manager_tenures', fake_fetch)
+        health_calls = {'n': 0}
+
+        def crashing_health(code):
+            health_calls['n'] += 1
+            if health_calls['n'] == 2:
+                raise RuntimeError('中途重启/异常')
+            return self.HEALTH
+
+        monkeypatch.setattr(job_module, 'fetch_fund_health', crashing_health)
+
+        with pytest.raises(RuntimeError):
+            job.run()
+
+        # 第一批已提交：候选行 + 游标都落库了
+        assert db.query(BlackhorseCandidate).count() == 1
+        run_row = db.query(BlackhorseCandidateRun).one()
+        assert run_row.status == 'running'
+        assert run_row.last_mgr_id == first.id
+        assert run_row.candidates == 1
+
+        # 但读侧不能把半批当完整快照展示
+        assert service.resolve_blackhorse_candidates(db)['candidates'] == []
+
+        # 续跑：跳过已处理的甲，只抓乙；完成后方才发布
+        monkeypatch.setattr(job_module, 'fetch_fund_health', lambda code: self.HEALTH)
+        fetched.clear()
+        result = job.run()
+        assert fetched == ['乙经理']
+        assert result['stats']['success'] == 2
+        assert db.query(BlackhorseCandidate).count() == 2
+        assert db.query(BlackhorseCandidateRun).one().status == 'complete'
+        resolved = service.resolve_blackhorse_candidates(db)
+        assert [c['manager_name'] for c in resolved['candidates']] == ['甲经理', '乙经理']
+
+    def test_partial_run_keeps_previous_complete_snapshot_visible(self, job, db, monkeypatch):
+        _seed_manager(db, '甲经理', scale=10.0)
+        old = BlackhorseCandidate(
+            mgr_id=99,
+            manager_name='上季已发布',
+            median_annualized_return=0.12,
+            as_of=date(2026, 9, 30),
+            fetched_at=datetime(2026, 9, 30),
+        )
+        db.add(old)
+        db.add(
+            BlackhorseCandidateRun(
+                as_of=date(2026, 9, 30),
+                status='complete',
+                last_mgr_id=None,
+                processed=1,
+                candidates=1,
+                started_at=datetime(2026, 9, 30),
+                finished_at=datetime(2026, 9, 30),
+            )
+        )
+        db.commit()
+        monkeypatch.setattr(job_module, 'enabled', lambda: True)
+        monkeypatch.setattr(job_module.time, 'sleep', lambda _: None)
+        monkeypatch.setattr(
+            job_module, 'fetch_manager_tenures', lambda *a: (_ for _ in ()).throw(RuntimeError('上游挂了'))
+        )
+
+        result = job.run()
+        assert result['stats']['success'] == 0
+        # 新一轮没候选：running 行被清掉，读侧仍看到上一季已发布快照
+        assert db.query(BlackhorseCandidateRun).one().as_of == date(2026, 9, 30)
+        resolved = service.resolve_blackhorse_candidates(db)
+        assert resolved['as_of'] == '2026-09-30'
+        assert [c['manager_name'] for c in resolved['candidates']] == ['上季已发布']
 
 
 class TestCandidateThreshold:

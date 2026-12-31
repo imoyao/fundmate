@@ -514,6 +514,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 黑马经理候选池快照（#3718）：探市只读的预计算结果，公开市场数据、无家庭字段；
     # 与 fund_leaderboard_snapshots 同读者（探市），按 (mgr_id, as_of) 幂等覆盖。
     'blackhorse_candidates': DOMAIN_MARKET,
+    # 黑马候选池每轮运行状态（2026-12-31）：分批写库 + 断点续跑 + 完成闸门；公开市场数据、无家庭字段。
+    'blackhorse_candidate_runs': DOMAIN_MARKET,
     # 经理画像快照（基金详情页按需懒加载）：公开行情衍生、无家庭字段，与 managers 同域同读者。
     'manager_profile_cache': DOMAIN_MARKET,
     # 经理评分/画像快照与变更历史（2026-12-22 详情页「经理评分」区块）：公开市场参考数据、无家庭字段，同 managers 域。
