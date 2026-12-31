@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerScaleTrendBlock } from "@/api/products/managerDeep";
 import { pctText, plainBasisText, scaleTrendGeometry } from "../deepModel";
@@ -13,11 +13,14 @@ import { pctText, plainBasisText, scaleTrendGeometry } from "../deepModel";
  * 红正绿负遵循 A 股涨跌语义；α 折线本身用墨色，避免把「跨 0 的一段」笼统涂成一种颜色，
  * 每个节点的圆点按正负着色。前几期因滚动窗口不足算不出 α，直接从首个有 α 的
  * 报告期起画；中途缺 α 的点直接断线，不跨缺口插值制造假趋势。
+ * 图与表共用最近 VISIBLE_QUARTERS 期，柱顶/点下直接标数字并支持列↔行联动，
+ * 消除「图有形状没数字、表有数字没形状」的割裂。
  */
 const props = defineProps<{ block: ManagerScaleTrendBlock | null }>();
 
 const WIDTH = 600;
-const HEIGHT = 150;
+const HEIGHT = 172;
+const VISIBLE_QUARTERS = 8;
 
 const points = computed(() => props.block?.points ?? []);
 
@@ -36,14 +39,40 @@ const plotted = computed(() => {
   return first > 0 ? all.slice(first) : all;
 });
 
+/**
+ * 图与表共用同一段最近 8 期：早期只用于定位起点，不再「图全段、表末 8 期」
+ * 各画各的；8 期间隔足够在图上直接标出净资产与滚动超额数字，不再只看点猜数。
+ */
+const visible = computed(() => plotted.value.slice(-VISIBLE_QUARTERS));
+
 const geometry = computed(() =>
-  scaleTrendGeometry(plotted.value, WIDTH, HEIGHT)
+  scaleTrendGeometry(visible.value, WIDTH, HEIGHT)
 );
 
-const recent = computed(() => plotted.value.slice(-8).reverse());
-const firstDate = computed(() => plotted.value[0]?.report_date || "");
+/** 图上每个数值标注与表格行一一对应的中心 x 与命中列范围 */
+const columns = computed(() => {
+  const n = visible.value.length;
+  const step = n > 1 ? (WIDTH - 28) / (n - 1) : WIDTH - 28;
+  return visible.value.map((p, i) => ({
+    index: i,
+    cx: 14 + i * step,
+    hitX: Math.max(0, 14 + i * step - step / 2),
+    hitWidth: step,
+    point: p
+  }));
+});
+
+const activeIndex = ref<number | null>(null);
+const setActive = (i: number | null) => {
+  activeIndex.value = i;
+};
+const toggleActive = (i: number) => {
+  activeIndex.value = activeIndex.value === i ? null : i;
+};
+
+const firstDate = computed(() => visible.value[0]?.report_date || "");
 const lastDate = computed(
-  () => plotted.value[plotted.value.length - 1]?.report_date || ""
+  () => visible.value[visible.value.length - 1]?.report_date || ""
 );
 
 const basisTip = computed(
@@ -66,23 +95,36 @@ const basisTip = computed(
       <p v-if="!block.alpha_available" class="dstrend__reason">
         {{ block.reason }}
       </p>
-      <div v-if="plotted.length" class="dstrend__chart">
+      <div v-if="visible.length" class="dstrend__chart">
         <div class="dstrend__legend">
           <span class="dstrend__legend-item">
             <span class="dstrend__swatch dstrend__swatch--bar" />
-            期末净资产（亿元）
+            柱顶数字 = 期末净资产（亿元）
           </span>
           <span class="dstrend__legend-item">
             <span class="dstrend__swatch dstrend__swatch--line" />
-            滚动 52 周年化超额（%，圆点红正绿负）
+            点下数字 = 滚动 52 周年化超额（%）
           </span>
         </div>
         <svg
           :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
           class="dstrend__svg"
           role="img"
-          aria-label="期末净资产柱状与滚动 52 周年化超额折线"
+          aria-label="最近 8 期期末净资产柱状与滚动 52 周年化超额折线及数值"
         >
+          <rect
+            v-for="col in columns"
+            :key="`hit-${col.index}`"
+            :x="col.hitX"
+            y="0"
+            :width="col.hitWidth"
+            :height="HEIGHT"
+            class="dstrend__hit"
+            :class="{ 'is-active': activeIndex === col.index }"
+            @mouseenter="setActive(col.index)"
+            @mouseleave="setActive(null)"
+            @click="toggleActive(col.index)"
+          />
           <line
             :x1="14"
             :x2="WIDTH - 14"
@@ -113,6 +155,27 @@ const basisTip = computed(
             r="2.6"
             :class="dot.value >= 0 ? 'is-rise' : 'is-fall'"
           />
+          <g v-for="label in geometry.labels" :key="`label-${label.index}`">
+            <text
+              v-if="label.barY != null"
+              :x="label.cx"
+              :y="Math.max(10, label.barY - 5)"
+              class="dstrend__num dstrend__num--asset"
+              text-anchor="middle"
+            >
+              {{ label.netAssets?.toFixed(1) }}
+            </text>
+            <text
+              v-if="label.alphaY != null && label.alpha != null"
+              :x="label.cx"
+              :y="Math.min(HEIGHT - 3, label.alphaY + 13)"
+              class="dstrend__num"
+              :class="label.alpha >= 0 ? 'is-rise' : 'is-fall'"
+              text-anchor="middle"
+            >
+              {{ pctText(label.alpha, 1, true) }}
+            </text>
+          </g>
         </svg>
         <div v-if="firstDate && lastDate" class="dstrend__axis-labels">
           <span>{{ firstDate }}</span>
@@ -120,7 +183,7 @@ const basisTip = computed(
         </div>
       </div>
 
-      <div v-if="recent.length" class="dstrend__table-wrap">
+      <div v-if="visible.length" class="dstrend__table-wrap">
         <table class="detail-table detail-table--fixed dstrend__table">
           <thead>
             <tr>
@@ -131,25 +194,36 @@ const basisTip = computed(
             </tr>
           </thead>
           <tbody>
-            <tr v-for="p in recent" :key="p.report_date">
-              <td>{{ p.report_date }}</td>
+            <tr
+              v-for="col in columns.slice().reverse()"
+              :key="col.point.report_date"
+              :class="{ 'is-active': activeIndex === col.index }"
+              @mouseenter="setActive(col.index)"
+              @mouseleave="setActive(null)"
+              @click="toggleActive(col.index)"
+            >
+              <td>{{ col.point.report_date }}</td>
               <td class="detail-table__num">
-                {{ p.net_assets == null ? "—" : p.net_assets.toFixed(2) }}
+                {{
+                  col.point.net_assets == null
+                    ? "—"
+                    : col.point.net_assets.toFixed(2)
+                }}
               </td>
               <td
                 class="detail-table__num"
                 :class="
-                  p.rolling_alpha_annual == null
+                  col.point.rolling_alpha_annual == null
                     ? ''
-                    : p.rolling_alpha_annual >= 0
+                    : col.point.rolling_alpha_annual >= 0
                       ? 'is-rise'
                       : 'is-fall'
                 "
               >
-                {{ pctText(p.rolling_alpha_annual, 2, true) }}
+                {{ pctText(col.point.rolling_alpha_annual, 2, true) }}
               </td>
               <td class="detail-table__num">
-                {{ pctText(p.net_flow_pct, 1, true) }}
+                {{ pctText(col.point.net_flow_pct, 1, true) }}
               </td>
             </tr>
           </tbody>
@@ -282,5 +356,40 @@ const basisTip = computed(
 
 .dstrend__table td.is-fall {
   color: var(--color-fall-ink);
+}
+
+.dstrend__hit {
+  cursor: pointer;
+  fill: transparent;
+}
+
+.dstrend__hit.is-active {
+  fill: color-mix(in srgb, var(--brand-700) 8%, transparent);
+}
+
+.dstrend__num {
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.dstrend__num--asset {
+  fill: var(--text-secondary);
+}
+
+.dstrend__num.is-rise {
+  fill: var(--color-rise-ink);
+}
+
+.dstrend__num.is-fall {
+  fill: var(--color-fall-ink);
+}
+
+.dstrend__table tbody tr {
+  cursor: pointer;
+}
+
+.dstrend__table tbody tr.is-active {
+  background: color-mix(in srgb, var(--brand-700) 8%, transparent);
 }
 </style>

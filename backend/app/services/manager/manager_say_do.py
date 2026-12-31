@@ -47,8 +47,12 @@ BD授权与创新带来的结构性机会。」）。把改写当原文引用，
 
 ## 缓存边界（2026-12-23 口径）
 
-- 只落**摘句 + 标签 + 报告期**，不落 `content` 全文（原文随取随弃，不做第二份语料库）；
-- TTL `CACHE_TTL_DAYS`：季报频数据，同一报告期内重复请求没有新信息；
+- 经见基行事 MCP（``sfg_call_api`` → ``/api/funds/{code}/manager-consistency``）取数，
+  与系统已付的共享 Token 同源，不另起一条直连 REST 链路；
+- 只落**最新一期的摘句 + 标签 + 报告期 + `content` 原文**（约 3 KB/经理，零 schema 变更）：
+  季报频数据且 MCP 每次全量返回 58 期 ≈ 178 KB，落一份本期原文让页面可直接阅读季报，
+  命中缓存时不再付 MCP 调用、不记 ``mcp_call_logs``、不耗 Token/积分；
+- TTL `CACHE_TTL_DAYS=30`：季报频数据按 30 天保鲜，新季报滞后由 ``refresh=True`` 兜底；
 - 负缓存 `_NEG_CACHE_TTL_SECONDS`：拉不到时 30 分钟内不再重试，避免「每次冷开都白等一次超时」；
 - 单飞锁 + 全局最小间隔：同一经理双击 / 多端同开不重复打上游；
 - `MANAGER_SAY_DO_ENABLED=0` 一键关停，一次外部请求都不发。
@@ -56,6 +60,7 @@ BD授权与创新带来的结构性机会。」）。把改写当原文引用，
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -80,11 +85,13 @@ ALGO_VERSION = 'v1'
 
 BASE = 'https://www.fundfof.com'
 CONSISTENCY_PATH = '/api/funds/{fund_code}/manager-consistency'
-TIMEOUT = 15
+_PROVIDER = 'seefundgo'
+_CAPABILITY = 'manager_consistency'
+TIMEOUT = 20
 _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 
-#: 快照保鲜期（天）。季报频数据：同一报告期内重拉没有新信息，跨季才需要重新取。
-CACHE_TTL_DAYS = 7
+#: 快照保鲜期（天）。季报频 + MCP 全量返回 58 期，30 天内同报告期重复打开不再调用上游。
+CACHE_TTL_DAYS = 30
 #: 负缓存（秒）：拉不到时短时不再重试。
 _NEG_CACHE_TTL_SECONDS = 30 * 60
 #: 全局最小抓取间隔（秒）：防遍历式连打上游。
@@ -357,12 +364,10 @@ def build_say_do_block(record: Dict[str, Any], fund_code: str) -> Dict[str, Any]
             'implicitly_down': record.get('implicitly_down'),
         },
         'nodes': nodes,
+        'report_content': content,
         'algo_version': ALGO_VERSION,
         'source_note': _SOURCE_NOTE,
-        'basis': (
-            '引句为季报「报告期内基金投资策略和运作分析」原句（可在原文中定位）；'
-            '标签由上游结构化字段映射（一致 / 有温差 / 信息不足），不经模型改写'
-        ),
+        'basis': '观点引句与季报原文均来自见基行事；标签由上游结构化字段映射（一致 / 有温差 / 信息不足）',
     }
 
 
@@ -398,11 +403,49 @@ def _throttle() -> None:
     _last_fetch_at = time.monotonic()
 
 
+def _build_mcp_transport():
+    """构造一次见基行事 MCP 传输（系统级共享 Token，公开行情归属）。"""
+    from app.services.mcp.credentials import DataScope, resolve_token  # noqa: PLC0415
+    from app.services.mcp.registry import get_provider  # noqa: PLC0415
+
+    provider = get_provider(_PROVIDER)
+    token = resolve_token(_PROVIDER, DataScope.PLATFORM_PUBLIC)
+
+    def post(payload: dict, sid: Optional[str]):
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'User-Agent': _UA,
+        }
+        if sid:
+            headers['Mcp-Session-Id'] = sid
+        if token:
+            headers['Authorization'] = f'Bearer {token}'
+        return requests.post(provider.base_url(), json=payload, headers=headers, timeout=TIMEOUT)
+
+    return provider, provider.build_transport(post), token
+
+
+def _do_call(fund_code: str) -> str:
+    """一次 MCP ``sfg_call_api`` 调用（握手 + tools/call），返回原始文本。"""
+    from app.services.mcp.credentials import DataScope  # noqa: PLC0415
+
+    provider, transport, token = _build_mcp_transport()
+    return transport.call_tool(
+        provider.tool_for(_CAPABILITY),
+        {'method': 'GET', 'path': CONSISTENCY_PATH.format(fund_code=fund_code)},
+        token=token,
+        capability=_CAPABILITY,
+        scope=DataScope.PLATFORM_PUBLIC,
+    )
+
+
 def fetch_consistency(fund_code: str) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
-    """拉一只基金的「经理观点与持仓一致性」记录。
+    """经见基行事 MCP 拉一只基金的「经理观点与持仓一致性」记录。
 
     返回 `(records, error)`：成功给 `([...], None)`（可能为空列表），失败给 `(None, 原因)`。
     **单次请求、不重试**：失败自有负缓存兜着，重试只会把一次抖动放大成连续打击。
+    调用记账由 ``transport.call_tool(capability=...)`` 唯一入口承担；快照命中不进这里。
     """
     if not HAS_REQUESTS:
         return None, 'requests 不可用'
@@ -412,26 +455,20 @@ def fetch_consistency(fund_code: str) -> Tuple[Optional[List[Dict[str, Any]]], O
     suffix_code = normalize_fund_code(fund_code)
     if not suffix_code:
         return None, '基金代码为空'
-    url = BASE + CONSISTENCY_PATH.format(fund_code=suffix_code)
     try:
         with _LOCK:
             _throttle()
-        resp = requests.get(
-            url,
-            headers={'User-Agent': _UA, 'Referer': f'{BASE}/fund/{suffix_code}'},
-            timeout=TIMEOUT,
-        )
-        if resp.status_code != 200:
-            return None, f'上游 HTTP {resp.status_code}'
-        payload = resp.json()
+        payload = json.loads(_do_call(suffix_code))
     except Exception as e:  # noqa: BLE001 - 外部源异常一律降级，不让详情页 500
         logger.warning(f'说与做一致性拉取失败 {suffix_code}: {e}')
         return None, f'上游请求失败：{type(e).__name__}'
 
-    data = payload.get('data') if isinstance(payload, dict) else None
-    if not isinstance(data, list):
-        return None, '上游返回结构异常（data 不是列表）'
-    return data, None
+    items = payload.get('items') if isinstance(payload, dict) else None
+    if items is None and isinstance(payload, dict):
+        items = payload.get('data')
+    if not isinstance(items, list):
+        return None, '上游返回结构异常（items 不是列表）'
+    return items, None
 
 
 # ── 缓存层 ──

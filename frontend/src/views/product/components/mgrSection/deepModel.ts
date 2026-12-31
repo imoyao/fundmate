@@ -357,6 +357,27 @@ export function quadrantSparse(
 }
 
 /**
+ * 四格里「最适应」的那一格：仅在样本充足且月均超额为正时取最高者。
+ * 不适应阈值尚未定，不臆造负向标记；全负或全稀疏时返回 null（诚实降级）。
+ */
+export function bestQuadrantKey(
+  cells: Array<ManagerQuadrantCell | null> | undefined
+): string | null {
+  const eligible = (cells || []).filter(
+    (c): c is ManagerQuadrantCell =>
+      !!c &&
+      !quadrantSparse(c) &&
+      c.mean_excess != null &&
+      Number.isFinite(c.mean_excess) &&
+      c.mean_excess > 0
+  );
+  if (!eligible.length) return null;
+  return eligible.reduce((a, b) =>
+    (b.mean_excess ?? 0) > (a.mean_excess ?? 0) ? b : a
+  ).key;
+}
+
+/**
  * 相关性强度分档（**强度不是好坏**）。
  *
  * 三种解读完全不同，界面必须能区分：
@@ -573,6 +594,15 @@ export interface TrendGeometry {
   alphaSegments: string[];
   /** α 节点坐标：与折线同源，保证「有数必有点」 */
   alphaDots: Array<{ x: number; y: number; value: number }>;
+  /** 每期图上可读数字的标注坐标：中心 x、柱顶 y、α 点 y，与柱/线同源 */
+  labels: Array<{
+    index: number;
+    cx: number;
+    barY: number | null;
+    alphaY: number | null;
+    netAssets: number | null;
+    alpha: number | null;
+  }>;
   /** α=0 的中线 y 坐标 */
   zeroY: number;
   maxAssets: number;
@@ -600,6 +630,7 @@ export function scaleTrendGeometry(
       assets: [],
       alphaSegments: [],
       alphaDots: [],
+      labels: [],
       zeroY: height / 2,
       maxAssets: 0,
       maxAlphaAbs: 5
@@ -638,21 +669,40 @@ export function scaleTrendGeometry(
 
   const alphaSegments: string[] = [];
   const alphaDots: TrendGeometry["alphaDots"] = [];
+  const labels: TrendGeometry["labels"] = [];
   let current: string[] = [];
   points.forEach((p, i) => {
     const a = p.rolling_alpha_annual;
-    if (a == null || !Number.isFinite(a)) {
+    const cx = pad + i * step;
+    const bar = assets[i];
+    const alphaValid = a != null && Number.isFinite(a);
+    const alphaY = alphaValid ? zeroY - (a / maxAlphaAbs) * (plotH / 2) : null;
+    labels.push({
+      index: i,
+      cx,
+      barY: bar.value == null ? null : bar.y,
+      alphaY,
+      netAssets: bar.value,
+      alpha: alphaValid ? a : null
+    });
+    if (!alphaValid) {
       if (current.length > 1) alphaSegments.push(current.join(" "));
       current = [];
       return;
     }
-    const x = pad + i * step;
-    const y = zeroY - (a / maxAlphaAbs) * (plotH / 2);
-    alphaDots.push({ x, y, value: a });
+    alphaDots.push({ x: cx, y: alphaY!, value: a });
     current.push(
-      `${current.length === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`
+      `${current.length === 0 ? "M" : "L"}${cx.toFixed(1)},${alphaY!.toFixed(1)}`
     );
   });
   if (current.length > 1) alphaSegments.push(current.join(" "));
-  return { assets, alphaSegments, alphaDots, zeroY, maxAssets, maxAlphaAbs };
+  return {
+    assets,
+    alphaSegments,
+    alphaDots,
+    labels,
+    zeroY,
+    maxAssets,
+    maxAlphaAbs
+  };
 }

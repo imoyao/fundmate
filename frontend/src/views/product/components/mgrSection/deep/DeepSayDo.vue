@@ -8,20 +8,18 @@ import type {
 import { plainBasisText } from "../deepModel";
 
 /**
- * 「说与做」一致性块（P2，#4037）：季报原文 → 可定位引句 → 三档枚举标签。
+ * 「说与做」对照（P2，#4037）：最新季报原文可阅读 + 逐行业「观点 / 持仓」左右对照。
  *
- * ## 为什么引句与摘要必须分开显示
+ * ## 为什么不展示上游改写摘要
  *
- * 上游给的 `manager_view` 是**改写摘要**（实测不是季报原文的子串），而季报原文里
- * 又常常没有逐字对应「看好某行业」的句子。把改写当引文展示，用户就无法复核；
- * 所以这里：`quote` 是从原文摘出的原句（可定位、带命中词），`statement` 另起一行并
- * 明确标注「上游摘要 · 改写」。**两者都没有时不留空行**，直接说为什么没有。
+ * 上游 `manager_view` 是对季报「小作文」的改写摘要，实测不是原文子串；把它夹在引句旁
+ * 既无法复核，又让同一件事说两遍。这里只用 `quote`（原文可定位的原句）作「观点」，
+ * 用 `industries`（持仓占比与增减）作「持仓」，两栏对照直接给出温差证据。
  *
- * ## 为什么标签只有三档
+ * ## 原文与出处
  *
- * 一致 / 有温差 / 信息不足。全部由上游结构化字段映射，不经模型——模型参与会让同一份
- * 季报两次输出不同标签，这层就无法回归，用户也无从判断该信哪一次。
- * 「没数据」永远显示「信息不足」，绝不因为查不到就默认「一致」。
+ * `report_content` 随同一份 MCP 响应落在快照里，点开即可阅读本期季报；
+ * 强制出处标注由主组件页尾统一输出，本块不重复。
  */
 const props = defineProps<{ block: ManagerSayDoBlock | null }>();
 
@@ -41,13 +39,26 @@ const periodText = computed(() => {
   return name ? `${parts.join(" ")} · ${name}` : parts.join(" ");
 });
 
-const quoteText = computed(() => {
-  const counts = props.block?.counts;
-  if (!counts) return "";
-  return `${counts.quote_verbatim}/${counts.total} 条可在季报原文中定位`;
-});
-
 const basisTip = computed(() => plainBasisText(props.block?.basis));
+
+/** 持仓侧事实：行业 · 占净值 · 增减，全部来自上游结构化字段 */
+const holdingText = (node: ManagerSayDoNode): string => {
+  const rows = (node.industries || []).filter(
+    i => i.name || i.ratio_in_nv != null
+  );
+  if (!rows.length) return "上游未提供该行业的持仓明细";
+  return rows
+    .map(i =>
+      [
+        i.name,
+        i.ratio_in_nv == null ? "" : `占净值 ${i.ratio_in_nv}%`,
+        i.change_label
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    )
+    .join("；");
+};
 </script>
 
 <template>
@@ -55,20 +66,21 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
     <div class="dsay__head-row">
       <h4 class="dsay__title">说与做</h4>
       <BasisTip :text="basisTip" aria-label="说与做对照口径说明" />
+      <span class="dsay__label" :class="labelClass(block.label)">
+        {{ block.label }}
+      </span>
     </div>
 
     <template v-if="block.available">
-      <p class="dsay__lead">
-        <span class="dsay__label" :class="labelClass(block.label)">
-          {{ block.label }}
-        </span>
-        <span v-if="periodText" class="dsay__period">{{ periodText }}</span>
-        <span v-if="quoteText" class="dsay__period">{{ quoteText }}</span>
-      </p>
-      <p class="dsay__summary">{{ block.summary }}</p>
+      <p v-if="periodText" class="dsay__period">{{ periodText }}</p>
       <p v-if="block.stale" class="dsay__hint">
         {{ block.reason || "展示的是上次结果" }}
       </p>
+
+      <details v-if="block.report_content" class="dsay__report">
+        <summary>阅读{{ block.report_type || "" }}原文</summary>
+        <div class="dsay__report-body">{{ block.report_content }}</div>
+      </details>
 
       <ul class="dsay__list">
         <li v-for="(node, idx) in nodes" :key="idx" class="dsay__row">
@@ -76,28 +88,39 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
             <span class="dsay__industry">{{
               node.industry || "未命名行业"
             }}</span>
-            <span v-if="node.action_tag" class="dsay__tag">
-              {{ node.action_tag }}
-            </span>
             <span class="dsay__label" :class="labelClass(node.label)">
               {{ node.label }}
             </span>
           </div>
 
-          <blockquote v-if="node.quote" class="dsay__quote">
-            「{{ node.quote }}」
-            <span class="dsay__match">命中：{{ node.quote_matched }}</span>
-          </blockquote>
-          <p v-else class="dsay__hint">{{ node.quote_reason }}</p>
+          <div class="dsay__compare">
+            <div class="dsay__col">
+              <span class="dsay__col-title">
+                <i class="dsay__dot dsay__dot--say" />观点
+              </span>
+              <blockquote v-if="node.quote" class="dsay__quote">
+                「{{ node.quote }}」
+                <span v-if="node.quote_matched" class="dsay__match">
+                  {{ node.quote_matched }}
+                </span>
+              </blockquote>
+              <p v-else class="dsay__hint">{{ node.quote_reason }}</p>
+            </div>
 
-          <p v-if="node.statement" class="dsay__statement">
-            上游摘要（{{ node.statement_verbatim ? "原文原句" : "改写" }}）：
-            {{ node.statement }}
-          </p>
+            <span class="dsay__vs" aria-hidden="true">VS</span>
+
+            <div class="dsay__col">
+              <span class="dsay__col-title">
+                <i class="dsay__dot dsay__dot--do" />持仓
+              </span>
+              <p class="dsay__holding">{{ holdingText(node) }}</p>
+              <p v-if="node.action_tag" class="dsay__tag">
+                {{ node.action_tag }}
+              </p>
+            </div>
+          </div>
         </li>
       </ul>
-
-      <p class="dsay__foot">{{ block.source_note }}</p>
     </template>
 
     <p v-else class="dsay__hint">{{ block.reason || "暂无说与做对照" }}</p>
@@ -106,6 +129,7 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
 
 <style lang="scss" scoped>
 @use "../mgr-base";
+@use "@/style/breakpoints" as bp;
 
 .dsay {
   padding: var(--space-4);
@@ -117,7 +141,8 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
 
 .dsay__head-row {
   display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   align-items: center;
   margin-bottom: var(--space-1);
 }
@@ -129,23 +154,35 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
   color: var(--text-primary);
 }
 
-.dsay__lead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  align-items: baseline;
+.dsay__period,
+.dsay__hint,
+.dsay__tag {
   margin: 0;
-}
-
-.dsay__period {
   font-size: var(--text-small);
   color: var(--text-tertiary-ink);
 }
 
-.dsay__summary {
-  margin: var(--space-1) 0 0;
+.dsay__report {
+  margin-top: var(--space-2);
   font-size: var(--text-small);
   color: var(--text-secondary);
+}
+
+.dsay__report summary {
+  color: var(--brand-ink);
+  cursor: pointer;
+}
+
+.dsay__report-body {
+  max-height: 360px;
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  overflow-y: auto;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 
 .dsay__list {
@@ -169,17 +206,13 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: baseline;
+  margin-bottom: var(--space-2);
 }
 
 .dsay__industry {
   font-size: var(--text-label);
   font-weight: 600;
   color: var(--text-primary);
-}
-
-.dsay__tag {
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
 }
 
 .dsay__label {
@@ -204,13 +237,44 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
   background: var(--brand-100);
 }
 
+.dsay__compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.dsay__col-title {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dsay__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.dsay__dot--say {
+  background: var(--brand-700);
+}
+
+.dsay__dot--do {
+  background: var(--text-primary);
+}
+
 .dsay__quote {
   padding: 0 0 0 var(--space-2);
-  margin: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
   font-size: var(--text-small);
   line-height: 1.6;
   color: var(--text-secondary);
-  border-left: 2px solid var(--border-light);
+  border-left: 2px solid color-mix(in srgb, var(--brand-700) 45%, transparent);
 }
 
 .dsay__match {
@@ -219,15 +283,32 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
   color: var(--text-tertiary-ink);
 }
 
-.dsay__statement,
-.dsay__hint,
-.dsay__foot {
+.dsay__holding {
   margin: var(--space-1) 0 0;
   font-size: var(--text-small);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.dsay__tag {
+  margin-top: var(--space-1);
+}
+
+.dsay__vs {
+  align-self: center;
+  font-size: var(--text-small);
+  font-weight: 600;
   color: var(--text-tertiary-ink);
 }
 
-.dsay__foot {
-  margin-top: var(--space-3);
+@include bp.below("sm") {
+  .dsay__compare {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .dsay__vs {
+    display: none;
+  }
 }
 </style>

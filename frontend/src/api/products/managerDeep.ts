@@ -467,6 +467,8 @@ export interface ManagerSayDoBlock {
   };
   upstream_counts?: Record<string, number | null>;
   nodes?: ManagerSayDoNode[];
+  /** 最新一期季报原文（随同一份 MCP 快照落库，供页面展开阅读） */
+  report_content?: string | null;
   /** 探测过的基金及结果（诚实交代「为什么是这只基金」） */
   probed_funds?: { fund_code: string; status: string; reason: string | null }[];
   algo_version?: string;

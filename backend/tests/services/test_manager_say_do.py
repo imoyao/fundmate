@@ -406,3 +406,32 @@ def test_probe_order_tries_other_funds_when_representative_has_no_data(db, monke
     assert payload['available'] is True
     assert payload['fund_code'] != FUND
     assert payload['probed_funds'][0]['status'] == 'empty'
+
+
+def test_fetch_consistency_uses_mcp_not_direct_rest(monkeypatch):
+    """取数只走见基行事 MCP ``sfg_call_api``，不另起直连 REST 链路。"""
+    import json
+
+    seen = {}
+
+    def _do_call(fund_code):
+        seen['fund_code'] = fund_code
+        return json.dumps({'items': [_record()], '_source': 'seefundgo'})
+
+    def _forbid_direct_rest(*_args, **_kwargs):
+        raise AssertionError('不得直连 REST，应走 MCP')
+
+    monkeypatch.setattr(svc, '_do_call', _do_call)
+    monkeypatch.setattr(svc.requests, 'get', _forbid_direct_rest)
+    svc.reset_state()
+    records, error = svc.fetch_consistency(FUND)
+    assert error is None
+    assert len(records) == 1
+    assert seen['fund_code'] == FUND + '.OF'
+
+
+def test_block_keeps_report_content_and_monthly_cache_ttl():
+    """页面可阅读季报原文；30 天 TTL 压低季报频数据的重复 MCP 调用成本。"""
+    payload = svc.build_say_do_block(_record(), FUND)
+    assert payload['report_content'] == _CONTENT
+    assert svc.CACHE_TTL_DAYS == 30

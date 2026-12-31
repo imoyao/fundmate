@@ -4,9 +4,10 @@
  * 这一块最容易退化的形态有三种，全都「改回去也不会有人发现」：
  *
  * 1. **把上游改写摘要当引句展示**：`manager_view` 是上游改写过的（实测不是季报子串），
- *    一旦与 `quote` 混为一谈，页面上的「引文」就无法在原文中定位，可复核性归零；
+ *    2026-12-31 起产品口径改为「季报原文可阅读 + 观点/持仓两栏对照」，
+ *    `statement` 不再渲染，避免同一件事说两遍；
  * 2. **不可用时整块消失**：用户会以为这个功能不存在，而不是「这次没取到」；
- * 3. **出处标注被折叠掉**：那一行是数据来源声明，省略即失真。
+ * 3. **出处标注重复或遗漏**：来源声明由主组件页尾唯一输出。
  *
  * 另外钉住主组件的接线：P2 必须是**独立请求 + 独立三态**，不能并进深度分析那一个请求，
  * 否则上游抖动会把整张卡拖成「暂时取不到」。
@@ -22,14 +23,13 @@ const block = read("../deep/DeepSayDo.vue");
 const host = read("../ManagerDeepAnalysis.vue");
 const api = read("../../../../../api/products/managerDeep.ts");
 
-describe("DeepSayDo 引句与摘要分栏（#4037）", () => {
-  it("引句走 quote，摘要走 statement，两者不共用渲染", () => {
+describe("DeepSayDo 季报原文与观点/持仓对照（#4037）", () => {
+  it("观点只用原文引句，持仓用结构化明细，不渲染上游改写摘要", () => {
     expect(block).toContain("node.quote");
-    expect(block).toContain("node.statement");
-    // 摘要必须显式标注是「原文原句」还是「改写」，不能与原句长得一样
-    expect(block).toContain("statement_verbatim");
-    expect(block).toMatch(/原文原句/);
-    expect(block).toMatch(/改写/);
+    expect(block).not.toContain("node.statement");
+    expect(block).not.toContain("statement_verbatim");
+    expect(block).toContain("holdingText(node)");
+    expect(block).toContain("block.report_content");
   });
 
   it("引句带命中词与不可定位原因，两个都给用户看", () => {
@@ -42,8 +42,9 @@ describe("DeepSayDo 引句与摘要分栏（#4037）", () => {
     expect(block).toContain("block.reason");
   });
 
-  it("页脚原样输出 source_note（来源声明不得省略或改写）", () => {
-    expect(block).toContain("block.source_note");
+  it("出处标注在主组件页尾唯一输出，本块不重复", () => {
+    expect(block).not.toContain("block.source_note");
+    expect(host).toContain("sayDo?.source_note");
   });
 
   it("三档标签各有独立样式，未知档不得借用「一致」的样式", () => {
