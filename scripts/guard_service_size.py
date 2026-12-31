@@ -1643,7 +1643,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
     # 2026-12-25 #4060：经理 symbol 归一与查重下沉到 services/common/manager_symbol.py，
     # 本文件行数收紧 1021→1018。
-    "backend/app/services/watchlist/watchlist_service.py": {'lines': 1018, 'max_func': 124, 'max_cc': 28},
+    # 2026-12-31 下线持仓缺口横幅（#3855 收尾）：删除无调用方的 get_holding_gaps，
+    # 本文件行数收紧 1018→985（max_func/max_cc 未变）。
+    "backend/app/services/watchlist/watchlist_service.py": {'lines': 985, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。
