@@ -21,7 +21,7 @@ import pytest
 
 from app.domains.securities.models import Security
 from app.services.lof_transfer_todo import build_lof_transfer_todos
-from app.services.venue_transfer_service import VenueTransferService
+from app.services.position.venue_transfer_service import VenueTransferService
 
 TODAY = date(2026, 12, 6)
 SYMBOL_OTC = '161715'

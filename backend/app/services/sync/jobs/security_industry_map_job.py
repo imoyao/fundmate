@@ -42,7 +42,7 @@ from loguru import logger
 from app.services.adapters import wind_stock
 from app.services.fund.fund_utils import normalize_fund_code
 from app.services.job_base import SyncJob
-from app.services.security_industry_map_service import (
+from app.services.market.security_industry_map_service import (
     SCHEME_CSRC,
     SCHEME_SW1,
     SOURCE_CNINFO,

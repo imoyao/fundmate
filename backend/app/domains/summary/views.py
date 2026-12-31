@@ -21,13 +21,13 @@ from app.domains.summary.schemas import MemberSliceQuery, TodayPnlQuery
 from app.services.analytics.benchmark_excess import build_scope_excess
 from app.services.analytics.cleared_cycles import build_cleared_cycles
 from app.services.analytics.excess_range import resolve_scope_start
+from app.services.analytics.sankey_service import get_sankey_data
 from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.cash.cash_flow_service import build_cash_flow
 from app.services.penetration import SCHEME_LABELS, build_penetration
 from app.services.pnl.pnl_calendar import GRANULARITY_DAY, build_pnl_series, compute_range_attribution
 from app.services.pnl.today_pnl import build_today_pnl
 from app.services.position.position_structure import build_position_structure
-from app.services.sankey_service import get_sankey_data
 from app.services.summary_service import (
     get_account_groups,
     get_distributions,

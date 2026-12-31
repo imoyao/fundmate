@@ -22,7 +22,7 @@ from app.core.exceptions import SBException
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.venue_transfer_service import VenueTransferService
+from app.services.position.venue_transfer_service import VenueTransferService
 
 TRADE_DATE = date(2026, 2, 2)
 KEY = 'b' * 32

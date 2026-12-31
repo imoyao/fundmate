@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.matrix_members import (
+from app.services.holding.matrix_members import (
     MATRIX_COVERAGE_TARGET,
     MATRIX_MAX_MEMBERS,
     MATRIX_MIN_MEMBERS,

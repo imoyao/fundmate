@@ -14,7 +14,7 @@ from app.core.constants import ALLOCATION_LABELS
 from app.core.money import Money
 from app.domains.assets.models import Asset
 from app.domains.positions.models import Position
-from app.services.allocation_breakdown import (
+from app.services.analytics.allocation_breakdown import (
     allocation_group_items,
     allocation_payload,
     asset_allocation_value,

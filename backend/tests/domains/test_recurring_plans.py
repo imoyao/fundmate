@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.domains.recurring.models import RecurringPlan
-from app.services import recurring_service as svc
+from app.services.recurring import service as svc
 
 
 def _plan(db, **kwargs) -> RecurringPlan:

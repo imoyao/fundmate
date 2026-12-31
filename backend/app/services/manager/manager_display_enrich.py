@@ -29,7 +29,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.domains.funds.models import Fund, FundManager, Manager, ManagerTenure
-from app.services.tenure_display import build_return_display, build_tenure_display
+from app.services.manager.tenure_display import build_return_display, build_tenure_display
 
 #: 代表作最多给几只（抽屉信息密度：再多就成「在管基金列表」了）
 MAX_REPRESENTATIVE_FUNDS = 5

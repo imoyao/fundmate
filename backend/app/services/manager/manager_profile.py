@@ -59,7 +59,7 @@
 ``appointment_date``       ``14 年又 15 天``    :func:`build_tenure_display`
 =========================  ====================  =================================
 
-换算全部在 :mod:`app.services.tenure_display`，**不在本模块、不在视图层、更不在前端**。
+换算全部在 :mod:`app.services.manager.tenure_display`，**不在本模块、不在视图层、更不在前端**。
 这样做的直接收益：口径只有一处实现，改口径不会漏改某个页面。
 
 **原始值也照给**（``sum_scale`` 等原字段保留在出参里）：转换层是**增加**表达力，
@@ -104,7 +104,7 @@ from app.services.manager.fund_current_managers import active_from_tenure
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_fund_returns import managed_funds_payload
 from app.services.manager.manager_representative import build_manager_representative
-from app.services.tenure_display import (
+from app.services.manager.tenure_display import (
     build_return_display,
     build_scale_display,
     build_tenure_display,
@@ -145,7 +145,7 @@ def build_manager_profile(
     - 原始档：``sum_scale`` / ``best_return`` / ``appointment_date`` 等裸值仍在，
       供其他调用方与交叉校验使用；
     - 展示档：``scale_display`` / ``best_return_display`` / ``tenure_display``，
-      由 :mod:`app.services.tenure_display` 换算并附口径元数据。
+      由 :mod:`app.services.manager.tenure_display` 换算并附口径元数据。
 
     字段缺失一律 ``None``，由前端降级为「—」，不编造占位值。
     """

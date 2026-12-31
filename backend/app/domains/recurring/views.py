@@ -11,7 +11,7 @@
 - ``POST  /api/recurring-plans/<id>/resume/``   恢复
 - ``POST  /api/recurring-plans/<id>/end/``      结束
 
-读口径全在 ``services/recurring_service.py``：计划表**不落**执行状态，
+读口径全在 ``services/recurring/service.py``：计划表**不落**执行状态，
 「下次扣款 / 累计投入 / 断投」都按流水现算，避免第二份事实源。
 
 视图只做参数校验、家庭隔离与编排；事务边界由请求 teardown 统一收
@@ -27,7 +27,7 @@ from app.core.retry import retry_on_db_locked
 from app.core.validation import parse_body
 from app.domains.recurring.models import RECURRING_STATUSES
 from app.domains.recurring.schemas import RecurringPlanCreate, RecurringPlanUpdate
-from app.services import recurring_service
+from app.services.recurring import service as recurring_service
 
 recurring_bp = APIBlueprint('recurring', __name__, url_prefix='/api/recurring-plans')
 

@@ -27,7 +27,7 @@
 """
 
 from app.core.money import Money
-from app.services.sankey_service import get_sankey_data
+from app.services.analytics.sankey_service import get_sankey_data
 from app.services.summary_service import (
     family_totals,
     get_account_groups,

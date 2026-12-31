@@ -6,7 +6,7 @@
 与流水的关联靠 ``transactions.plan_id``（迁移见
 ``core.migrations.migrate_transaction_plan_id``）——计划表**不落**执行状态：
 「下次扣款日 / 累计投入 / 是否逾期」全部按需从计划 + 流水派生
-（``services/recurring_service.py``），避免第二份事实源与流水对不上。
+（``services/recurring/service.py``），避免第二份事实源与流水对不上。
 
 归属：家庭共享层的账本数据 → ``FamilyScopedMixin``（``family_id``），
 登记在 ``db_factory.DATA_DOMAIN_REGISTRY`` 的 user 域。

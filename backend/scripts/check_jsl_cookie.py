@@ -19,7 +19,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app.services.jsl_session import check_jsl_cookie
+from app.services.adapters.jsl_session import check_jsl_cookie
 
 # 显式加载 backend/.env：app 包的 load_dotenv 在函数内（仅 import 包不会触发），
 # 独立脚本必须自己加载，否则 os.getenv 恒为空。

@@ -7,7 +7,7 @@
 3. 写出的行里 ``scheme`` 与 ``source`` 都对得上——``source`` 是「这条谁给的」的唯一线索。
 """
 
-from app.services.security_industry_map_service import IndustryMapRow
+from app.services.market.security_industry_map_service import IndustryMapRow
 from app.services.sync.jobs import security_industry_map_job as job_mod
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 
