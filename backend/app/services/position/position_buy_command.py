@@ -34,7 +34,6 @@
 它们同时服务快照导入与卖出路径，留主模块才不制造双向依赖——函数级导入是本仓既有范式。
 
 ## 刻意不做的事
-
 - **不改 `force_create_position` 语义**（#1233 决策 5）：默认 False 时货基/逆回购在导入
   路径只记孤儿流水、不建持仓；True（记一笔）照常建仓。7 个调用点一行不改。
 - **不拆基金转换**：`conversion_service` 的买入腿复用本模块是**设计**（转换＝卖 A + 买 B），
@@ -43,6 +42,7 @@
 """
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
@@ -532,7 +532,7 @@ def _create_position_row(
     )
 
     try:
-        with db.begin_nested():
+        with db.begin_nested() if db.in_nested_transaction() else nullcontext():
             position = Position(**position_data)
             db.add(position)
             db.flush()
@@ -546,9 +546,9 @@ def _create_position_row(
 def _adopt_on_import_hash_conflict(
     db: Session, data: dict, intent: BuyIntent, import_hash: str, covered_by_anchor: bool = False
 ) -> Position:
-    """撞 `uq_positions_import_hash`（同内容持仓已存在）→ 转 upsert：合并数量/成本，溯源跟随末次写入。
-    失败 INSERT 由调用方内层 SAVEPOINT 回滚，此处不得 db.rollback()（会关掉外层事务上下文）。
-    """
+    """撞 `uq_positions_import_hash` → 转 upsert：合并数量/成本，溯源跟随末次写入。"""
+    if not db.in_nested_transaction():
+        db.rollback()
     logger.info('持仓 import_hash 撞 key，转 upsert 更新既有记录')
     existing = db.query(Position).filter(Position.import_hash == import_hash).first()
     existing = existing or _find_existing_position(db, intent.ledger_id, intent.family_id, intent.symbol, intent.venue)
