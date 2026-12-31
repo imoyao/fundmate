@@ -278,8 +278,8 @@ function referenceOf(row: CompareTableRow, index: number): string | null {
   display: inline-block;
   min-width: 48px;
   height: 14px;
-  border-radius: var(--radius-pill);
   background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
   animation: compare-cell-pulse 1.2s ease-in-out infinite;
 }
 
@@ -287,9 +287,9 @@ function referenceOf(row: CompareTableRow, index: number): string | null {
   min-width: 0;
   height: auto;
   background: none;
-  animation: none;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+  animation: none;
 }
 
 @keyframes compare-cell-pulse {
