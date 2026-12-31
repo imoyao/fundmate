@@ -62,6 +62,7 @@ import type {
   DanglingRefDeletePreview,
   DanglingRefEnrichPreview
 } from "@/api/reconciliation";
+import { formatDate } from "@/utils/date";
 import { pickChangedRows } from "../utils/danglingRefEnrichScope";
 
 /** 「补全信息 / 删除」的影响预览面板（#2866 后续）：纯展示，不含任何写动作。
@@ -88,7 +89,9 @@ const enrichChangeLines = computed(() =>
   changedRows.value.slice(0, 8).map(
     // 「标的 A → B」是补全动作的改前/改后对比，属于预览内容本身，不是标题
     ch =>
-      `#${ch.id} 标的 ${ch.symbol_before || "缺"} → ${ch.symbol_after || "缺"} · 日期 ${ch.trade_date_before || "缺"} → ${ch.trade_date_after || "缺"}`
+      `#${ch.id} 标的 ${ch.symbol_before || "缺"} → ${ch.symbol_after || "缺"} · 日期 ${
+        ch.trade_date_before ? formatDate(ch.trade_date_before) : "缺"
+      } → ${ch.trade_date_after ? formatDate(ch.trade_date_after) : "缺"}`
   )
 );
 /** 标题只说会改几条；超过 8 条时补一句「共 N 条」，不让「前 8」看起来是全部 */
@@ -103,7 +106,7 @@ const deleteDetailLines = computed(() =>
   (props.deletePreview?.transactions ?? []).slice(0, 8).map(
     // 删除明细行要保留被删数据的原始代码作定位依据，不是标题级展示
     t =>
-      `#${t.id} ${t.txn_type} · ${t.trade_date || "缺交易日期"} · ${t.symbol || "缺标的代码"} · ${t.quantity} 份 / ${t.amount} 元`
+      `#${t.id} ${t.txn_type} · ${t.trade_date ? formatDate(t.trade_date) : "缺交易日期"} · ${t.symbol || "缺标的代码"} · ${t.quantity} 份 / ${t.amount} 元`
   )
 );
 /** 后端 warnings 有 3~4 条，面板只铺前 3 条，避免长文案把弹窗撑满。 */

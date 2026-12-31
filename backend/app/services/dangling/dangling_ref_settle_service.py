@@ -501,6 +501,20 @@ def _history_related(db: Session, family_id: int, candidates: list[tuple]) -> tu
     return positions, attached_by_pos, _ledger_names(db, family_id, ledger_ids)
 
 
+def _date_only(value):
+    """把历史日志里的 cleared_at 收成 YYYY-MM-DD。
+
+    旧日志 metadata 存过带时分秒的时间戳（`2026-01-26 00:00:00.000000`），
+    与 `position.cleared_at.date().isoformat()` 的日期口径在同一列表里不一致；
+    返回给前端前在此归一，避免「同页有的年月日、有的时分秒」。
+    """
+    if isinstance(value, str):
+        head = value.strip()[:10]
+        if len(head) == 10 and head[4] == '-' and head[7] == '-':
+            return head
+    return value
+
+
 def _history_item(log, after: dict, before: list, position, attached: list, ledger_names: dict) -> dict:
     """组装一条列表项；不可撤销时带上原因（界面据 `undoable` 置灰 + 悬停解释）。"""
     before_ids = {
@@ -516,7 +530,7 @@ def _history_item(log, after: dict, before: list, position, attached: list, ledg
     if not isinstance(txn_count, int) or isinstance(txn_count, bool):
         txns = after.get('transactions')
         txn_count = len(txns) if isinstance(txns, list) else len(before)
-    cleared_at = after.get('cleared_at')
+    cleared_at = _date_only(after.get('cleared_at'))
     if not cleared_at and position.cleared_at:
         cleared_at = position.cleared_at.date().isoformat()
     return {

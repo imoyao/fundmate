@@ -31,6 +31,7 @@ import type {
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import { centsToYuan } from "@/utils/currency";
+import { formatDate } from "@/utils/date";
 import { isRebuildOnlyDiscrepancy, rebuildCoveredKeys } from "./rebuildOnly";
 import type { WorkbenchDomainKey } from "../constants/domainTabs";
 import {
@@ -628,10 +629,10 @@ function settleClearedItem(row: SettleClearedHistoryItem): ReconQueueItem {
     facts: [
       `操作编号 #${row.log_id}`,
       `账本 ${reconLedgerName(row.ledger_name)}`,
-      `清仓日 ${row.cleared_at || "—"}`,
-      row.created_at
-        ? `操作时间 ${row.created_at.replace("T", " ").slice(0, 19)}`
-        : ""
+      // 清仓日与操作时间同为「日」粒度：旧日志的 cleared_at 可能带时分秒，
+      // 统一走 formatDate 归一成 YYYY-MM-DD（2026-12-31 用户定调）。
+      `清仓日 ${row.cleared_at ? formatDate(row.cleared_at) : "—"}`,
+      row.created_at ? `操作时间 ${formatDate(row.created_at)}` : ""
     ].filter(Boolean),
     count: row.txn_count,
     actionLabel: row.undoable ? "查看并撤销" : "查看记录",

@@ -63,7 +63,7 @@
 import { computed } from "vue";
 import type { OrphanLedgerGroup } from "@/api/reconciliation";
 import { orphanDetailLine } from "../utils/reconQueue";
-import { reconBatchTime, reconLedgerName } from "../utils/reconDisplay";
+import { reconBatchDate, reconLedgerName } from "../utils/reconDisplay";
 import ReconCard from "./ReconCard.vue";
 
 /**
@@ -88,7 +88,7 @@ const ledgerName = computed(() =>
 const title = computed(
   () => props.group.resolved_ledger?.name?.trim() || "无法归属"
 );
-const batchLabel = computed(() => reconBatchTime(props.group.batch_label));
+const batchLabel = computed(() => reconBatchDate(props.group.batch_label));
 
 const lines = computed(() =>
   props.group.transactions.map(t => {

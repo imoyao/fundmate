@@ -18,7 +18,7 @@
  */
 
 import { TXN_TYPE_LABELS } from "@/constants";
-import { formatDate, formatDateTime } from "@/utils/date";
+import { formatDate } from "@/utils/date";
 import { formatAmount } from "@/utils/currency";
 import { specialSymbolLabel } from "./reconLabels";
 
@@ -77,11 +77,16 @@ export function reconTradeDate(iso: string | null | undefined): string {
   return formatted === "--" ? "交易日期未填" : formatted;
 }
 
-/** 导入批次时间：`2026-06-07 18:33`，不带秒（design.md:1125） */
-export function reconBatchTime(iso: string | null | undefined): string {
-  if (!iso) return "时间未填";
-  const formatted = formatDateTime(iso);
-  return formatted === "--" ? "时间未填" : formatted;
+/**
+ * 导入批次日期：`YYYY-MM-DD`。
+ *
+ * 2026-12-31 用户定调：对账中心的日期一律到日即可，时分秒没有意义——
+ * 原来这里走 `formatDateTime` 出 `YYYY-MM-DD HH:mm`，与同页其它日期不同步。
+ */
+export function reconBatchDate(iso: string | null | undefined): string {
+  if (!iso) return "日期未填";
+  const formatted = formatDate(iso);
+  return formatted === "--" ? "日期未填" : formatted;
 }
 
 /**
@@ -272,13 +277,13 @@ export function reconCount(
 }
 
 /**
- * 批次下拉标签：把「2026-06-07 18:33（13 条）」写成「来自 2026-06-07 18:33 的导入 · 13 条」。
+ * 批次下拉标签：把「2026-06-07（13 条）」写成「来自 2026-06-07 的导入 · 13 条」。
  * 前者是数据 dump，后者说明这批数据从哪来。
  */
 export function reconBatchLabel(
   label: string | null | undefined,
   count: number | null | undefined
 ): string {
-  const when = label?.trim() ? reconBatchTime(label) : "时间未填";
+  const when = label?.trim() ? reconBatchDate(label) : "日期未填";
   return `来自 ${when} 的导入 · ${reconCount(count)}`;
 }
