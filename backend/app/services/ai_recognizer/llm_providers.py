@@ -8,16 +8,9 @@
 系统档从 429 停摆的 ``glm-5-2`` 切到 DeepSeek。差异以官方文档为准，
 能力矩阵最后一次校准 2026-12-18（旧结论 2026-12-02 已过期）：
 
-1. **缓存字段名**：方舟 ``prompt_tokens_details.cached_tokens``、
-   DeepSeek 原生 ``prompt_cache_hit_tokens``——已由 ``usage_stats`` 归一，此处不重复。
-2. **能力矩阵**：图片输入只有 ARK 有（OCR 档硬约束）；``thinking`` 两家都支持——
-   DeepSeek 旧别名 ``deepseek-chat`` 会静默忽略，2026-07 起官方模型名为
-   ``deepseek-flash`` 并支持 ``thinking``。该模型**缺省即开思考**，故未带参数时
-   本层显式补 ``disabled``，保证「用户没点深度思考＝关」不被上游默认值反转。
-3. **错误归类**：429 ``SetLimitExceeded``（模型级封顶，方舟）、
-   401 ``authentication_error``（key 无效，**message 回显 key 后 4 位**——
-   日志层脱敏属用户 key 里程碑，本层只归类）、402（余额不足）、
-   400 ``invalid_request_error``（模型名不对，并列出可用模型）。
+1. **缓存字段名**：方舟 ``prompt_tokens_details.cached_tokens``、DeepSeek 原生 ``prompt_cache_hit_tokens``——已由 ``usage_stats`` 归一。
+2. **能力矩阵**：图片输入只有 ARK 有（OCR 档硬约束）；``thinking`` 两家都支持——DeepSeek 旧别名 ``deepseek-chat`` 静默忽略，2026-07 起官方模型名为 ``deepseek-flash`` 且**缺省即开思考**，故未带参数时本层显式补 ``disabled``，保证「用户没点深度思考＝关」不被上游默认值反转。
+3. **错误归类**：429 ``SetLimitExceeded``（模型级封顶，方舟）、401 ``authentication_error``（key 无效，**message 回显 key 后 4 位**——日志层脱敏属用户 key 里程碑，本层只归类）、402（余额不足）、400 ``invalid_request_error``（模型名不对，并列出可用模型）。
 
 路由规则
 --------
@@ -163,12 +156,18 @@ def ensure_ready(spec: ProviderSpec) -> None:
 
 def adapt_payload(payload: dict, spec: ProviderSpec) -> None:
     """按能力矩阵就地裁剪 payload：静默忽略则删，缺省即开则显式补关。"""
+    import os
+
     if spec.strip_thinking:
         payload.pop('thinking', None)
     elif spec.name == 'deepseek' and 'thinking' not in payload:
         payload['thinking'] = {'type': 'disabled'}
     if not spec.supports_response_format:
         payload.pop('response_format', None)
+    # 报告长 JSON 需 ~5k completion tokens，上游默认 4096 会截断末尾闭合括号（env 可覆盖/置 0 关闭）
+    max_tokens = int(os.getenv('ARK_MAX_TOKENS') or 16384)
+    if spec.name == 'ark' and max_tokens > 0:
+        payload.setdefault('max_tokens', max_tokens)
 
 
 def headers(spec: ProviderSpec) -> dict:
