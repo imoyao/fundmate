@@ -294,7 +294,6 @@ const basisTip = computed(() =>
   min-width: 44px;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
-  text-align: right;
 }
 
 .dhold__missing {
