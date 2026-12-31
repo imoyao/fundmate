@@ -9,7 +9,7 @@
   <el-dialog
     v-model="visible"
     title="管理类现金流水"
-    width="960px"
+    :width="'var(--dialog-width-wide)'"
     top="6vh"
     destroy-on-close
     @closed="onClosed"

@@ -8,7 +8,7 @@
   <el-dialog
     v-model="visible"
     :title="editing ? '编辑流水' : '补录流水'"
-    width="520px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     destroy-on-close
     :before-close="beforeClose"
