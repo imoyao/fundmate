@@ -222,9 +222,9 @@ def venue_of_symbol_form(symbol: str | None, asset_type: str | None = None) -> s
 def resolve_venue(venue: str | None, asset_type: str | None) -> str:
     """确定一笔写入的 venue：显式 venue 优先，缺失时按 asset_type 推断。
 
-    显式 venue 非法 → 抛 ValueError（宁可报错也不要落错形态）；都拿不到 → 空串。
+    非法 venue → 抛 ValueError；无场所实体（portfolio / bank_wealth 等）恒 NO_VENUE，显式值不采信（#3647）。
     """
-    if venue:
+    if venue and asset_type not in _NO_VENUE_ASSET_TYPES:
         return normalize_venue(venue)
     return venue_of_asset_type(asset_type)
 

@@ -532,9 +532,10 @@ def _create_position_row(
     )
 
     try:
-        position = Position(**position_data)
-        db.add(position)
-        db.flush()
+        with db.begin_nested():
+            position = Position(**position_data)
+            db.add(position)
+            db.flush()
     except IntegrityError:
         position = _adopt_on_import_hash_conflict(
             db, data, intent, position_data['import_hash'], covered_by_anchor=covered_by_anchor
@@ -545,13 +546,12 @@ def _create_position_row(
 def _adopt_on_import_hash_conflict(
     db: Session, data: dict, intent: BuyIntent, import_hash: str, covered_by_anchor: bool = False
 ) -> Position:
-    """撞 `uq_positions_import_hash`：同内容持仓已存在（如手动录后又交割单导入）。
-
-    转 upsert 语义——合并数量/成本，溯源跟随末次写入（交割单优先级高于手动录）。
+    """撞 `uq_positions_import_hash`（同内容持仓已存在）→ 转 upsert：合并数量/成本，溯源跟随末次写入。
+    失败 INSERT 由调用方内层 SAVEPOINT 回滚，此处不得 db.rollback()（会关掉外层事务上下文）。
     """
-    db.rollback()
     logger.info('持仓 import_hash 撞 key，转 upsert 更新既有记录')
     existing = db.query(Position).filter(Position.import_hash == import_hash).first()
+    existing = existing or _find_existing_position(db, intent.ledger_id, intent.family_id, intent.symbol, intent.venue)
     if existing is None:
         raise
 
