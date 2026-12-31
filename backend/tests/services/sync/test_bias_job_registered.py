@@ -15,7 +15,7 @@
 """
 
 from app.services.bias.job import BiasJob
-from app.services.daily_scheduler import _JOB_TEMPLATES, _NOT_SCHEDULED
+from app.services.scheduler import _JOB_TEMPLATES, _NOT_SCHEDULED
 from app.services.sync.orchestrator import DataSyncOrchestrator
 from app.tools.sync_metadata import DB_POOL_JOBS
 

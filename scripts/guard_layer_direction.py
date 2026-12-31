@@ -75,7 +75,7 @@ ORCHESTRATION_MODULES = (
     'app.services.importer.orchestrator_parse',
     'app.services.importer.orchestrator_commit',
     'app.services.importer.orchestrator_holdings',
-    'app.services.daily_scheduler',
+    'app.services.scheduler',
 )
 # R7：MCP 接入层（共享件，与 adapters 同层）。它要能被家族包与 adapters 依赖，
 # 因此**不得**反过来依赖 adapters（业务适配器）或家族包 —— 否则「Wind 复用传输层」
@@ -170,7 +170,11 @@ def _violation(module_name: str, target_module: str, *, import_time: bool = True
                 'R7 MCP 接入层不得依赖业务适配器 / 家族包（MCP 层是共享件：家族包与 adapters 依赖它，'
                 '它不得认识任何一家业务适配器，否则接第二家服务时必然分叉）'
             )
-        if _is_domain_service_module(module_name) and _matches(target_module, ORCHESTRATION_MODULES):
+        if (
+            _is_domain_service_module(module_name)
+            and not _matches(module_name, ORCHESTRATION_MODULES)
+            and _matches(target_module, ORCHESTRATION_MODULES)
+        ):
             return (
                 'R6 领域服务不得反向依赖编排 / 注册层（编排层可依赖其它领域的服务与 job，'
                 '反之不行；见 decisions.md D25 / D32）'

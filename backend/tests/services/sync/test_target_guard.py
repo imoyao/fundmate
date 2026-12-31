@@ -20,7 +20,7 @@
 
 import pytest
 
-from app.services import daily_scheduler as ds
+from app.services import scheduler as ds
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
 from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.target_guard import require_targets

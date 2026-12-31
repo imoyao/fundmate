@@ -6,7 +6,7 @@
 换成独立进程：适合「不打开 Web 应用也想每天更新数据」的场景（例如前端只当查看器）。
 
 同一台机器上两者**只会有一个真正生效**——单实例锁（`data/daily_scheduler.lock`）在
-`app/services/daily_scheduler.py` 里，先到先得，后者只会在日志里说明一句就退出。
+`app/services/scheduler/specs.py` 里，先到先得，后者只会在日志里说明一句就退出。
 
 用法:
     pdm run scheduler-daemon           # 常驻，Ctrl+C 退出
@@ -32,7 +32,7 @@ from dotenv import load_dotenv  # noqa: E402
 from loguru import logger  # noqa: E402
 
 from app.core.database import init_db  # noqa: E402
-from app.services.daily_scheduler import (  # noqa: E402
+from app.services.scheduler import (  # noqa: E402
     load_config,
     shutdown_daily_scheduler,
     start_daily_scheduler,

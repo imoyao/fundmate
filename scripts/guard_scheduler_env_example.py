@@ -56,7 +56,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND_DIR = REPO_ROOT / 'backend'
-SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'daily_scheduler.py'
+SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'scheduler' / 'specs.py'
 ENV_EXAMPLE = BACKEND_DIR / '.env.example'
 
 # `.env.example` 里的变量行：允许注释前缀（示例文件里开关都是注释形式）、

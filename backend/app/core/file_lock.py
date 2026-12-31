@@ -3,7 +3,7 @@
 """跨平台原子文件锁（进程级排他）。
 
 从 `services/sync/orchestrator.py` 抽出（#1467）。抽出原因不是「文件太长」，而是
-**依赖方向**：进程内每日调度器（`services/daily_scheduler.py`）与应用启动路径都需要
+**依赖方向**：进程内每日调度器（`services/scheduler/specs.py`）与应用启动路径都需要
 这把锁，若从 orchestrator 借，会把 akshare / pandas / xalpha 等重依赖连带加载进
 「应用启动」这条链路（启动路径只应触碰 core）。锁是纯基础设施，归 core。
 

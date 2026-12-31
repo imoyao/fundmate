@@ -21,7 +21,7 @@ SCF cron / 系统 cron）每日触发本脚本，复用 DataSyncOrchestrator 跑
 
 依赖：外部定时触发设施（CI schedule / SCF cron / 系统 cron），属运维部署项。
 
-本机常驻（无外部定时器）见 `app/services/daily_scheduler.py`：`.env` 置
+本机常驻（无外部定时器）见 `app/services/scheduler/specs.py`：`.env` 置
 `SCHEDULER_ENABLED=1` 由应用启动时进程内调度，或 `pdm run scheduler-daemon`
 以独立守护进程常驻（#1467）。
 """
@@ -346,7 +346,7 @@ def main() -> None:
     # 只读状态：先于 jitter / init_db，做到「查状态」不扰动任何东西。
     # 惰性导入：describe_status 在 daily_scheduler 里，正常抓取路径不需要它。
     if args.status:
-        from app.services.daily_scheduler import describe_status
+        from app.services.scheduler import describe_status
 
         for line in describe_status():
             print(line)

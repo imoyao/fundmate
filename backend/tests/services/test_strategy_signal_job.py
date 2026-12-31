@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.services.daily_scheduler import (
+from app.services.scheduler import (
     _JOB_TEMPLATES,
     REST_DAY_JOB_NAMES,
     load_config,

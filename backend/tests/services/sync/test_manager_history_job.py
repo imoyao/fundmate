@@ -24,7 +24,7 @@ from app.services.sync.jobs.manager_history_job import ManagerHistorySyncJob
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 ORCHESTRATOR_PY = BACKEND_DIR / 'app' / 'services' / 'sync' / 'orchestrator.py'
-SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'daily_scheduler.py'
+SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'scheduler' / 'specs.py'
 
 
 class _StubHistoryAdapter:

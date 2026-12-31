@@ -317,7 +317,7 @@ def test_job_throttles_between_requests(db, monkeypatch):
 
 
 def test_scheduler_and_cli_wiring():
-    from app.services import daily_scheduler as ds
+    from app.services import scheduler as ds
     from app.services.sync.orchestrator import SYMBOL_BACKFILL_JOBS
     from app.tools.sync_metadata import DB_POOL_JOBS, FUND_TARGET_JOBS
 

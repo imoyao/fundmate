@@ -211,7 +211,7 @@ def test_heartbeat_job_is_daily_scheduled():
     否则这套判定会以「一个从不运行的 job」为基准：它永远没有成功记录，
     或者反过来永远新鲜——两种都会让结论与事实脱钩。
     """
-    from app.services.daily_scheduler import _JOB_TEMPLATES
+    from app.services.scheduler import _JOB_TEMPLATES
 
     rows = {t[0]: t for t in _JOB_TEMPLATES}
     assert 'asset_snapshot' in rows, '心跳 job 不在 _JOB_TEMPLATES ⇒ 它不会每日运行'

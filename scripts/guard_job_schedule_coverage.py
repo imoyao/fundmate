@@ -23,7 +23,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1] / 'backend'
 ORCHESTRATOR_PY = BACKEND_DIR / 'app' / 'services' / 'sync' / 'orchestrator.py'
-SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'daily_scheduler.py'
+SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'scheduler' / 'specs.py'
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
 

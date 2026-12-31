@@ -15,7 +15,7 @@
 """
 
 from app.models.sync_log import SyncLog
-from app.services import daily_scheduler
+from app.services import scheduler as daily_scheduler
 from app.services.bias.job import BiasJob
 from app.services.sync.orchestrator import DataSyncOrchestrator
 
