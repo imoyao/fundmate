@@ -897,8 +897,6 @@
     "views/asset/watchlist/components/FilterGroupTabs.vue": 0,
     "views/asset/watchlist/components/FilterPanelBody.vue": 0,
     "views/asset/watchlist/components/FilterPanelPopover.vue": 0,
-    "views/asset/watchlist/components/HoldingGapBanner.vue": 0,
-    "views/asset/watchlist/components/HoldingGapDialog.vue": 0,
     "views/asset/watchlist/components/IndexBarMotionToggle.vue": 0,
     "views/asset/watchlist/components/IndexMarketBar.vue": 0,
     "views/asset/watchlist/components/IndexMarketBarTicker.vue": 0,

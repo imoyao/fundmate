@@ -90,7 +90,6 @@
 | 已填充数据 / 逆回购转换结果 `BatchFixDialogs` ×2 | 720 / 720 |
 | 确认迁移 `MigrationResolveDialog` | 720 |
 | 未归置数据明细 `OrphanCleanupDialogs`（14 张表） | 640 |
-| 尚未加入自选的持仓产品 `HoldingGapDialog` | 640 |
 | 顶部全局搜索 `lay-search/SearchModal.vue`（#4059 二轮收口：原 40vw 响应式特例迁入 wide 档） | 40vw |
 
 **`compact` 440（19）**：回款 ×2（`CashLikeTable` / `LedgerReverseRepoSettleDialog`，440→440，

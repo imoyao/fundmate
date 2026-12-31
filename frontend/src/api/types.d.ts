@@ -626,13 +626,6 @@ export interface WatchlistGroup {
   count: number; // 新增：资产数量
 }
 
-/** 持仓缺口：有活跃持仓但未加入自选的标的列表（前端 banner 引导一键加入）。 */
-export interface HoldingGap {
-  symbol: string;
-  name: string;
-  asset_type: string | null;
-}
-
 // ---------- 标签相关 ----------
 export interface WatchlistTag {
   id: number;

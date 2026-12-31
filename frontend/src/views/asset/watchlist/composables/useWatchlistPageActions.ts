@@ -1,12 +1,6 @@
 import { ref, computed, watch } from "vue";
 import { ElMessage } from "element-plus";
-import {
-  getHoldingGaps,
-  reconcileWatchlist,
-  type HoldingGap,
-  type WatchlistItem,
-  type WatchlistGroup
-} from "@/api/watchlist";
+import type { WatchlistItem, WatchlistGroup } from "@/api/watchlist";
 import type { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import type { useWatchlistTags } from "@/composables/useWatchlistTags";
 import type { useWatchlistData } from "@/composables/useWatchlistData";
@@ -21,9 +15,8 @@ interface PageActionsOptions {
 
 /**
  * 自选页页面动作域（#980 P0-b 拆分自 index.vue，零行为变更）：
- * 持仓缺口提示与一键补齐（#1458 后续）、自定义分组「组内产品增删」（#987）、
- * 多分组管理入口（#1449）、行「速览」抽屉、标签使用统计，以及各弹窗的
- * 「保存后刷新」回调编排。
+ * 自定义分组「组内产品增删」（#987）、多分组管理入口（#1449）、行「速览」抽屉、
+ * 标签使用统计，以及各弹窗的「保存后刷新」回调编排。
  */
 export function useWatchlistPageActions(options: PageActionsOptions) {
   const { groups, tags, toolbar, data } = options;
@@ -38,42 +31,6 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
   // 本弹窗只管「某个自定义分组里有哪些产品」，对应空白组快捷添加 + 常规组内增删。
   // 系统分组由后端规律方法维护，不提供组内增删（activeCustomGroup 为 null 即不生效）。
   const groupItemsVisible = ref(false);
-
-  // ── #1458 后续：持仓即自选 —— 缺口提示与一键补齐 ──
-  const holdingGaps = ref<HoldingGap[]>([]);
-  const reconciling = ref(false);
-  // 明细弹窗（横幅内联只放前 3 条，超出走弹窗，见 HoldingGapBanner 注释）
-  const gapDialogVisible = ref(false);
-
-  async function fetchHoldingGaps(): Promise<void> {
-    try {
-      const res = await getHoldingGaps();
-      holdingGaps.value = res.data ?? [];
-    } catch {
-      // 缺口检测失败不影响主列表，静默
-      holdingGaps.value = [];
-    }
-  }
-
-  function openGapDialog(): void {
-    gapDialogVisible.value = true;
-  }
-
-  async function handleAddAllToWatchlist(): Promise<void> {
-    reconciling.value = true;
-    try {
-      await reconcileWatchlist(true);
-      ElMessage.success("已把持仓加入自选（观察清单）");
-      // 补齐后缺口清零：明细弹窗留着也没有内容可看，一并收起
-      gapDialogVisible.value = false;
-      await fetchHoldingGaps();
-      await fetchData();
-    } catch {
-      ElMessage.error("一键加入自选失败，请稍后重试");
-    } finally {
-      reconciling.value = false;
-    }
-  }
 
   /** 当前选中的自定义分组对象；系统分组或未选中时为 null */
   const activeCustomGroup = computed<WatchlistGroup | null>(() => {
@@ -228,12 +185,6 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
 
   return {
     groupItemsVisible,
-    holdingGaps,
-    reconciling,
-    gapDialogVisible,
-    fetchHoldingGaps,
-    openGapDialog,
-    handleAddAllToWatchlist,
     activeCustomGroup,
     isEmptyCustomGroup,
     openGroupItemsDialog,

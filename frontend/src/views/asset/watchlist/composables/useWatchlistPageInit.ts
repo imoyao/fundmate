@@ -5,7 +5,6 @@ import type { useWatchlistTags } from "@/composables/useWatchlistTags";
 import type { useWatchlistData } from "@/composables/useWatchlistData";
 import type { useWatchlistToolbar } from "@/composables/useWatchlistToolbar";
 import type { useWatchlistStickyLayout } from "@/views/asset/watchlist/composables/useWatchlistStickyLayout";
-import type { useWatchlistPageActions } from "@/views/asset/watchlist/composables/useWatchlistPageActions";
 import { narrowToHolding } from "@/views/asset/watchlist/watchlistAssetTypes";
 
 interface PageInitOptions {
@@ -13,7 +12,6 @@ interface PageInitOptions {
   tags: ReturnType<typeof useWatchlistTags>;
   toolbar: ReturnType<typeof useWatchlistToolbar>;
   data: ReturnType<typeof useWatchlistData>;
-  actions: ReturnType<typeof useWatchlistPageActions>;
   sticky: ReturnType<typeof useWatchlistStickyLayout>;
   /** 实时估值开关（useWatchlistValuation 的 realtime.enabled） */
   realtimeEnabled: Ref<boolean>;
@@ -30,8 +28,7 @@ interface PageInitOptions {
  * ⚠️ 调用位置：本 composable 内部有 onMounted / watch，必须在 setup 期间同步调用。
  */
 export function useWatchlistPageInit(options: PageInitOptions) {
-  const { groups, tags, toolbar, data, actions, sticky, realtimeEnabled } =
-    options;
+  const { groups, tags, toolbar, data, sticky, realtimeEnabled } = options;
 
   // 实时估值功能被「关闭→重新开启」时，清除横幅关闭标记，让提示横幅重新出现。
   // （key 只能从 RealtimeWarningBanner.vue 的具名导出引用）
@@ -49,7 +46,6 @@ export function useWatchlistPageInit(options: PageInitOptions) {
     // 先恢复本地记忆的每页条数，确保首屏 fetch 即使用户上次的选择（#1335）
     await data.initPageSize();
     tags.fetchTags();
-    actions.fetchHoldingGaps();
 
     // ── #2329：分组必须**先于**列表就绪 ─────────────────────────────
     // 旧写法把 groups.fetchGroups() 与 data.fetchData() 并发发出，而

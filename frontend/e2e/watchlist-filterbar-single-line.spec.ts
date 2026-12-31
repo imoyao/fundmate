@@ -110,9 +110,6 @@ async function stubWatchlist(page: Page) {
   await page.route("**/api/watchlist/tags/**", route =>
     route.fulfill({ status: 200, json: { data: [] } })
   );
-  await page.route("**/api/watchlist/holding-gaps/**", route =>
-    route.fulfill({ status: 200, json: { data: [] } })
-  );
   // 快捷筛选外露类型：全量 10 个，制造最挤的形态
   await page.route(
     "**/api/users/preferences/watchlist_quick_filters/**",

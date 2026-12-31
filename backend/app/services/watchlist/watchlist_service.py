@@ -700,39 +700,6 @@ def reconcile_watchlist_status(db: Session, family_id: int, symbols: Optional[Li
     return promoted, demoted
 
 
-def get_holding_gaps(db: Session, family_id: int) -> List[Dict[str, Any]]:
-    """返回「有活跃持仓但未加入自选」的标的列表（前端 banner 引导一键加入）。
-
-    判定：活跃持仓 symbol 在 watchlist 中不存在记录即为缺口。
-    """
-    watchlist_symbols = {
-        sym for (sym,) in db.query(WatchlistItem.symbol).filter(WatchlistItem.family_id == family_id).all()
-    }
-    rows = (
-        active_holdings(db.query(Position.symbol, Position.name, Position.asset_type))
-        .filter(Position.family_id == family_id)
-        .distinct()
-        .all()
-    )
-    gaps: List[Dict[str, Any]] = []
-    seen: set = set()
-    for symbol, name, asset_type in rows:
-        if symbol in seen:
-            continue
-        seen.add(symbol)
-        norm = normalize_for_position(symbol, asset_type)
-        if norm['symbol'] in watchlist_symbols:
-            continue
-        gaps.append(
-            {
-                'symbol': norm['symbol'],
-                'name': name or resolve_display_name(symbol, db, asset_type),
-                'asset_type': (asset_type or '').strip().lower() or None,
-            }
-        )
-    return gaps
-
-
 def _market_value_subq(db: Session, family_id: int, visible_ids: Optional[Set[int]]):
     """按标的汇总活跃持仓市值（首页排序用的子查询）。可见性口径见 `build_home_summary`。"""
     return (

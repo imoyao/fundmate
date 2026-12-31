@@ -7,7 +7,7 @@
 「柔性提示条」（页面顶部非阻断式警示，行为约定见 reconciliation-framework-design：「中性信息色 Banner，严禁弹窗打断」）此前**没有通用组件**，两类做法并存、每个新页面再手写一份：
 
 - **自绘 ×10**：DiscrepancyBanner、GhostDuplicateBanner、RealtimeWarningBanner、StatusBanner、ExploreConvBanner、Recognizer/Ocr UsageBanner、WorkbenchBanner、EaccountDraftBanner、import/ledgers 域页内零散 banner 块。每处自带一份几乎相同的 `flex + icon + border + radius` 样式，仅类名与色值不同；a11y 语义漂移（有的有 `role="alert"` 有的没有）、间距漂移（padding 12/14 vs 12/16）、关闭按钮三种形态。
-- **el-alert 包壳 ×12**：HoldingGapBanner、PenetrationPanel（×2）、PenetrationIndustryBlock、PositionStructurePanel、LoginFormPanel、BatchFixPanel、BatchFixBatchSections、FundMatchDrawer、ImportErrorSummary、TransactionEditDialog、position-analysis。**已全部迁完**（#2723），见 §5.2。
+- **el-alert 包壳 ×12**：HoldingGapBanner（已于 #3855 解耦后下线，该文件已删除）、PenetrationPanel（×2）、PenetrationIndustryBlock、PositionStructurePanel、LoginFormPanel、BatchFixPanel、BatchFixBatchSections、FundMatchDrawer、ImportErrorSummary、TransactionEditDialog、position-analysis。**已全部迁完**（#2723），见 §5.2。
 
 不用 el-alert 的根因（tech-debt.md 既有结论）：EP 组件**内部颜色不受设计令牌控制**、对比度不达标（#1600 同类）；本仓 a11y 要求文字走 `-ink` 令牌、暗色走 `:root.dark` 同名覆盖，el-alert 内部样式够不着也覆盖不干净。**自绘本身正当，错在没有把第一个自绘抽象成通用组件。**
 
@@ -137,7 +137,7 @@ Ghost 内部元素样式保留原类名与显式色（`--color-rise-ink`），�
 | PenetrationPanel「非主口径」注 / PenetrationIndustryBlock 映射提示 / TransactionEditDialog「手工编辑」/ position-analysis「不支持组合口径」 | info |
 | BatchFixPanel / BatchFixBatchSections 解析错误引导（带 2 个按钮） | warning，按钮留 default slot（原就是标题下方堆叠，不挪 `#actions`） |
 | ImportErrorSummary 错误汇总（标题 + 分组列表） | warning；标题下沉为 `<p class="import-error-summary__title">`（组件不提供 title prop，§3） |
-| HoldingGapBanner（标题 + 说明 + 明细列表 + 操作） | warning |
+| HoldingGapBanner（标题 + 说明 + 明细列表 + 操作）—— 已于 #3855 解耦后下线 | warning |
 | FundMatchDrawer「所有基金已匹配完成」/ LoginFormPanel「注册成功」 | success（+ FundMatchDrawer 用 `dense`：单行回执） |
 
 **axe 复测（验收标准第 5 条）**：`scripts/axe_contrast_audit.mjs`，亮/暗各一次，路由集 `/watchlist,/asset/position-analysis,/inventory/investment/import,/asset/ledgers,/login`，`--settle-ms 20000`。
