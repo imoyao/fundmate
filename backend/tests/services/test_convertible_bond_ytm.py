@@ -7,7 +7,7 @@ YTM 是**金融计算**，口径错了比没有更坏（用户会拿它做「值
 故本文件同时钉两件事：
 
 1. **口径本身**：集思录的「到期税前收益」是**单利年化持有到期总回报**，不是 IRR /
-   XIRR（30 条实测基准反解得出，见 `services/convertible_bond_ytm.py` 的模块
+   XIRR（30 条实测基准反解得出，见 `services/bond/convertible_bond_ytm.py` 的模块
    docstring）。口径写成公式，测它就不只是测「代码没崩」。
 2. **与集思录真值的一致性**：用 2026-10-24 实测的 5 组真值做回归，误差 ≤ 0.2pp。
 
@@ -26,7 +26,7 @@ YTM 是**金融计算**，口径错了比没有更坏（用户会拿它做「值
 
 from datetime import date
 
-from app.services.convertible_bond_ytm import (
+from app.services.bond.convertible_bond_ytm import (
     compute_ytm,
     count_remaining_coupons,
     parse_coupon_schedule,

@@ -722,7 +722,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
     # 2026-12-26 费率组装下沉 `adapters/fund_fee_fetch.py`（60/36/16），按 --report 收紧 399→378。
     "backend/app/services/adapters/xalpha_adapter.py": {'lines': 378, 'max_func': 50, 'max_cc': 14},
-    "backend/app/services/adj_close_lookup.py": {'lines': 116, 'max_func': 70, 'max_cc': 12},
     "backend/app/services/advisor/advisor_nav.py": {'lines': 322, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/advisor/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
@@ -885,7 +884,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 费用估算 / 退款选项（167→106，现最长是 submit_conversion）、max_cc 32→17；
     # lines 796→971 为方法签名与解包的结构成本（94 项转换测试全绿）。
     "backend/app/services/conversion/conversion_service.py": {'lines': 971, 'max_func': 106, 'max_cc': 17},
-    "backend/app/services/convertible_bond_ytm.py": {'lines': 219, 'max_func': 50, 'max_cc': 15},
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
     # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加
     # 一条 + 三行注释，max_func/max_cc 未变），理由见文件头 2026-12-01 那段。
@@ -979,7 +977,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 同批本分支在 PRO_FEATURES 增 `manager-deep-analysis`（3 行注释+键）与
     # `pro-watchlist-capacity`（1 行）⇒ 75→79，max_func / max_cc 不变。
     "backend/app/services/entitlement_check.py": {'lines': 79, 'max_func': 23, 'max_cc': 2},
-    "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
     "backend/app/services/family/family_member_service.py": {'lines': 226, 'max_func': 33, 'max_cc': 6},
@@ -1208,7 +1205,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 错误仍复用 ValueError → 400 转换；max_func / max_cc 未变）。
     # 2026-12-30 services 模块层收束：import 拆行后净减函数内空行，max_func 152→151 收紧。
     "backend/app/services/ledger/ledger_write_service.py": {'lines': 596, 'max_func': 151, 'max_cc': 48},
-    "backend/app/services/login_identifier.py": {'lines': 62, 'max_func': 38, 'max_cc': 10},
     # 2026-12-10 services 按域目录化试点（批次 6 第一步）：market_* / manager_* 八文件纯搬移，
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
     "backend/app/services/manager/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
@@ -1646,7 +1642,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/transaction/transaction_service.py": {'lines': 473, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
-    "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
     # 2026-12-10 架构审计批次 3（P1）：_prefetch_all 拆成 9 个同文件 _prefetch_* 方法，
     # 按 --report 实测：max_func 239→174、max_cc 68→66 收紧；lines 1751→1779 为 9 个
     # 方法签名与分隔空行的结构成本，非逻辑膨胀（182 项 watchlist 测试全绿）。

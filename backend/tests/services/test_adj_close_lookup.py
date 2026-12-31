@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""场内前复权锚点查询（services/adj_close_lookup.py · #2773）测试。
+"""场内前复权锚点查询（services/price/adj_close_lookup.py · #2773）测试。
 
 只钉三件事，都是「会静默算错账」的地方：
 
@@ -12,7 +12,7 @@
 from datetime import date
 
 from app.domains.price_history.models import PriceHistory
-from app.services.adj_close_lookup import get_adj_close_at_or_before, symbol_of_exchange_identity
+from app.services.price.adj_close_lookup import get_adj_close_at_or_before, symbol_of_exchange_identity
 
 
 def _bar(db, symbol, day, close, adj_close=None, low=None, high=None):
