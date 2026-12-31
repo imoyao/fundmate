@@ -73,9 +73,7 @@ def test_copy_degrades_cleanly_on_empty_bundle():
 
 def test_full_satisfaction_does_not_restate_count_and_reports_downgrade_rule():
     fact = _fact()
-    fact['conclusion'].update(
-        {'total_count': 4, 'available_count': 4, 'satisfied': 4, 'label': '值得跟踪'}
-    )
+    fact['conclusion'].update({'total_count': 4, 'available_count': 4, 'satisfied': 4, 'label': '值得跟踪'})
     copy = build_report_copy(fact, _series())
     summary = copy['summaries']['nav-verdict']
     assert '4/4 满足' in summary
