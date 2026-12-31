@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/10
 # File : tenure_display.py
-# app/services/tenure_display.py
+# app/services/manager/tenure_display.py
 """任职年限的展示换算（#1970 扩展 · 转换层）。
 
 ## 为什么单独一个模块

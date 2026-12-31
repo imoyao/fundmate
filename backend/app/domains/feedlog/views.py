@@ -36,7 +36,7 @@ from apiflask import APIBlueprint
 from flask import g
 from loguru import logger
 
-from app.services.feedlog import sign_feedlog_token
+from app.services.feedlog.service import sign_feedlog_token
 
 feedlog_bp = APIBlueprint('feedlog', __name__, url_prefix='/api')
 

@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.blackhorse_candidate_service import build_candidate, select_local_pool
+from app.services.blackhorse.candidate_service import build_candidate, select_local_pool
 from app.services.fundfof.fundfof_fund_health import fetch_fund_health
 from app.services.fundfof.fundfof_manager_tenure import enabled, fetch_manager_tenures
 from app.services.job_base import JobStatus, SyncJob

@@ -41,7 +41,7 @@ from app.services.holding.holding_overlap import _Fund, _load_fund_details, _pai
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_representative import build_manager_representative
-from app.services.tenure_display import build_return_display, build_scale_display, build_tenure_display
+from app.services.manager.tenure_display import build_return_display, build_scale_display, build_tenure_display
 
 #: 参与对比的经理人数区间（1:1 已有基金对比，经理间隔 ≤4 才排得进一屏）
 MIN_MANAGERS = 2

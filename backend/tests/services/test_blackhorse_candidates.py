@@ -13,8 +13,8 @@ import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_MARKET
 from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun, FundCompany, Manager
-from app.services import blackhorse_candidate_service as service
-from app.services.blackhorse_candidate_service import (
+from app.services.blackhorse import candidate_service as service
+from app.services.blackhorse.candidate_service import (
     MIN_MEDIAN_ANNUALIZED,
     build_candidate,
     median_annualized,

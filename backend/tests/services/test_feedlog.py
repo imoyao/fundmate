@@ -11,7 +11,7 @@
 import jwt
 import pytest
 
-from app.services.feedlog import DEFAULT_TTL_SECONDS, sign_feedlog_token
+from app.services.feedlog.service import DEFAULT_TTL_SECONDS, sign_feedlog_token
 
 # 固定时间戳：断言 exp 的**数值**用固定 now 更清楚。
 # decode 时关掉 exp 校验（该时间戳在 2023 年，已「过期」——但这里要验的是

@@ -16,7 +16,7 @@ import jwt
 import pytest
 
 from app.domains.users.models import User
-from app.services.feedlog import DEFAULT_TTL_SECONDS
+from app.services.feedlog.service import DEFAULT_TTL_SECONDS
 
 SECRET = 'test-feedlog-sso-secret-key-32-bytes-min'
 

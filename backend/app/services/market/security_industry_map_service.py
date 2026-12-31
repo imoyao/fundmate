@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/12
 # File : security_industry_map_service.py
-# app/services/security_industry_map_service.py
+# app/services/market/security_industry_map_service.py
 """证券 → 行业映射的**采集与落库**（#1981 · 组合穿透补强）。
 
 读侧在 :mod:`app.services.penetration`，那里是纯读（不触网不写库）；本模块负责把

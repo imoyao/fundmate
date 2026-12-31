@@ -213,7 +213,7 @@ def test_confirmed_transfer_makes_the_sell_attachable(db, make_position, make_tr
     这是第 4 点存在的**唯一理由**：不是让提示更好看，而是把「孤儿」这个结果
     从机制上消掉——卖出提交时场内已有份额可扣。
     """
-    from app.services.venue_transfer_service import VenueTransferService
+    from app.services.position.venue_transfer_service import VenueTransferService
 
     ledger_id = _ledger(db, '同花顺（银河证券）')
     otc = _otc(db, make_position, make_transaction, ledger_id)

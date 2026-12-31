@@ -10,7 +10,7 @@ from app.domains.funds.schemas import FundNavRequest, FundNavResolveRequest
 from app.services.fund.fund_nav_resolve import resolve_nav_payload, resolve_nav_payload_batch
 from app.services.fund.fund_service import FundService
 from app.services.fund.fund_style_service import get_fund_style_box, get_fund_style_history, portfolio_style_exposure
-from app.services.similar_fund_service import get_similar_funds
+from app.services.fund.similar_fund_service import get_similar_funds
 
 bp = APIBlueprint('funds', __name__, url_prefix='/api/funds')
 

@@ -12,7 +12,7 @@
 
 from datetime import date
 
-from app.services.tenure_display import (
+from app.services.manager.tenure_display import (
     build_return_display,
     build_scale_display,
     build_tenure_display,

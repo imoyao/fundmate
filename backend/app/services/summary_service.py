@@ -36,7 +36,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
-from app.services.allocation_breakdown import allocation_group_items, allocation_payload
+from app.services.analytics.allocation_breakdown import allocation_group_items, allocation_payload
 from app.services.cash.cash_like_lots import build_lots, lots_payload
 from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
 from app.services.common.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible

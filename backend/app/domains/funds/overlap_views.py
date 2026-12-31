@@ -82,7 +82,7 @@ def get_holding_correlation():
     出参（服务层直出，视图不改字段）：
 
     - ``funds``：**已截断**的矩阵成员（市值降序）。截断规则与重叠度矩阵共用
-      ``services/matrix_members.py``：累计市值覆盖 ≥90%、上限 20 只、下限 8 只；
+      ``services/holding/matrix_members.py``：累计市值覆盖 ≥90%、上限 20 只、下限 8 只；
     - ``cells``：成员内两两结果（上三角，``fund_code_a/b`` 无序）：
       ``correlation``（-1~1，``None`` = 算不出来）、``overlap_days``、
       ``status``（``ok`` / ``no_series`` / ``short_overlap`` / ``zero_variance``）、

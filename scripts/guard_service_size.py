@@ -984,7 +984,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/etf/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
     "backend/app/services/family/family_member_service.py": {'lines': 226, 'max_func': 33, 'max_cc': 6},
-    "backend/app/services/feedlog.py": {'lines': 79, 'max_func': 46, 'max_cc': 12},
     "backend/app/services/fund/fund_benchmark.py": {'lines': 201, 'max_func': 26, 'max_cc': 9},
     "backend/app/services/fund/fund_company_backfill.py": {'lines': 187, 'max_func': 82, 'max_cc': 16},
     # 2026-12-16 基金池优选：详情页首访按需补基金基础行，三处 build service 各加
@@ -1160,7 +1159,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/insight/rules.py": {'lines': 255, 'max_func': 40, 'max_cc': 10},
     "backend/app/services/institution_resolver.py": {'lines': 179, 'max_func': 36, 'max_cc': 14},
     "backend/app/services/job_base.py": {'lines': 407, 'max_func': 106, 'max_cc': 14},
-    "backend/app/services/jsl_session.py": {'lines': 126, 'max_func': 29, 'max_cc': 6},
     # 2026-11-12 两次修复均按 --report 实测回写，真实代码增长、非放宽阈值：
     # ① #3075 显示与可操作一致性：ledger_migration_service.py 794→798、
     #   ledger_service.py 697→699（随行下发 ledger_id）；
@@ -1239,7 +1237,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 拆到 services/market/market_overview_read.py，本文件只留写层与编排；随后又加了
     # 「降级结果不回写」判据（`is_degraded`），净额 246→161（max_func 54→31 / max_cc 12→9 收紧）。
     "backend/app/services/market/market_snapshot_store.py": {'lines': 161, 'max_func': 31, 'max_cc': 9},
-    "backend/app/services/matrix_members.py": {'lines': 102, 'max_func': 51, 'max_cc': 9},
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
@@ -1424,7 +1421,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # （import + 一处调用）；max_func / max_cc 未动。
     "backend/app/services/product/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
-    "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     # 2026-12-26 #2504：关系类型元数据 / 品类侧别 / 标签与组装下沉到新模块
     # `services/channel_link_types.py`（走 NEW_FILE_LIMITS），本文件只做编排；
     # 按 --report 实测收紧 132/57/7 → 76/22/6（基线向下收紧，非放宽）。
@@ -1435,8 +1431,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 理由同上；max_func / max_cc 未变。
     "backend/app/services/scope.py": {'lines': 178, 'max_func': 40, 'max_cc': 11},
     "backend/app/services/securities/securities_type_backfill.py": {'lines': 121, 'max_func': 59, 'max_cc': 12},
-    "backend/app/services/security_industry_map_service.py": {'lines': 310, 'max_func': 51, 'max_cc': 12},
-    "backend/app/services/similar_fund_service.py": {'lines': 80, 'max_func': 37, 'max_cc': 6},
     "backend/app/services/stock/stock_profile.py": {'lines': 206, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/strategy_engine/__init__.py": {'lines': 15, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/strategy_engine/allocation.py": {'lines': 166, 'max_func': 49, 'max_cc': 10},
@@ -1601,7 +1595,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/orchestrator.py": {'lines': 982, 'max_func': 123, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
-    "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
     "backend/app/services/thermometer/constants.py": {'lines': 119, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
     # 2026-12-24 #1502 已获授权、恢复默认开：删去不再用的 _TRUTHY_ON 与止血注释（539→538）

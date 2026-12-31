@@ -22,12 +22,7 @@ import pytest
 
 from app.domains.funds.models import FundIndustryAlloc
 from app.domains.securities.models import SecurityIndustryMap
-from app.services.penetration import (
-    REASON_CASH_EQUIVALENT,
-    REASON_INDUSTRY_MAP_MISSING,
-    build_penetration,
-)
-from app.services.security_industry_map_service import (
+from app.services.market.security_industry_map_service import (
     SCHEME_CSRC,
     SCHEME_SW1,
     SOURCE_CNINFO,
@@ -35,6 +30,11 @@ from app.services.security_industry_map_service import (
     IndustryMapRow,
     csrc_code_of,
     upsert_industry_map,
+)
+from app.services.penetration import (
+    REASON_CASH_EQUIVALENT,
+    REASON_INDUSTRY_MAP_MISSING,
+    build_penetration,
 )
 
 REPORT_DATE = date(2026, 6, 30)

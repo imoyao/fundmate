@@ -26,8 +26,8 @@ from app.services.adapters.jiucaishuo_adapter import (
     SIMILAR_SOURCE,
     JiucaishuoAdapter,
 )
+from app.services.fund.similar_fund_service import get_similar_funds
 from app.services.industry.industry_pbroe_service import get_latest_industry_pbroe
-from app.services.similar_fund_service import get_similar_funds
 
 # ── 模拟响应（结构对齐 2026-10-21 实测样本，数值同） ──
 
@@ -156,7 +156,7 @@ def test_similar_funds_service_bad_code():
 def test_similar_funds_service_cached(monkeypatch, tmp_path):
     """命中缓存不打上游（二次调用零请求）。"""
     from app.core.cache import CacheService
-    from app.services import similar_fund_service
+    from app.services.fund import similar_fund_service
 
     calls = {'n': 0}
 

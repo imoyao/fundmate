@@ -16,12 +16,12 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.ledger.ledger_write_service import LedgerWriteError, update_ledger_transaction
+from app.services.position.venue_transfer_service import VenueTransferService
 from app.services.transfer_group_service import (
     delete_position_transactions,
     delete_transaction_with_group,
     transfer_edit_block_message,
 )
-from app.services.venue_transfer_service import VenueTransferService
 
 SYMBOL_OTC = '161715'
 SYMBOL_EX = 'SZ161715'

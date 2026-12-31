@@ -345,7 +345,7 @@ def manager_profile():
     （实测 4358/4358 成功；⚠️ 误差 ≤1 天，东财统计截止日未知，不可宣称精确到日），
     `start_date` / `end_date` 来自天天基金 F10 `jjjl` 表 A。
 
-    ⚠️ 转换层不落地在本端点，而在 `services/tenure_display.py`：存原始值、回中文可读文本，
+    ⚠️ 转换层不落地在本端点，而在 `services/manager/tenure_display.py`：存原始值、回中文可读文本，
     每个换算值附 `basis` + `raw` 供前端显示口径；**不返回颜色**（配色由前端令牌决定）。
     仍有值缺失时回 `null`，由前端降级「—」（设计 §6 诚实降级，不编造）。
     """

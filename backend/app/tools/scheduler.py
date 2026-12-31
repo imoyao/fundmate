@@ -77,7 +77,7 @@ from app.core.jitter import (  # noqa: E402
     resolve_jitter_seconds,
 )
 from app.core.time_utils import now_shanghai  # noqa: E402
-from app.services.jsl_session import keepalive_jsl_session  # noqa: E402
+from app.services.adapters.jsl_session import keepalive_jsl_session  # noqa: E402
 from app.services.sync.orchestrator import DataSyncOrchestrator  # noqa: E402
 
 

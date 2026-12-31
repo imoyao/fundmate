@@ -90,7 +90,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.services.fund.fund_utils import normalize_fund_code
-from app.services.matrix_members import (
+from app.services.holding.matrix_members import (
     MATRIX_COVERAGE_TARGET,
     MATRIX_MAX_MEMBERS,
     MATRIX_MIN_MEMBERS,
