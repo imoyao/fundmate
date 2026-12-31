@@ -13,38 +13,24 @@
   min-width: 0;
 }
 
-.group-section__title {
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-label);
-  font-weight: 500;
-  color: var(--text-tertiary-ink);
-  background-color: var(--bg-soft);
-  border-bottom: 1px solid var(--border-light);
+.group-create-btn {
+  flex-shrink: 0;
 }
 
-/* 列表末尾「新建分组」行：与分组行同高、紧挨列表，hover 提亮为品牌色 */
-.group-row--create {
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-bottom: none;
-  transition: color 150ms ease;
-}
-
-.group-row--create:hover {
-  color: var(--brand-700);
-  background-color: var(--bg-soft);
-}
-
+/* 列表卡片：白底 + 浅色边框 + 大圆角 */
 .group-list-card {
   overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
 }
 
+/* 限高滚动：分组很多时不把弹窗撑出视口；滚动留在卡片内，不带动页面 */
 .group-list {
+  max-height: min(60vh, 440px);
   padding: 0;
   margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
@@ -53,11 +39,6 @@
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
   text-align: center;
-}
-
-.group-empty--inline {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border-light);
 }
 
 .group-row {
@@ -78,11 +59,27 @@
   background-color: var(--bg-soft);
 }
 
+/* 整行可拖拽（行内按钮区由 sortablejs 的 filter 排除，见 useGroupDragSort.ts） */
+.group-row--custom {
+  cursor: grab;
+}
+
+.group-row--custom:active,
+.group-row--dragging {
+  cursor: grabbing;
+}
+
+/* 搜索 / 保存中不可拖：恢复默认指针 */
+.group-row--custom.group-row--static {
+  cursor: default;
+}
+
+/* 名称胶囊：单列紧凑宽度下超长省略（440 弹窗内给 200 封顶，余量留给计数与操作） */
 .group-pill {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  max-width: 240px;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
   padding: 4px 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -94,16 +91,7 @@
   border-radius: var(--radius-pill);
 }
 
-.group-badge {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-  background-color: var(--bg-soft);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-pill);
-}
-
+/* 弱化计数：与胶囊同行、占剩余宽度，把操作区推到行尾 */
 .group-stat {
   flex: 1;
   min-width: 0;
@@ -117,6 +105,7 @@
   gap: var(--space-2);
   align-items: center;
   margin-left: auto;
+  cursor: default;
   opacity: 0;
   transition: opacity 0.2s;
 }
@@ -128,7 +117,7 @@
   opacity: 1;
 }
 
-/* 拖拽抓手：常驻低透明，hover/focus 高亮，与 ledger 分组抓手同语言 */
+/* 抓手：整行可拖后它只剩「键盘重排入口」语义，常驻淡显、hover/focus 高亮 */
 .group-drag-handle {
   display: inline-flex;
   flex: none;
@@ -165,9 +154,13 @@
   pointer-events: none;
 }
 
-/* 拖拽占位「幽灵」态（sortablejs ghostClass）与拖拽中高亮 */
+/* 拖拽占位「幽灵」态（sortablejs ghostClass）、被抓起项与拖拽中高亮 */
 .group-row--ghost {
   opacity: 0.4;
+}
+
+.group-row--chosen {
+  background-color: var(--bg-soft);
 }
 
 .group-row--dragging {

@@ -404,7 +404,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 ### GroupManagerDialog / GroupFormDialog · 分组管理（与标签同构）
 
 - 分组与标签功能基本同构（都只是「名称 + 颜色」的命名实体），因此分组管理**完全沿用标签的 GitHub Labels 风格组件**，保持设计语言统一，禁止在 `watchlist/index.vue` 内联分组管理 UI。
-- `GroupManagerDialog.vue`：路径同 `TagManagerDialog`。白底卡片列表 + 顶部搜索/新建，`allGroups` 含系统分组（`is_system=true`），系统分组行**隐藏编辑/删除**（用「系统分组」标识替代统计列），自定义分组 hover 显现编辑/删除。
+- `GroupManagerDialog.vue`：路径同 `TagManagerDialog`。白底卡片列表 + 顶部「搜索 + 新建分组」，宽度走 `--dialog-width-compact`（单列名称列表，440 够用；2026-12-31 由 wide 降档，#4298）。`allGroups` 仍含系统分组（`is_system=true`），但弹窗**只列自定义分组**——系统分组固定在前、不可改，不在此出现。行 = **整行可拖拽**（行内按钮区除外，由 sortablejs `filter` 排除）+ 左侧抓手做键盘入口（↑↓ Home/End）、名称胶囊（颜色底）、弱化计数（`N 项`）、hover 显现图标「编辑 / 删除」。列表限高滚动、搜索过滤；新建按钮常驻列表外。
 - `GroupFormDialog.vue`：路径同 `TagFormDialog`。名称输入 + 预设莫兰迪色板点选 + 受控随机取色（复用 `PRESET_TAG_COLORS` / `randomMorandiColor`），无 description 字段（后端分组模型无该字段，与标签保持一致取舍）。
 - 父组件（`watchlist/index.vue`）通过 `@groups-changed` 刷新 `allGroups`；分组 tab 行仅做展示与切换，增删改一律收口到这两个组件。
 
