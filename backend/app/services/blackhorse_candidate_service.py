@@ -7,8 +7,8 @@
 2. **什么场景**：免登录探市页想「反向发现」管着中小规模基金、任期年化却明显跑赢
    同行的经理；
 3. **缺了会怎样**：honest 空态「暂无候选」，不影响记账与温度等核心功能；
-4. **成本**：预计算 job 最多 ``MAX_LOCAL_POOL`` 位经理 × 一次 fundfof 请求，
-   季度刷新；请求路径只读 ``blackhorse_candidates`` 一张表，零外部请求。
+4. **成本**：预计算 job 覆盖全市场合格经理（本机实测约 3,256 位，每人 1~2 次
+   fundfof 请求），季度刷新；请求路径只读 ``blackhorse_candidates`` 一张表，零外部请求。
 
 ## 口径（不要换成 best_return）
 
@@ -26,11 +26,11 @@
 - ``MAX_SUM_SCALE=50``（亿）：本地库中位数 23.5、p75 99.6，取中间档作中小规模上界；
 - ``MIN_APPOINTMENT_YEARS=3``：入行不足 3 年不足以形成可比轨迹。
 
-粗筛分层（2026-12-17 修正）：原来按规模升序只取 400 位，末位规模仅约 p9，
-等于把中高价档整段截掉，是**样本截断偏差**而非幸存者偏差。现在把符合上述
-基本条件的经理按规模三分位分成小/中/高三层，每层取相同名额、层内按
-``appointment_date asc, id asc`` 稳定抽样；同时把上界放宽到 100 亿，避免把
-杨宗昌（约 269 亿）这类高质量中大Managers误挡在门外。全档都无候选时仍诚实空态。
+全市场覆盖（2026-12-30 owner 拍板）：此前本地粗筛只按规模分层抽样 400 位
+（``MAX_LOCAL_POOL``），层内按入行日期最早取，拿到的是「抽样里的达标者」而非
+全市场真正优秀的经理，打不出「黑马」的参考价值。现取消抽样：符合基本条件的
+经理**全部入池**，逐人取任期回报、过业绩门槛；季度 job 一次跑完全市场。
+全市场都无候选时仍诚实空态。
 """
 
 from __future__ import annotations
@@ -52,8 +52,6 @@ MIN_TENURE_COUNT = 3
 MIN_MEDIAN_ANNUALIZED = 0.08
 MAX_SUM_SCALE = 100.0
 MIN_APPOINTMENT_YEARS = 3
-MAX_LOCAL_POOL = 400
-POOL_TIERS = 3
 MAX_DISPLAY = 300
 #: 季度刷新 + 一周缓冲；超过即标 stale，但旧快照仍展示（不误删、不造数）。
 STALE_DAYS = 100
@@ -112,13 +110,12 @@ def build_candidate(manager: Dict[str, Any], rows: List[Dict[str, Any]]) -> Opti
     }
 
 
-def select_local_pool(db: Session, today: Optional[date] = None, limit: int = MAX_LOCAL_POOL) -> List[Dict[str, Any]]:
-    """本地粗筛：按管理规模分层抽样，避免过度偏向超小规模样本。
+def select_local_pool(db: Session, today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """全市场合格经理池（**不抽样**）：入行满 3 年 + 有规模数据且 ≤ ``MAX_SUM_SCALE``。
 
-    符合「入行满 3 年 + 有规模数据」的经理按规模分成 ``POOL_TIERS`` 层，
-    每层各取 ``limit // POOL_TIERS`` 位（余数给高层），层内按入行日期、
-    id 排序保证稳定可复现。绝不按规模升序取满 400——那会让第 400 位只有
-    约 p9 规模，中高价档整段消失。空池语义仍是「跳过」，不取全库。
+    2026-12-30 owner 拍板取消分层抽样——抽样拿到的是「样本里的达标者」，不是
+    全市场真正优秀的经理。这里返回**全部**符合基本条件的经理，按 id 升序稳定、
+    不截断；空池语义仍是「跳过」，不取全库兜底。
     """
     base = today or today_shanghai()
     cutoff = base - timedelta(days=MIN_APPOINTMENT_YEARS * 365)
@@ -132,28 +129,18 @@ def select_local_pool(db: Session, today: Optional[date] = None, limit: int = MA
             Manager.appointment_date.isnot(None),
             Manager.appointment_date <= cutoff,
         )
-        .order_by(Manager.sum_scale.asc(), Manager.appointment_date.asc(), Manager.id.asc())
+        .order_by(Manager.id.asc())
         .all()
     )
-    if not rows:
-        return []
-    per_tier, remainder = divmod(limit, POOL_TIERS)
-    picked: List[Dict[str, Any]] = []
-    for tier in range(POOL_TIERS):
-        start = len(rows) * tier // POOL_TIERS
-        end = len(rows) * (tier + 1) // POOL_TIERS
-        quota = per_tier + (1 if tier == POOL_TIERS - 1 else 0) + (1 if tier < remainder else 0)
-        for mgr_id, name, sum_scale, company in rows[start:end][:quota]:
-            picked.append(
-                {
-                    'mgr_id': mgr_id,
-                    'manager_name': name,
-                    'sum_scale': sum_scale,
-                    'company_name': company or '',
-                    'scale_tier': tier + 1,
-                }
-            )
-    return picked
+    return [
+        {
+            'mgr_id': mgr_id,
+            'manager_name': name,
+            'sum_scale': sum_scale,
+            'company_name': company or '',
+        }
+        for mgr_id, name, sum_scale, company in rows
+    ]
 
 
 def _parse_health_flags(raw: object) -> List[str]:
@@ -262,9 +249,7 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
 
 __all__ = [
     'EMPTY_MESSAGE',
-    'MAX_LOCAL_POOL',
     'MAX_SUM_SCALE',
-    'POOL_TIERS',
     'STALE_DAYS',
     'build_candidate',
     'median_annualized',

@@ -72,13 +72,36 @@ class TestLocalPool:
         # 没有任何满足条件的经理 ⇒ 返回 []，不自动放大到全库
         assert service.select_local_pool(db) == []
 
-    def test_pool_samples_all_scale_tiers(self, db, monkeypatch):
+    def test_pool_covers_all_eligible_managers_without_sampling(self, db, monkeypatch):
+        """全市场池：不再按规模分层抽样 400 人，合格经理全部入池。"""
         monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
         for index, scale in enumerate([1.0, 12.0, 80.0]):
             _seed_manager(db, f'层{index}', scale=scale)
-        pool = service.select_local_pool(db, limit=3)
+        pool = service.select_local_pool(db)
         assert sorted(m['sum_scale'] for m in pool) == [1.0, 12.0, 80.0]
-        assert sorted(m['scale_tier'] for m in pool) == [1, 2, 3]
+        assert sorted(m['manager_name'] for m in pool) == ['层0', '层1', '层2']
+        assert all('scale_tier' not in m for m in pool)
+
+    def test_pool_has_no_upper_cap(self, db, monkeypatch):
+        """超过旧抽样上限 400 人时同样全部返回（不截断）。"""
+        monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
+        company_row = FundCompany(code='cap_co', name='测试基金')
+        db.add(company_row)
+        db.flush()
+        db.add_all(
+            [
+                Manager(
+                    name=f'经理{index}',
+                    mgr_code=f'cap_{index}',
+                    company_id=company_row.id,
+                    sum_scale=10.0,
+                    appointment_date=date(2019, 1, 1),
+                )
+                for index in range(450)
+            ]
+        )
+        db.commit()
+        assert len(service.select_local_pool(db)) == 450
 
 
 class TestReadCache:
