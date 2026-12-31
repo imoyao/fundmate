@@ -466,3 +466,42 @@ def test_finalize_preview_marks_dup_when_apply_day_differs_from_confirm_day(db):
     assert len(marked) == 1, '申请日漂移的重复行应在预览就判出'
     assert marked[0]['duplicate_of']['id'] == txn.id
     assert counts['new'] == 0 and counts['duplicate'] == 1
+
+
+def test_near_duplicate_matches_conversion_leg_by_shares_when_amount_rewritten(db):
+    """转股腿结转后本地金额=账面成本、上游原值=0；金额判据失效，份额与同日同向仍能认出。
+
+    真库实测：SH603327 转入 1591 股（结转后 ¥18,962.51）再同步一次，上游给的是
+    amount=0；若判不出，就会在 5055 旁边再长一条 8219 并让下游已实现重算两遍。
+    """
+    import json
+
+    ledger = _ledger(db, name='同花顺', ledger_type='stock')
+    extra = json.dumps({'conversion': {'v': 1, 'role': 'in', 'status': 'applied'}})
+    old = _existing(
+        db,
+        ledger,
+        symbol='SH603327',
+        txn_type='deposit',
+        trade_date=datetime(2026, 1, 26),
+        confirm_date=date(2026, 1, 26),
+        quantity=15910000,
+        amount=1896251,
+        extra=extra,
+        symbol_norm='EXCHANGE:SH603327',
+    )
+    row = _row(
+        ledger.id,
+        symbol='SH603327',
+        op_type='deposit',
+        trade_date='2026-01-26',
+        confirm_date='2026-01-26',
+        amount=0.0,
+        quantity=1591.0,
+        import_hash='sync-conv-in-603327',
+    )
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_of']['id'] == old.id
