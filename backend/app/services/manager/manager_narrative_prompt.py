@@ -5,12 +5,10 @@
 红线任一必须 bump ``PROMPT_VERSION``，否则旧叙事缓存会冒充新口径。
 
 写作纪律来自参考研究档的结论骨架（决策导向）与项目合规边界：
-- 七段骨架：核心判断 / 总判断（经理能力层 + 当下买点层 + 一句总判断）/
-  怎么做（首选方向 + 节奏）/ 期待（收益区间 + 风险区间）/
-  分项判断（为什么配 / 为什么不多配 / 何时调整 + 刻度）/ 何时改判 / 关键数字一览；
-- 决策闭环允许「适合卫星仓位 / 不宜追高 / 适合谁与不适合谁 / 保守折算年化超额区间」
-  这类倾向性与适配性结论，但必须挂事实锚点；仍禁具体操作指令（买多少 / 分 N 笔 /
-  仓位上限 / 买卖 6 位代码）与「按需求选产品」式推诿；
+- 七段骨架：核心判断 / 总判断（经理能力层 + 当下买点层 + 一句总判断）/ 怎么做（首选方向 + 节奏）/
+  期待（收益区间 + 风险区间）/ 分项判断（为什么配 / 为什么不多配 / 何时调整 + 刻度）/ 何时改判 / 关键数字一览；
+- 决策闭环允许「适合卫星仓位 / 不宜追高 / 适合谁与不适合谁 / 保守折算年化超额区间」这类倾向性与适配性结论，
+  但必须挂事实锚点；仍禁具体操作指令（买多少 / 分 N 笔 / 仓位上限 / 买卖 6 位代码）与「按需求选产品」式推诿；
 - 每个判断必须挂 fact_refs，且至少一条命中事实层实际值或原文锚点；
 - 不产数字、不产 HTML、不产最终排版。
 """
@@ -22,6 +20,7 @@ from typing import Any, Dict, List, Tuple
 
 from app.services.manager.manager_narrative import PROMPT_VERSION
 from app.services.manager.manager_narrative_compact import compact_for_prompt
+from app.services.manager.manager_verbatim import VERBATIM_RULE, mark_fact_bundle
 
 #: 送进模型的事实正文上限（字符）；先按字段裁剪，QC 仍以完整 fact bundle 为准
 MAX_FACT_CHARS = 60000
@@ -36,6 +35,7 @@ SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会
 2. 不得出现以下操作指令措辞：买多少、仓位上限/控制在 X%、分 N 笔、分批买入/建仓/进场/加仓、现在/建议/择机/逢低买、买哪个/买 6 位代码、抄底/梭哈/满仓、止损/止盈、加仓/减仓/建仓。
    **允许**「适合卫星仓位 / 核心仓 / 观察仓」「不宜追高」「适合……、不适合……」这类角色与适配性判断，以及基于 `attribution.shrinkage` 的保守折算年化超额区间——它们必须带 fact_refs，且不得转成第 2 条禁的具体买卖动作。
 3. 不得出现推诿式表述：按需求选产品。不得把判断推回给用户；明确写出适合谁、不适合谁、什么条件下观察或改判。
+{VERBATIM_RULE}
 4. 不得与事实包中的确定性结论 `conclusion.tier` 矛盾；`conclusion.tier == "skip"` 时不得给出 `representative_products`。
 5. 只输出**一个 JSON 对象**：无 Markdown 围栏、无解释文字、无多余字段；所有 JSON 文本字段用中文。
 
@@ -137,17 +137,18 @@ def build_user_content(
     fact_fingerprint: str,
 ) -> str:
     """组装模型输入：完整回显三个标识 + 事实包 JSON；预算有余量时附加紧凑路径索引。"""
+    marked = mark_fact_bundle(compact_for_prompt(fact_bundle))
     payload = {
         'mgr_code': fact_bundle.get('mgr_code', ''),
         'legs': legs,
         'fact_fingerprint': fact_fingerprint,
-        'fact_bundle': compact_for_prompt(fact_bundle),
+        'fact_bundle': marked,
     }
     text = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     if len(text) > MAX_FACT_CHARS:
         # 截断事实包而不是标识：标识缺失会让 QC 元数据一致性直接失败
         kept = {'mgr_code': payload['mgr_code'], 'legs': legs, 'fact_fingerprint': fact_fingerprint}
-        bundle_text = json.dumps(fact_bundle, ensure_ascii=False, separators=(',', ':'))
+        bundle_text = json.dumps(marked, ensure_ascii=False, separators=(',', ':'))
         kept['fact_bundle_note'] = '事实包超长，仅保留前段（模型不得引用未出现的数据）'
         kept['fact_bundle_prefix'] = bundle_text[: MAX_FACT_CHARS - len(json.dumps(kept, ensure_ascii=False)) - 200]
         text = json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
