@@ -125,7 +125,6 @@
               idx="01"
               part="结论"
               :title="reportCopy?.headings['nav-verdict']"
-              lead="先给思路与判断，数据依据放在后面各页"
               :summary="reportCopy?.summaries['nav-verdict']"
               :mode="mode"
               next="nav-return"

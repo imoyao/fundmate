@@ -12,31 +12,21 @@
       }}
     </h2>
     <ul class="rpt__review">
-      <li>
+      <li v-if="report.review_conditions.upgrade.note">
         <b
           >升级到「{{
             report.review_conditions.upgrade.target_label || "—"
-          }}」还差什么</b
+          }}」</b
         >
         <span>{{ report.review_conditions.upgrade.note }}</span>
-        <span
-          v-for="gap in report.review_conditions.upgrade.gaps || []"
-          :key="gap.key"
-          class="rpt__review-gap"
-        >
-          {{ gap.label }}：{{ gap.observed || gap.reason || gap.criterion }}
-        </span>
       </li>
-      <li>
-        <b>下调信号</b>
-        <span>{{ report.review_conditions.downgrade.note }}</span>
-        <span
-          v-for="sig in report.review_conditions.downgrade.signals || []"
-          :key="sig.key"
-          class="rpt__review-gap"
+      <li v-if="downgradeRule">
+        <b
+          >下调回「{{
+            report.review_conditions.downgrade.target_label || "观察"
+          }}」</b
         >
-          {{ sig.label }}：{{ sig.criterion }}
-        </span>
+        <span>{{ downgradeRule }}</span>
       </li>
     </ul>
     <ManagerNarrativeBlock
@@ -128,18 +118,27 @@ import type {
   ManagerNarrativePayload,
   ManagerSeriesResult
 } from "@/api/products";
+import { computed } from "vue";
 import { fmt } from "../composables/useManagerReport";
 import FundRef from "./FundRef.vue";
 import ManagerNarrativeBlock from "./ManagerNarrativeBlock.vue";
 import ReportGlossary from "./ReportGlossary.vue";
 
 defineOptions({ name: "ReportTail" });
-defineProps<{
+const props = defineProps<{
   report: ManagerDeepAnalysisResult;
   series: ManagerSeriesResult | null;
   narrative: ManagerNarrativePayload | null;
   narrativeLabel: string;
 }>();
+
+/** 只讲改判规则；判据与实测已在 01 页给过，不再重放第二遍 */
+const downgradeRule = computed(() =>
+  (props.report.review_conditions.downgrade.note || "").replace(
+    /^下列已满足的判据若翻转为不满足，且/,
+    ""
+  )
+);
 </script>
 
 <style lang="scss" scoped>
@@ -198,12 +197,6 @@ defineProps<{
   font-size: var(--text-small);
   color: var(--text-secondary);
   border-bottom: 1px solid var(--border-light);
-}
-
-.rpt__review-gap {
-  padding-left: var(--space-3);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 
 .rpt__review b {

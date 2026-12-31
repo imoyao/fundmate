@@ -5,7 +5,7 @@
 <template>
   <ReportMiniBox
     title="超额形态：超额集中在哪几个月"
-    sub="月度超额按共同交易日复利后相减；正负按中国市场惯例着色"
+    sub="月度超额按共同交易日复利相减"
     src="本地库日频净值与基准；本报告计算"
     :mini="mini"
   >
@@ -93,7 +93,7 @@ const chartSeries = computed(() => [
 
 .res__label {
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 
 .res__val {
@@ -104,7 +104,7 @@ const chartSeries = computed(() => [
 
 .res__miss {
   margin: 0;
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 
 @include bp.below("md") {

@@ -69,3 +69,15 @@ def test_copy_degrades_cleanly_on_empty_bundle():
     assert all(copy['headings'].values())
     # 降级路径也不得把页头标题复述成小结
     assert copy['summaries']['nav-verdict'] != copy['headings']['nav-verdict']
+
+
+def test_full_satisfaction_does_not_restate_count_and_reports_downgrade_rule():
+    fact = _fact()
+    fact['conclusion'].update(
+        {'total_count': 4, 'available_count': 4, 'satisfied': 4, 'label': '值得跟踪'}
+    )
+    copy = build_report_copy(fact, _series())
+    summary = copy['summaries']['nav-verdict']
+    assert '4/4 满足' in summary
+    assert '低于 3 条' in summary
+    assert '4 条可评估' not in summary
