@@ -1476,7 +1476,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 99 不动（挂载逻辑抽成 `_append_flow`，两个 breakdown 函数仍 ≤99 行）。
     # 2026-12-02：类现金明细改用 ORM 实体遍历（不再列 10 列元组），
     # 1522→1496（净减 26 行），同 PR 用 --report 收紧。
-    "backend/app/services/summary_service.py": {'lines': 1496, 'max_func': 99, 'max_cc': 18},
     # 2026-12-27 按 --report 收紧：130→124 / max_func 36→32（两处三 venue 集合改调
     # `symbol_identity_candidates`），max_cc 未变。
     "backend/app/services/common/symbol_scope.py": {'lines': 124, 'max_func': 32, 'max_cc': 4},

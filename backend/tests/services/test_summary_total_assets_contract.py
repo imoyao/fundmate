@@ -28,7 +28,7 @@
 
 from app.core.money import Money
 from app.services.analytics.sankey_service import get_sankey_data
-from app.services.summary_service import (
+from app.services.summary import (
     family_totals,
     get_account_groups,
     get_distributions,
@@ -259,7 +259,7 @@ class TestFamilyTotalsHelper:
             market='场外',
             allocation='longterm',
         )
-        from app.services.summary_service import _load_user_assets
+        from app.services.summary import _load_user_assets
 
         positions, assets = _load_user_assets(db, 1)
         a = family_totals(db, 1, positions=positions, assets=assets)
@@ -401,7 +401,7 @@ class TestDimensionGroupsShareTheSameValuation:
 
     @staticmethod
     def _sum_groups(db, dimension: str) -> float:
-        from app.services.summary_service import get_position_groups
+        from app.services.summary import get_position_groups
 
         return round(sum(g['total'] for g in get_position_groups(db, 1, dimension)), 2)
 
@@ -437,7 +437,7 @@ class TestDimensionGroupsShareTheSameValuation:
             market='场外',
             allocation='longterm',
         )
-        from app.services.summary_service import get_position_groups
+        from app.services.summary import get_position_groups
 
         group = get_position_groups(db, 1, 'type')[0]
         assert group['total'] == 5000.0

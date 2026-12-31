@@ -63,7 +63,7 @@ def test_身份键写法不报红(guard, tmp_path, monkeypatch):
 def test_白名单理由为空转红(guard, monkeypatch):
     """探针 3：白名单必须写理由——空理由等于「永久豁免」，是最容易变垃圾桶的形态。"""
     monkeypatch.setattr(
-        guard, "ALLOW", {"backend/app/services/summary_service.py": "  "}
+        guard, "ALLOW", {"backend/app/services/summary/totals.py": "  "}
     )
     problems = guard.check_allow_reasons()
     assert any("理由过短" in p for p in problems)

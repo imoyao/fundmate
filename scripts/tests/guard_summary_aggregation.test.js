@@ -15,7 +15,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { pythonOrFail } from "./_python-interpreter.mjs";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -23,7 +23,9 @@ import test from "node:test";
 
 const ROOT = process.cwd();
 const SCRIPT = join(ROOT, "scripts", "guard_summary_aggregation.py");
-const REAL_FILE = join(ROOT, "backend", "app", "services", "summary_service.py");
+const SUMMARY_DIR = join(ROOT, "backend", "app", "services", "summary");
+const REAL_FILE = join(SUMMARY_DIR, "distributions.py");
+const REAL_FILES = readdirSync(SUMMARY_DIR).filter(f => f.endsWith(".py")).map(f => join(SUMMARY_DIR, f));
 
 /**
  * 解释器探测与「静默绿」（#119 的同类教训）。
@@ -216,7 +218,7 @@ test("失败态：语法错误必须退 2，不得当成「没违规」", () => 
 /* ---------- 真实文件：正反两面 ---------- */
 
 test("真实文件：summary_service.py 当前必须零命中", () => {
-  const { status, output } = runGuard([REAL_FILE]);
+  const { status, output } = runGuard(REAL_FILES);
   assert.equal(status, 0, `当前代码不该报红：\n${output}`);
 });
 

@@ -69,7 +69,7 @@ from app.services.scope import filter_positions_by_scope, resolve_scope_label
 
 # 复用 summary_service 的持仓加载器（同一过滤口径：active only）。
 # 跨模块引用「私有」函数是刻意的：口径只有一份，比各自查一遍更不容易漂。
-from app.services.summary_service import _load_user_assets
+from app.services.summary import _load_user_assets
 
 # ── 主口径与分类体系 ──
 DEFAULT_SCHEME = 'csrc'

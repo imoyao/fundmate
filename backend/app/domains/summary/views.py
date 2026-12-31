@@ -28,7 +28,7 @@ from app.services.penetration import SCHEME_LABELS, build_penetration
 from app.services.pnl.pnl_calendar import GRANULARITY_DAY, build_pnl_series, compute_range_attribution
 from app.services.pnl.today_pnl import build_today_pnl
 from app.services.position.position_structure import build_position_structure
-from app.services.summary_service import (
+from app.services.summary import (
     get_account_groups,
     get_distributions,
     get_position_groups,

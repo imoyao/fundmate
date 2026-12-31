@@ -182,13 +182,13 @@ def test_unresolvable_path_returns_error(mod):
 
 
 def test_bare_filename_resolved_by_unique_suffix(mod):
-    """卡面常只写 `summary_service.py:392`（无目录）。全仓唯一命中时要能认出来。
+    """卡面常只写 `ledger_cumulative_pnl.py:392`（无目录）。全仓唯一命中时要能认出来。
 
-    不做 mock：`summary_service.py` 在本仓当前确实唯一，一旦哪天多出一个同名文件，
+    不做 mock：`ledger_cumulative_pnl.py` 在本仓当前确实唯一，一旦哪天多出一个同名文件，
     这条用例会红——**那正是想要的**：多命中时按哪个文件核对都是猜，必须回来改判据。
     """
-    real, note = mod._resolve_path('summary_service.py', 'origin/dev', str(_REPO_ROOT))
-    assert real == 'backend/app/services/summary_service.py', note
+    real, note = mod._resolve_path('ledger_cumulative_pnl.py', 'origin/dev', str(_REPO_ROOT))
+    assert real == 'backend/app/services/ledger/ledger_cumulative_pnl.py', note
 
 
 def test_bare_filename_never_uses_scripts_dir(mod):

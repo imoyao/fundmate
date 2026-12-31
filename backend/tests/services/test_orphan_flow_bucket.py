@@ -12,7 +12,7 @@
 """
 
 from app.core.money import Money
-from app.services.summary_service import (
+from app.services.summary import (
     ORPHAN_BUCKET_INCOME,
     ORPHAN_BUCKET_NET,
     orphan_flow_delta,

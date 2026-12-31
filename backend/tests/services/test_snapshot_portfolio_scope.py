@@ -26,7 +26,7 @@ from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.summary.models import AssetSnapshot
-from app.services.summary_service import get_snapshots, write_asset_snapshot
+from app.services.summary import get_snapshots, write_asset_snapshot
 
 SNAP_DATE = '2026-11-20'
 DAY = dt.date(2026, 11, 20)

@@ -40,7 +40,7 @@ from loguru import logger
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
 from app.services.cash.cash_like_lots import build_lots, find_lot, lot_group_id
-from app.services.summary_service import ORPHAN_BUCKET_NET, orphan_flow_delta
+from app.services.summary import ORPHAN_BUCKET_NET, orphan_flow_delta
 
 #: 逆回购的资产类型（`core/asset_types.py`）。只对这一类开放回款：
 #: 货基没有「到期」，它的赎回本来就该由申购/赎回流水表达。

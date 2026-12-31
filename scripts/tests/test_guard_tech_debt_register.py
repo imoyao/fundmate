@@ -57,7 +57,7 @@ CLONE_FILES = (
     # TD-010/TD-011 的 done 判据同为 guard 类型，跑 scripts/guard_basis_unification.py；
     # 该脚本静态 grep 这三份源码，缺任一即 InputError → 克隆不绿（exit 2）。
     'scripts/guard_basis_unification.py',
-    'backend/app/services/summary_service.py',
+    'backend/app/services/summary/totals.py',
     'backend/app/services/position/position_aggregation.py',
     'backend/app/domains/summary/models.py',
     # P1 三卡判据纠偏后新增的 grep 目标 / doc_ref 依赖：grep 判据的文件缺失会抛

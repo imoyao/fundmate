@@ -15,7 +15,7 @@ from datetime import date
 from app.domains.ledgers.models import Ledger
 from app.services.analytics.sankey_service import get_sankey_data
 from app.services.ledger.ledger_service import LedgerService
-from app.services.summary_service import get_account_groups, get_summary_data
+from app.services.summary import get_account_groups, get_summary_data
 
 
 def _make_orphan_txn(make_transaction, ledger_id, txn_type, amount_yuan):
@@ -226,7 +226,7 @@ class TestIncomeBucketIsolation:
         )
 
     def test_income_row_excluded_from_principal_net(self, db, make_transaction):
-        from app.services.summary_service import orphan_money_fund_totals_by_ledger
+        from app.services.summary import orphan_money_fund_totals_by_ledger
 
         _make_orphan_txn(make_transaction, None, 'buy', 100)  # 本金 100
         self._income_orphan_txn(make_transaction, None, 5)  # 收益 5
@@ -242,7 +242,7 @@ class TestIncomeBucketIsolation:
         NULL 与 False 都进本金桶、True 进收益桶 —— 三态里切错任意一条都会在这里被抓到
         （比如写成 `is_income is not None` 就把 False 错分进收益桶）。
         """
-        from app.services.summary_service import orphan_money_fund_totals_by_ledger
+        from app.services.summary import orphan_money_fund_totals_by_ledger
 
         _make_orphan_txn(make_transaction, None, 'buy', 100)  # is_income=NULL → 本金
         make_transaction(  # is_income=False → 仍然是本金
@@ -274,7 +274,7 @@ class TestCashEquivalentClassification:
 
     def test_money_fund_position_into_cash_category(self, db, make_position, make_transaction):
         from app.core.constants import CATEGORY_META
-        from app.services.summary_service import get_distributions
+        from app.services.summary import get_distributions
 
         make_position(symbol='F1', name='普通基金', quantity=100, avg_price=10.0, current_price=12.0, asset_type='fund')
         make_position(
@@ -293,7 +293,7 @@ class TestCashEquivalentClassification:
     def test_fund_typed_money_fund_via_is_money_fund_flag(self, db, make_position, make_transaction):
         """存量 type='fund' 货基经 is_money_fund=True 冗余标记同样归现金桶（#863 关键判定）。"""
         from app.core.constants import CATEGORY_META
-        from app.services.summary_service import get_distributions
+        from app.services.summary import get_distributions
 
         make_position(
             symbol='001010',
@@ -319,7 +319,7 @@ class TestFamilyCashLikeBreakdown:
     """
 
     def test_grouped_by_ledger_and_product(self, db, make_transaction):
-        from app.services.summary_service import orphan_cash_like_breakdown_all
+        from app.services.summary import orphan_cash_like_breakdown_all
 
         ledger = _make_bank_ledger(db)
         _make_orphan_txn(make_transaction, ledger.id, 'buy', 100)
@@ -338,7 +338,7 @@ class TestFamilyCashLikeBreakdown:
 
     def test_income_bucket_kept_separate(self, db, make_transaction):
         """收益行只进收益桶，合计 = 本金 + 收益（三态切分与汇总函数一致）。"""
-        from app.services.summary_service import orphan_cash_like_breakdown_all
+        from app.services.summary import orphan_cash_like_breakdown_all
 
         ledger = _make_bank_ledger(db)
         _make_orphan_txn(make_transaction, ledger.id, 'buy', 100)
@@ -360,7 +360,7 @@ class TestFamilyCashLikeBreakdown:
 
     def test_zero_net_product_dropped(self, db, make_transaction):
         """买卖冲平的产品的组应被丢弃（已清仓不占一行）。"""
-        from app.services.summary_service import orphan_cash_like_breakdown_all
+        from app.services.summary import orphan_cash_like_breakdown_all
 
         ledger = _make_bank_ledger(db)
         _make_orphan_txn(make_transaction, ledger.id, 'buy', 100)
@@ -370,7 +370,7 @@ class TestFamilyCashLikeBreakdown:
 
     def test_position_backed_money_fund_excluded(self, db, make_transaction, make_position):
         """有持仓的货基走 positions 口径，不能在「类现金」分组里再出现一次。"""
-        from app.services.summary_service import orphan_cash_like_breakdown_all
+        from app.services.summary import orphan_cash_like_breakdown_all
 
         ledger = _make_bank_ledger(db)
         make_position(
@@ -433,7 +433,7 @@ class TestFamilyCashLikeBreakdown:
 
     def test_totals_match_summary_aggregation(self, db, make_transaction):
         """与 `orphan_money_fund_totals_by_ledger` 同源同值——两条口径漂移必红。"""
-        from app.services.summary_service import (
+        from app.services.summary import (
             orphan_cash_like_breakdown_all,
             orphan_money_fund_totals_by_ledger,
         )

@@ -14,7 +14,7 @@ from app.core.money import Money
 from app.domains.funds.models import DailyWorth
 from app.domains.summary.models import AssetSnapshot
 from app.services.analytics.cleared_cycles import build_cleared_cycles
-from app.services.summary_service import get_snapshots, write_asset_snapshot
+from app.services.summary import get_snapshots, write_asset_snapshot
 
 SNAP_DATE = '2026-08-30'
 
