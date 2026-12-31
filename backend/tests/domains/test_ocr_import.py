@@ -5,7 +5,7 @@
 """OCR 导入与用量限次 API 测试.
 
 覆盖：用量查询 / 文本批量导入（mock LLM）/ 用量超限 / 图片空内容校验。
-不依赖真实火山方舟 Key——通过 monkeypatch 替换 ocr_service 的底层调用。
+不依赖真实火山方舟 Key——通过 monkeypatch 替换 ai_recognizer 的底层调用。
 """
 
 import base64
@@ -14,10 +14,16 @@ from datetime import date
 import pytest
 
 from app.domains.usage.models import UserUsage
-from app.services import ocr_service
 from app.services.ai_recognizer import guards as ai_guards
 from app.services.ai_recognizer import image_dedup
 from app.services.ai_recognizer import llm as llm_module
+from app.services.ai_recognizer.catalog import _enrich_items, _name_hits
+from app.services.ai_recognizer.recognizers.watchlist_recognizer import (
+    WatchlistRecognizer,
+)
+
+# 旧兼容门面 ocr_service 已删：默认自选识别器直接用真实实现。
+_ocr_recognizer = WatchlistRecognizer()
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +58,7 @@ def _fake_llm_json(payload_json: str):
 class TestUsage:
     def test_usage_initial_remaining(self, client, db):
         """首次查询用量：used=0, remaining=quota（读环境配置，默认 5）。"""
-        quota = ocr_service.OCR_DAILY_QUOTA
+        quota = ai_guards.OCR_DAILY_QUOTA
         resp = client.get('/api/usage/ocr_import')
         assert resp.status_code == 200
         data = resp.get_json()['data']
@@ -62,7 +68,7 @@ class TestUsage:
 
     def test_usage_consume_increments(self, client, db):
         """消费一次后 remaining 减 1。"""
-        quota = ocr_service.OCR_DAILY_QUOTA
+        quota = ai_guards.OCR_DAILY_QUOTA
         resp = client.post('/api/ocr/parse', json={'text': '110011 易方达中小盘'})
         assert resp.status_code == 200
         data = resp.get_json()['data']
@@ -74,7 +80,7 @@ class TestUsage:
         # 直接写入超限记录
         from app.core.database import SessionLocal
 
-        quota = ocr_service.OCR_DAILY_QUOTA
+        quota = ai_guards.OCR_DAILY_QUOTA
         with SessionLocal() as s:
             s.add(
                 UserUsage(
@@ -123,7 +129,7 @@ class TestParseText:
 
         # 直接调真实 service：空文本在入口即抛 400，不会外呼 LLM（无需网络）
         with pytest.raises(SBException) as exc:
-            ocr_service.parse_text('   ')
+            _ocr_recognizer.recognize_text('   ')
         assert exc.value.status_code == 400
 
     def test_parse_text_duplicate_hint_on_same_content(self, client, db, monkeypatch):
@@ -177,7 +183,7 @@ class TestRecognize:
         assert resp.status_code == 200
         data = resp.get_json()['data']
         assert data['items'][0]['code'] == '510300'
-        assert data['usage']['remaining'] == ocr_service.OCR_DAILY_QUOTA - 1
+        assert data['usage']['remaining'] == ai_guards.OCR_DAILY_QUOTA - 1
 
     def test_recognize_failure_refunds_usage(self, client, db, monkeypatch):
         """识别失败（服务 503）返还本次配额：失败不白耗次数（用户反馈测试期痛点）。"""
@@ -199,7 +205,7 @@ class TestRecognize:
         # 失败后用量回到初始（0 次），下一次仍可正常识别
         data = client.get('/api/usage/ocr_import').get_json()['data']
         assert data['used'] == 0
-        assert data['remaining'] == ocr_service.OCR_DAILY_QUOTA
+        assert data['remaining'] == ai_guards.OCR_DAILY_QUOTA
 
 
 class TestEnrichItems:
@@ -216,7 +222,7 @@ class TestEnrichItems:
         db.add(Security(symbol='SH600519', name='贵州茅台', market='SH', type='stock'))
         db.commit()
 
-        items = ocr_service._enrich_items([{'code': '600519', 'name': '贵州茅台'}])
+        items = _enrich_items([{'code': '600519', 'name': '贵州茅台'}])
         assert items[0] == {
             'code': '600519',
             'name': '贵州茅台',
@@ -233,7 +239,7 @@ class TestEnrichItems:
         db.add(Security(symbol='SH510300', name='300ETF', market='SH', type='etf'))
         db.commit()
 
-        items = ocr_service._enrich_items([{'code': '510300', 'name': '300ETF'}])
+        items = _enrich_items([{'code': '510300', 'name': '300ETF'}])
         assert items[0]['type'] == 'etf'
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SH510300'
@@ -245,7 +251,7 @@ class TestEnrichItems:
         db.add(Fund(fund_code='110011', name='易方达中小盘混合'))
         db.commit()
 
-        items = ocr_service._enrich_items([{'code': '110011', 'name': '易方达中小盘'}])
+        items = _enrich_items([{'code': '110011', 'name': '易方达中小盘'}])
         assert items[0] == {
             'code': '110011',
             'name': '易方达中小盘混合',
@@ -257,7 +263,7 @@ class TestEnrichItems:
 
     def test_enrich_sh_etf_by_code_rule(self, db):
         """沪市 ETF 510300：Securities 未收录但 5 开头 → etf / EXCHANGE / 标准化 symbol。"""
-        items = ocr_service._enrich_items([{'code': '510300', 'name': '300ETF'}])
+        items = _enrich_items([{'code': '510300', 'name': '300ETF'}])
         assert items[0]['type'] == 'etf'
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SH510300'
@@ -265,7 +271,7 @@ class TestEnrichItems:
 
     def test_enrich_sz_etf_by_code_rule(self, db):
         """深市 ETF 159915：159 开头 → etf / EXCHANGE / SZ159915。"""
-        items = ocr_service._enrich_items([{'code': '159915', 'name': '创业板ETF'}])
+        items = _enrich_items([{'code': '159915', 'name': '创业板ETF'}])
         assert items[0]['type'] == 'etf'
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SZ159915'
@@ -280,21 +286,21 @@ class TestEnrichItems:
 
         变异探针：把 `is_etf_code` 换回 `is_listed_fund_code`，本用例转红。
         """
-        items = ocr_service._enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
+        items = _enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '161725'
 
     def test_enrich_fallback_default_otc(self, db):
         """两表都未命中且非场内模式 → 兜底 type=fund / venue=OTC（6 位代码大概率场外基金）。"""
-        items = ocr_service._enrich_items([{'code': '999999', 'name': '未知'}])
+        items = _enrich_items([{'code': '999999', 'name': '未知'}])
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '999999'
 
     def test_enrich_keeps_ocr_name_when_table_missing(self, db):
         """表内未命中时保留 OCR 识别出的名称。"""
-        items = ocr_service._enrich_items([{'code': '888888', 'name': '某基金'}])
+        items = _enrich_items([{'code': '888888', 'name': '某基金'}])
         assert items[0]['name'] == '某基金'
 
 
@@ -564,7 +570,7 @@ class TestNameDisambiguation:
     def test_fund_wins_when_name_matches_fund(self, db):
         """OCR 名称「易方达供给侧改革混合」命中 Funds → 判为基金（修复用户反馈误判）。"""
         self._seed_conflict(db)
-        items = ocr_service._enrich_items([{'code': '002910', 'name': '易方达供给侧改革混合'}])
+        items = _enrich_items([{'code': '002910', 'name': '易方达供给侧改革混合'}])
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '002910'
@@ -572,13 +578,13 @@ class TestNameDisambiguation:
     def test_fund_wins_when_ocr_name_has_typo(self, db):
         """OCR 名称漏字（易方达供给改革混合，缺「侧」）仍能消歧到基金。"""
         self._seed_conflict(db)
-        items = ocr_service._enrich_items([{'code': '002910', 'name': '易方达供给改革混合'}])
+        items = _enrich_items([{'code': '002910', 'name': '易方达供给改革混合'}])
         assert items[0]['type'] == 'fund'
 
     def test_stock_wins_when_name_matches_security(self, db):
         """OCR 名称「庄园牧场」命中 Securities → 判为股票。"""
         self._seed_conflict(db)
-        items = ocr_service._enrich_items([{'code': '002910', 'name': '庄园牧场'}])
+        items = _enrich_items([{'code': '002910', 'name': '庄园牧场'}])
         assert items[0]['type'] == 'stock'
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SZ002910'
@@ -586,7 +592,7 @@ class TestNameDisambiguation:
     def test_default_fund_when_name_unresolved(self, db):
         """名称都不命中 → 默认基金（用户导入以基金为主）。"""
         self._seed_conflict(db)
-        items = ocr_service._enrich_items([{'code': '002910', 'name': ''}])
+        items = _enrich_items([{'code': '002910', 'name': ''}])
         assert items[0]['type'] == 'fund'
 
 
@@ -602,7 +608,7 @@ class TestRegexExtract:
             return '[]'
 
         monkeypatch.setattr(llm_module, 'call_llm', _fake_call_llm)
-        items = ocr_service.parse_text('我的持仓：110011 易方达中小盘；005827 易方达蓝筹精选')
+        items = _ocr_recognizer.recognize_text('我的持仓：110011 易方达中小盘；005827 易方达蓝筹精选')
         assert [it['code'] for it in items] == ['110011', '005827']
         assert called['n'] == 0  # 正则层已覆盖，未调 LLM
 
@@ -613,14 +619,14 @@ class TestRegexExtract:
             'call_llm',
             lambda content, system_prompt, **kw: '[{"code":"161725","name":"招商中证白酒"}]',
         )
-        items = ocr_service.parse_text('今天买入招商中证白酒 161725 金额 1000 元')
+        items = _ocr_recognizer.recognize_text('今天买入招商中证白酒 161725 金额 1000 元')
         assert items[0]['code'] == '161725'
 
     def test_name_hits_typo_tolerance(self):
         """_name_hits：漏字也能命中（前 4 字 + 去后缀）。"""
-        assert ocr_service._name_hits('易方达供给改革混合', '易方达供给侧改革混合')
-        assert not ocr_service._name_hits('易方达供给改革混合', '庄园牧场')
-        assert ocr_service._name_hits('庄园牧场', '庄园牧场')
+        assert _name_hits('易方达供给改革混合', '易方达供给侧改革混合')
+        assert not _name_hits('易方达供给改革混合', '庄园牧场')
+        assert _name_hits('庄园牧场', '庄园牧场')
 
 
 class TestEtfCodeSegmentImpliesExchange:
@@ -636,7 +642,7 @@ class TestEtfCodeSegmentImpliesExchange:
         # 真实库场景：510300 在 Funds 表有记录（沪深300ETF华泰柏瑞），但它是场内 ETF
         db.add(Fund(fund_code='510300', name='沪深300ETF华泰柏瑞'))
         db.commit()
-        items = ocr_service._enrich_items([{'code': '510300', 'name': '沪深300ETF'}])
+        items = _enrich_items([{'code': '510300', 'name': '沪深300ETF'}])
         assert items[0]['type'] == 'etf'
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SH510300'
@@ -655,7 +661,7 @@ class TestEtfCodeSegmentImpliesExchange:
 
         db.add(Fund(fund_code='161725', name='招商中证白酒指数(LOF)A'))
         db.commit()
-        items = ocr_service._enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
+        items = _enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '161725'
 
@@ -672,7 +678,7 @@ class TestEtfCodeSegmentImpliesExchange:
 
         db.add(Fund(fund_code='519732', name='交银定期支付双息平衡混合'))
         db.commit()
-        items = ocr_service._enrich_items([{'code': '519732', 'name': '交银双息平衡'}])
+        items = _enrich_items([{'code': '519732', 'name': '交银双息平衡'}])
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '519732'

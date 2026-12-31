@@ -10,7 +10,7 @@ WHY（缺口是真实发生的，不是假想）
 于是结构持续退化，读代码的人只能靠文件名前缀猜归属。
 
 2026-12-30 模块层收束把 153 个业务前缀文件 ``git mv`` 进 32 个模块包，顶层只保留
-跨家族共享 / 调度 / 聚合入口等历史共享件（27 个，含 ``__init__.py``）。本守卫把这份
+跨家族共享 / 调度 / 聚合入口等历史共享件（26 个，含 ``__init__.py``）。本守卫把这份
 清单冻结成机器判据：**只允许收敛，不允许再次平铺**。
 
 判据（全部静态可判，纯标准库）
@@ -56,7 +56,7 @@ SERVICES_REL = Path('backend') / 'app' / 'services'
 # 基础设施」的历史共享件；业务前缀模块（position_* / fund_* / index_* 等）已全部
 # 迁至对应 ``services/<模块>/``，不得再回到顶层。
 #
-# 2026-12-31：再下沉 6 个单调用方共享件（27 个，含 ``__init__.py``）——
+# 2026-12-31：再下沉 6 个单调用方共享件（26 个，含 ``__init__.py``）——
 # enums_service → common/、login_identifier / user_profile → account/、
 # financial_plan_service → financial_plan/、convertible_bond_ytm → bond/、
 # adj_close_lookup → price/。
@@ -77,7 +77,6 @@ WHITELIST: frozenset[str] = frozenset(
         'trading.py',
         'entitlement_check.py',
         'entitlements_flask.py',
-        'ocr_service.py',
         'channel_link_types.py',
         'related_symbols.py',
         'institution_resolver.py',

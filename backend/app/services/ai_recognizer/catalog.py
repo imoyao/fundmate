@@ -29,7 +29,7 @@ def enrich(items: List[dict]) -> List[dict]:
         return catalog_enrich.enrich_items(items, db)
 
 
-# 兼容旧命名（旧 ocr_service 模块的内置名，供既有调用/测试引用）
+# 兼容旧命名（历史内置名，供既有调用/测试引用；原 ocr_service 门面已删）
 _name_hits = name_hits
 _is_listed_fund_code = is_listed_fund_code
 _enrich_items = enrich

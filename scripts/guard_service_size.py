@@ -342,7 +342,7 @@ NEW_FILE_LIMITS = {
 #   计数改为落库，实现整体下沉到新文件 `services/ai_recognizer/token_budget.py`（150/21/6，
 #   走 NEW_FILE_LIMITS）；guards 只留一行转发 + 三处 `date.today()` → `today_shanghai()`。
 #   删掉的是 `_token_used_today` / `_TOKEN_LOCK` / `_check_token_budget` / `_record_tokens`
-#   四个模块级实现。留下的 `ARK_DAILY_TOKEN_BUDGET` 只为 `ocr_service.__all__` 的 re-export
+#   四个模块级实现。留下的 `ARK_DAILY_TOKEN_BUDGET` 为旧兼容常量（原 ocr_service 门面已删）
 #   （不参与判定）。净 213→194，max_func 与 max_cc 未变。
 # - `services/watchlist/watchlist_service.py` 999→1024：`build_home_summary` 接 `visible_ids`。两处持仓
 #   聚合各自下沉为 `_market_value_subq` / `_symbol_holding_stats`（max_func 124 未变，仍低于
@@ -1260,7 +1260,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/nav_service.py": {'lines': 430, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/notification/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
     "backend/app/services/notification/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
-    "backend/app/services/ocr_service.py": {'lines': 100, 'max_func': 6, 'max_cc': 1},
     # #2875 缺账本孤儿流水服务（只读暴露 / 显式回填 / 可撤销）。新增文件实测
     # {465, 48, 9}，远低于新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效，
     # 而不是靠上限留 800 行的余量给未来堆职责。
