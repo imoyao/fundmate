@@ -159,7 +159,7 @@
 | [username-sensitive-word-2026-08-14](./username-sensitive-word-2026-08-14.md) | 78 | ◐ | - 后端 app/domains/users/schemas.py：ProfileUpdate 已对 usernam |
 | [welcome-message-layer-2026-08-13](./welcome-message-layer-2026-08-13.md) | 40 | · | 投资概览（welcome）此前叠了多处死数据（风险热力图、收益趋势、资产变动趋势、财务晴雨表四项），且时间线重复、无 |
 
-## 后端与架构（9 张）
+## 后端与架构（10 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -172,6 +172,7 @@
 | [db-cost-decision-2026-08-04](./db-cost-decision-2026-08-04.md) | 102 | 📌 | - 腾讯云 PostgreSQL：无免费档，必产生费用（最小实例约 ¥100–300/月，按量更贵）。与你"验证期零 |
 | [erniao-fetcher-redesign-2026-08-01](./erniao-fetcher-redesign-2026-08-01.md) | 319 | 📌 | 日期: 2026-08-01 |
 | [mock-service-data-isolation-2026-08-30](./mock-service-data-isolation-2026-08-30.md) | 102 | · | 可以为 fundmate 引入 mock 服务来实现你的两个目标，而且绝大多数核心方案都是免费的。你的诉求其实分两层 |
+| [strategy-trend-backtest-2026-12-19](./strategy-trend-backtest-2026-12-19.md) | 137 | 🆕 | 趋势策略 20/60 均线卖出增加 5 日确认：回测显示单日跌破假信号多、短期惩罚性赎回费吞收益；附参数回测与海龟交叉验证 |
 
 ## AI 与Agent（11 张）
 
