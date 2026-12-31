@@ -26,6 +26,7 @@ import type {
   GhostDuplicateIgnore,
   OrphanLedgerGroup,
   OrphanLedgerList,
+  SettleClearedHistoryItem,
   ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
@@ -89,7 +90,9 @@ export type ReconQueuePayload =
   | { kind: "dividend"; row: DividendEvidenceItem }
   | { kind: "share"; row: ShareIntegrityItem }
   | DanglingStagePayload
-  | { kind: "orphan"; row: OrphanLedgerGroup };
+  | { kind: "orphan"; row: OrphanLedgerGroup }
+  /** 已补建的已清仓持仓（#3962）：不是待办，是「已处理」段里的撤销入口 */
+  | { kind: "settleCleared"; row: SettleClearedHistoryItem };
 
 /** 一条「用户要处理的事」。所有展示字段都已翻译成中文，不含任何内部存储码。 */
 export interface ReconQueueItem {
@@ -153,6 +156,8 @@ export interface ReconQueueSource {
   dividendRecomputeLogIds?: number[];
   dangling: DanglingRefList | null;
   orphan: OrphanLedgerList | null;
+  /** 已补建的已清仓持仓历史（#3962 / 2026-12-31 并入「已处理」分段） */
+  settleHistory?: SettleClearedHistoryItem[];
 }
 
 function finish(
@@ -604,6 +609,40 @@ export function danglingStageHeading(
   return `${DANGLING_ACTION_LABEL[stage]} · ${groups.length} 组 ${danglingStageTxnCount(groups)} 条`;
 }
 
+/* ── 补建已清仓持仓（#3962）：之前在首屏一张常驻卡里，现并入「已处理」段 ────
+ * 原卡片（DanglingRefSettleClearedHistory）与队列 done 段语义重复（都是「已处理 +
+ * 可撤销」），还占了主流程上方的首屏位置。这里把它收敛成一条普通 done 队列项：
+ * 卡片给操作编号 / 账本 / 清仓日，点开抽屉给「去该账本查看」与「撤销」。 */
+function settleClearedItem(row: SettleClearedHistoryItem): ReconQueueItem {
+  const blockedReason = row.undo_block_reason?.trim();
+  return finish({
+    id: `settle-${row.log_id}`,
+    task: "repair",
+    state: "done",
+    sourceDomain: "F",
+    sourceLabel: "清仓补建",
+    title: reconGroupTitle(row.symbol, row.name),
+    productName: row.name ?? undefined,
+    productSymbol: row.symbol ?? undefined,
+    summary: `已补建已清仓持仓，保留 ${row.txn_count} 笔交易（未删除任何交易）。`,
+    facts: [
+      `操作编号 #${row.log_id}`,
+      `账本 ${reconLedgerName(row.ledger_name)}`,
+      `清仓日 ${row.cleared_at || "—"}`,
+      row.created_at
+        ? `操作时间 ${row.created_at.replace("T", " ").slice(0, 19)}`
+        : ""
+    ].filter(Boolean),
+    count: row.txn_count,
+    actionLabel: row.undoable ? "查看并撤销" : "查看记录",
+    stateReason: row.undoable
+      ? "撤销会把交易还原到账本并删除补建的持仓"
+      : `无法撤销：${blockedReason || "该持仓已发生变化"}`,
+    batchId: null,
+    payload: { kind: "settleCleared", row }
+  });
+}
+
 /* ── 域 G：缺账本孤儿流水 ───────────────────────────────────────────── */
 
 function orphanItem(row: OrphanLedgerGroup): ReconQueueItem {
@@ -678,6 +717,9 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
     if (groups.length > 0) items.push(danglingStageItem(stage, groups));
   }
   for (const row of rowsOf(source.orphan?.groups)) items.push(orphanItem(row));
+  // 已补建的已清仓持仓（#3962）：并入「已处理」段，不再单独占首屏一张卡
+  for (const row of rowsOf(source.settleHistory))
+    items.push(settleClearedItem(row));
 
   return attachDuplicateAccountIdentity(items);
 }

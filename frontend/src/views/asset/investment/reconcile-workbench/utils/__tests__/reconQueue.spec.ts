@@ -1341,3 +1341,58 @@ describe("同产品多持仓卡片带账户/账本标识（2026-12-22 #3958）",
     expect(fallback.searchText).toContain("账本编号 15");
   });
 });
+
+/**
+ * 补建已清仓持仓历史（#3962 / 2026-12-31）：原首屏常驻卡并入「已处理」段。
+ * 钉住：done 段一条一项、可撤销时给撤销口、不可撤销时带后端原因、不进 ready/judge 计数。
+ */
+describe("补建已清仓持仓历史并入「已处理」段", () => {
+  const base = {
+    log_id: 88,
+    position_id: 501,
+    ledger_id: 12,
+    ledger_name: "同花顺",
+    symbol: "001982",
+    name: "国泰现金宝",
+    txn_count: 7,
+    cleared_at: "2026-12-20",
+    created_at: "2026-12-22T20:11:48",
+    reason: null,
+    undoable: true,
+    undo_block_reason: null
+  };
+
+  it("可撤销项落在 done 段，带操作编号与账本，动作是「查看并撤销」", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      settleHistory: [base]
+    });
+    expect(items).toHaveLength(1);
+    const item = items[0];
+    expect(item.id).toBe("settle-88");
+    expect(item.state).toBe("done");
+    expect(segmentOf(item)).toBe("done");
+    expect(item.task).toBe("repair");
+    expect(item.sourceLabel).toBe("清仓补建");
+    expect(item.actionLabel).toBe("查看并撤销");
+    expect(item.count).toBe(7);
+    expect(item.facts.join(" ")).toContain("操作编号 #88");
+    expect(item.facts.join(" ")).toContain("同花顺");
+    expect(item.payload.kind).toBe("settleCleared");
+    const counts = countBySegment(items, "all");
+    expect(counts.ready).toBe(0);
+    expect(counts.judge).toBe(0);
+    expect(counts.done).toBe(1);
+  });
+
+  it("不可撤销项带后端原因，不再给撤销口", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      settleHistory: [
+        { ...base, undoable: false, undo_block_reason: "期间动过持仓" }
+      ]
+    })[0];
+    expect(item.actionLabel).toBe("查看记录");
+    expect(item.stateReason).toContain("无法撤销：期间动过持仓");
+  });
+});
