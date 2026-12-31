@@ -23,6 +23,7 @@ from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
 from app.services.ai_recognizer import guards, llm, llm_response, llm_selection, llm_user_scope
 from app.services.ai_recognizer.llm_report_model import ARK_MODEL_MANAGER_REPORT
+from app.services.ai_recognizer.retry_policy import SERVICE_UNAVAILABLE_MESSAGE
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_quota,
@@ -292,6 +293,13 @@ def invoke_and_parse(
     except llm_response.EmptyLLMResponseError as exc:
         status = 'empty_response'
         error = str(exc)
+        raise
+    except SBException as exc:
+        status = 'llm_error'
+        error = f'{type(exc).__name__}: {exc.message}'
+        if exc.message == SERVICE_UNAVAILABLE_MESSAGE:
+            # 可用性故障引导换源；配额/权益等业务规则异常原样透传，不误导用户换模型
+            exc.message = f'{exc.message}。{LLM_SOURCE_HINT}'
         raise
     except Exception as exc:  # noqa: BLE001 - 诊断后再原样上抛，由调用方处置
         status = 'llm_error'

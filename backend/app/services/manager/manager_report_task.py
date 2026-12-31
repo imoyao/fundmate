@@ -40,7 +40,6 @@ from app.models.manager_report_task import (
     ManagerReportTask,
 )
 from app.services.ai_recognizer import guards, llm, llm_response
-from app.services.ai_recognizer.retry_policy import SERVICE_UNAVAILABLE_MESSAGE
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_analysis,
@@ -544,9 +543,6 @@ def _run(task_id: int, call_llm_fn: Optional[Callable] = None) -> None:
         # 业务性失败（配额耗尽 / 权益校验等）保留原始文案：前端直接展示 error，不能吞成
         # 通用「内部错误」——用户会误判成服务坏了，而实际是「今日次数已用完，请明日再试」。
         message = exc.message or RUN_ERROR_FALLBACK
-        if message == SERVICE_UNAVAILABLE_MESSAGE:
-            # 「AI 识别服务暂时不可用」属 LLM 可用性故障，与配额/权益类业务异常分开引导
-            message = f'{message}。{manager_narrative_generate.LLM_SOURCE_HINT}'
         logger.warning(f'报告任务业务失败 task={task_id}: {message}')
         _diagnose_worker_failure(task, status='task_error', error=message)
         _finalize(task_id, status=STATUS_FAILED, error=message)
