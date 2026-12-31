@@ -52,9 +52,18 @@ describe("空块不渲染", () => {
     expect(template).toContain('class="detail-table detail-table--fixed');
     expect(template).toContain("代表作自持");
     expect(template).toContain("职业生涯任职段");
-    // 断点与跨公司稳定性文案保留
-    expect(template).toContain("断点：");
-    expect(template).toContain("跨公司稳定性：");
+    // 任职段改走共用竖向时间线：这里只交数据，段 / 空档 / 收尾画在 CareerTimeline 里
+    expect(template).toMatch(
+      /<CareerTimeline[\s\S]*:segments="careerSegments"[\s\S]*:gaps="careerGaps"[\s\S]*:stability="stability"/
+    );
+  });
+
+  it("旧的彩色竖条块与下方「断点：」灰字不再回来", () => {
+    expect(template).not.toContain("断点：");
+    expect(template).not.toContain("is-band-");
+    // 注释里会说明「不再有 .mgr-evidence__band」，判据只看真正的规则
+    const rules = style.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rules).not.toContain("mgr-evidence__band");
   });
 });
 
@@ -65,8 +74,15 @@ describe("口径进问号，不常驻页面", () => {
     expect(template).toContain(':text="matrixBasis"');
   });
 
-  it("自持区间口径与跨公司稳定性免责声明走 BasisTip", () => {
+  it("自持区间口径走 BasisTip", () => {
     expect(template).toContain("定期报告按区间披露，不折算精确占比");
-    expect(template).toContain(':text="stability.disclaimer"');
+  });
+
+  it("跨公司稳定性的免责声明交给 CareerTimeline 的问号（不在这里另写一行）", () => {
+    expect(template).toContain(':stability="stability"');
+    const timeline = read("../../../../manager/components/CareerTimeline.vue");
+    expect(timeline).toContain("<BasisTip");
+    expect(timeline).toContain(':text="summaryTip"');
+    expect(timeline).toContain("stability?.disclaimer");
   });
 });

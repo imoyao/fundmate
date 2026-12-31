@@ -9,10 +9,17 @@
   实测有经理的页面连出三行灰字，其中一行还是后端枚举 `no_stint_record` 原文——
   后端 `reason` 是服务层契约，不是给用户读的；空块既不渲染，它也就没有出口。
   依据 design.md「一个数据只有一个可用入口 · 空阶段不渲染」。
+
+  ## 职业生涯任职段 = CareerTimeline（2026-12-31）
+
+  原来每段是一块左侧 4px 彩条 + 下方三行断点灰字，看不出时间先后、断点夹在哪两段
+  之间，彩条颜色还不带含义。现改为竖向时间线，与深度报告共用一个组件
+  （`views/manager/components/CareerTimeline.vue`），本文件只留标题与节距。
 -->
 <script setup lang="ts">
 import { computed } from "vue";
 import BasisTip from "@/components/BasisTip/index.vue";
+import CareerTimeline from "@/views/manager/components/CareerTimeline.vue";
 import type { ManagerEvidenceReuseResult } from "@/api/products/fundEvidence";
 import {
   fmt,
@@ -130,51 +137,12 @@ const holdingText = computed(() => {
 
     <div v-if="careerSegments.length" class="mgr-evidence__career">
       <h4 class="mgr-section__subtitle mgr-evidence__title">职业生涯任职段</h4>
-      <div
-        v-for="(seg, idx) in careerSegments"
-        :key="seg.stint_key"
-        class="mgr-evidence__band"
-        :class="`is-band-${idx % 4}`"
-      >
-        <span class="mgr-evidence__band-name">{{ seg.company_name }}</span>
-        <span
-          >{{ seg.start_date || "未知" }} → {{ seg.end_date || "至今" }}</span
-        >
-        <span class="detail-table__num">
-          年化
-          {{ seg.available ? pct(seg.metrics.annualized_return_pct) : "—" }}
-        </span>
-        <span class="detail-table__num">
-          回撤 {{ seg.available ? pct(seg.metrics.max_drawdown_pct) : "—" }}
-        </span>
-        <span v-if="!seg.available" class="mgr-evidence__note">
-          {{
-            seg.reason === "no_public_nav"
-              ? "无公开净值，收益留空"
-              : "无历任基金记录"
-          }}
-        </span>
-      </div>
-      <p
-        v-for="(gap, idx) in careerGaps"
-        :key="`${gap.kind}-${gap.start}-${idx}`"
-        class="mgr-evidence__note"
-      >
-        断点：{{ gap.start || "起点" }} → {{ gap.end || "终点" }} ·
-        {{
-          gap.reason === "no_public_nav"
-            ? "无公开净值，不硬连"
-            : "日期空档，水平延续"
-        }}
-      </p>
-      <p v-if="stability?.narrative" class="mgr-evidence__note">
-        跨公司稳定性：{{ stability.narrative }}
-        <BasisTip
-          v-if="stability.disclaimer"
-          :text="stability.disclaimer"
-          aria-label="跨公司稳定性口径说明"
-        />
-      </p>
+      <!-- 竖向时间线：段与空档落在同一根轴上（与深度报告共用一个组件） -->
+      <CareerTimeline
+        :segments="careerSegments"
+        :gaps="careerGaps"
+        :stability="stability"
+      />
     </div>
   </section>
 </template>
@@ -200,12 +168,6 @@ const holdingText = computed(() => {
 
 .mgr-evidence__title {
   margin: 0;
-}
-
-.mgr-evidence__note {
-  margin: 0;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 
 .mgr-evidence__scroll {
@@ -240,41 +202,13 @@ const holdingText = computed(() => {
   }
 }
 
-/* 职业生涯是另一组信息，与上方矩阵 / 自持拉开一档 */
+/* 职业生涯是另一组信息，与上方矩阵 / 自持拉开一档。
+   段 / 空档 / 收尾的画法全在 CareerTimeline.vue——这里只管节距与标题，
+   不再有 .mgr-evidence__band：那套 4px 彩色竖条按序号轮换颜色、不带含义。 */
 .mgr-evidence__career {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-3);
-}
-
-.mgr-evidence__band {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-2);
-  font-size: var(--text-label);
-  border-left: 4px solid var(--border-light);
-}
-
-.mgr-evidence__band.is-band-0 {
-  border-left-color: var(--brand-500);
-}
-
-.mgr-evidence__band.is-band-1 {
-  border-left-color: var(--color-rise-ink);
-}
-
-.mgr-evidence__band.is-band-2 {
-  border-left-color: var(--color-fall-ink);
-}
-
-.mgr-evidence__band.is-band-3 {
-  border-left-color: var(--text-tertiary-ink);
-}
-
-.mgr-evidence__band-name {
-  font-weight: 600;
-  color: var(--text-primary);
 }
 </style>
