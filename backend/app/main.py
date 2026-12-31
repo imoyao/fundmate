@@ -109,6 +109,7 @@ from app.domains.users.auth_audit import flush as flush_auth_audit  # noqa: E402
 from app.domains.users.identity import UserIdentity  # noqa: E402
 from app.domains.users.seed import seed_default_identity  # noqa: E402
 from app.domains.users.views import users_bp  # noqa: E402
+from app.domains.utils.asset_operations_views import bp as meta_bp  # noqa: E402
 from app.domains.utils.views import utils_bp  # noqa: E402
 from app.domains.watchlist.alert_views import family_alert_bp, watchlist_alert_bp  # noqa: E402
 from app.domains.watchlist.import_views import watchlist_import_bp  # noqa: E402
@@ -259,6 +260,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(market_bp)
     app.register_blueprint(notification_bp)
     app.register_blueprint(utils_bp)
+    app.register_blueprint(meta_bp)
     app.register_blueprint(performance_bp)
     app.register_blueprint(portfolios_bp)
     app.register_blueprint(allocation_bp)

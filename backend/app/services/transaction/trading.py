@@ -1,18 +1,16 @@
 # -*- coding: utf-8 -*-
 """交易域服务：品种交易规则校验 + 流水构造。
 
-合并说明（2026-09-09）：原 ``trade_rules.py``（规则校验）与
-``transaction_service.py``（仅一个 3 行的 ``TransactionService.create``）
-是两个碎文件，但同属「交易写入链路」的两端——**先校验合法，再构造流水**，
-拆开只会让调用方各 import 一次、且给「交易」这一概念留下两个入口。
-合并后对外符号 ``TradeService`` / ``validate_buy`` / ``validate_sell`` /
-``TransactionService`` 全部保留，行为不变。
+合并说明（2026-09-09）：原 ``trade_rules.py`` 与 ``transaction_service.py`` 同属
+「交易写入链路」的两端（先校验合法，再构造流水），合并后对外符号
+``TradeService`` / ``validate_buy`` / ``validate_sell`` / ``TransactionService`` 全部保留。
 
 当前版本使用函数式设计，后续可封装为 TradeLotRuleEngine 类。
 """
 
 from sqlalchemy.orm import Session
 
+from app.core.asset_operations import stamp_operation_defaults
 from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.transactions.dates import prepare_write_kwargs
 from app.domains.transactions.ledger_guard import validate_ledger_ref
@@ -139,6 +137,8 @@ class TransactionService:
         """
         validate_ledger_ref(db, kwargs.get('ledger_id'), kwargs.get('family_id'))
         prepare_write_kwargs(kwargs)
+        # M29/P1：普通流水也带最小操作标注（origin=manual/import，status=confirmed）
+        stamp_operation_defaults(kwargs)
         txn = Transaction(**kwargs)
         db.add(txn)
         return txn

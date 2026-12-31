@@ -29,6 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import validates
 
+from app.core.asset_operations import validate_operation_fields
 from app.core.constants import POSITION_SOURCE_LABELS, PositionSource
 from app.core.database import Base, FamilyScopedMixin, PrimaryKeyMixin, TimestampMixin
 from app.core.symbol_utils import symbol_identity
@@ -116,6 +117,15 @@ class Transaction(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
         '新记录按场景写入：manual/对账补录 reconciliation_adjustment/交易导入 broker source。',
     )
 
+    # ── M29 / P1 操作标注（可空；NULL = 存量未标注，不回填不编造）──
+    operation_code = Column(String(32), nullable=True, comment='canonical 操作码（asset_operations 注册表）')
+    operation_origin = Column(String(16), nullable=True, comment='来源：manual / import / auto_detect')
+    operation_status = Column(
+        String(20), nullable=True, comment='状态：auto_applied/confirmed/pending_review/rejected/reversed'
+    )
+    operation_rule = Column(String(64), nullable=True, comment='命中的识别判据 id（自动入账必填）')
+    operation_evidence = Column(Text, nullable=True, comment='识别依据 JSON（原始 opName/两腿/差值/条款等）')
+
     @validates('source')
     def _validate_source(self, key, value):
         # 复用 PositionSource 校验，与 positions.source 同源约束；允许 None（存量未标记来源）。
@@ -125,6 +135,16 @@ class Transaction(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
             return value.value
         if value not in POSITION_SOURCE_LABELS:
             raise ValueError(f'非法流水来源 source={value!r}，必须是 PositionSource 的合法值')
+        return value
+
+    @validates('operation_code', 'operation_origin', 'operation_status')
+    def _validate_operation_field(self, key, value):
+        # 值域统一收在注册表，避免各写入路径自造字符串；允许 None（存量未标注）。
+        validate_operation_fields(
+            code=value if key == 'operation_code' else None,
+            origin=value if key == 'operation_origin' else None,
+            status=value if key == 'operation_status' else None,
+        )
         return value
 
     __table_args__ = (

@@ -1656,6 +1656,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # FIXED_CATEGORIES 常量、normalize 增 fixed 分支、expand_major_category() 展开 helper。
     # lines 198→222、max_func 12→15、max_cc 3→7（两处父大类展开分支 + 去重推导是功能本身复杂度）。
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
+    # 2026-12-31 M29/P1 操作注册表（#4289）：core 层新文件首次登记基线，
+    # 实测 {501, 29, 7}；登记只为让「只减不增」立刻生效。
+    "backend/app/core/asset_operations.py": {'lines': 501, 'max_func': 29, 'max_cc': 7},
     # 2026-12-17 自选体检登记可选登录前缀（+4 行：元组合拆多行 + 注释）。
     "backend/app/core/auth.py": {'lines': 334, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},
@@ -1769,6 +1772,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # D141 账本同步（补列 + 清理被推翻的旁路表）。塞回 migrations_mcp 会顶破 121 行；
     # 实测 {85, 32, 5}，远低于新增上限 {800, 120, 20}。登记是为了让「只减不增」生效。
     "backend/app/core/migrations_mcp_ledger_sync.py": {'lines': 85, 'max_func': 32, 'max_cc': 5},
+    # 2026-12-31 M29/P1 流水操作标注五列迁移（#4289）：独立成模块（migrations.py 冻结区
+    # 不塞），实测 {33, 13, 3}，远低于新增上限；登记只为让「只减不增」立刻生效。
+    "backend/app/core/migrations_operations.py": {'lines': 33, 'max_func': 13, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
