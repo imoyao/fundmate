@@ -22,7 +22,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.transactions import ledger_guard
 from app.domains.transactions.dates import as_day
 from app.domains.transactions.models import Transaction
-from app.services import async_backfill
+from app.services.common import async_backfill
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.mappings import BusinessType
 from app.services.importer.name_alias import record_import_aliases

@@ -8,7 +8,7 @@
 2. **阈值按间隔折算**：`max_growth` 是 7 天的量，隔 30 天才跑一次不能拿周阈值去比，
    否则判定取决于跑得多勤，而不是灌得多快。
 
-#3078 起这两个函数下沉到 `app.services.cold_set_check`（CLI 与调度器共用一份流程），
+#3078 起这两个函数下沉到 `app.services.scheduler.cold_set_check`（CLI 与调度器共用一份流程），
 故 import 路径改这里；`scripts.check_cold_set_bloat` 仍再导出同名符号，按 CLI 路径
 import 的旧写法不会静默失效。
 """

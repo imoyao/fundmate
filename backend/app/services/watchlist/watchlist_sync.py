@@ -83,7 +83,7 @@ def source_of(provider: str) -> str:
 
 def total_limit(db: Session, family_id: int) -> Tuple[Optional[int], str]:
     """(上限, 档位)。``None`` = 不限（Pro）。"""
-    from app.services.entitlement_check import check_entitlement  # 函数级导入：启动序安全
+    from app.services.entitlements.check import check_entitlement  # 函数级导入：启动序安全
 
     if check_entitlement(db, family_id, PRO_FEATURE).granted:
         return None, 'pro'

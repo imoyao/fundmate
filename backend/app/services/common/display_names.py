@@ -51,7 +51,7 @@ class NameMaps:
 
 def prefetch_security_names(db: Session, symbols: Iterable[str]) -> dict[str, str]:
     """按 securities 契约形态查名，再映射回自选/持仓侧 symbol（港股 ``HK00700`` ↔ ``00700.HK``）。"""
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     symbols = list(symbols)
     if not symbols:

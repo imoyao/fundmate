@@ -42,7 +42,7 @@ from app.services.position.position_aggregation import (  # noqa: E402
 )
 from app.services.position.position_edit_service import apply_position_edit
 from app.services.transaction.transaction_service import transaction_edit_payload
-from app.services.transfer_group_service import delete_position_transactions
+from app.services.transaction.transfer_group_service import delete_position_transactions
 
 ledgers_bp = APIBlueprint('ledgers', __name__, url_prefix='/api/ledgers')
 

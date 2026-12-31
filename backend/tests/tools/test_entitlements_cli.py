@@ -14,7 +14,7 @@
 import pytest
 
 from app.domains.entitlements.models import Entitlement
-from app.services.entitlement_check import PRO_FEATURES
+from app.services.entitlements.check import PRO_FEATURES
 from app.tools import entitlements_cli as cli
 
 

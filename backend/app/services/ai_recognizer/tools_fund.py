@@ -40,13 +40,13 @@ from sqlalchemy import func as sa_func
 
 from app.core import db_factory  # 模块级引用（#1608 晚绑定守卫）
 from app.domains.funds.models import FundStyleExposure
+from app.services.common.qdii_classifier import resolve_qdii_fund_types
 from app.services.fund.fund_diagnosis import build_fund_diagnosis
 from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund.fund_performance import build_fund_performance
 from app.services.fund.fund_profile import build_fund_profile
 from app.services.fund.fund_style_service import get_fund_style_box, get_fund_style_history
 from app.services.fund.fund_tenure_returns import build_tenure_returns
-from app.services.qdii_classifier import resolve_qdii_fund_types
 
 # 投影上限：够叙事用，又不会把 prompt 撑爆（详见各工具 docstring）
 _MAX_MANAGERS = 3

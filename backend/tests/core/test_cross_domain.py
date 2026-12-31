@@ -35,7 +35,7 @@ from app.core.db_factory import (
     DOMAIN_USER,
     DatabaseFactory,
 )
-from app.services.cross_domain import CrossDomainQuery, fetch_market_records_by_keys, to_security_key
+from app.services.common.cross_domain import CrossDomainQuery, fetch_market_records_by_keys, to_security_key
 
 
 def _build_split_engines():

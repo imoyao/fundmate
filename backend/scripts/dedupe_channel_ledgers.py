@@ -137,7 +137,7 @@ class InstitutionLookup:
         from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
 
-        from app.services.institution_resolver import SalesInstitutionResolver
+        from app.services.common.institution_resolver import SalesInstitutionResolver
 
         uri = f'sqlite:///file:{self._db_path.as_posix()}?mode=ro&uri=true'
         self._engine = create_engine(uri)

@@ -3,7 +3,7 @@
 
 ## 为什么要有它
 
-`entitlements` 表是权益的**唯一真相**（见 ``services/entitlement_check.py`` 的
+`entitlements` 表是权益的**唯一真相**（见 ``services/entitlements/check.py`` 的
 「单一事实源」），而后端在 #2324 给三条 Pro 端点接上了 ``@require_pro_feature``。
 本地库这张表是空的，且全仓**没有任何 seed / 迁移脚本**往里面写行，于是本地开发
 必然 403——看到的是「接口挂了」，实际是没开通。
@@ -71,7 +71,7 @@ import app.domains.watchlist.models  # noqa: E402,F401
 from app.core import database  # noqa: E402
 from app.domains.entitlements.models import Entitlement  # noqa: E402
 from app.domains.families.models import Family  # noqa: E402
-from app.services.entitlement_check import PRO_FEATURES  # noqa: E402
+from app.services.entitlements.check import PRO_FEATURES  # noqa: E402
 
 SOURCE = 'cli'
 

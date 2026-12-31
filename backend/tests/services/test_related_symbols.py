@@ -36,7 +36,7 @@ from sqlalchemy import or_
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import ChannelLink
-from app.services.related_symbols import build_related_symbols
+from app.services.relations.related_symbols import build_related_symbols
 
 # 专用测试代码段：真实库为空（实测），避免存量关系顶坏精确计数断言
 IDX = '990001'

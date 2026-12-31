@@ -18,7 +18,7 @@ from apiflask import APIBlueprint
 from flask import abort, jsonify, request
 
 from app.core import db_factory as db_f
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.fund.fund_diagnosis import build_fund_diagnosis
 
 fund_diagnosis_bp = APIBlueprint('fund_diagnosis', __name__, url_prefix='/api/products')

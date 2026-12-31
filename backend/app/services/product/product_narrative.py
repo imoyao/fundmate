@@ -44,7 +44,7 @@ from app.services.ai_recognizer import (
     narrative_runner,
     safety,
 )
-from app.services.related_symbols import build_related_symbols
+from app.services.relations.related_symbols import build_related_symbols
 
 NARRATIVE_LABEL = 'AI 生成 · 待核对'
 CALIBER_VERSION = 1

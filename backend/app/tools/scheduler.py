@@ -389,7 +389,7 @@ def main() -> None:
                 #
                 # 顺序本身也是判据（#3083）：必须在 `build_run_summary` **之前**跑，否则判定
                 # 结论落在摘要之外，只剩日志里一行——workflow 判绿、没人看得见（见 D112）。
-                from app.services.local_checks import run_due_checks
+                from app.services.scheduler.local_checks import run_due_checks
 
                 checks = run_due_checks()
                 summary = build_run_summary(results, elapsed, checks=checks)

@@ -41,7 +41,7 @@ from app.domains.products.schemas import (
     StockProfileRequest,
 )
 from app.services.advisor.advisor_profile import build_advisor_profile
-from app.services.entitlements_flask import get_pro_status_for_family, require_pro_feature
+from app.services.entitlements.flask import get_pro_status_for_family, require_pro_feature
 from app.services.etf.etf_compare import build_etf_compare
 from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund.fund_performance import build_fund_performance
@@ -74,7 +74,7 @@ from app.services.product.product_identity import resolve_product_identity
 from app.services.product.product_industry_profile import build_industry_profile
 from app.services.product.product_pro_status import build_pro_status
 from app.services.product.product_trend import empty_product_trend, fetch_product_trend
-from app.services.related_symbols import build_related_symbols
+from app.services.relations.related_symbols import build_related_symbols
 from app.services.stock.stock_profile import build_stock_profile
 from app.services.timeline.trade_timeline import build_trade_timeline_for_request, empty_trade_timeline
 
@@ -574,7 +574,7 @@ def related_symbols():
 
     与自选域的取舍：`watchlist_display._apply_channel_link_fields` 逻辑同源但挂在列表页
     批量 enrich 链上（签名是「往 out dict 塞字段」）。详情页是单标的按需取数，走自选域
-    会破坏域边界，故独立成 `services/related_symbols.py`，取数规则保持一致。
+    会破坏域边界，故独立成 `services/relations/related_symbols.py`，取数规则保持一致。
 
     **无关联不返回 404**：关系靠名称匹配建立（覆盖率约 66.4%，缺口见 #1419），
     无关联是正常情形而非错误，前端据此降级 `—`。

@@ -16,7 +16,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services import unowned_reattach_service as svc
+from app.services.orphan import unowned_reattach as svc
 
 _FAMILY = 1
 _BASE = datetime(2026, 1, 1, 9, 0, 0)

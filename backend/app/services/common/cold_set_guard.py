@@ -34,7 +34,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.models.sync_log import insert_audit_row
-from app.services.hot_codes import has_table, read_hot_codes
+from app.services.scheduler.hot_codes import has_table, read_hot_codes
 
 # 守卫的 job 名（写进 sync_logs，与真实同步 job 区分）
 GUARD_JOB_NAME = 'cold_set_bloat_guard'

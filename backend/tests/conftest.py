@@ -247,7 +247,7 @@ def _disable_async_backfill(monkeypatch):
     ``securities_catalog`` 模块属性——后者会被 ``tests/services/test_securities_catalog.py``
     自己接管（它要断言触发/去重语义），互相打架。
     """
-    monkeypatch.setattr('app.services.async_backfill.trigger_backfill', lambda *a, **k: None)
+    monkeypatch.setattr('app.services.common.async_backfill.trigger_backfill', lambda *a, **k: None)
     monkeypatch.setattr('app.services.importer.import_entry.trigger_catalog_backfill_async', lambda *a, **k: None)
     # 行业映射补录线程（2026-11-22）：函数定义在 `import_entry`（R6 分层约束），
     # patch 线程主体 `_run_industry_map_backfill`（真正联网的部分）而非触发器——这样

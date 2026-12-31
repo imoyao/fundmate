@@ -45,7 +45,7 @@ from app.services.ledger import ledger_category_guard as guard
 from app.services.ledger.ledger_fund_swap import swap_linked_money_fund
 from app.services.position.position_service import PositionService
 from app.services.transaction import transaction_edit
-from app.services.transfer_group_service import transfer_edit_block_message
+from app.services.transaction.transfer_group_service import transfer_edit_block_message
 
 
 class LedgerWriteError(Exception):

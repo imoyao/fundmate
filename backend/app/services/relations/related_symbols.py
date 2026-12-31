@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : related_symbols.py
-# app/services/related_symbols.py
+# app/services/relations/related_symbols.py
 """跨渠道关联标的（#1976 · 详情页关联标的区块；#2504 扩层 3/4 + A/C 份额）。
 
 同一底层资产常在多个渠道有同义标的：指数 / 场内 ETF / 场外联接与指数基金 / 同基金其他份额 /
@@ -13,7 +13,7 @@
 
 裸代码跨品类重叠（指数 000001=上证指数 vs 基金 000001=华夏成长A vs 股票 000001=平安银行）：
 不知道本标的品类，就会把股票 000001 的持股基金挂到基金 000001 的详情页。
-品类→关系的侧别映射与标签/角色全部收在 `services/channel_link_types.py`（读侧三处共用），
+品类→关系的侧别映射与标签/角色全部收在 `services/relations/channel_link_types.py`（读侧三处共用），
 本模块只做编排。**缺省 asset_type 退回旧口径**（只查 index_etf / etf_feeder），
 旧调用方行为不变；新前端一律传详情页的 asset_type。
 
@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.services.channel_link_types import build_link_dicts, candidate_rows, code_variants, select_rows
+from app.services.relations.channel_link_types import build_link_dicts, candidate_rows, code_variants, select_rows
 from app.services.stock.stock_fund_links import ensure_stock_fund_links
 
 # 裸代码最大长度：ETF / 联接基金 6 位，指数可能带后缀（如 931637 / H30178），留余量到 10

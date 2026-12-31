@@ -48,20 +48,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core import database  # noqa: E402
+from app.services.common import cold_set_guard as guard  # noqa: E402
 
 # 判定流程与调度器共用一份（`cold_set_check`）：两处各写一遍的话，漂移的表现是
 # 「同一份库两次判定不同」，不报错、不失败。这里是**薄入口**，只负责参数与打印。
 # `WEEKLY_BASIS_DAYS` / `growth_limit` / `resolve_baseline` 一并再导出：它们原来定义在
 # 本脚本，测试与下游 import 的都是这个名字，改路径会让既有判据无声失效。
-from app.services.cold_set_check import (  # noqa: E402,F401
+from app.services.scheduler.cold_set_check import (  # noqa: E402,F401
     WEEKLY_BASIS_DAYS,
     growth_limit,
     resolve_baseline,
     run_check,
     run_check_and_record,
 )
-from app.services.common import cold_set_guard as guard  # noqa: E402
-from app.services.hot_codes import HotCodesUnavailable  # noqa: E402
+from app.services.scheduler.hot_codes import HotCodesUnavailable  # noqa: E402
 
 W = 84
 

@@ -42,13 +42,13 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.fund.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, normalize_fund_code
+from app.services.orphan.reattach_recompute import log_auto_reattach
 from app.services.position.position_write_support import (
     _fee_breakdown_kwargs,
     _find_position_by_identity,
     _get_asset_type,
     _resolve_family_id,
 )
-from app.services.reattach_recompute import log_auto_reattach
 from app.services.trading import TransactionService
 
 

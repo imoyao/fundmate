@@ -10,7 +10,7 @@
 一律以后端返回为准（设计 §3.3，见
 `docs/working-notes/product-detail-page-design-2026-10-08.md`）。
 
-两步法 + 双域会话（跨域 SQL 无法 JOIN，见 :mod:`app.services.cross_domain`）
+两步法 + 双域会话（跨域 SQL 无法 JOIN，见 :mod:`app.services.common.cross_domain`）
 -------------------------------------------------------------------------
 1. **user 域判身份**：自选行 / 持仓行自带 ``asset_type`` 语义——是用户自己录入的，
    最可信，优先于任何形态推断；
@@ -125,7 +125,7 @@ def _infer_asset_type_from_catalog(market_db: Session, symbol: str) -> Optional[
     # 代码必须先在这里命中——否则下面的裸码兜底会把 ``SZ000001`` 判成上证指数
     # （``index_catalog.index_code`` 里 ``000001`` 就是它），把一只股票错标成指数。
     # 裸码输入（``000001``）则命中不了 securities，会正确落到下面的指数分支。
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     # 港股：watchlist 侧 HK00700、securities 契约 00700.HK，读取端归一后再查
     sec = market_db.query(Security).filter(Security.symbol == (to_security_code(symbol) or symbol)).first()

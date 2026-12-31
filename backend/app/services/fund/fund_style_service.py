@@ -36,10 +36,10 @@ from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import EXCHANGE_RATES
 from app.domains.funds.models import FundStyleExposure
 from app.domains.positions.models import Position
+from app.services.common.qdii_classifier import resolve_qdii_fund_types
 from app.services.fund.fund_utils import normalize_fund_code
 from app.services.nav_service import NavService
 from app.services.position.position_valuation import market_value_cents
-from app.services.qdii_classifier import resolve_qdii_fund_types
 from app.services.scope import filter_positions_by_scope
 
 # 8 分类展示顺序（晨星式）。上游顺序确定，但读取侧自持一份固定序，

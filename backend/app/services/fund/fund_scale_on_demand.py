@@ -141,7 +141,7 @@ def maybe_trigger_scale_backfill(fund_code: str, period_count: int) -> bool:
             logger.warning(f'按需取规模史：写防抖标记失败 fund {code}: {e}')
 
     try:
-        from app.services import async_backfill
+        from app.services.common import async_backfill
 
         async_backfill.trigger_backfill('scale', code)
     except Exception as e:  # noqa: BLE001 - 读路径绝不能因触发失败而报错

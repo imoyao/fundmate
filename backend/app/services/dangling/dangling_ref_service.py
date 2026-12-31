@@ -85,7 +85,7 @@ from app.services.dangling.dangling_identity import (
     same_identity,
     unowned_condition,
 )
-from app.services.reattach_recompute import attach_and_finalize, revert_attached_recompute
+from app.services.orphan.reattach_recompute import attach_and_finalize, revert_attached_recompute
 
 #: 净额方向：进入持仓 / 离开持仓（口径由契约给定，与 audit_orphan_batches 的 BUY/SELL 略不同：
 #: 这里把 deposit/split/withdraw 也纳入，且 sell/withdraw 直接减 quantity、不取 abs）。

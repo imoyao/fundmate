@@ -65,7 +65,7 @@ from app.domains.positions.state import (
     reactivate_cleared_position,
     reactivate_cleared_position_for_backfill,
 )
-from app.services import async_backfill
+from app.services.common import async_backfill
 from app.services.fund.fund_nav_resolve import apply_nav_pending
 from app.services.import_records import compute_position_hash
 from app.services.position.position_orphan_flows import _create_cash_transfer_transaction, _reattach_orphan_flows

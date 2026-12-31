@@ -532,7 +532,7 @@ class SalesInstitution(Base, PrimaryKeyMixin, TimestampMixin):
     )
 
 
-# 注：`resolve_sales_institution_id` 已迁至 `app.services.institution_resolver`。
+# 注：`resolve_sales_institution_id` 已迁至 `app.services.common.institution_resolver`。
 # 分层依赖方向 `core ← domains.{models,schemas} ← services ← domains.views`
 # （`scripts/guard_layer_direction.py` R3）禁止 models 反向 import services，
 # 而机构匹配的判据只有一份、住在 services 层；本文件不再保留同名转发函数，

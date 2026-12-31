@@ -236,7 +236,7 @@ dry-run 核对数字 → ③ Turso 上 `--apply` → ④ 观察若干天。**本
 - 数据策略第一原则与分层：`docs/spec/data-strategy.md`（D21）、`docs/spec/tech-debt.md` §16
 - 详情页走势图 / 按需取数 / 第三方源过渡策略：`docs/working-notes/product-detail-page-design-2026-10-08.md`（§9.1 过渡期第三方源三条红线；§3.2 数据按需取可降级）
 - TTL 缓存与关停降级模板：`app/core/cache.py`、`app/services/fund/fund_company_backfill.py`（30 分钟负缓存）
-- 按需回填现状：`app/services/async_backfill.py`
+- 按需回填现状：`app/services/common/async_backfill.py`
 - 逐标的回填的范围强制：`data-strategy.md` §7（`SYMBOL_BACKFILL_JOBS` + `require_full_sync_scope`）
 - 指标口径与其对序列的依赖：`docs/spec/fund-risk-metrics.md`（#2118）
 

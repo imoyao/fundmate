@@ -21,7 +21,7 @@ from flask import abort, jsonify
 from app.core import db_factory as db_f
 from app.core.validation import parse_query
 from app.domains.products.schemas import ManagerSeriesRequest
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.manager.manager_report import attach_report_copy, build_report_series
 
 manager_report_bp = APIBlueprint('manager_report', __name__, url_prefix='/api/products')

@@ -17,7 +17,7 @@ from app.core import database  # 晚绑定：属性在调用时解析，勿改�
 def backfill_fund_fee(fund_code: str) -> None:
     """后台回补一只基金的费率（申购阶梯 / 赎回阶梯 / 运作费用 → ``fee_ratios``）。"""
     from app.services.adapters.xalpha_adapter import XalphaAdapter
-    from app.services.async_backfill import (
+    from app.services.common.async_backfill import (
         _LOCKED_MARK,
         _WRITE_ATTEMPTS,
         _write_with_retry,

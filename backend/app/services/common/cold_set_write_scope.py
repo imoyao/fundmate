@@ -39,7 +39,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.services.common.cold_set_guard import RETENTION_DAYS
-from app.services.hot_codes import read_hot_codes
+from app.services.scheduler.hot_codes import read_hot_codes
 
 # 单次写入允许的「冷集 + 保留窗口外」行数上限。
 #

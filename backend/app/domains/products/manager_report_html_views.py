@@ -19,7 +19,7 @@ from app.core.auth import get_family_id
 from app.core.exceptions import ErrorCode, SBException
 from app.core.validation import parse_query
 from app.domains.products.schemas import ManagerReportHtmlQuery
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.manager import manager_decision_card_access, manager_narrative
 from app.services.manager.manager_report_html import build_manager_report_html_parts
 from app.services.manager.manager_report_snapshot import save_snapshot

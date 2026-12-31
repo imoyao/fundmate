@@ -20,7 +20,7 @@ from datetime import date, datetime
 import pytest
 
 from app.domains.securities.models import Security
-from app.services.lof_transfer_todo import build_lof_transfer_todos
+from app.services.position.lof_transfer_todo import build_lof_transfer_todos
 from app.services.position.venue_transfer_service import VenueTransferService
 
 TODAY = date(2026, 12, 6)

@@ -24,7 +24,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
-from app.services import async_backfill
+from app.services.common import async_backfill
 from app.services.common.manager_symbol import find_watchlist_duplicate, manager_symbol
 from app.services.common.position_scope import active_holdings
 
@@ -338,7 +338,7 @@ def resolve_display_name(symbol: str, db: Session, asset_type: Optional[str] = N
     2026-09-14 前该表为 0 行（`convertible_bond` 同步任务从未跑），补分支后仍需数据落库
     才生效——**代码与数据两端都到位，可转债名才不会退化成代码**。
     """
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     mgr = lookup_manager(symbol, db)
     if mgr and mgr.name:

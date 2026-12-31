@@ -48,7 +48,7 @@ def _security_ids_for_symbols(db: Session, symbols: List[str]) -> Dict[str, int]
     键回填调用方形态，供下游按持仓 symbol 取估值；单独成函数避免把
     `_batch_get_position_values` 的圈复杂度推过基线。
     """
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     keys = {s: (to_security_code(s) or s) for s in symbols}
     rows = db.query(Security.symbol, Security.id).filter(Security.symbol.in_(set(keys.values()))).all()
@@ -72,7 +72,7 @@ def _get_fund_latest_nav(db: Session, fund_code: str) -> float:
 
 def _get_stock_latest_price(db: Session, symbol: str) -> float:
     """获取股票最新收盘价，失败返回 0.0"""
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     try:
         sec = db.query(Security.id).filter(Security.symbol == (to_security_code(symbol) or symbol)).first()

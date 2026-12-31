@@ -102,7 +102,7 @@ class PriceHistorySyncJob(SyncJob):
         港股在这个前置步骤被静默丢掉（名录补录了也白补）。读取端归一查询后，
         **键仍回填目标形态**，下游 last_map / last_bars / 入库都按同一形态对齐。
         """
-        from app.services.hk_security_basics import to_security_code
+        from app.services.securities.hk_security_basics import to_security_code
 
         resolved = {target: (to_security_code(target) or target) for target in targets}
         securities = self.db.query(Security).filter(Security.symbol.in_(set(resolved.values()))).all()

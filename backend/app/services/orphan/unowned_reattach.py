@@ -31,7 +31,7 @@ from app.services.dangling.dangling_ref_service import (
     _normalize_ids,
     _pos_brief,
 )
-from app.services.reattach_recompute import attach_and_finalize
+from app.services.orphan.reattach_recompute import attach_and_finalize
 
 
 def _load_unowned(db: Session, family_id: int, ids: list[int]) -> list[Transaction]:

@@ -31,7 +31,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 GUARD = REPO / 'scripts' / 'guard_pro_endpoint_registry.py'
 
 VIEWS_REL = 'backend/app/domains/products/views.py'
-ENTITLEMENT_REL = 'backend/app/services/entitlement_check.py'
+ENTITLEMENT_REL = 'backend/app/services/entitlements/check.py'
 
 VIEWS_HEAD = """# -*- coding: utf-8 -*-
 from flask import Blueprint

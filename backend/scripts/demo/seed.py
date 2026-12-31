@@ -27,7 +27,7 @@ from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.domains.watchlist.models import WatchlistItem
 from app.services.dividend.dividend_tax_service import record_tax
-from app.services.entitlement_check import PRO_FEATURES
+from app.services.entitlements.check import PRO_FEATURES
 from app.services.position.position_service import PositionService
 from app.services.reconciliation.reconciliation_service import run_reconciliation
 from app.services.summary_service import write_asset_snapshot

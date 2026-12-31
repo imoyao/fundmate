@@ -10,8 +10,8 @@
 
 ## 复用既有闸门（不另立第二套并发控制）
 
-直接复用 :func:`app.services.async_backfill._dispatch_backfill` 与
-:func:`app.services.async_backfill._write_with_retry`：同一套 4 worker 槽位、写锁串行、
+直接复用 :func:`app.services.common.async_backfill._dispatch_backfill` 与
+:func:`app.services.common.async_backfill._write_with_retry`：同一套 4 worker 槽位、写锁串行、
 `database is locked` 退避重试与 in-flight 去重（含 `finally` 释放）。不修改
 `async_backfill.py` 是刻意的——该文件在 `guard_service_size.py` 有冻结体量基线，
 新增两类回填没有理由抬高基线。
@@ -39,7 +39,7 @@ from loguru import logger
 from sqlalchemy import func
 
 from app.core import database
-from app.services import async_backfill
+from app.services.common import async_backfill
 
 _TRUTHY_OFF = {'0', 'false', 'no', 'off'}
 _NEG_CACHE_TTL_SECONDS = 30 * 60

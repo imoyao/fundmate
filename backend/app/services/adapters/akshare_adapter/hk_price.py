@@ -28,7 +28,7 @@ class AkshareHKPriceMixin:
         SH/SZ/BJ 的 split_symbol 语义被多处存量单测钉死，A 股链路一行不动最安全。
         """
         from app.core.akshare_lazy import get_akshare
-        from app.services.hk_security_basics import to_security_code
+        from app.services.securities.hk_security_basics import to_security_code
 
         hk_code = to_security_code(symbol)
         if hk_code:

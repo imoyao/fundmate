@@ -23,18 +23,18 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
-from app.services.channel_link_types import fetch_rows_for_symbols, select_rows
-from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
-from app.services.common.position_scope import active_holdings
-from app.services.display_names import (
+from app.services.common.display_names import (
     NameMaps,
     prefetch_symbol_name_maps,
     resolve_by_chain,
 )
+from app.services.common.manager_symbol import is_manager_symbol, manager_symbol
+from app.services.common.position_scope import active_holdings
 from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund.fund_type_names import lookup_fund_type_names
 from app.services.index.index_quote import fetch_index_quotes
 from app.services.manager.manager_display_enrich import batch_representative_funds
+from app.services.relations.channel_link_types import fetch_rows_for_symbols, select_rows
 from app.services.watchlist.watchlist_service import (
     _build_quote,
 )

@@ -8,7 +8,7 @@ WHY（缺口是真实的，不是假想）
 当时落地了两块地基：
 
 - ``backend/app/core/entitlements.py:13`` 的 ``@require_pro_feature``；
-- ``backend/app/services/entitlement_check.py:20`` 的 ``PRO_FEATURES`` 白名单。
+- ``backend/app/services/entitlements/check.py:20`` 的 ``PRO_FEATURES`` 白名单。
 
 三个 Pro 端点也确实都挂上了（``backend/app/domains/products/views.py:557 / 582 / 612``）。
 但那两块地基都只在**被调用时**生效：装饰器对「未登记的 feature」抛 ``ValueError``，
@@ -70,7 +70,7 @@ PUBLIC_PRO_ROUTES: dict[tuple[str, str], str] = {
 }
 
 APP_DIR = 'backend/app'
-ENTITLEMENT_FILE = 'backend/app/services/entitlement_check.py'
+ENTITLEMENT_FILE = 'backend/app/services/entitlements/check.py'
 ENTITLEMENT_NAME = 'PRO_FEATURES'
 
 #: Flask/APIFlask 蓝图上的路由装饰器方法名。

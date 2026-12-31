@@ -47,7 +47,7 @@ _PROBES = [
     ('core/probe_src.py', "import importlib\nimportlib.import_module('app.domains.families.models')\n", 'R1'),
     # ── R1（2026-11-21 增补）：core 在**导入期**反向依赖 services ──
     # 源缺陷：core/entitlements.py 顶层 import services.entitlement_check，守卫 R1 只拦 domains/models ⇒ 全绿
-    ('core/probe_src.py', 'from app.services.entitlement_check import PRO_FEATURES\n', 'R1'),
+    ('core/probe_src.py', 'from app.services.entitlements.check import PRO_FEATURES\n', 'R1'),
     ('core/probe_src.py', 'import app.services.alerts\n', 'R1'),
     ('core/probe_src.py', "import importlib\nimportlib.import_module('app.services.alerts')\n", 'R1'),
     # 类体同样在导入期执行，不得被当成「延迟导入」放行

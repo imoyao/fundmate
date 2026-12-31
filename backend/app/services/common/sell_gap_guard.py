@@ -16,7 +16,7 @@
 
 | # | 门 | 口径 |
 |---|---|---|
-| 1 | 场内确有挂牌 | :func:`~app.services.lof_transfer_todo.exchange_tradable_codes`（与 P1 同一函数） |
+| 1 | 场内确有挂牌 | :func:`~app.services.position.lof_transfer_todo.exchange_tradable_codes`（与 P1 同一函数） |
 | 2 | 场外有余额 | 同 `ledger_id`、`venue=OTC`、`quantity>0`（净额） |
 | 3 | 同码 | `strip_exchange_prefix(sell.symbol) == position.symbol`（不能用 `symbol_identity`：
 它按设计把场内/场外当两个身份） |
@@ -62,7 +62,7 @@ from app.core.time_utils import today_shanghai
 from app.core.trading_calendar import CalendarCoverageError, is_trading_day, next_trading_day
 from app.core.venues import EXCHANGE, OTC, venue_of_row
 from app.domains.positions.models import Position
-from app.services.lof_transfer_todo import (
+from app.services.position.lof_transfer_todo import (
     TRANSFER_LEAD_TRADING_DAYS,
     exchange_tradable_codes,
     latest_otc_buy_dates,

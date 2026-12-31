@@ -107,7 +107,7 @@ def _run_cold_set_bloat_guard() -> Dict[str, Any]:
     多加载数据层（同 `daily_scheduler` 模块头约束）。
     """
     from app.core.database import get_session
-    from app.services import cold_set_check
+    from app.services.scheduler import cold_set_check
 
     db = get_session()
     try:

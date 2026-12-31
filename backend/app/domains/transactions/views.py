@@ -22,7 +22,7 @@ from app.services.transaction.transaction_service import (
     filters_from_args,
 )
 from app.services.transaction.transaction_summary import build_transaction_summary
-from app.services.transfer_group_service import delete_transaction_with_group
+from app.services.transaction.transfer_group_service import delete_transaction_with_group
 
 bp = APIBlueprint('transactions', __name__, url_prefix='/api/transactions')
 

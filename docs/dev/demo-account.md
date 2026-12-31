@@ -132,7 +132,7 @@ family_financial_plans periodic_review_reports target_allocations strategy_signa
 
 流水合计以 `seed` 输出为准（当前 45 笔）。
 
-**为什么 Pro 权益要种**：`entitlements` 是权益的唯一真相（`services/entitlement_check.py`），
+**为什么 Pro 权益要种**：`entitlements` 是权益的唯一真相（`services/entitlements/check.py`），
 且作用域是 `family_id`——演示家庭是新起的 `families` 行，**不会继承家庭 1 的任何权益**；
 `reset` 又会把演示家庭的 entitlements 一并删掉。不种的结果是「播种完的演示账户点开高级洞察
 就是付费墙」，而且会被误读成「功能坏了」。写入走 `seed.py::_grant_pro`（表内 upsert），

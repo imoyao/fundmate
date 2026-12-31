@@ -8,7 +8,7 @@ HTTP 层的三态契约由 ``tests/domains/products/test_pro_entitlement_gate.py
 from datetime import datetime, timedelta
 
 from app.domains.entitlements.models import Entitlement
-from app.services.entitlement_check import PRO_FEATURES, check_entitlement, get_pro_status
+from app.services.entitlements.check import PRO_FEATURES, check_entitlement, get_pro_status
 from app.services.pro.pro_entitlement_tier import resolve
 
 

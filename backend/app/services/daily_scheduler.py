@@ -87,7 +87,7 @@ from app.core.jitter import apply_jitter, random_gap, resolve_jitter_seconds
 from app.core.time_utils import today_shanghai
 from app.core.trading_calendar import calendar_coverage, calendar_covers, is_trading_day
 from app.models.sync_log import SyncLog
-from app.services.local_checks import LocalCheckSpec, build_checks, describe_checks, register_checks
+from app.services.scheduler.local_checks import LocalCheckSpec, build_checks, describe_checks, register_checks
 
 # ── 环境变量名（集中在此，便于 .env.example 与文档对齐） ──────────────────
 

@@ -58,7 +58,7 @@ from app.services.dangling.dangling_identity import (
 from app.services.dangling.dangling_ref_remediation_service import _require_confirm
 from app.services.dangling.dangling_ref_service import _net_min_units, _normalize_ids, _shares
 from app.services.dangling.dangling_ref_unowned_service import scan_unowned_flows
-from app.services.unowned_reattach_service import _load_unowned
+from app.services.orphan.unowned_reattach import _load_unowned
 
 ACTION = 'dangling_ref_settle_cleared'
 UNDO_ACTION = 'dangling_ref_settle_undo'
