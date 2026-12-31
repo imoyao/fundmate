@@ -154,3 +154,22 @@ def test_prune_keeps_most_recent_files(debug_dir, monkeypatch):
             is not None
         )
     assert len(_diagnostics(debug_dir)) == 3
+
+
+def test_empty_response_gets_distinct_diagnostic_status(debug_dir):
+    """上游空正文落独立诊断 status，不能混进 qc_failed 误导排障。"""
+    with pytest.raises(Exception):
+        gen.invoke_and_parse(
+            dict(BUNDLE),
+            fact_fingerprint=FINGERPRINT,
+            legs='default',
+            prompt_version=manager_narrative.PROMPT_VERSION,
+            invoke=lambda *args, **kwargs: None,
+            task_id=43,
+        )
+    rows = _diagnostics(debug_dir)
+    assert len(rows) == 1
+    assert rows[0]['status'] == 'empty_response'
+    assert rows[0]['qc_violations'] is None
+    assert rows[0]['raw'] is None
+    assert rows[0]['task_id'] == 43

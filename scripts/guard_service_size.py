@@ -746,7 +746,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 失败分支下沉到 llm_backup.handle_non_stream_failure，非流式不再在 llm 内拼 SBException；
     # 请求头与 usage.charge 走 llm_providers/usage_stats 统一入口。纯减行，max_func/max_cc 未变。
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 208, 'max_func': 86, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 207, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     # 2026-12-18 Agent 表格展示质量：列头/枚举值映射与行变换下沉到新模块

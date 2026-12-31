@@ -21,8 +21,9 @@ from app.core.exceptions import ErrorCode, SBException
 from app.core.time_utils import today_shanghai
 from app.domains.usage.models import UserUsage
 from app.models.manager_narrative_cache import ManagerNarrativeCache
-from app.services.ai_recognizer import guards, llm, llm_selection, llm_user_scope
+from app.services.ai_recognizer import guards, llm, llm_response, llm_selection, llm_user_scope
 from app.services.ai_recognizer.llm_report_model import ARK_MODEL_MANAGER_REPORT
+from app.services.ai_recognizer.retry_policy import SERVICE_UNAVAILABLE_MESSAGE
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_quota,
@@ -34,6 +35,11 @@ from app.services.manager import (
 NARRATIVE_FEATURE = 'manager_narrative'
 NARRATIVE_DAILY_QUOTA = 10  # 与 guards._get_usage 预置行一致，不挤占 OCR / research_summary
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
+#: LLM 侧失败的可执行下一步：空响应 / QC 违规 / 服务不可用连续出现时，换源往往比原地重试更有效
+LLM_SOURCE_HINT = '如反复失败，可在「AI 模型设置」更换 LLM 源后重试'
+#: 上游空正文的用户可见提示：与「AI 解释未通过质量核对」分开，避免误导成内容违规
+UPSTREAM_EMPTY_MESSAGE = f'AI 服务未返回正文，请稍后重试；确定性事实层可直接阅读。{LLM_SOURCE_HINT}'
+QC_DEGRADED_MESSAGE = f'AI 解释未通过质量核对，请稍后重试；确定性事实层可直接阅读。{LLM_SOURCE_HINT}'
 
 
 def _bad(message: str, status_code: int = 400) -> SBException:
@@ -184,8 +190,16 @@ def generate_narrative(
             'status': 'degraded',
             'cached': False,
             'narrative': None,
+            'message': QC_DEGRADED_MESSAGE,
             'qc_violations': exc.violations[:10],
         }
+    except llm_response.EmptyLLMResponseError as exc:
+        guards.refund_usage(user_id, feature=NARRATIVE_FEATURE)
+        raise SBException(
+            code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
+            message=UPSTREAM_EMPTY_MESSAGE,
+            status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
+        ) from exc
     except Exception:
         guards.refund_usage(user_id, feature=NARRATIVE_FEATURE)
         raise
@@ -246,19 +260,23 @@ def invoke_and_parse(
             with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
                 # _report_model 必须在 scope 内求值：active_provider 依赖 scope 绑定的 override
                 model = _report_model()
-                raw = invoke(
+                raw = llm_response.require_content(
+                    invoke(
+                        [{'type': 'text', 'text': user_content}],
+                        manager_narrative_prompt.SYSTEM_PROMPT,
+                        thinking='disabled',
+                        model=model,
+                    )
+                )
+        else:
+            model = _report_model()
+            raw = llm_response.require_content(
+                invoke(
                     [{'type': 'text', 'text': user_content}],
                     manager_narrative_prompt.SYSTEM_PROMPT,
                     thinking='disabled',
                     model=model,
                 )
-        else:
-            model = _report_model()
-            raw = invoke(
-                [{'type': 'text', 'text': user_content}],
-                manager_narrative_prompt.SYSTEM_PROMPT,
-                thinking='disabled',
-                model=model,
             )
         payload = manager_narrative.parse_narrative(
             raw,
@@ -271,6 +289,17 @@ def invoke_and_parse(
     except manager_narrative.NarrativeQCError as exc:
         status = 'qc_failed'
         violations = list(exc.violations)
+        raise
+    except llm_response.EmptyLLMResponseError as exc:
+        status = 'empty_response'
+        error = str(exc)
+        raise
+    except SBException as exc:
+        status = 'llm_error'
+        error = f'{type(exc).__name__}: {exc.message}'
+        if exc.message == SERVICE_UNAVAILABLE_MESSAGE:
+            # 可用性故障引导换源；配额/权益等业务规则异常原样透传，不误导用户换模型
+            exc.message = f'{exc.message}。{LLM_SOURCE_HINT}'
         raise
     except Exception as exc:  # noqa: BLE001 - 诊断后再原样上抛，由调用方处置
         status = 'llm_error'

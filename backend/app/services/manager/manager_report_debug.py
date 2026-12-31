@@ -7,7 +7,7 @@
 用的哪个模型/耗时多久，全部不可回溯。调试阶段必须先看得见中间产物才能定位
 「究竟是提示词、模型稳定性还是契约的问题」，优化留到后期。
 
-**做什么**：每次判断层生成（成功 / QC 失败 / LLM 异常）都落一份独立 JSON 诊断
+**做什么**：每次判断层生成（成功 / QC 失败 / 上游空正文 / LLM 异常）都落一份独立 JSON 诊断
 文件到 ``logging_config.log_dir() / 'manager_report_debug'``，含：
 - 上下文：task_id（若来自异步任务）、mgr_code、legs、fact_fingerprint、
   prompt_version、model、timestamp、elapsed_s；
@@ -88,7 +88,7 @@ def dump_generation(
 ) -> Optional[Path]:
     """落一份判断层生成诊断；任何异常都降级为 warning，不改变主流程。
 
-    ``status`` 取 ``ok`` / ``qc_failed`` / ``llm_error``；``qc_violations`` 写完整列表
+    ``status`` 取 ``ok`` / ``qc_failed`` / ``empty_response`` / ``llm_error``；``qc_violations`` 写完整列表
     （不再截断到 3 条），``raw`` 写模型返回的完整原文。返回落盘路径，关闭或被禁用时
     返回 None。
     """

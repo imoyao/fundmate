@@ -127,6 +127,7 @@ def test_qc_failure_degrades_without_half_render_or_cache(wiring, monkeypatch):
     assert result['status'] == 'degraded'
     assert result['narrative'] is None
     assert result['qc_violations']
+    assert '更换 LLM 源' in result['message']
     assert _cache_count(wiring) == 0
 
     # 变异探针：放行 QC → 判据必须转红
@@ -229,3 +230,16 @@ def test_hotset_invoke_without_user_scope_uses_report_model(monkeypatch):
     )
     assert payload['fact_fingerprint'] == FINGERPRINT
     assert seen == {'thinking': 'disabled', 'model': 'test-report-model'}
+
+
+@pytest.mark.parametrize('empty', [None, '', '   '])
+def test_empty_upstream_response_is_not_qc_failure_and_refunds(wiring, empty):
+    """上游 HTTP 200 但正文为空：不是模型输出违规，也不该白扣配额。"""
+    calls, _, _, _ = wiring
+    with pytest.raises(SBException) as exc:
+        _run(wiring, call=lambda content, sp: empty)
+    assert exc.value.status_code == 503
+    assert '未返回正文' in exc.value.message
+    assert '质量核对' not in exc.value.message
+    assert calls['consume'] == 1 and calls['refund'] == 1
+    assert _cache_count(wiring) == 0

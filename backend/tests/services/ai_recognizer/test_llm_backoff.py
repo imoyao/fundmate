@@ -115,6 +115,19 @@ def test_success_first_try_no_sleep(llm_env, monkeypatch):
     assert 'tokens=42' in line
 
 
+def test_empty_content_logs_empty_instead_of_ok(llm_env, monkeypatch):
+    """上游 HTTP 200 但 content 为空：不能打 [llm.call] ok，需带 finish_reason 留痕。"""
+    _, tokens = llm_env
+    body = _ok_body(content=None, tokens=21869)
+    body['choices'][0]['finish_reason'] = 'content_filter'
+    _install_post(monkeypatch, [FakeResponse(body=body)])
+    captured = _capture(lambda: _call(), level='WARNING')
+    assert '[llm.call] empty' in captured
+    assert 'finish_reason=content_filter' in captured
+    assert '[llm.call] ok' not in captured
+    assert tokens == [21869]  # 上游 usage 照常记账
+
+
 # ── 其余 4xx（401）：立即终止，不重试不退避 ──
 def test_401_fail_fast_no_retry(llm_env, monkeypatch):
     sleeps, _ = llm_env
