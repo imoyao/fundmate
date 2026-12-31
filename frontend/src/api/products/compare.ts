@@ -113,6 +113,9 @@ export interface CompareResult {
   sources?: string[];
   disclaimer?: string;
   scope?: string;
+  /** 本轮派发后台回填的列 key（#4305）：这些列的缺数格显示骨架屏并局部轮询，
+   *  出数后随下次响应消失；字段缺省（旧后端）= 无轮询 */
+  pending_keys?: string[];
 }
 
 export interface CompareTrendDelta {

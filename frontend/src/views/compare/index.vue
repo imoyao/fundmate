@@ -6,8 +6,8 @@
   品类差别只在服务端下发的 blocks[]；逐项「优 / 接近」读服务端 verdict，
   不做总分、不做胜出项数（沿用 D112）。
 
-  §10 起：添加标的不再跳自选，改页内搜索弹层（CompareAddDialog）；右侧锚点导航；
-  加载骨架与真实页同构；槽位行 / TOC 拆成子组件，页面本身保持在规模基线以内。
+  §10 起：添加标的不再跳自选，改页内搜索弹层；右侧锚点导航；加载骨架与真实页同构；
+  槽位行 / TOC 拆成子组件。#4305 起：缺快照标的「准备中」骨架 + 局部轮询（见 useComparePending）。
 -->
 <template>
   <div ref="navContainer" class="compare-page">
@@ -98,6 +98,16 @@
         </span>
       </div>
 
+      <!-- 准备中提示（#4305）：缺快照标的已派发后台回填，出数后自动展示 -->
+      <SoftBanner
+        v-if="pendingIndices.length"
+        variant="info"
+        icon="ep:loading"
+        class="compare-page__pending"
+      >
+        部分标的的指标正在后台准备，出数后自动展示
+      </SoftBanner>
+
       <!-- 归一化走势：服务端已归一到 100，一图只回答一个问题 -->
       <CompareTrendCard v-if="showTrend" id="nav-trend" :result="result" />
 
@@ -143,6 +153,8 @@
           :key="block.key"
           :block="block"
           :columns="result.columns"
+          :pending-indices="pendingIndices"
+          :timed-out="preparingTimedOut"
         />
       </div>
 
@@ -169,6 +181,7 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import SoftBanner from "@/components/SoftBanner/index.vue";
 import {
   getProductCompare,
   getProductCompareTrend,
@@ -188,11 +201,13 @@ import { usePageNav } from "@/composables/usePageNav";
 import {
   COMPARE_RANGES,
   mergeTrendCaveat,
+  pendingColumnIndices,
   type CompareRange
 } from "./compareModel";
 import CompareSlots from "./components/CompareSlots.vue";
 import CompareTrendCard from "./components/CompareTrendCard.vue";
 import CompareBlockCard from "./components/CompareBlockCard.vue";
+import { useComparePending } from "./composables/useComparePending";
 
 defineOptions({ name: "ProductCompare" });
 
@@ -283,6 +298,17 @@ function dotToken(index: number) {
   return COMPARE_DOT_TOKENS[index % COMPARE_DOT_TOKENS.length];
 }
 
+/** 拉一次对比信封并原位替换 result（load 与「准备中」轮询共用同一条取数路径） */
+async function fetchCompare(): Promise<CompareResult | null> {
+  const res = await getProductCompare({
+    type: kind.value,
+    symbols: symbols.value,
+    range: range.value
+  });
+  result.value = res.data;
+  return res.data;
+}
+
 async function load() {
   if (symbols.value.length < COMPARE_MIN) {
     result.value = null;
@@ -291,13 +317,9 @@ async function load() {
   }
   loading.value = true;
   loadError.value = false;
+  pending.stop();
   try {
-    const res = await getProductCompare({
-      type: kind.value,
-      symbols: symbols.value,
-      range: range.value
-    });
-    result.value = res.data;
+    pending.sync(await fetchCompare());
   } catch {
     result.value = null;
     loadError.value = true;
@@ -305,6 +327,18 @@ async function load() {
     loading.value = false;
   }
 }
+
+const pending = useComparePending(async () => {
+  try {
+    return await fetchCompare();
+  } catch {
+    return null;
+  }
+});
+const preparingTimedOut = computed(() => pending.preparingTimedOut.value);
+const pendingIndices = computed(() =>
+  pendingColumnIndices(result.value?.columns ?? [], pending.pendingKeys.value)
+);
 
 function onKindChange(next: CompareKind) {
   void router.push({ name: "ProductCompare", params: { assetType: next } });

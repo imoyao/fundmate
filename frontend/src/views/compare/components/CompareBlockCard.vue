@@ -93,7 +93,18 @@
                 'is-close': verdictOf(row, i) === 'close'
               }"
             >
+              <!-- 「准备中」缺数格（#4305）：pending 列的 null 先骨架、超时降级为提示语；
+                   非 pending 列的 null 是「确实没有」，照常显「—」 -->
+              <span
+                v-if="isPendingCell(i, value, pendingIndices)"
+                class="compare-cell__pending"
+                :class="{ 'is-timed-out': timedOut }"
+                :aria-label="timedOut ? '数据准备中' : '骨架屏'"
+              >
+                {{ timedOut ? "准备中" : "" }}
+              </span>
               <CompareCell
+                v-else
                 :value="value"
                 :unit="row.unit"
                 :verdict="verdictOf(row, i)"
@@ -128,6 +139,7 @@ import {
   blockHint,
   formatCompareValue,
   heatStyle,
+  isPendingCell,
   verdictOf
 } from "../compareModel";
 import CompareCell from "./CompareCell.vue";
@@ -137,6 +149,10 @@ defineOptions({ name: "CompareBlockCard" });
 defineProps<{
   block: CompareBlock;
   columns: CompareColumn[];
+  /** 本轮「准备中」的列下标（#4305）：这些列的 null 格显示骨架/提示，非 pending 列照常「—」 */
+  pendingIndices?: number[];
+  /** 骨架屏是否已超时降级（8s）：true 时缺数格显示「准备中」文案，轮询继续 */
+  timedOut?: boolean;
 }>();
 
 function linkOf(row: CompareTableRow, index: number): CompareLink | null {
@@ -255,5 +271,35 @@ function referenceOf(row: CompareTableRow, index: number): string | null {
 
 .compare-page__caveats p {
   margin: 0;
+}
+
+/* 「准备中」缺数格（#4305）：pending 列的 null 格先骨架后文案，非 pending 的 null 照常「—」 */
+.compare-cell__pending {
+  display: inline-block;
+  min-width: 48px;
+  height: 14px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-soft);
+  animation: compare-cell-pulse 1.2s ease-in-out infinite;
+}
+
+.compare-cell__pending.is-timed-out {
+  min-width: 0;
+  height: auto;
+  background: none;
+  animation: none;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+@keyframes compare-cell-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
 }
 </style>

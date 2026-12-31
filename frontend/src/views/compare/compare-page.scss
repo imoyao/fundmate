@@ -171,3 +171,8 @@
   line-height: 1.6;
   color: var(--text-tertiary-ink);
 }
+
+/* 「准备中」提示条（#4305）：SoftBanner 承壳，这里只对齐卡片间距节奏 */
+.compare-page__pending {
+  margin-top: var(--space-compact);
+}
