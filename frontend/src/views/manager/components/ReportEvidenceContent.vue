@@ -8,8 +8,6 @@
 -->
 <template>
   <div class="rev">
-    <div class="rev__summary"><b>小结：</b>{{ coverageSummary }}</div>
-
     <section class="rev__card" data-evidence="holdings_detail">
       <div class="rev__head">
         <h3>① 持仓明细与行业集中度</h3>
@@ -265,22 +263,6 @@ const scale = computed(() => props.report.scale_capacity);
 const holder = computed(() => props.report.holder_structure);
 const profit = computed(() => props.report.profit_fees);
 const peer = computed(() => props.report.peer_quantiles);
-
-const blocks = computed(() => [
-  holdings.value,
-  scale.value,
-  holder.value,
-  profit.value,
-  peer.value
-]);
-const coverageSummary = computed(() => {
-  const list = blocks.value.map(b => b?.coverage || "unavailable");
-  const avail = list.filter(c => c === "available").length;
-  const part = list.filter(c => c === "partial").length;
-  return `五项证据中 ${avail} 项可核对、${part} 项部分可核对、${
-    list.length - avail - part
-  } 项无数据；缺失项保留原因，不以 0 或估算值补齐。`;
-});
 
 const topHoldings = computed(
   () => holdings.value?.holdings?.top_holdings || []

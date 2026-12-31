@@ -33,8 +33,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
+from app.domains.funds.models import ManagerAnalysisCache
 from app.services.manager import manager_deep_analysis as mda
 from app.services.manager import manager_legs
+from app.services.manager.manager_report_copy import build_report_copy
 from app.services.manager.manager_returns import build_return_series, drawdown_series
 
 #: 单条序列返回的点数上限（超过则等距抽稀）
@@ -275,4 +277,21 @@ def build_report_series(
     }
 
 
-__all__ = ['build_report_series', 'MAX_POINTS', 'ROLLING_DAYS']
+def attach_report_copy(db: Session, series: Optional[Dict[str, Any]], mgr_code: str) -> Optional[Dict[str, Any]]:
+    """把与单文件 HTML 共享的页面文案挂到 `manager-series` 响应（不写库）。
+
+    读最近一次事实缓存只是为了拼文案，缺缓存时降级为不含事实的兜底句；
+    不触发重算、不扣额，也不改变序列口径。
+    """
+    if series is None:
+        return None
+    row = (
+        db.query(ManagerAnalysisCache)
+        .filter(ManagerAnalysisCache.mgr_code == mgr_code)
+        .order_by(ManagerAnalysisCache.id.desc())
+        .first()
+    )
+    return dict(series, report_copy=build_report_copy(row.payload_json if row else {}, series))
+
+
+__all__ = ['attach_report_copy', 'build_report_series', 'MAX_POINTS', 'ROLLING_DAYS']

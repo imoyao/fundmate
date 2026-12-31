@@ -25,6 +25,9 @@ const helperSource = read("../composables/useManagerReportEvidence.ts");
 const backendHtmlSource = read(
   "../../../../../backend/app/services/manager/manager_report_html.py"
 );
+const backendCopySource = read(
+  "../../../../../backend/app/services/manager/manager_report_copy.py"
+);
 const deepTypesSource = read("../../../api/products/managerDeep.ts");
 const evidenceTypesSource = read("../../../api/products/managerEvidence.ts");
 
@@ -36,14 +39,19 @@ describe("P4 证据核对页", () => {
     expect(allEvidenceSource).toContain('data-evidence="holder_structure"');
     expect(allEvidenceSource).toContain('data-evidence="profit_fees"');
     expect(evidenceSource).toContain('data-evidence="peer_quantiles"');
-    expect(evidenceSource).toContain("五项证据中");
+    // 覆盖统计文案下沉后端单一来源，在线页与单文件 HTML 共用
+    expect(backendCopySource).toContain("五项证据中");
+    expect(backendCopySource).toContain("'peer_quantiles'");
+    expect(read("../report.vue")).toContain(
+      "reportCopy?.summaries['nav-evidence']"
+    );
     // 言行一致归基金详情页展示，深度报告不渲染对应两张卡
     expect(evidenceSource).not.toContain('data-evidence="evidence_anchors"');
     expect(evidenceSource).not.toContain("⑥ 季报原文证据锚点");
   });
 
   it("缺失显式留空，不填 0、不估算；费率快照与实际计提不混用", () => {
-    expect(evidenceSource).toContain("不以 0 或估算值补齐");
+    expect(backendCopySource).toContain("不以 0 或估算值补齐");
     expect(allEvidenceSource).toContain("均为空");
     expect(allEvidenceSource).toContain(
       "仅展示费率快照，不等同本期实际计提金额"
@@ -164,9 +172,8 @@ describe("P4 证据核对页", () => {
     expect(htmlShape).toContain("top5_share_pct");
     expect(backendHtmlSource).toContain("render_excess_shape_block");
     const analysis = read("../components/ReportAnalysisContent.vue");
-    expect(analysis).toContain(
-      '<ReportExcessShape :shape="report.excess_shape" />'
-    );
+    expect(analysis).toContain("<ReportExcessShape");
+    expect(analysis).toContain(':mini="reportCopy?.readers.excess_shape"');
   });
 
   it("内部字段、内部码与工程诊断串不进前端页面", () => {

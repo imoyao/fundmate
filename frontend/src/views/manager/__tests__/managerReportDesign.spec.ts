@@ -130,6 +130,34 @@ describe("四段式 IA 与双模式导航", () => {
     expect(tail).not.toContain('<footer class="rpt__foot">');
   });
 
+  it("小结在正文之后收口，与页头/读图三层分工且同源 report_copy", () => {
+    const frame = read("../components/ReportSectionFrame.vue");
+    const analysis = read("../components/ReportAnalysisContent.vue");
+    const tail = read("../components/ReportTail.vue");
+    expect(frame.indexOf('class="rsf__body"')).toBeLessThan(
+      frame.indexOf('class="rsf__mini"')
+    );
+    expect(frame.indexOf('class="rsf__mini"')).toBeLessThan(
+      frame.indexOf('class="rsf__pager"')
+    );
+    expect(reportSource).toContain("reportCopy?.headings[");
+    expect(reportSource).toContain("reportCopy?.summaries[");
+    expect(analysis).toContain("reportCopy?.readers.");
+    expect(tail).toContain('series.report_copy.summaries["nav-review"]');
+    expect(tail).not.toContain("report.conclusion.summary");
+    // 释义型导语与过期口径不得回潮
+    for (const stale of [
+      "六项证据",
+      "统计显著性只说明过去",
+      "共同决定持有体验",
+      "面积越深、修复越久"
+    ]) {
+      expect(reportSource).not.toContain(stale);
+      expect(analysis).not.toContain(stale);
+      expect(tail).not.toContain(stale);
+    }
+  });
+
   it("时间窗口切片只裁剪可见点，不重算数值", () => {
     const pts: Array<[string, number]> = [
       ["2022-01-01", 1],

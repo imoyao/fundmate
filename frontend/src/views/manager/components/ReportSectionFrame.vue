@@ -1,6 +1,6 @@
 <!--
   每页五件套外壳（#4167，design.md §2.1）：页头（编号/结论式标题/一句说明）→
-  小结框（只读高亮）→ 内容插槽 → 翻页按钮。分页模式下隐藏翻页按钮交给 nav 条。
+  内容插槽 → 小结框（正文之后的判断收口）→ 翻页按钮。分页模式下隐藏翻页按钮交给 nav 条。
 -->
 <template>
   <div class="rsf">
@@ -10,10 +10,10 @@
       <h2 class="rsf__title">{{ title }}</h2>
     </div>
     <p v-if="lead" class="rsf__lead">{{ lead }}</p>
+    <div class="rsf__body"><slot /></div>
     <div v-if="summary" class="rsf__mini">
       <b>小结：</b><ReportHighlightText :text="summary" />
     </div>
-    <div class="rsf__body"><slot /></div>
     <div v-if="mode === 'scroll'" class="rsf__pager">
       <button
         type="button"
@@ -93,7 +93,7 @@ const emit = defineEmits<{ (e: "navigate", id: string): void }>();
 
 .rsf__mini {
   padding: var(--space-3) var(--space-4);
-  margin: 0 0 var(--space-4);
+  margin: var(--space-4) 0 0;
   font-size: var(--text-small);
   color: var(--text-secondary);
   background: var(--bg-muted);

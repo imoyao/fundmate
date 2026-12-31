@@ -25,6 +25,7 @@ from app.services.manager import (
     manager_narrative_generate,
     manager_report,
 )
+from app.services.manager.manager_report_copy import build_report_copy
 from app.services.manager.manager_report_html_assets import (
     REPORT_CSS,
     REPORT_SCRIPT,
@@ -33,7 +34,6 @@ from app.services.manager.manager_report_html_assets import (
 from app.services.manager.manager_report_html_components import (
     _e,
     _fmt,
-    _pct,
     highlight_text,
     render_annual_table,
     render_appendix,
@@ -217,22 +217,8 @@ def _narrative_block(
     )
 
 
-def _edge_values(
-    fact: Dict[str, Any], series: Dict[str, Any]
-) -> tuple[Optional[float], Optional[float], Optional[float]]:
-    """只做展示口径的末值读取，返回 (累计净值, 基准净值, 差值百分点)。"""
-    nav = series.get('nav') or []
-    if not nav:
-        return None, None, None
-    nav_end = nav[-1][1]
-    bench_end = dict(series.get('bench') or []).get(nav[-1][0])
-    diff = None if nav_end is None or bench_end is None else (nav_end - bench_end) * 100
-    return nav_end, bench_end, diff
-
-
-def _section_verdict(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+def _section_verdict(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     conclusion = fact.get('conclusion') or {}
-    _, _, diff = _edge_values(fact, series)
     body = (
         render_key_numbers(fact, series)
         + '<div class="verdict"><p class="stamp">跟踪强度：'
@@ -247,119 +233,107 @@ def _section_verdict(fact: Dict[str, Any], series: Dict[str, Any], narrative: Op
             else ''
         )
     )
-    mini = conclusion.get('summary') or (
-        '任职以来相对基准' + ('跑赢' if (diff or 0) >= 0 else '跑输') + '，结论以事实层为准。'
-    )
     return render_page(
         'nav-verdict',
         '01 · 结论',
-        '综合结论',
-        mini,
+        copy['headings']['nav-verdict'],
+        copy['summaries']['nav-verdict'],
         body,
         '',
         'nav-return',
     )
 
 
-def _section_return(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
-    _, _, diff = _edge_values(fact, series)
-    mini = (
-        '任职以来' + ('跑赢' if diff >= 0 else '跑输') + '基准 ' + _fmt(abs(diff), 2) + ' 个百分点；可切换时间窗口。'
-        if diff is not None
-        else '末日基准数据不足，不补 0；可切换时间窗口核对共同交易日。'
-    )
+def _section_return(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     body = render_mini_box(
         '累计净值 vs 比较基准',
         '起点 = 1；只算共同交易日，停牌日不补 0',
         '本地库日频净值；' + _e((series.get('benchmark') or {}).get('label') or '—') + '；' + _e(series.get('basis')),
-        mini,
+        copy['readers']['return'],
         '<div class="panel"><div id="chart-nav" class="chart tall"></div></div>',
         windows=True,
     ) + _narrative_block(narrative, 'return', fund_names=fact.get('fund_names') or {})
     return render_page(
         'nav-return',
         '02 · 分析',
-        '收益',
-        '看累计净值相对比较基准的表现，切换窗口核对不同区间是否一致。',
+        copy['headings']['nav-return'],
+        copy['summaries']['nav-return'],
         body,
         'nav-verdict',
         'nav-drawdown',
     )
 
 
-def _section_drawdown(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+def _section_drawdown(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     drawdown = fact.get('drawdown') or {}
     body = render_mini_box(
         '回撤深度与修复',
         '从历史高点向下的跌幅面积',
         '本地库日频净值；' + _e(drawdown.get('basis')),
-        '曲线从高点向下累计，回到 0 才算修复；面积越深、修复越久，持有体验越煎熬。',
+        copy['readers']['drawdown'],
         '<div class="panel"><div id="chart-drawdown" class="chart short"></div></div>',
         windows=True,
     ) + _narrative_block(narrative, 'drawdown', fund_names=fact.get('fund_names') or {})
     return render_page(
         'nav-drawdown',
         '03 · 分析',
-        '回撤',
-        '最难受的时候要忍多少；回撤与净值图共享十字准线，方便对照时点。',
+        copy['headings']['nav-drawdown'],
+        copy['summaries']['nav-drawdown'],
         body,
         'nav-return',
         'nav-timing',
     )
 
 
-def _section_timing(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
-    annual = series.get('annual') or []
-    positive = sum(1 for row in annual if (row.get('excess') or 0) > 0)
+def _section_timing(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     body = (
         render_mini_box(
             '滚动 252 个交易日累计超额',
             '复利后相减，不是日均 × 天数',
             '本地库日频净值与基准；本报告计算',
-            '滚动一年超额区间跨 0 时，与运气无法区分，不能只看末值。',
+            copy['readers']['rolling'],
             '<div class="panel"><div id="chart-rolling" class="chart short"></div></div>',
         )
         + render_mini_box(
             '分年度收益与超额',
             '点击表头排序；悬停行高亮图中对应年度',
             '本地库年度收益；不完整年度已标注',
-            f'{len(annual)} 个年度样本，超额为正的年份 {positive} 个。',
+            copy['readers']['annual'],
             '<div class="panel"><div id="chart-annual" class="chart"></div></div>' + render_annual_table(series),
         )
-        + render_excess_shape_block(fact)
+        + render_excess_shape_block(fact, copy['readers']['excess_shape'])
         + _narrative_block(narrative, 'timing', fund_names=fact.get('fund_names') or {})
     )
     return render_page(
         'nav-timing',
         '04 · 分析',
-        '超额时机',
-        '超额集中在哪一段、是否跨年度稳定；表格与柱图联动核对。',
+        copy['headings']['nav-timing'],
+        copy['summaries']['nav-timing'],
         body,
         'nav-drawdown',
         'nav-source',
     )
 
 
-def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+def _section_source(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     attribution = fact.get('attribution') or {}
-    alpha_t = attribution.get('alpha_t')
     body = (
         render_mini_box(
             '因子暴露 β 与 t 值',
             '年化 α 扣除了市场、成长价值、大小盘三种风格',
             '本地库因子回归；' + _e(attribution.get('basis')),
-            'β 为正表示与对应风格同向放大；t 值绝对值越大，暴露越不像是噪音。',
+            copy['readers']['beta'],
             render_beta_table(fact),
         )
         + render_mini_box(
             '风格象限：月均超额与胜率',
             '均值必须与胜率一起看，少数月份大赚会把均值拉正',
             '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
-            '格子内为月均超额，结合胜率判断稳定性；悬停格子或气泡双向高亮。',
+            copy['readers']['quadrants'],
             render_quadrants(fact)
             + render_opinion_map(
                 '本地库风格象限统计；' + _e((fact.get('quadrants') or {}).get('basis')),
-                '均值必须与胜率一起看，少数月份大赚会把均值拉正。',
+                copy['readers']['quadrants'],
             ),
         )
         + _narrative_block(narrative, 'source', fund_names=fact.get('fund_names') or {})
@@ -367,42 +341,38 @@ def _section_source(fact: Dict[str, Any], series: Dict[str, Any], narrative: Opt
     return render_page(
         'nav-source',
         '05 · 数据',
-        '超额来源',
-        '年化 α '
-        + _pct(attribution.get('alpha_annual'), 2, True)
-        + '，t = '
-        + _fmt(alpha_t, 2)
-        + '；扣因子后的历史超额仍须看样本与胜率。',
+        copy['headings']['nav-source'],
+        copy['summaries']['nav-source'],
         body,
         'nav-timing',
         'nav-evidence',
     )
 
 
-def _section_evidence(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
-    """P4 证据核对页：六维度可核对事实与缺失原因，纯展示不重算。"""
+def _section_evidence(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
+    """P4 证据核对页：五维度可核对事实与缺失原因，纯展示不重算。"""
     return render_page(
         'nav-evidence',
         '06 · 数据',
-        '证据核对',
-        '持仓、规模、持有人、费用、同类分位与季报原文，逐项标明可核对程度与缺失原因。',
+        copy['headings']['nav-evidence'],
+        copy['summaries']['nav-evidence'],
         render_evidence_section(fact),
         'nav-source',
         'nav-review',
     )
 
 
-def _section_review(fact: Dict[str, Any], series: Dict[str, Any], narrative: Optional[Dict[str, Any]]) -> str:
+def _section_review(fact: dict, series: dict, narrative: Optional[dict], copy: dict) -> str:
     return render_page(
         'nav-review',
         '07 · 附录',
-        '复核与附录',
-        '复核条件不是免责声明，是「他失灵时你会先看到什么」。',
+        copy['headings']['nav-review'],
+        copy['summaries']['nav-review'],
         '<div class="panel">'
         + render_review_list(fact)
         + '</div>'
-        + render_appendix(fact)
-        + _narrative_block(narrative, 'review', fund_names=fact.get('fund_names') or {}),
+        + _narrative_block(narrative, 'review', fund_names=fact.get('fund_names') or {})
+        + render_appendix(fact),
         'nav-evidence',
         '',
     )
@@ -413,15 +383,16 @@ def _render_sections(
     series: Dict[str, Any],
     safe_narrative: Optional[Dict[str, Any]],
 ) -> str:
+    copy = build_report_copy(fact_bundle, series)
     return ''.join(
         [
-            _section_verdict(fact_bundle, series, safe_narrative),
-            _section_return(fact_bundle, series, safe_narrative),
-            _section_drawdown(fact_bundle, series, safe_narrative),
-            _section_timing(fact_bundle, series, safe_narrative),
-            _section_source(fact_bundle, series, safe_narrative),
-            _section_evidence(fact_bundle, series, safe_narrative),
-            _section_review(fact_bundle, series, safe_narrative),
+            _section_verdict(fact_bundle, series, safe_narrative, copy),
+            _section_return(fact_bundle, series, safe_narrative, copy),
+            _section_drawdown(fact_bundle, series, safe_narrative, copy),
+            _section_timing(fact_bundle, series, safe_narrative, copy),
+            _section_source(fact_bundle, series, safe_narrative, copy),
+            _section_evidence(fact_bundle, series, safe_narrative, copy),
+            _section_review(fact_bundle, series, safe_narrative, copy),
         ]
     )
 

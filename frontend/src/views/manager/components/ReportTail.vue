@@ -5,12 +5,12 @@
 <template>
   <section id="nav-review" class="rpt__sec">
     <p class="rpt__tag">07 · 附录 · 复核与口径</p>
-    <h2 class="rpt__h2">复核条件不是免责声明，是「他失灵时你会先看到什么」</h2>
-    <div class="rpt__mini">
-      <b>小结：</b>
-      <mark class="hl">{{ report.conclusion.summary }}</mark>
-      复核条件与口径说明见本页末节。
-    </div>
+    <h2 class="rpt__h2">
+      {{
+        series?.report_copy?.headings["nav-review"] ||
+        "复核条件不是免责声明，是「他失灵时你会先看到什么」"
+      }}
+    </h2>
     <ul class="rpt__review">
       <li>
         <b
@@ -45,6 +45,9 @@
       :label="narrativeLabel"
       :fund-names="report.fund_names"
     />
+    <div v-if="series?.report_copy?.summaries['nav-review']" class="rpt__mini">
+      <b>小结：</b>{{ series.report_copy.summaries["nav-review"] }}
+    </div>
   </section>
 
   <section class="rpt__sec rpt__appendix">

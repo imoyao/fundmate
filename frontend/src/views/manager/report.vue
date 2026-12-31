@@ -124,9 +124,9 @@
             <ReportSectionFrame
               idx="01"
               part="结论"
-              :title="report.conclusion.summary"
+              :title="reportCopy?.headings['nav-verdict']"
               lead="先给思路与判断，数据依据放在后面各页"
-              :summary="report.conclusion.summary"
+              :summary="reportCopy?.summaries['nav-verdict']"
               :mode="mode"
               next="nav-return"
               @navigate="navigate"
@@ -154,8 +154,8 @@
             <ReportSectionFrame
               idx="02"
               part="分析"
-              :title="returnHeading"
-              summary="累计净值按共同交易日对齐，比较基准节假日不补 0。"
+              :title="reportCopy?.headings['nav-return']"
+              :summary="reportCopy?.summaries['nav-return']"
               :mode="mode"
               prev="nav-verdict"
               next="nav-drawdown"
@@ -184,8 +184,8 @@
             <ReportSectionFrame
               idx="03"
               part="分析"
-              :title="drawdownHeading"
-              summary="从历史高点向下的最深跌幅与修复耗时，共同决定持有体验。"
+              :title="reportCopy?.headings['nav-drawdown']"
+              :summary="reportCopy?.summaries['nav-drawdown']"
               :mode="mode"
               prev="nav-return"
               next="nav-timing"
@@ -214,8 +214,8 @@
             <ReportSectionFrame
               idx="04"
               part="分析"
-              :title="timingHeading"
-              summary="看超额是否跨区间稳定，而不是挑最好的一段。"
+              :title="reportCopy?.headings['nav-timing']"
+              :summary="reportCopy?.summaries['nav-timing']"
               :mode="mode"
               prev="nav-drawdown"
               next="nav-source"
@@ -244,8 +244,8 @@
             <ReportSectionFrame
               idx="05"
               part="数据"
-              :title="sourceHeading"
-              :summary="sourceHeading + '。统计显著性只说明过去，不承诺未来。'"
+              :title="reportCopy?.headings['nav-source']"
+              :summary="reportCopy?.summaries['nav-source']"
               :mode="mode"
               prev="nav-timing"
               next="nav-review"
@@ -274,9 +274,8 @@
             <ReportSectionFrame
               idx="06"
               part="数据"
-              title="证据核对：把判断回溯到持仓、规模与原文"
-              lead="六项证据逐项标明可核对程度与缺失原因，不以 0 或估算值补齐"
-              summary="持仓、规模、持有人、费用、同类分位与季报原文，逐项标明可核对程度与缺失原因。"
+              :title="reportCopy?.headings['nav-evidence']"
+              :summary="reportCopy?.summaries['nav-evidence']"
               :mode="mode"
               prev="nav-source"
               next="nav-review"
@@ -367,16 +366,8 @@ const {
   setMode
 } = useManagerReportView(navActiveId);
 
-const {
-  navTotal,
-  benchTotal,
-  drawdownCaption,
-  timingHeading,
-  sourceHeading,
-  returnHeading,
-  drawdownHeading,
-  alphaCaption
-} = useManagerReportPresentation(report, series);
+const { reportCopy, navTotal, benchTotal, drawdownCaption, alphaCaption } =
+  useManagerReportPresentation(report, series);
 
 function navigate(id: string) {
   show(id);

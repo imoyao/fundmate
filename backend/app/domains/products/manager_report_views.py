@@ -22,7 +22,7 @@ from app.core import db_factory as db_f
 from app.core.validation import parse_query
 from app.domains.products.schemas import ManagerSeriesRequest
 from app.services.entitlements_flask import require_pro_feature
-from app.services.manager.manager_report import build_report_series
+from app.services.manager.manager_report import attach_report_copy, build_report_series
 
 manager_report_bp = APIBlueprint('manager_report', __name__, url_prefix='/api/products')
 
@@ -37,7 +37,7 @@ def manager_series():
     """
     query: ManagerSeriesRequest = parse_query(ManagerSeriesRequest)
     with closing(db_f.market_session_factory()()) as db:
-        data = build_report_series(db, query.mgr_code, legs=query.legs)
+        data = attach_report_copy(db, build_report_series(db, query.mgr_code, legs=query.legs), query.mgr_code)
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')
     return jsonify({'data': data, 'message': 'ok'})
