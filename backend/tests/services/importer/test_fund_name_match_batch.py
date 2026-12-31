@@ -166,3 +166,52 @@ def test_empty_names_no_query(db):
     """空名称列表不应发出任何 SQL（早退）。"""
     _, statements = _count_sql(db, lambda: match_funds_by_names(db, []))
     assert statements == []
+
+
+def test_noise_word_names_match_after_cleanup(db):
+    """含噪词名称（ETF联接/LOF/指数）清洗后可比中；A/C 不混同、同公司他基金不误中。
+
+    回归 2026-12-14 真库 000950/110020 错配：账单名「易方达沪深300ETF联接A」
+    清洗后是「易方达沪深300A」，不是库内原名子串，旧实现精确匹配返回 None。
+    """
+    _build(
+        db,
+        funds=[
+            ('110020', '易方达沪深300ETF联接A'),
+            ('007339', '易方达沪深300ETF联接C'),
+            ('000950', '易方达证券保险ETF联接A'),
+            ('010736', '易方达沪深300指数增强A'),
+            ('161005', '富国天惠成长混合(LOF)A'),
+        ],
+    )
+    result = match_funds_by_names(
+        db,
+        ['易方达沪深300ETF联接A', '易方达沪深300ETF联接C', '易方达证券保险ETF联接A', '富国天惠成长混合(LOF)A'],
+    )
+    assert result['易方达沪深300ETF联接A'] == '110020'
+    assert result['易方达沪深300ETF联接C'] == '007339'
+    assert result['易方达证券保险ETF联接A'] == '000950'
+    assert result['富国天惠成长混合(LOF)A'] == '161005'
+
+
+def test_noise_word_name_still_respects_sql_count(db):
+    """放宽 pattern 后仍固定 3 条 SQL（不加 LIKE 变体，见模块 docstring 成本约束）。"""
+    _build(db, [('110020', '易方达沪深300ETF联接A'), ('007339', '易方达沪深300ETF联接C')])
+    _, statements = _count_sql(db, lambda: match_funds_by_names(db, ['易方达沪深300ETF联接A']))
+    assert len(statements) == 3
+
+
+def test_noise_word_name_ambiguous_still_rejected(db):
+    """清洗后两条候选等长并列 → 仍放弃自动匹配（不把歧义当确定）。"""
+    _build(db, [('000001', '华夏沪深300ETF联接A'), ('000002', '华夏沪深300指数A')])
+    assert match_funds_by_names(db, ['华夏沪深300ETF联接A'])['华夏沪深300ETF联接A'] is None
+
+
+def test_noise_word_name_does_not_cross_share_class(db):
+    """持有 C 类时，账单写 A 类不得被 C 类吃掉（A/C 份额类别不混同）。"""
+    _build(
+        db,
+        funds=[('110020', '易方达沪深300ETF联接A'), ('007339', '易方达沪深300ETF联接C')],
+        positions=['007339'],
+    )
+    assert match_funds_by_names(db, ['易方达沪深300ETF联接A'])['易方达沪深300ETF联接A'] == '110020'
