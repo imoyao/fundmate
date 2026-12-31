@@ -37,7 +37,7 @@ from app.services.adapters.advisor_source import (
     UnknownAdvisorPlatform,
 )
 from app.services.advisor import advisor_nav
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.mcp.errors import McpError, McpTokenMissing
 
 

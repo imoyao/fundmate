@@ -36,7 +36,7 @@ from app.core.venues import EXCHANGE, venue_of_row
 from app.domains.funds.models import FundValuationDaily
 from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 
 # 天天基金实时估值接口（字段用法与前端 realtimeDataSources.ts 一带一致：
 # GSZ 估算净值 / GSZZL 估算涨跌幅 / GZTIME 估值时间 / FCODE 基金代码 / PDATE 净值日期）

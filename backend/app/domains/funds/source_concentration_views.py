@@ -13,8 +13,8 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
+from app.services.common.scope import ERR_MUTEX, ensure_portfolio
 from app.services.portfolio.portfolio_source_concentration import build_portfolio_source_concentration
-from app.services.scope import ERR_MUTEX, ensure_portfolio
 
 
 def _scope_args(db, family_id: int) -> tuple[int | None, int | None]:

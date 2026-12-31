@@ -51,7 +51,7 @@ DYNAMIC_IMPORT_FUNCS = {'import_module', '__import__'}
 # R3 约束的叶子层目录名
 LEAF_LAYER_NAMES = ('models', 'schemas')
 # R5：services 顶层共享件（跨家族共用，必须是叶子）
-SHARED_SERVICE_MODULES = ('app.services.job_base', 'app.services.import_records')
+SHARED_SERVICE_MODULES = ('app.services.common.job_base', 'app.services.common.import_records')
 SHARED_SERVICE_PACKAGES = ('app.services.adapters',)
 # R5：services 下的家族包（各自拥有实现，可依赖共享件，但共享件不得反过来依赖它们）
 SERVICE_FAMILY_PACKAGES = (

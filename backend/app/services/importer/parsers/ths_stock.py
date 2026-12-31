@@ -18,7 +18,7 @@ import pandas as pd
 from app.core.constants import CASH_SYMBOL, PositionSource
 from app.core.symbol_utils import get_normalizer
 from app.core.venues import EXCHANGE, OTC
-from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.common.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.base import BaseImportParser
 from app.services.importer.mappings import (
     THS_IGNORED_OPS,

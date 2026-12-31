@@ -42,7 +42,7 @@ from app.domains.indices.models import IndexDaily
 from app.services.adapters import wind_index
 from app.services.adapters.direct_feeds import fetch_daily_csindex, fetch_daily_tencent
 from app.services.adapters.eastmoney_series import fetch_series_eastmoney
-from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 # 万得系指数目标清单（#275 定稿）：韭圈儿 gu_code 原生形态（.WI 后缀）。

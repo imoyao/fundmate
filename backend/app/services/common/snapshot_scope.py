@@ -11,7 +11,7 @@
 ## 口径差：组合行只含持仓市值（不是 bug）
 
 通用资产（房产 / 负债 / 现金）与孤儿货基流水都只挂在**账户**上，没有组合归属
-（组合的归属规则见 `services/scope.py`：显式 `positions.portfolio_id` 覆盖
+（组合的归属规则见 `services/common/scope.py`：显式 `positions.portfolio_id` 覆盖
 账户继承）。故：
 
     Σ组合持仓市值 ≤ Σ账户市值 ≤ 家庭总资产
@@ -36,9 +36,9 @@ from app.core.constants import EXCHANGE_RATES
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
+from app.services.common.scope import ERR_MUTEX, filter_positions_by_scope
 from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import ERR_MUTEX, filter_positions_by_scope
 
 #: 需要注入「库内最新净值」的资产类型（与 `summary_service._per_ledger_buckets` 同源）
 _NAV_ASSET_TYPES = ('fund', 'money_fund')

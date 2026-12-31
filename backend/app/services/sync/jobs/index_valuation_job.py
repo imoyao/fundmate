@@ -16,7 +16,7 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import IndexValuation
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 # 可写列（不含 `index_code`/`trade_date` 业务键，也不含带 Python 默认值的 `source`）。

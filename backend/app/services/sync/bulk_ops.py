@@ -53,7 +53,7 @@ from typing import Iterable, List, Sequence
 from loguru import logger
 from sqlalchemy import case, insert, update
 
-from app.services.job_base import IN_CHUNK_SIZE
+from app.services.common.job_base import IN_CHUNK_SIZE
 
 #: 单条 INSERT 的最大绑定参数数（与 `in_` 分批同源：SQLite 变量上限防御）
 MAX_PARAMS_PER_STATEMENT = IN_CHUNK_SIZE

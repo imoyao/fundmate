@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.domains.funds.models import Fund, FundHolding, FundIndustryAlloc
-from app.services.job_base import JobStatus
+from app.services.common.job_base import JobStatus
 from app.services.sync.jobs.fund_position_job import FundPositionSyncJob
 
 # 12 条明细：前 10 条合计 10.0%，若仍按「前十大求和」会得到 10.0 而不是行业合计 35.5，

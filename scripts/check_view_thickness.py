@@ -209,7 +209,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `portfolio_id` / `ledger_id` 三级作用域（组合详情页此前复用家庭级结果，标题却写
     # 「组合风格构成」，属口径错误，与 #2595 同类）。视图侧只增加「解析两个 query 参数 +
     # ValueError → 400 信封」与作用域 docstring，作用域解析本身按纪律下沉在
-    # `services/scope.py`（组合语义 = 显式归属 + 成员账本继承，不在此手写成员账本查询）。
+    # `services/common/scope.py`（组合语义 = 显式归属 + 成员账本继承，不在此手写成员账本查询）。
     # 三项实测量未动（orm_queries 2 / commits 0 / max_func 39），唯 lines 263 → 277（+14）。
     # 2026-10-31 重取（**新增端点**，非放宽）：投顾详情页 P0 加 `GET /advisors/<code>/industries/`
     # 与 `GET /advisors/<code>/holdings-history/`，另给 `/holdings/` 补可选 `as_of`。
@@ -603,7 +603,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-25 重取（#2595，**新增查询参数 + 口径 docstring**，非放宽）：给
     # `GET /summary/penetration/` 加 `ledger_id` / `portfolio_id` 两个可选参数（互斥，
     # 均不传=家庭级）——口径解析、归属校验、成员账本继承全在
-    # `services/scope.py`（唯一出口，穿透与归因共用），视图侧增量只有
+    # `services/common/scope.py`（唯一出口，穿透与归因共用），视图侧增量只有
     # 「两行入参解析 + 3 行 ValueError→400（与 pnl-attribution 同款，冲突参数必须
     # 回 400 而不是 500）+ 6 行 docstring 写清互斥与继承语义」。
     # `orm_queries` / `commits` 仍为 **0**——没有任何查询或事务边界回到视图，
@@ -629,7 +629,7 @@ BASELINE: dict[str, dict[str, int]] = {
         # 2026-10-27 重取（#2681，**给既有端点补作用域**，非放宽）：403 → 407。
         # `GET /summary/cash-flow/` 增加 `portfolio_id`（与 `ledger_id` 二选一），视图侧
         # 增量只有「把必填校验换成两个可选参数 + docstring 写清互斥」；成员账本解析在
-        # `services/scope.py::member_ledger_ids`、互转抵消在
+        # `services/common/scope.py::member_ledger_ids`、互转抵消在
         # `services/performance/cashflow_layers.py`，视图仍零查询、零事务。
         # 2026-10-27 重取（#2685，**新增只读清单端点**，非放宽）：407 → 421。新增
         # `GET /summary/benchmarks/` 只把常量 `BENCHMARK_INDICES` 摊平成 `[{code,name}]`，

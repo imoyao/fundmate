@@ -102,7 +102,7 @@ from app.core.config import IMPORTER__EASTMONEY_ALIAS
 from app.core.constants import CASH_SYMBOL, PositionSource
 from app.core.symbol_utils import get_normalizer
 from app.core.venues import EXCHANGE
-from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.common.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.base import BaseImportParser
 from app.services.importer.eastmoney_alias_resolver import EastMoneyAliasResolver
 from app.services.importer.ipo_events import (

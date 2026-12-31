@@ -8,7 +8,7 @@
 
 from decimal import Decimal
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.value_consistency import (
     implied_nav,
     reconcile_amount_share_nav,

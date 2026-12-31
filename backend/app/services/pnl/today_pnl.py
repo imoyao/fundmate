@@ -102,6 +102,7 @@ from app.services.asset.asset_class import (
     CLASS_STOCK,
     class_of_position,
 )
+from app.services.common.scope import filter_positions_by_scope, resolve_scope_label
 from app.services.nav import NavService
 from app.services.pnl.pnl_calendar import (
     STATE_NO_POSITION,
@@ -112,7 +113,6 @@ from app.services.pnl.pnl_calendar import (
     _price_presence,
 )
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope, resolve_scope_label
 
 # 家庭口径（总资产 / 总负债 / 净资产）与占比口径的唯一出口。
 # 本模块**不**自己累加家庭资产：`investment_ratio` 的分母必须是 `family_totals`

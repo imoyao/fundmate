@@ -20,7 +20,7 @@
 from unittest.mock import MagicMock
 
 from app.domains.securities.models import Security
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.jobs.fund_nav_job import FundNavSyncJob
 from app.services.sync.jobs.price_history_job import PriceHistorySyncJob
 

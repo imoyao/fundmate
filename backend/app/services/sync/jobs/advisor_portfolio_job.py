@@ -50,7 +50,7 @@ from app.services.adapters.advisor_source import (
     AdvisorSourceRegistry,
     UnknownAdvisorPlatform,
 )
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.mcp.errors import McpError, McpTokenMissing
 from app.services.rebalance.rebalance_alert import adjust_dates, emit_for_watched_families
 

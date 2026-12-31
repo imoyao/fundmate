@@ -93,6 +93,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
 from app.services.asset.asset_class import CLASS_ORDER, class_of_position
+from app.services.common.scope import INCEPTION, filter_positions_by_scope, first_investment_date, resolve_scope_label
 from app.services.pnl import pnl_snapshot_store
 from app.services.pnl.pnl_cash_leg import (
     CashLeg,
@@ -114,7 +115,6 @@ from app.services.pnl.pnl_valuation_leg import (
     load_estimate_navs,
     merge_estimates,
 )
-from app.services.scope import INCEPTION, filter_positions_by_scope, first_investment_date, resolve_scope_label
 
 # 终点锚校准量的注入日（D80）：它不是流水，只是把 `positions.quantity` 与
 # 流水净额之间的差额折进起始份额的技术手段。`first_txn_date`（「投资以来」起点）
@@ -2234,7 +2234,7 @@ def compute_range_attribution(
         positions = _positions(db, family_id, ledger_id, start)
     elif portfolio_id is not None:
         # #2595：组合级解析收敛到唯一出口（显式归属 + 成员账本继承，语义不变），
-        # 此前的内联实现已抽到 services/scope.py，供穿透等端点共用同一口径。
+        # 此前的内联实现已抽到 services/common/scope.py，供穿透等端点共用同一口径。
         positions = filter_positions_by_scope(db, family_id, decision_positions, portfolio_id=portfolio_id)
     else:
         positions = decision_positions

@@ -14,7 +14,7 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import IndexConstituent
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows
 
 # 目标宽基 / 主流指数（plain code，不含交易所后缀）。

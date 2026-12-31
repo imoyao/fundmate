@@ -694,7 +694,7 @@ def test_dividend_deduplicate_keeps_same_hash_across_ledgers(db):
     旧代码只按 import_hash 去重：第二个账户的分红会被当重复整条丢掉——
     用户那个账户永远收不到这笔分红（且不会报错，静默丢失）。
     """
-    from app.services.import_records import StandardTransactionRecord, compute_record_hash
+    from app.services.common.import_records import StandardTransactionRecord, compute_record_hash
 
     job = _make_dividend_job(db)
 

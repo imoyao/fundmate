@@ -34,7 +34,7 @@ title: 导入系统可扩展架构与社区贡献规范
 
 ### 1.2 标准输出格式
 
-- `StandardTransactionRecord`（`backend/app/services/import_records.py`）：所有解析器统一输出。
+- `StandardTransactionRecord`（`backend/app/services/common/import_records.py`）：所有解析器统一输出。
 - 关键字段：`confirm_date, asset_type, symbol, name, business_type, amount, account_name, shares, nav, fee, transaction_id, source, import_hash, batch_id, ...`
 
 ### 1.3 交易级去重（已落地）

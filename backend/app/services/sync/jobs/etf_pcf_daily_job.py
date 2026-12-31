@@ -15,8 +15,8 @@ from typing import List
 from loguru import logger
 
 from app.domains.funds.models import EtfPcfDaily
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.etf_connectors.service import invoke_etf
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 #: 主动 ETF 目标池（策展，约 18 只）。调用方可通过 targets 覆盖；空 targets 用本表。

@@ -17,7 +17,7 @@ from decimal import Decimal
 
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.orchestrator import ImportOrchestrator
 
 

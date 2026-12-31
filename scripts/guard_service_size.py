@@ -1038,7 +1038,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三项复杂度只有 max_func 升，max_cc 持平——新增的是顺序与赋值，不是分支。
     # 2026-12-11 196→200（#3565 净值溯源，真实契约扩展）：同 dataclass 增 nav_source
     # （被容差覆盖前的源列净值），与 nav_basis 同族；max_func / max_cc 未动。
-    "backend/app/services/import_records.py": {'lines': 203, 'max_func': 30, 'max_cc': 4},
     "backend/app/services/importer/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/base.py": {'lines': 215, 'max_func': 32, 'max_cc': 6},
     "backend/app/services/importer/candidates.py": {'lines': 120, 'max_func': 49, 'max_cc': 15},
@@ -1154,7 +1153,6 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/insight/__init__.py": {'lines': 12, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/insight/engine.py": {'lines': 156, 'max_func': 27, 'max_cc': 6},
     "backend/app/services/insight/rules.py": {'lines': 255, 'max_func': 40, 'max_cc': 10},
-    "backend/app/services/job_base.py": {'lines': 407, 'max_func': 106, 'max_cc': 14},
     # 2026-11-12 两次修复均按 --report 实测回写，真实代码增长、非放宽阈值：
     # ① #3075 显示与可操作一致性：ledger_migration_service.py 794→798、
     #   ledger_service.py 697→699（随行下发 ledger_id）；
@@ -1420,7 +1418,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 增长理由见 cash_flow_service.py 上方的本轮回写说明。
     # 2026-11-27 再 +11 行：`family_ledger_ids`（家庭级作用域的成员集合出口），
     # 理由同上；max_func / max_cc 未变。
-    "backend/app/services/scope.py": {'lines': 178, 'max_func': 40, 'max_cc': 11},
     "backend/app/services/securities/securities_type_backfill.py": {'lines': 121, 'max_func': 59, 'max_cc': 12},
     "backend/app/services/stock/stock_profile.py": {'lines': 206, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/strategy_engine/__init__.py": {'lines': 15, 'max_func': 0, 'max_cc': 0},

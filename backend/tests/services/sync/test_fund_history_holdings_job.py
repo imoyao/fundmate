@@ -5,7 +5,7 @@ from datetime import date
 from unittest.mock import MagicMock
 
 from app.domains.funds.models import Fund, FundHolding, FundIndustryAlloc
-from app.services.job_base import JobStatus
+from app.services.common.job_base import JobStatus
 from app.services.sync import fund_holdings_history as history
 from app.services.sync.jobs.fund_history_holdings_job import FundHistoryHoldingsJob
 

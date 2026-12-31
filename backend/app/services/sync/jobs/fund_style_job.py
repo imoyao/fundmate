@@ -35,7 +35,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from app.core.time_utils import now_shanghai
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 
 # 逐只抓取的硬上限：超过即截断并告警（同 fund_position 的量级考量）
 MAX_TARGETS = 500
@@ -200,7 +200,7 @@ class FundStyleSyncJob(SyncJob):
         查询按 fund_code 分批（`IN_CHUNK_SIZE`），防 SQLite 变量上限（#1286 教训）。
         """
         from app.domains.funds.models import FundStyleExposure
-        from app.services.job_base import IN_CHUNK_SIZE
+        from app.services.common.job_base import IN_CHUNK_SIZE
 
         if not data:
             return []

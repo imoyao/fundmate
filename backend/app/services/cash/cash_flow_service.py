@@ -33,8 +33,8 @@ from typing import Optional
 
 from app.core.time_utils import today_shanghai
 from app.services.common.cash_flow_scope import daily_series, derive_asset_totals, latest_market_value, resolve_scope
+from app.services.common.scope import INCEPTION, first_investment_date
 from app.services.performance import cashflow_layers
-from app.services.scope import INCEPTION, first_investment_date
 
 #: 缺省区间长度（天）：与 pnl-calendar 的缺省口径保持一致的量级（近一年）
 DEFAULT_RANGE_DAYS = 365

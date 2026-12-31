@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.time_utils import now_shanghai
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.summary import write_asset_snapshot
 
 

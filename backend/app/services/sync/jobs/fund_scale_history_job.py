@@ -39,8 +39,8 @@ from typing import List, Optional
 
 from loguru import logger
 
+from app.services.common.job_base import SyncJob
 from app.services.fund.fund_scale_history_store import save_scale_history
-from app.services.job_base import SyncJob
 
 #: 逐只抓取的硬上限：超过即截断并告警，防一次同步变成数小时的外部请求风暴。
 MAX_TARGETS = 500

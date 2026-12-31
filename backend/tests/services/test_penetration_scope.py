@@ -3,7 +3,7 @@
 
 锁定四件事：
 1. **口径解析唯一出口**：组合级语义（显式归属 + 成员账本继承）与归因 #2135
-   完全一致，均委托 `services/scope.py`——本测试即两端口径一致性的锚。
+   完全一致，均委托 `services/common/scope.py`——本测试即两端口径一致性的锚。
 2. **可加性**：Σ 账户穿透金额 ≡ 家庭级（同一持仓集合的两视图，不是两套算法）。
 3. 参数契约：`ledger_id` 与 `portfolio_id` 互斥；组合不存在 / 非本家庭报错。
 4. 出参 scope 标记：`scope` / `ledger_id` / `portfolio_id` 如实回显。
@@ -13,8 +13,8 @@ import pytest
 
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
+from app.services.common.scope import ERR_MUTEX, ERR_NO_PORTFOLIO, filter_positions_by_scope
 from app.services.penetration import build_penetration
-from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO, filter_positions_by_scope
 
 
 def _alloc(db, fund_code, industry_code, industry_name, ratio, *, scheme='csrc', period='2026Q2'):
@@ -36,7 +36,7 @@ def _alloc(db, fund_code, industry_code, industry_name, ratio, *, scheme='csrc',
 
 from app.domains.funds.models import FundIndustryAlloc  # noqa: E402  (与造数工具同置)
 
-# ── services/scope.py 单元 ────────────────────────────────────────────────
+# ── services/common/scope.py 单元 ────────────────────────────────────────────────
 
 
 def test_scope_互斥参数抛错(make_position):

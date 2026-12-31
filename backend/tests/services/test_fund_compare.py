@@ -13,8 +13,8 @@ from datetime import date, datetime
 import pytest
 
 from app.domains.funds.models import FundRiskMetrics
+from app.services.common.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 from app.services.fund.fund_compare import compare_funds
-from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
 

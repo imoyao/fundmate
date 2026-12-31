@@ -67,8 +67,8 @@ _PROBES = [
     ('domains/ledgers/views.py', 'import app.domains.importers.e_account_views\n', 'R4'),
     # ── R5：services 顶层共享件反向依赖家族包（#1607 批次 3 上提后新增） ──
     ('services/adapters/probe.py', 'from app.services.sync.company_resolver import x\n', 'R5'),
-    ('services/job_base.py', 'from app.services.thermometer.fetchers import y\n', 'R5'),
-    ('services/import_records.py', 'import app.services.importer.orchestrator_parse\n', 'R5'),
+    ('services/common/job_base.py', 'from app.services.thermometer.fetchers import y\n', 'R5'),
+    ('services/common/import_records.py', 'import app.services.importer.orchestrator_parse\n', 'R5'),
     # ── R6：领域服务反向依赖编排 / 注册层（#1607 批次 5 新增） ──
     ('services/fund_service.py', 'from app.services.sync.orchestrator import DataSyncOrchestrator\n', 'R6'),
     ('services/thermometer/service.py', 'from app.services.importer.orchestrator import ImportOrchestrator\n', 'R6'),
@@ -103,7 +103,7 @@ _PROBES = [
         'from app.services.adapters.eastmoney_adapter import fetch_fund_company_list\n',
         None,
     ),
-    ('services/sync/jobs/probe.py', 'from app.services.job_base import SyncJob\n', None),
+    ('services/sync/jobs/probe.py', 'from app.services.common.job_base import SyncJob\n', None),
     # R6 合法边：job / scheduler 属**编排侧**，可依赖编排层与其它领域的服务
     (
         'services/sync/jobs/dividend_split_job.py',

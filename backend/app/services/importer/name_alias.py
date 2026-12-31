@@ -22,7 +22,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.domains.importers.models import ProductNameAlias
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.missing_symbols import is_missing_symbol
 
 #: 可入别名表的品类（名称型导入：基金/货基/银行理财/投顾组合；自带代码的股票/债券不记）

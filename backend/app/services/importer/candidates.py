@@ -24,7 +24,7 @@ from app.core.time_utils import today_shanghai
 from app.core.utils import get_confirm_date
 from app.core.venues import OTC, asset_types_of_venue
 from app.domains.transactions.dates import as_day
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.mappings import OP_TYPE_LABEL
 
 # 支持的业务类型（AI 识别范围：基金申赎为主，股票买卖；与 TxnRecognizer 对齐）

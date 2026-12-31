@@ -37,10 +37,10 @@ from app.core.constants import EXCHANGE_RATES
 from app.domains.funds.models import FundStyleExposure
 from app.domains.positions.models import Position
 from app.services.common.qdii_classifier import resolve_qdii_fund_types
+from app.services.common.scope import filter_positions_by_scope
 from app.services.fund.fund_utils import normalize_fund_code
 from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope
 
 # 8 分类展示顺序（晨星式）。上游顺序确定，但读取侧自持一份固定序，
 # 上游调整顺序时 API 响应不变；上游增删分类时未知名追加在末尾（排序稳定）。

@@ -16,7 +16,7 @@ from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth, MoneyFundDailyWorth
 from app.models.sync_log import SyncLog
 from app.services.common.cold_set_write_scope import enforce_cold_write_cap
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.money_fund.money_fund_yield import recompute_annual_return_7d
 
 

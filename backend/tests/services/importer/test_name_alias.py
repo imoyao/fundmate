@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.domains.importers.models import ProductNameAlias
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.name_alias import (
     fill_symbols_from_memory,
     lookup_aliases,

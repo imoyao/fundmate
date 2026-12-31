@@ -21,7 +21,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from app.core.time_utils import now_shanghai
-from app.services.job_base import JobStatus, SyncJob
+from app.services.common.job_base import JobStatus, SyncJob
 from app.services.sync import fund_holdings_history as history
 from app.services.sync.jobs.fund_position_job import FundPositionSyncJob
 

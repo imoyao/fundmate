@@ -44,7 +44,7 @@ from app.core.time_utils import today_shanghai
 from app.core.trading_calendar import CalendarCoverageError
 from app.core.utils import get_confirm_date
 from app.core.venues import OTC
-from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.common.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.base import BaseImportParser
 from app.services.importer.utils import parse_date
 

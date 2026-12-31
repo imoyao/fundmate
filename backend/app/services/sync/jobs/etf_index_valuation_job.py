@@ -18,8 +18,8 @@ from typing import Dict, List
 from loguru import logger
 
 from app.domains.indices.models import IndexValuation
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.etf_connectors.service import invoke_etf
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 #: 指数代码 → 华泰 indexObject 内码（策展；新增前必须用系统 Key 实测）
