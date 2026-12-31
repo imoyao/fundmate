@@ -21,11 +21,12 @@ import json
 from typing import Any, Dict, List, Tuple
 
 from app.services.manager.manager_narrative import PROMPT_VERSION
+from app.services.manager.manager_narrative_compact import compact_for_prompt
 
-#: 送进模型的事实正文上限（字符）；超出时按字段裁剪，QC 仍以完整 fact bundle 为准
-MAX_FACT_CHARS = 40000
+#: 送进模型的事实正文上限（字符）；先按字段裁剪，QC 仍以完整 fact bundle 为准
+MAX_FACT_CHARS = 60000
 #: 紧凑合法路径索引的字符上限；仅在事实包完整放入且预算有余量时附加，绝不触发截断
-PATH_HINT_MAX_CHARS = 12000
+PATH_HINT_MAX_CHARS = 20000
 
 SYSTEM_PROMPT = f"""你是基金经理研究报告的叙事分析助手。你会收到一份由数据库确定性计算生成的「事实包」（fact bundle，含持仓明细、规模容量、同类分位、季报原文锚点等证据维度）。
 你的任务是把事实写成一份**决策导向的研究报告主干**：先给判断结论，再用证据支撑；给出倾向性角色、适配人群与介入姿态，但不替用户下具体操作指令，也不复述统计口径。
@@ -140,7 +141,7 @@ def build_user_content(
         'mgr_code': fact_bundle.get('mgr_code', ''),
         'legs': legs,
         'fact_fingerprint': fact_fingerprint,
-        'fact_bundle': fact_bundle,
+        'fact_bundle': compact_for_prompt(fact_bundle),
     }
     text = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     if len(text) > MAX_FACT_CHARS:

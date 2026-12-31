@@ -93,6 +93,19 @@ def test_adapt_payload_keeps_explicit_thinking_and_pins_deepseek_default_off():
     assert payload_ark['thinking'] == {'type': 'disabled'}
 
 
+def test_adapt_payload_sets_ark_max_tokens_for_long_json(monkeypatch):
+    ark = prov.ark_spec('https://ark.example/chat', 'k', 'm')
+    monkeypatch.delenv('ARK_MAX_TOKENS', raising=False)
+    payload = {'model': 'm'}
+    prov.adapt_payload(payload, ark)
+    assert payload['max_tokens'] >= 8192, '长 JSON 输出不能落在上游默认 4096 上限被截断'
+
+    monkeypatch.setenv('ARK_MAX_TOKENS', '0')
+    disabled = {'model': 'm'}
+    prov.adapt_payload(disabled, ark)
+    assert 'max_tokens' not in disabled
+
+
 # ── 错误归类 ──
 
 
