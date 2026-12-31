@@ -536,7 +536,7 @@ def test_prompt_defines_block_shape_and_forbids_string_blocks():
     prompt = mn_prompt.SYSTEM_PROMPT
     assert '`block` 统一形态' in prompt
     assert '禁止把 block 写成纯字符串' in prompt
-    assert mn_prompt.PROMPT_VERSION == mn.PROMPT_VERSION == 'lm-v6'
+    assert mn_prompt.PROMPT_VERSION == mn.PROMPT_VERSION == 'lm-v7'
     assert '决策闭环五要素' in prompt
     assert '适合卫星仓位' in prompt and '不宜追高' in prompt
 

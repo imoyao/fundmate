@@ -5,13 +5,10 @@
 不发起模型调用、不碰数据库、不读写缓存；只负责四件事：
 
 1. 契约 v2 七段结论骨架的 pydantic 结构（``extra='forbid'``，多字段/缺字段直接判不过）；
-2. 质检三道（契约 §4）：
-   - QC1 数字必须命中 fact bundle、``fact_refs`` 必须可解析；
-   - QC2 分项判断 / 失效条件 / 代表作不自相矛盾（direction 命中 dimension key）；
-   - QC3 必带可证伪条件、证据锚点须非空实际值或原文锚点、不得出现禁用/回避措辞；
-3. ``parse_narrative``：从模型原文提取 JSON → 校验，不过就抛 ``NarrativeQCError``
-   （调用方据此降级回事实层，不半渲染、不二次改写）；
-4. ``strip_for_audience``：公开态剔除 ``representative_products``，私人决策卡保留。
+2. 质检三道（契约 §4）：QC1 数字命中 fact bundle、``fact_refs`` 可解析；QC2 分项判断 /
+   失效条件 / 代表作不自相矛盾；QC3 必带可证伪条件、证据锚点非空、不得有禁用/回避措辞；
+3. ``parse_narrative``：从模型原文提取 JSON → 校验，不过就抛 ``NarrativeQCError``；
+4. ``strip_for_audience``：公开态剔除 ``representative_products`` 并去掉原文标注符号。
 
 ⚠️ ``prompt_version`` 不并入事实层 ``manager-deep-analysis`` 的 fingerprint（见契约 §2）：
 判断层缓存键是 ``(mgr_code, legs, fact_fingerprint, prompt_version)``，由调用方组合。
@@ -30,9 +27,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.services.manager.manager_narrative_blocks import normalize_payload_blocks
 from app.services.manager.manager_narrative_decision import check_decision_closure
+from app.services.manager.manager_verbatim import prepare_text_for_qc, strip_markers
 
 CONTRACT_VERSION = 'v2'
-PROMPT_VERSION = 'lm-v6'
+PROMPT_VERSION = 'lm-v7'
 
 AUDIENCE_PUBLIC = 'public'
 AUDIENCE_PRIVATE = 'private'
@@ -573,17 +571,20 @@ def _check_text_fields(model: NarrativePayload, fact_bundle: Any) -> List[str]:
     allowed_fund_codes = _payload_fund_codes(model)
     action_phrases = _bundle_action_phrases(fact_bundle)
     for path, text in _narrative_text_fields(model):
+        scan_text, illegal_marker = prepare_text_for_qc(text, fact_bundle)
+        if illegal_marker:
+            violations.append(f'原文标注未闭合或非原文（{path}）')
         # 逐命中判定：客观引用豁免仅作用于裸动作词，避免同一文本里先客观后指令被漏检
-        for banned in _BANNED_RE.finditer(text):
+        for banned in _BANNED_RE.finditer(scan_text):
             if banned.group(0) in _OBJECTIVE_ACTION_WORDS and _is_objective_action_mention(
-                text, banned.start(), banned.end(), action_phrases
+                scan_text, banned.start(), banned.end(), action_phrases
             ):
                 continue
             violations.append(f'禁用措辞（{path}）: {banned.group(0)}')
-        evasive = _EVASIVE_RE.search(text)
+        evasive = _EVASIVE_RE.search(scan_text)
         if evasive:
             violations.append(f'回避式表述（{path}）: {evasive.group(0)}')
-        for match in _NUM_RE.finditer(text):
+        for match in _NUM_RE.finditer(scan_text):
             token = match.group(0)
             if token in allowed_fund_codes:
                 continue
@@ -776,4 +777,4 @@ def strip_for_audience(payload: Any, audience: str) -> Dict[str, Any]:
     if audience == AUDIENCE_PUBLIC:
         if 'representative_products' in data or data.get('representative_products') is not None:
             data['representative_products'] = None
-    return data
+    return strip_markers(data)
