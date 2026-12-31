@@ -86,7 +86,8 @@
           本月经理深度分析额度已用完，下月自动恢复。
         </p>
         <p v-else-if="failure === 'error'" class="rpt__state">
-          报告暂时取不到，稍后再试。
+          <template v-if="retrying">报告暂时取不到，正在自动重试…</template>
+          <template v-else>报告暂时取不到，稍后再试。</template>
         </p>
 
         <template v-else-if="report">
@@ -342,7 +343,8 @@ const {
   narrativePending,
   loading,
   failure,
-  quotaExceeded
+  quotaExceeded,
+  retrying
 } = useManagerReportLoader(mgrCode);
 
 const {

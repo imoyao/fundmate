@@ -109,6 +109,30 @@ const equityPositionText = computed(() =>
   )
 );
 
+/**
+ * 缺失字段不占格（2027-01-01 审计）：十个格子里类型/仓位/成立日期等五六个全是
+ * 「—」时，第一行变成一排横杠，有值的字段（经理/规模/费率）反而被挤到后排。
+ * 纯缺失的格子直接不渲染，缺席汇总成一条脚注如实告知——口径与持有人区块
+ * 「未披露项」一致：缺失如实缺席，不用 mock 顶替（G1 教训）。
+ * A/C 平衡天数格例外：缺数时问号承载原因，比缺席更有解释力，恒渲染。
+ */
+const missingLabels = computed(() => {
+  const p = profile.value;
+  if (!p) return [];
+  const missing: string[] = [];
+  if (!p.fund_type) missing.push("基金类型");
+  if (!p.company) missing.push("基金公司");
+  if (!managerList.value.length) missing.push("基金经理");
+  if (p.scale == null) missing.push("规模");
+  if (!equityPositionText.value) missing.push("股票仓位");
+  if (!p.create_time) missing.push("成立日期");
+  if (!ratingText.value) missing.push("晨星评级");
+  if (!purchaseFee.value) missing.push("申购费率");
+  if (!redeemFee.value) missing.push("赎回费率");
+  if (!p.benchmark) missing.push("业绩基准");
+  return missing;
+});
+
 async function load() {
   if (!props.symbol) return;
   loading.value = true;
@@ -141,107 +165,90 @@ watch(() => props.symbol, load, { immediate: true });
       <!-- 单位净值 / 日涨跌 / 净值日期已上移到首屏识别卡的 hero 锚点（#1734）：
            全页只出现一处，本卡不再复述（同「指标唯一归属」口径）。 -->
       <dl class="facts-grid">
-        <div class="facts-grid__cell">
+        <!-- 纯缺失字段不渲染（2027-01-01 审计，缺席汇总见下方「未披露」脚注）；
+             A/C 平衡天数格例外恒渲染（缺数时问号承载原因）。 -->
+        <div v-if="profile.fund_type" class="facts-grid__cell">
           <dt class="facts-grid__label">基金类型</dt>
-          <dd class="facts-grid__value">{{ profile.fund_type || DASH }}</dd>
+          <dd class="facts-grid__value">{{ profile.fund_type }}</dd>
         </div>
-        <div class="facts-grid__cell">
+        <div v-if="profile.company" class="facts-grid__cell">
           <dt class="facts-grid__label">基金公司</dt>
-          <dd class="facts-grid__value">{{ profile.company || DASH }}</dd>
+          <dd class="facts-grid__value">{{ profile.company }}</dd>
         </div>
-        <div class="facts-grid__cell">
+        <div v-if="managerList.length" class="facts-grid__cell">
           <dt class="facts-grid__label">基金经理</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            <template v-if="managerList.length">
-              <template v-for="(m, i) in managerList" :key="m.mgr_code">
-                <span v-if="i > 0" aria-hidden="true">、</span>
-                <!-- 反向联动（2026-12-17）：基金详情 → 经理详情；经理页的任职基金
-                     列表已能跳回来，这里补上回程，消除两页孤岛。
-                     mgr_code 是库内裸码，经理页 URL 用 MGR_ 命名空间（#1286）。 -->
-                <RouterLink
-                  class="fund-section__manager-link"
-                  :to="
-                    productRoute({
-                      assetType: 'manager',
-                      symbol: `MGR_${m.mgr_code}`
-                    })
-                  "
-                  >{{ m.name }}</RouterLink
-                >
-              </template>
-            </template>
-            <template v-else>{{ DASH }}</template>
-          </dd>
-        </div>
-        <div class="facts-grid__cell">
-          <dt class="facts-grid__label">规模</dt>
-          <dd class="facts-grid__value">
-            <template v-if="profile.scale != null">
-              {{ profile.scale.toFixed(2) }} 亿元<span
-                v-if="scaleAsOfText"
-                class="facts-grid__note"
-                >（{{ scaleAsOfText }}）</span
+            <template v-for="(m, i) in managerList" :key="m.mgr_code">
+              <span v-if="i > 0" aria-hidden="true">、</span>
+              <!-- 反向联动（2026-12-17）：基金详情 → 经理详情；经理页的任职基金
+                   列表已能跳回来，这里补上回程，消除两页孤岛。
+                   mgr_code 是库内裸码，经理页 URL 用 MGR_ 命名空间（#1286）。 -->
+              <RouterLink
+                class="fund-section__manager-link"
+                :to="
+                  productRoute({
+                    assetType: 'manager',
+                    symbol: `MGR_${m.mgr_code}`
+                  })
+                "
+                >{{ m.name }}</RouterLink
               >
             </template>
-            <template v-else>{{ DASH }}</template>
           </dd>
         </div>
-        <div class="facts-grid__cell">
+        <div v-if="profile.scale != null" class="facts-grid__cell">
+          <dt class="facts-grid__label">规模</dt>
+          <dd class="facts-grid__value">
+            {{ profile.scale.toFixed(2) }} 亿元<span
+              v-if="scaleAsOfText"
+              class="facts-grid__note"
+              >（{{ scaleAsOfText }}）</span
+            >
+          </dd>
+        </div>
+        <div v-if="equityPositionText" class="facts-grid__cell">
           <dt class="facts-grid__label">股票仓位</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            <template v-if="equityPositionText">
-              {{ equityPositionText }}
-            </template>
-            <template v-else>{{ DASH }}</template>
+            {{ equityPositionText }}
           </dd>
         </div>
-        <div class="facts-grid__cell">
+        <div v-if="profile.create_time" class="facts-grid__cell">
           <dt class="facts-grid__label">成立日期</dt>
-          <dd class="facts-grid__value">{{ profile.create_time || DASH }}</dd>
+          <dd class="facts-grid__value">{{ profile.create_time }}</dd>
         </div>
         <!-- 晨星 3 年期星级（#1440）：源为东财评级总汇页，与净值/费率链路不同源，
              故在格内自带机构与期限口径，不并入页脚「数据来源」标签。 -->
-        <div class="facts-grid__cell">
+        <div v-if="ratingText" class="facts-grid__cell">
           <dt class="facts-grid__label">晨星评级</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            <template v-if="ratingText">
-              {{ ratingText
-              }}<span v-if="ratingDeltaText" class="fund-section__tier"
-                >（{{ ratingDeltaText }}）</span
-              >
-            </template>
-            <template v-else>{{ DASH }}</template>
+            {{ ratingText
+            }}<span v-if="ratingDeltaText" class="fund-section__tier"
+              >（{{ ratingDeltaText }}）</span
+            >
           </dd>
         </div>
         <!-- 费率两格只在格内给「最低一档 + 适用条件」，口径说明与阶梯明细收在下方
              折叠区（#1015）：14px 的格子里塞不下「按金额分档、赎回费首档是惩罚档」
              这类话，硬塞会让两行数字变成一片小字。 -->
-        <div class="facts-grid__cell">
+        <div v-if="purchaseFee" class="facts-grid__cell">
           <dt class="facts-grid__label">申购费率</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            <template v-if="purchaseFee">
-              {{ purchaseFee.rate
-              }}<span class="fund-section__tier"
-                >（{{ purchaseFee.condition
-                }}<template v-if="purchaseFee.tiered">，分档递减</template
-                >）</span
-              >
-            </template>
-            <template v-else>{{ DASH }}</template>
+            {{ purchaseFee.rate
+            }}<span class="fund-section__tier"
+              >（{{ purchaseFee.condition
+              }}<template v-if="purchaseFee.tiered">，分档递减</template
+              >）</span
+            >
           </dd>
         </div>
-        <div class="facts-grid__cell">
+        <div v-if="redeemFee" class="facts-grid__cell">
           <dt class="facts-grid__label">赎回费率</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            <template v-if="redeemFee">
-              {{ redeemFee.rate
-              }}<span class="fund-section__tier"
-                >（{{ redeemFee.condition
-                }}<template v-if="redeemFee.tiered">，分档递减</template
-                >）</span
-              >
-            </template>
-            <template v-else>{{ DASH }}</template>
+            {{ redeemFee.rate
+            }}<span class="fund-section__tier"
+              >（{{ redeemFee.condition
+              }}<template v-if="redeemFee.tiered">，分档递减</template>）</span
+            >
           </dd>
         </div>
         <div class="facts-grid__cell">
@@ -257,13 +264,21 @@ watch(() => props.symbol, load, { immediate: true });
             {{ acBalanceDays || DASH }}
           </dd>
         </div>
-        <div class="fund-section__fact facts-grid__cell--wide">
+        <div
+          v-if="profile.benchmark"
+          class="fund-section__fact facts-grid__cell--wide"
+        >
           <dt class="facts-grid__label">业绩基准</dt>
           <dd class="facts-grid__value facts-grid__value--wrap">
-            {{ profile.benchmark || DASH }}
+            {{ profile.benchmark }}
           </dd>
         </div>
       </dl>
+
+      <!-- 缺席如实告知（与持有人区块「未披露项」同口径）：只报名，不编值 -->
+      <p v-if="missingLabels.length" class="section-footnote">
+        未披露：{{ missingLabels.join("、") }}
+      </p>
 
       <!-- 费率科普（#1015）：唯一没有后端字段归属的维度——费率数字属 data，
            「怎么读」属知识，故落在前端静态文案里（子组件，主区块不再长行数）。 -->

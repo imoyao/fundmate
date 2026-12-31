@@ -60,6 +60,21 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
   const loading = ref(false);
   const failure = ref<ProPanelFailure>("none");
   const quotaExceeded = ref(false);
+  /**
+   * 事实层失败自动重试（2027-01-01 审计）：后端现算一次深度报告常超 axios 10s
+   * （全窗口九年代价最高），旧实现超时即死等用户手动刷新。对「error」（网络/
+   * 超时类）做 2 次退避重试；entitlement / quota 是确定性结果，不重试。
+   */
+  const RETRY_DELAYS_MS = [3000, 8000];
+  const retrying = ref(false);
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearRetryTimer() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
 
   // 轮询取消：换经理 / 页面卸载时中止旧叙事任务轮询，避免后台空转 15 分钟并叠加请求
   let narrativeAbort: AbortController | null = null;
@@ -69,8 +84,9 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
     narrativeAbort = null;
   }
 
-  async function load() {
+  async function load(attempt = 0) {
     if (!mgrCode.value) return;
+    clearRetryTimer();
     stopNarrativePolling();
     const controller = new AbortController();
     narrativeAbort = controller;
@@ -94,9 +110,20 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
 
     if (deep.status === "fulfilled") {
       report.value = deep.value.data;
+      retrying.value = false;
     } else {
       failure.value = classifyProPanelFailure(deep.reason);
       quotaExceeded.value = isUsageLimitExceeded(deep.reason);
+      // 只有瞬时类错误自动重试；换经理 / 卸载时由 load 入口清 timer 兜底
+      if (failure.value === "error" && attempt < RETRY_DELAYS_MS.length) {
+        retrying.value = true;
+        retryTimer = setTimeout(
+          () => void load(attempt + 1),
+          RETRY_DELAYS_MS[attempt]
+        );
+      } else {
+        retrying.value = false;
+      }
     }
     // 序列与叙事各自独立降级：结论拿到了就先读结论，叙事 QC 不过只渲染事实层
     series.value = seq.status === "fulfilled" ? seq.value.data : null;
@@ -125,9 +152,10 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
       });
   }
 
-  watch(mgrCode, load, { immediate: true });
+  watch(mgrCode, () => void load(), { immediate: true });
   onScopeDispose(() => {
     disposed = true;
+    clearRetryTimer();
     stopNarrativePolling();
   });
 
@@ -141,6 +169,7 @@ export function useManagerReportLoader(mgrCode: Ref<string>) {
     narrativePending,
     loading,
     failure,
-    quotaExceeded
+    quotaExceeded,
+    retrying
   };
 }
