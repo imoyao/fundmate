@@ -13,8 +13,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
@@ -29,6 +30,7 @@ from app.services.manager import (
     manager_deep_quota,
     manager_narrative,
     manager_narrative_prompt,
+    manager_narrative_revision,
     manager_report_debug,
 )
 
@@ -225,6 +227,28 @@ def _report_model() -> Optional[str]:
     return ARK_MODEL_MANAGER_REPORT
 
 
+@contextlib.contextmanager
+def _llm_user_scope(user_id: Optional[int], user_db) -> Iterator[None]:
+    """按 user_id 决定是否绑定 BYOK 作用域；离线预生成不进来。"""
+    if user_id is None:
+        yield
+        return
+    with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
+        yield
+
+
+def _call_once(invoke: Callable, content: str, model: Optional[str]) -> str:
+    """单次非流式文本调用；空正文由 llm_response 归类，不在此重试。"""
+    return llm_response.require_content(
+        invoke(
+            [{'type': 'text', 'text': content}],
+            manager_narrative_prompt.SYSTEM_PROMPT,
+            thinking='disabled',
+            model=model,
+        )
+    )
+
+
 def invoke_and_parse(
     fact_bundle: Dict[str, Any],
     *,
@@ -236,60 +260,76 @@ def invoke_and_parse(
     user_db=None,
     task_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """跑一次「提示词正文 → 模型调用 → 机器质检」，供同步端点、异步 worker 与热集共用。
+    """跑「提示词正文 → 模型调用 → 机器质检」闭环，供同步端点、异步 worker 与热集共用。
+
+    QC 失败且存在具体 violations 时，把「逐条违规 + 首轮原文 + 原事实包」反馈给同一
+    模型修订一次（最多 ``MAX_QC_ATTEMPTS`` 轮），修订轮仍跑完整质检，不放宽任何红线；
+    空正文 / 服务不可用没有可反馈理由，绝不盲目重发。
 
     ``user_id`` 非空时走 `user_llm_scope`（BYOK 优先、失败 fail-loud）；热集离线预生成
     不传 `user_id`，直接用系统 Key 且不扣任何用户配额。
 
-    调试期无论成功 / QC 失败 / LLM 异常都会落一份诊断（模型原文 + 完整违规项 +
-    上下文），详见 ``manager_report_debug``；诊断写入失败不影响本函数返回或抛错。
+    每轮都落一份诊断（带 ``attempt``），详见 ``manager_report_debug``；诊断写入失败
+    不影响本函数返回或抛错。
     """
     user_content = manager_narrative_prompt.build_user_content(
         _qc_bundle(fact_bundle),
         legs=legs,
         fact_fingerprint=fact_fingerprint,
     )
+    qc_bundle = _qc_bundle(fact_bundle)
     model: Optional[str] = None
     started = time.monotonic()
     raw: Optional[str] = None
     status = 'llm_error'
     violations: Optional[List[str]] = None
     error: Optional[str] = None
+    attempt = 0
+    dumped_attempt = 0
+
+    def dump(current_status: str) -> None:
+        nonlocal dumped_attempt
+        dumped_attempt = attempt
+        manager_report_debug.dump_generation(
+            mgr_code=str(fact_bundle.get('mgr_code') or ''),
+            legs=legs,
+            fact_fingerprint=fact_fingerprint,
+            prompt_version=prompt_version,
+            status=current_status,
+            raw=raw,
+            qc_violations=violations,
+            error=error,
+            model=model,
+            task_id=task_id,
+            elapsed_s=time.monotonic() - started,
+            attempt=attempt,
+        )
+
     try:
-        if user_id is not None:
-            with llm_user_scope.user_llm_scope(user_id, db=user_db, allow_text=True):
-                # _report_model 必须在 scope 内求值：active_provider 依赖 scope 绑定的 override
-                model = _report_model()
-                raw = llm_response.require_content(
-                    invoke(
-                        [{'type': 'text', 'text': user_content}],
-                        manager_narrative_prompt.SYSTEM_PROMPT,
-                        thinking='disabled',
-                        model=model,
-                    )
-                )
-        else:
+        with _llm_user_scope(user_id, user_db):
+            # _report_model 必须在 scope 内求值：active_provider 依赖 scope 绑定的 override
             model = _report_model()
-            raw = llm_response.require_content(
-                invoke(
-                    [{'type': 'text', 'text': user_content}],
-                    manager_narrative_prompt.SYSTEM_PROMPT,
-                    thinking='disabled',
-                    model=model,
-                )
-            )
-        payload = manager_narrative.parse_narrative(
-            raw,
-            _qc_bundle(fact_bundle),
-            expected_fingerprint=fact_fingerprint,
-            expected_prompt_version=prompt_version,
-        ).model_dump()
-        status = 'ok'
-        return payload
-    except manager_narrative.NarrativeQCError as exc:
-        status = 'qc_failed'
-        violations = list(exc.violations)
-        raise
+            for attempt in range(1, manager_narrative_revision.MAX_QC_ATTEMPTS + 1):
+                raw = _call_once(invoke, user_content, model)
+                try:
+                    payload = manager_narrative.parse_narrative(
+                        raw,
+                        qc_bundle,
+                        expected_fingerprint=fact_fingerprint,
+                        expected_prompt_version=prompt_version,
+                    ).model_dump()
+                except manager_narrative.NarrativeQCError as exc:
+                    status = 'qc_failed'
+                    violations = list(exc.violations)
+                    dump(status)
+                    if attempt >= manager_narrative_revision.MAX_QC_ATTEMPTS:
+                        raise
+                    user_content = manager_narrative_revision.build_revision_content(user_content, raw, violations)
+                    continue
+                status = 'ok'
+                violations = None
+                dump(status)
+                return payload
     except llm_response.EmptyLLMResponseError as exc:
         status = 'empty_response'
         error = str(exc)
@@ -306,16 +346,5 @@ def invoke_and_parse(
         error = f'{type(exc).__name__}: {exc}'
         raise
     finally:
-        manager_report_debug.dump_generation(
-            mgr_code=str(fact_bundle.get('mgr_code') or ''),
-            legs=legs,
-            fact_fingerprint=fact_fingerprint,
-            prompt_version=prompt_version,
-            status=status,
-            raw=raw,
-            qc_violations=violations,
-            error=error,
-            model=model,
-            task_id=task_id,
-            elapsed_s=time.monotonic() - started,
-        )
+        if dumped_attempt != attempt:
+            dump(status)

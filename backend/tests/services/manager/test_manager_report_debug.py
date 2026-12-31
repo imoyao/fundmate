@@ -75,7 +75,8 @@ def test_qc_failure_dumps_full_raw_and_all_violations(debug_dir):
         )
 
     rows = _diagnostics(debug_dir)
-    assert len(rows) == 1
+    assert len(rows) == 2  # 首轮 qc_failed + 带理由修订轮
+    assert [r['attempt'] for r in rows] == [1, 2]
     row = rows[0]
     assert row['status'] == 'qc_failed'
     assert row['raw'] == raw  # 完整模型原文，不是摘要
