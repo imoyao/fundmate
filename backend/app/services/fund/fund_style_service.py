@@ -17,7 +17,7 @@
 1. **数据不足诚实回空**：无风格箱的基金 / 持仓一律不进结果，不用 0 或默认值顶替
    （manager_style 同款纪律）。组合透视额外报告覆盖率与未覆盖清单——遮住不看的
    「100% 覆盖」比明示的缺口更危险。
-2. **市值唯一口径**：组合加权走 ``services/position_valuation.market_value_cents``
+2. **市值唯一口径**：组合加权走 ``services/position/position_valuation.market_value_cents``
    （strategy_engine/allocation.py 的契约），外币按 ``EXCHANGE_RATES`` 折 CNY 后
    再算权重，净值走 ``NavService.get_latest_navs(allow_remote=False)``——
    展示路径不得为拿净值阻塞请求。

@@ -285,7 +285,7 @@ class IndexAlias(Base, PrimaryKeyMixin, TimestampMixin):
     同一 normalized_alias 落到多个 index_code 时保留多行——那正是「同名歧义」，
     解析侧返回多候选并要求追问，**不自动选一个**。
 
-    写入只发生在 `services/index_alias.rebuild_aliases`（随名录重建 / 手工脚本），
+    写入只发生在 `services/index/index_alias.rebuild_aliases`（随名录重建 / 手工脚本），
     读侧只按 ``normalized_alias`` 的等值或前缀查询，不做全表扫描。
     """
 

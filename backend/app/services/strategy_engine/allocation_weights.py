@@ -10,7 +10,7 @@
 
 `position_weights` 的取数口径
 -----------------------------
-1. **市值唯一口径**：一律走 `services/position_valuation.market_value_cents`，
+1. **市值唯一口径**：一律走 `services/position/position_valuation.market_value_cents`，
    禁止在本模块重写（否则 `market_value_override` / balance 模式的持仓会被算错）。
 2. **折 CNY 后再算占比**：配比是跨标的的相对关系，不同币种必须先折同一币种。
    `rate` 取 `core.constants.EXCHANGE_RATES`。

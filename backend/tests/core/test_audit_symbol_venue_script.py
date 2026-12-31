@@ -8,7 +8,7 @@
 
 1. 它是**交易发生时的快照**，改写等于篡改历史记录；
 2. `import_hash` 的输入含 symbol（`source|confirm_date|symbol|business_type|shares|nav`，
-   见 `services/import_records.compute_record_hash`），改写它会让重导去重失效、
+   见 `services/common/import_records.compute_record_hash`），改写它会让重导去重失效、
    凭空产生重复流水。而历史 hash **无法从库内列反推复现**（实测 15 种 source ×
    8 种 business_type × 多种精度全不命中），「改完再重算」这条路也堵死。
 

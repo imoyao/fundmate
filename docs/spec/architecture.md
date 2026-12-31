@@ -154,28 +154,39 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
 - **domains.\*.models / schemas**：叶子层，只依赖 core；不得依赖 services，不得引用其它域的 views。
 - **services**：业务服务层，依赖 core 与 `domains.*.models/schemas`；**不得** import `domains.*.views`。
   *services 内部方向（#1607 批次 2 / 3）*：**编排 / 注册类**模块（`sync/orchestrator`、`thermometer/jobs`、
-  `importer/orchestrator*`）可依赖其它领域的服务与 job；**领域服务**（`fund_service` / `position_service` /
-  `pnl_service` / `watchlist_service` 等）**不得反向依赖编排层**。跨家族**共享件一律放 `services/` 顶层**
-  （现为 `job_base.py`（`SyncJob` 基类）、`adapters/`（第三方数据适配层）、`import_records.py`（导入标准化
-  记录）），家族包内只留该家族独有实现——共享件若是**叶子**（不得反向依赖家族包），否则又会"寄生"
-  （守卫 R5 固定；**#1607 批次 4 后零例外**：且慢取数已上提到 `adapters/qieman_fetcher.py`，见 D31）。
+  `importer/orchestrator*`）可依赖其它领域的服务与 job；**领域服务**（`fund/fund_service` / `position/position_service` /
+  `pnl/pnl_service` / `watchlist/watchlist_service` 等）**不得反向依赖编排层**。跨家族**共享件一律放平台包**
+  （M28 后：`services/common/`（`job_base.py` 的 `SyncJob` 基类、`import_records.py` 导入标准化记录、`scope.py` 等）、
+  `services/adapters/`（第三方数据适配层）、`services/mcp/`（MCP 接入层）），**services 顶层只剩 `__init__.py`**
+  （见 §6.2 顶层零模块规则）；家族包内只留该家族独有实现——共享件若是**叶子**（不得反向依赖家族包），
+  否则又会"寄生"（守卫 R5 固定；**#1607 批次 4 后零例外**：且慢取数已上提到 `adapters/qieman_fetcher.py`，见 D31）。
   **R6 已机器化**（#1607 批次 5，D32）：**领域服务**（模块名 `*_service` / `service`，即 `fund_service` /
   `position_service` / `pnl_service` / `watchlist_service` 那一类）→ 编排 / 注册层
-  （`sync.orchestrator` / `thermometer.jobs` / `importer.orchestrator*` / `daily_scheduler`）一律红灯；
-  **job / scheduler 属编排侧**（由 orchestrator 注册与调用），可依赖编排层与其它领域的服务。
+  （`sync.orchestrator` / `thermometer.jobs` / `importer.orchestrator*` / `scheduler`（原 `daily_scheduler.py` 已拆入
+  `services/scheduler/`））一律红灯；**job / scheduler 属编排侧**（由 orchestrator 注册与调用），可依赖编排层与
+  其它领域的服务。
 - **domains.\*.views**：HTTP 编排层，依赖 services 与各域 models/schemas；**跨域不得引用对方 views**
-  （共用逻辑下沉 services，先例：`services/position_presenter.py::enrich_position_dict`）。
+  （共用逻辑下沉 services，先例：`services/common/position_presenter.py::enrich_position_dict`）。
 - **模型位置**：业务模型一律 `domains/*/models.py`；**跨域 / 系统级模型**（现仅 `app/models/sync_log.py`，
   同步审计，直属 `DOMAIN_MARKET` 但不属任何业务域）放 `app/models/`，属**被承认的第二类**而非「例外」。
 - **建表 / 种子边界**：`core.database.init_db()` 只建「调用方已 import 的模型」的表，不代为导入顶层模型、
   不写业务数据；默认家庭 1 / 默认用户 1 的播种在 `domains/users/seed.py`，由组合根在建表后调用
   （绕过应用工厂的 CLI 入口需要身份行时自行调用）。
-- **守卫**：`scripts/guard_layer_direction.py`（pre-commit + CI 的 backend job）——六类非法边 R1 core→domains /
+- **守卫**：`scripts/guard_layer_direction.py`（pre-commit + CI 的 backend job）——九类非法边 R1 core→domains /
   R2 services→`domains.*.views` / R3 `domains.*.{models,schemas}`→services / R4 跨域 views 互引 /
-  R5 `services/` 顶层共享件→家族包（**冻结基线 0 条**，批次 4 清零）/ R6 领域服务→编排注册层（批次 5）；
-  配套 `tests/core/test_layer_direction.py`（逐规则灵敏度 + 合法边反向保护 + 冻结基线边界）。
+  R5 `services/` 共享件→家族包（**冻结基线 0 条**，批次 4 清零）/ R6 领域服务→编排注册层（批次 5）/
+  R7 MCP 接入层→业务适配器或家族包（#2488）/ **R8** `services/common`→单域服务包（存量 20 条冻结在
+  `R8_ALLOWLIST`，精确到「源模块 → 目标模块」只减不增）/ **R9** 跨包直连内部模块（存量冻结在
+  `scripts/guard_cross_package_imports.baseline.json`，只减不增、陈旧条目同样报红，#4278）。
+  配套 `backend/tests/core/test_layer_direction.py`（逐规则灵敏度 + 合法边反向保护 + 冻结基线边界）与
+  `scripts/tests/test_guard_layer_direction_packages.py`（R8/R9 基线、`__init__.py`/`api.py` public 出口、
+  伪子模块、相对/动态导入、`--freeze`、输入不可信退出码 2）。
   判据用「**边方向**」而不是「包级双向依赖对数量」——包级双向对多数由 `views→services` 与
   `services→models` 两条**合法边**叠加而成（如 `domains.positions` ↔ `services.position.position_service`），不构成违规。
+- **守卫（顶层零模块）**：`scripts/guard_services_top_level.py`（CI 的 `layout_guard` job）——
+  `backend/app/services/` 顶层只允许 `__init__.py`（`WHITELIST` 必须恰为 `{"__init__.py"}`，放宽白名单本身即红）；
+  顶层子目录必须是规范包（有 `__init__.py` 且至少一个 `.py` 实现）；输入缺失退出码 2。
+  配套 `scripts/tests/test_guard_services_top_level.py`（含「放宽白名单」变异探针）。
 - **守卫（数据域约束）**：`scripts/check_cross_domain_query.py`（pre-commit + CI 的 backend job）——
   双库「零外键、零 SQL join」（§1.2）的**静态拦截层**。**它是这条约束唯一的机器化拦截手段**：
   门禁与全部单测跑**单库**（`tests/conftest.py` 把 `engine` / `user_engine` patch 成同一个内存引擎），
@@ -222,3 +233,63 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
   因此吃 CI 红灯（`importer_service.py` 纯转发壳 + 把转换塞进 `ocr_service.py`——后者还违反该
   facade 自身「本文件勿再堆业务逻辑」的约定）；现前者删除、后者改落 `importer/candidates.py`，
   代价是 `importers` max_func +1（52 → 53）、`ocr` 视图 +23 行（191 → 214），两者仍远在 60 行判据之内。
+
+### 6.2 服务层分包与跨包规则（M28，2026-12-31，#4273~#4278）
+
+M28 把原先平铺在 `backend/app/services/` 顶层的 196 个模块按上下文收束进 `services/<ctx>/` 包，
+顶层只保留 `__init__.py`。分包后的分层与依赖：
+
+```plain
+core（基础设施：DB / money / auth / 异常 / 补丁 / 缓存 / 迁移）
+  ← domains.<ctx>.models / schemas（叶子，只依赖 core）
+    ← services/
+        ├─ common/        跨域共享底座（job_base、import_records、scope、position_presenter …）
+        ├─ adapters/      外部数据源适配（第三方行情 / 净值 / 公告源；原集成层角色）
+        ├─ mcp/           MCP 接入层（共享传输与 provider）
+        ├─ sync/          数据同步编排（orchestrator + jobs）
+        ├─ scheduler/     本机常驻调度（daily_scheduler 拆入）
+        ├─ <ctx>/         按上下文归位的领域服务包（fund / position / pnl / ledger / watchlist /
+        │                 summary / penetration / nav / transaction / securities / price …）
+        └─ <ctx>/xxx.py   包内模块（`*_service.py` 为领域服务门面，其余为内部实现）
+      ← domains.<ctx>.views（HTTP 薄层，只做编排）
+        ← app/tools/（CLI 入口：sync_cli / sync_metadata 等）
+```
+
+#### 依赖方向矩阵
+
+| 源 → 目标 | 允许 | 判据 |
+|---|---|---|
+| `services.common.*` → `common` / `adapters` / `mcp` 平台包 | ✅ | — |
+| `services.common.*` → 单域服务包（`fund` / `position` / `pnl` …） | ❌ 存量 20 条冻结在 `R8_ALLOWLIST`（只减不增） | R8 |
+| `services.<A>.*` → `services.<B>.内部模块`（绕过 `__init__.py` / `api.py`） | ❌ 存量冻结在 `guard_cross_package_imports.baseline.json`（只减不增） | R9 |
+| `services.<A>.*` → `services.<B>` 的 public 出口（`__init__.py` 重导出名，或 `from app.services.<B>.api import …`） | ✅ | R9 放行形态 |
+| `services.<ctx>.*` → `domains.<域>.views` | ❌ | R2 |
+| `domains.<域>.{models,schemas}` → `services.*` | ❌ | R3 |
+| `domains.A.views` → `domains.B.views`（A≠B） | ❌ | R4 |
+| 领域服务（`*_service.py` / `service.py`）→ 编排 / 注册层 | ❌ | R6 |
+| `services.mcp.*` → `adapters.*` / 家族包 | ❌ | R7 |
+| `core.*` → `domains.*` / `models.*` / 导入期 `services.*` | ❌ | R1 |
+
+#### 命名规范（包内 `xxx_service.py` 后缀收口）
+
+- 领域服务包的门面用 `<ctx>_service.py`（`fund/fund_service.py`、`position/position_service.py`、
+  `watchlist/watchlist_service.py`）；**模块名末段为 `*_service` 或恰为 `service` 即被视为「领域服务」**
+  （R6 约束对象）——helper / store / presenter 等内部模块不要带 `_service` 后缀，避免被误判为门面。
+- 包的 public 出口只有两处：`__init__.py` 的模块级绑定（重导出名），以及可选的 `api.py`；其它模块一律是内部实现，
+  跨包 import 不得直连（R9）。当前没有包提供 `api.py`，跨包引用以 `__init__.py` 重导出为准。
+- 新增服务必须落 `services/<模块>/`，不得在 `services/` 顶层新建 `.py`（见下「顶层零模块规则」）。
+
+#### 顶层零模块规则（#4278）
+
+- `backend/app/services/` 顶层只允许 `__init__.py`；`guard_services_top_level.py` 的 `WHITELIST` 必须恰为
+  `{"__init__.py"}`，往白名单里塞任何其它 `.py`（哪怕文件真实存在）本身即红。
+- 顶层子目录必须是规范包：有 `__init__.py` 且至少含一个非 `__init__.py` 的 `.py`。
+- 输入不可信（`services/` 目录缺失 / 不可读、R9 基线缺失）一律退出码 2，不得退化成「通过」。
+
+#### 存量冻结基线（只减不增）
+
+| 判据 | 存量 | 基线位置 | 陈旧处理 |
+|---|---|---|---|
+| R8 `common` → 单域服务包 | 20 条精确对 | `guard_layer_direction.py::R8_ALLOWLIST` | 回归网 `test_r8_allowlist_matches_real_edges` 断言与实测相等 |
+| R9 跨包直连内部模块 | 822 对（857 条语句、374 个文件） | `scripts/guard_cross_package_imports.baseline.json` | 守卫 `check()` 报红「基线陈旧」，`--freeze` 按当前代码重建 |
+| 服务体量 / 复杂度 | 348 个文件 / 87028 行 | `guard_service_size.py::BASELINE` | `test_baseline_matches_current_metrics` 钉死逐项相等 |

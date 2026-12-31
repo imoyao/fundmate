@@ -7,7 +7,7 @@
 （family_id + COALESCE(ledger_id, -1) + snapshot_date），
 而写入实现是 read-then-write（先 SELECT，没有再 INSERT）：
 
-- `backend/app/services/summary_service.py` 的 `_upsert_snapshot`
+- `backend/app/services/summary/snapshots.py` 的 `write_asset_snapshot`
 - 写入方不止一个：CI 每日通道（`daily-snapshot.yml`）、前端进全景页时的兜底补写
   （`frontend/src/views/asset/panorama/index.vue`，按本地日去重——**两台设备各去重一次
   仍会同时打**）、用户手动记录。

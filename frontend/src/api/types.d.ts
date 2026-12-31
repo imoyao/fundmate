@@ -65,7 +65,7 @@ export interface Position {
   /** 首次确认日期：group_by 路径必含，分页路径可能缺失 */
   confirm_date?: string | null;
   /**
-   * 市值 / 盈亏：由后端 `services/position_presenter.enrich_position_dict` 现算产出
+   * 市值 / 盈亏：由后端 `services/common/position_presenter.enrich_position_dict` 现算产出
    * （#1174 已收口到唯一市值口径 `position_valuation.market_value_cents`），**非落库列**。
    * 标为可选，是因为取不到时按 0 处理，不谎报必有。
    *
@@ -80,7 +80,7 @@ export interface Position {
    * 当日盈亏（#2007）= `(现价 − 上一确认价) × 数量`，单位**元**（与 `pnl` 同）。
    * `null` = 没有基准价（后端 `prev_close` 为空）→ 展示层降级「—」，
    * **不得当 0 用**：0 会被读成「今天一分没涨没跌」，而真相是没数据。
-   * 由 `services/position_presenter.enrich_position_dict` 现算产出，非落库列。
+   * 由 `services/common/position_presenter.enrich_position_dict` 现算产出，非落库列。
    */
   day_pnl?: number | null;
   /**

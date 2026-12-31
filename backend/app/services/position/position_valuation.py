@@ -14,7 +14,7 @@
 
 历史上三处各自计算市值且**口径不同源**：
 - `services/position/position_aggregation.py` 走 NavService 最新净值
-- `services/summary_service.py` 走 `current_price` 快照价
+- `services/summary/` 走 `current_price` 快照价
 - `domains/positions/views.py` 再算一遍
 新增 `market_value_override` 后若三处各加各的判断，就会出现第四个口径。
 本模块是**唯一入口**，三处必须委托到这里，禁止再各自实现。

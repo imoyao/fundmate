@@ -99,7 +99,7 @@ function buildManualOption(query: string, ledgerType: string): SecurityOption {
  *
  * 走聚合搜索 `/api/search/assets/`（`useAssetSearch` 的注释里早已写明其用途包含
  * 「组合购买记账录入」），**不是** `/api/funds/search/`——后者只查 funds 名录，永远搜不到组合
- * （`services/asset_search._search_advisor_portfolios` 才是组合的 Provider）。
+ * （`services/asset/asset_search._search_advisor_portfolios` 才是组合的 Provider）。
  *
  * ## 银行理财为什么也在这里并（#931 一期的缺口）
  *

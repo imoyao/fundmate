@@ -395,7 +395,7 @@ class BatchContext:
     def _prefetch_names(self):
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
         #    一次性按 IN 查齐，由 ctx.resolve_display_name 按**同一优先级链**纯内存组装。
-        #    链与预取口径已抽到 `services/display_names`（提醒中心等批量名字解析共用一份）。
+        #    链与预取口径已抽到 `services/common/display_names`（提醒中心等批量名字解析共用一份）。
         name_maps = prefetch_symbol_name_maps(self.db, self.symbols)
         self._security_names = name_maps.security
         self._bond_names = name_maps.bond

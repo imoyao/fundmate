@@ -34,7 +34,7 @@ def _member_ledger_ids(db: Session, family_id: int, member_id: int | None) -> Op
     """按家庭成员切片时的账户集合——**唯一出口**（#1173）。
 
     口径纪律：成员 → 账户集合的映射只在这里算一次（收口在
-    `services/family_member_service.ledger_ids_for_member`），持仓、资产、
+    `services/family/family_member_service.ledger_ids_for_member`），持仓、资产、
     盈亏、汇总各处都拿同一份集合下推。口径若分散在多处，将来改一处就会
     出现「列表里两行、汇总只算一行」的分叉账。
 

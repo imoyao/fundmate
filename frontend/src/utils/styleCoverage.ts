@@ -1,7 +1,7 @@
 /**
  * 风格覆盖率的口径选择（#2628）。
  *
- * 后端两个口径并存（`services/fund_style_service.portfolio_style_exposure`）：
+ * 后端两个口径并存（`services/fund/fund_style_service.portfolio_style_exposure`）：
  * - `coverage_pct`：分母 = **全部**持仓市值（#2478 契约），含货基 / 现金这些
  *   永远不会有风格箱的品种 ⇒ 数字有天花板（实测 121 只持仓 → 8.35%），
  *   很容易被读成「同步没在跑」；

@@ -50,7 +50,7 @@ def _build_url(fund_code: str, start: str, end: str) -> str:
     """拼 lsjz 请求 URL。
 
     契约（2026-10-14 实测，勿改回 snake_case）：
-    唯一实现与回归网在后端 `app/services/fund_nav_resolve.fetch_nav_between`
+    唯一实现与回归网在后端 `app/services/fund/fund_nav_resolve.fetch_nav_between`
     （前端 2026-12-22 起不再直连 lsjz，原来的 JSONP 实现与契约单测已删除）：
     - 参数 camelCase：fundCode / startDate / endDate；
     - 日期带横线 YYYY-MM-DD（无横线会 ErrCode:0 但空列表）；

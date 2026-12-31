@@ -4,7 +4,7 @@
  * `docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md` §3）。
  *
  * 只做呈现与事件，判据与状态全在 `useTransferTodo`（派生在后端
- * `services/lof_transfer_todo`）。为什么要这张卡：转托管是「场外申购 → 转场内 →
+ * `services/position/lof_transfer_todo`）。为什么要这张卡：转托管是「场外申购 → 转场内 →
  * 场内卖出」三段里的中间一段，跨几天到几周，用户忘掉第二步是必然；卡片把
  * 「还有一步没完」摆在他每次记账都能看到的位置。
  *

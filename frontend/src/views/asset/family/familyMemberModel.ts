@@ -99,7 +99,7 @@ export function ownerMemberText(
  *
  * 名下有账户**不阻止停用**——停用是软删（`is_active = False`）：账户归属保留、
  * 历史可追溯，只是不再允许把新账户或改绑指向该成员。这与后端
- * `services/family_member_service.deactivate_member` 的语义一致；
+ * `services/family/family_member_service.deactivate_member` 的语义一致；
  * 真正会让归属悬空的是**硬删**，那条路已被后端堵死（改为软删）。
  */
 export function canDeactivate(member: FamilyMemberProfile): boolean {

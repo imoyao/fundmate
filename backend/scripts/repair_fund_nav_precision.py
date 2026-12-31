@@ -181,7 +181,7 @@ def _load_candidates(conn: sqlite3.Connection, fund_codes: set, funds: Sequence[
     """取所有可能受影响的流水（只读）。
 
     判定品种：``asset_type='fund'``，或 ``asset_type`` 为空但代码在基金名录里
-    （与 ``services/txn_name_resolver.resolve_transaction_asset_types`` 同口径）。
+    （与 ``services/txn/txn_name_resolver.resolve_transaction_asset_types`` 同口径）。
     转换/转托管腿虽然落库也是 buy/sell，但净值由成交价平移而来，不参与本次修复。
     """
     rows = conn.execute(

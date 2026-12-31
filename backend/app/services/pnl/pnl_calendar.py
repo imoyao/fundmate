@@ -619,7 +619,7 @@ def _positions(
     """目标持仓：family 下 active；ledger_id / portfolio_id 传则限定该作用域，都不传=家庭级全量。
 
     与 `summary_service._load_user_assets` 的 active 过滤口径一致；组合档的归属语义
-    （显式 `positions.portfolio_id` 覆盖账户继承）由 `services/scope` 统一解析。
+    （显式 `positions.portfolio_id` 覆盖账户继承）由 `services/common/scope` 统一解析。
 
     ## 历史复盘：`start` 非空时纳入「区间内曾持有」的已清仓持仓
 

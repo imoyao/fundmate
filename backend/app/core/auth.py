@@ -52,7 +52,7 @@ PUBLIC_PREFIXES = (
 # - /api/products/resolve（#1963）：产品身份解析。未登录只回公开字段
 #   （asset_type / market / venue / 展示名 / source），in_watchlist 与 has_position
 #   恒为 null；登录后才回这两项（口径见
-#   services/product_identity.resolve_product_identity 的 include_user_state 参数）。
+#   services/product/product_identity.resolve_product_identity 的 include_user_state 参数）。
 #   **不能放 PUBLIC_PREFIXES**：那样 g.current_user 永远不存在，登录用户也永远拿不到
 #   私有状态，登录与未登录的响应将完全一致——等于把该功能砍了。
 # - /api/feedlog-token（#1998）：FeedLog SSO 令牌。未登录回 {"token": null}

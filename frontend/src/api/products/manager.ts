@@ -5,7 +5,7 @@ import type { ApiResponse } from "@/api/types";
 
 /** 任职基金条目（`/api/products/manager-profile/` 返回） */
 /**
- * 展示换算结果（#1970 扩展 · 后端转换层 `services/tenure_display.py`）。
+ * 展示换算结果（#1970 扩展 · 后端转换层 `services/manager/tenure_display.py`）。
  *
  * **为什么前端不再自己换算**：后端存的是为计算而存的原始值（如从业天数 5125、
  * 规模 307.94），界面要的是给人看的解读（「14 年又 15 天」）。换算收口在后端单点，

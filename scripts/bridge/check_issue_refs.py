@@ -124,8 +124,8 @@ def _git(args: list[str], cwd: str | None = None) -> tuple[int, str]:
 
 
 # 卡面里的路径常常是「从某个源码根写起」的（`views/welcome/...`、
-# `services/summary_service.py`），而 git 要的是仓库根相对路径
-# （`frontend/src/views/welcome/...`、`backend/app/services/summary_service.py`）。
+# `services/summary/`），而 git 要的是仓库根相对路径
+# （`frontend/src/views/welcome/...`、`backend/app/services/summary/`）。
 # 按顺序试这些前缀，命中即用。
 #
 # **顺序有意义**：本仓 `frontend/` 与 `backend/` 下有大量同名目录（`services/`、

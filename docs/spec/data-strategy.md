@@ -42,7 +42,7 @@ title: 数据策略（按需存、禁止全量堆砌）
 
 热集 126 只（持仓 ∪ 自选 ∪ 流水）一行未删；`floor` 下限保护多留 28 行（14 只残缺冷集 + 货基各留 2 行）。
 
-**上表不是终点，而是新的起点**：冷集过期行数从此被 `app/services/cold_set_guard.py` 持续盯着
+**上表不是终点，而是新的起点**：冷集过期行数从此被 `app/services/common/cold_set_guard.py` 持续盯着
 （见 §4.5），清理后它应稳定在 28 行这个 floor 量级。
 
 ---
@@ -208,7 +208,7 @@ title: 数据策略（按需存、禁止全量堆砌）
 5. **不进每日调度**：`daily_scheduler` 的准入判据是「数据日变化 + 用户直接看得见」，
    健康检查两条都不满足。真实频率应为**周报级 / 手动**，避免为巡检每天多打上游。
 
-实现：`app/services/cold_set_guard.py`（纯测量 + 判定，不写库）+
+实现：`app/services/common/cold_set_guard.py`（纯测量 + 判定，不写库）+
 `scripts/check_cold_set_bloat.py`（默认 dry-run，`--record` 才落基线，膨胀时退出码 1
 便于 cron / CI 直接告警）。
 

@@ -40,7 +40,7 @@ import type { ChannelGroup } from "./positionSection/positionTypes";
  * - 持仓天数用后端派生字段 `holding_days`（#862），多笔取**最短**（最早建仓那笔），
  *   不做平均——「拿了多久」的自然是第一笔；
  * - 持有年化 = 跨账户按 symbol 汇总现金流的 XIRR（`scope=symbol`，#1972），与上面的
- *   持仓行**同一套 symbol 归一口径**（后端 `services/symbol_scope.py` 收口），
+ *   持仓行**同一套 symbol 归一口径**（后端 `services/common/symbol_scope.py` 收口），
  *   所以「列表有几行、年化就算几个账户」不会打架；
  * - 涨跌颜色交给 `RiseFallText` / `MoneyDisplay` 的 autoColor（涨红跌绿语义变量），
  *   此处不自己拼颜色。

@@ -484,7 +484,7 @@ export function getFundStyleHistory(fundCode: string, limit?: number) {
 /**
  * 组合加权风格暴露（家庭作用域，#2478 组合透视口子 / #2603 前端消费）。
  *
- * 口径（后端 `services/fund_style_service.portfolio_style_exposure` 定死，前端不二次推导）：
+ * 口径（后端 `services/fund/fund_style_service.portfolio_style_exposure` 定死，前端不二次推导）：
  * - 按持仓市值加权，每只基金取**各自最新时点**的风格箱；
  * - 无风格箱的持仓**不计入加权**，但全额计入分母 → `coverage_pct` 是覆盖率不是权重；
  * - `styles` 为空数组表示「算不出来」，**不等于「全部为 0」**。

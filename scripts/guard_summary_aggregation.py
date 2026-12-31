@@ -21,7 +21,7 @@ balance 模式（无份额无价格、市值靠 `market_value_override`）的持
 
 判据（AST，纯标准库，只扫摘要聚合这一个文件）
 ------------------------------------------------
-在 `backend/app/services/summary_service.py` 里，出现
+在 `backend/app/services/summary/` 里，出现
 「对 `total_assets` / `total_liabilities` / `net_worth` 做 `+=`」即报红——
 那是「又有人手写了一份累加」的唯一信号。
 

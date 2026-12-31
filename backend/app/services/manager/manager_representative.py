@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.services.manager.representative_fund import MIN_REPRESENTATIVE_DAYS, select_representative
 
-#: 非权益类类型名（与 `services/advisor_comparison._EXCLUDED_FUND_TYPE_NAMES` 同口径）。
+#: 非权益类类型名（与 `services/advisor/advisor_comparison._EXCLUDED_FUND_TYPE_NAMES` 同口径）。
 #: 「混合型」刻意不在列：库里无偏股/偏债二级分类，混合型统一归权益类。
 _NON_EQUITY_PREFIXES = ('货币型', '债券型')
 
