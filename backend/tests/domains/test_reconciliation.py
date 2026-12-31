@@ -19,12 +19,13 @@ from app.services.reconciliation.reconciliation_service import (
 )
 
 
-def _buy_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None):
+def _buy_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None, asset_type=None):
     txn = Transaction(
         position_id=position_id,
         ledger_id=ledger_id,
         family_id=1,
         symbol=symbol,
+        asset_type=asset_type,
         txn_type='buy',
         quantity=Money.shares_to_min_unit(quantity),
         price=Money.yuan_to_price_units(1.0),
@@ -41,12 +42,13 @@ def _buy_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None):
     return txn
 
 
-def _sell_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None):
+def _sell_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None, asset_type=None):
     txn = Transaction(
         position_id=position_id,
         ledger_id=ledger_id,
         family_id=1,
         symbol=symbol,
+        asset_type=asset_type,
         txn_type='sell',
         quantity=Money.shares_to_min_unit(quantity),
         price=Money.yuan_to_price_units(1.0),
@@ -1816,6 +1818,97 @@ class TestIdentityBucketing:
     def test_none_ledger_flow_still_skipped(self, db):
         """ledger_id 为空的流水仍跳过：None 键会把不同账本的无关流水并成一个桶（旧口径一致）。"""
         _buy_txn(db, None, 'S9', 100, date(2026, 5, 1))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0
+
+    # ── 2026-12-31：LOF 场内外两行持仓不得被候选身份并成一桶（163208 实踩）──
+
+    def test_lof_otc_buy_and_exchange_sell_stay_in_separate_buckets(self, db):
+        """场外买入（OTC 持仓）+ 场内卖出（已清仓 EXCHANGE 持仓）各对各的流水，不并桶。
+
+        修复前：场内卖单的 `position_id` 指向已清仓行（不在 active map 里）→ 退到
+        `symbol_identity_candidates` 兜底 → 跨场所命中场外 active 持仓的 `OTC:163208`，
+        一买一卖轧成 0 ⇒ 报「券商流水应剩 0 / 账本现记 871」的假差异（discrepancies.id=404）。
+        """
+        ledger = self._ledger(db)
+        otc_pos = self._active_position(db, ledger.id, '163208', 'fund', 871)
+        db.add(otc_pos)
+        db.flush()
+        exchange_pos = Position(
+            symbol='SZ163208',
+            name='测试SZ163208',
+            asset_type='etf',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,
+            avg_price=0,
+            current_price=0,
+            source='manual',
+            ownership_status='cleared',
+        )
+        db.add(exchange_pos)
+        db.flush()
+        _buy_txn(db, ledger.id, '163208', 871, date(2026, 12, 7), position_id=otc_pos.id, asset_type='fund')
+        _sell_txn(db, ledger.id, 'SZ163208', 871, date(2026, 2, 11), position_id=exchange_pos.id, asset_type='etf')
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '场内外两行持仓各对各的流水，不得并桶报假差异'
+
+    def test_unlinked_exchange_sell_does_not_merge_into_otc_position(self, db):
+        """无主场内卖单（未挂 position_id）也不得靠跨场所候选并进场外 active 持仓。"""
+        ledger = self._ledger(db)
+        db.add(self._active_position(db, ledger.id, '163208', 'fund', 871))
+        db.flush()
+        _buy_txn(db, ledger.id, '163208', 871, date(2026, 12, 7), asset_type='fund')
+        _sell_txn(db, ledger.id, 'SZ163208', 871, date(2026, 2, 11), asset_type='etf')
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0
+
+    def test_cleared_owner_link_wins_over_cross_venue_variant(self, db):
+        """卖单写成场外形态、但 `position_id` 指向已清仓场内持仓 → 归持仓自己的桶，不并进另一场所。"""
+        ledger = self._ledger(db)
+        db.add(self._active_position(db, ledger.id, '163208', 'fund', 871))
+        db.flush()
+        exchange_pos = Position(
+            symbol='SZ163208',
+            name='测试SZ163208',
+            asset_type='etf',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,
+            avg_price=0,
+            current_price=0,
+            source='manual',
+            ownership_status='cleared',
+        )
+        db.add(exchange_pos)
+        db.flush()
+        _buy_txn(db, ledger.id, '163208', 871, date(2026, 12, 7), asset_type='fund')
+        _sell_txn(db, ledger.id, '163208', 871, date(2026, 2, 11), position_id=exchange_pos.id, asset_type='fund')
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, (
+            'position_id 指向谁就归谁，已清仓持仓的流水不得被另一场所的候选吸走'
+        )
+
+    def test_degraded_no_venue_row_still_rescued_by_variant(self, db):
+        """asset_type 缺失（NO_VENUE 降级行）仍按变体兜底救回——本修复只收紧场所明确的候选。"""
+        ledger = self._ledger(db)
+        db.add(self._active_position(db, ledger.id, 'SZ159915', 'etf', 100))
+        db.flush()
+        _buy_txn(db, ledger.id, '159915', 100, date(2026, 5, 1))  # asset_type=None → NO_VENUE:159915
         db.commit()
 
         run_domain_b_reconciliation(db, 1)
