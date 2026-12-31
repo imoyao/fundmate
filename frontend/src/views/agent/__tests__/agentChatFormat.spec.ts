@@ -541,6 +541,9 @@ describe("applyFeedbackRatings（#3758 读回，2026-12-19）", () => {
     const msg = base("m-1");
     const out = applyFeedbackRatings([msg], {});
     expect(out[0]).toBe(msg);
+  });
+});
+
 describe("sanitizeProvenance", () => {
   const provenance: AgentProvenance = {
     tool_calls: [
