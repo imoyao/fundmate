@@ -26,6 +26,7 @@ from app.services.dividend.dividend_buy_evidence import (
     has_buy_flow,
 )
 from app.services.dividend.dividend_evidence_audit import (
+    BUY_FLOW_MISSING_SHARES,
     DIVIDEND_BEFORE_BUY,
     DIVIDEND_BEFORE_BUY_MANUAL,
     NO_BUY_FLOW,
@@ -251,7 +252,7 @@ def test_scan_dividend_before_buy_is_recomputable(db, make_position, make_transa
 
 
 def test_scan_dividend_before_buy_without_auto_cash_is_manual(db, make_position, make_transaction):
-    """丰山转债类：分红税早于买入但没有自动现金分红 ⇒ 不可重算、给人工核对原因。"""
+    """可转债分红税早于买入但没有自动现金分红 ⇒ 不可重算、给人工核对原因。"""
     p = _position(make_position, asset_type='bond', symbol='113624')
     make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=10, price=100, confirm_date=BUY_AFTER, symbol=p.symbol)
     make_transaction(
@@ -281,6 +282,46 @@ def test_scan_clean_position_not_listed(db, make_position, make_transaction):
     assert scan_dividend_evidence_gaps(db, p.family_id) == []
 
 
+# ── 2026-12-31：金额型历史买入 ≠ 没买入（丰山转债 SH113649 真库形态）────────────
+
+
+def test_scan_amount_only_buy_before_dividend_is_missing_shares(db, make_position, make_transaction):
+    """历史买入只记金额（quantity=0）、带份额买入晚于分红 ⇒ 不得判成「分红在买入之前」。
+
+    丰山转债形态：2023-02-17 起旧导入只落金额，2026-03-17 的 ths_stock 才带份额。
+    首笔买入（金额型）早于首笔分红 ⇒ 只能归 ``buy_flow_missing_shares``，并给出真实首笔买入日。
+    """
+    p = _position(make_position, asset_type='bond', symbol='SH113649', quantity=0)
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=4110.21, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_AFTER, symbol=p.symbol)
+    _dividend(make_transaction, p, EX)
+    items = scan_dividend_evidence_gaps(db, p.family_id)
+    assert len(items) == 1
+    item = items[0]
+    assert item['reason'] == BUY_FLOW_MISSING_SHARES
+    assert item['reason'] != DIVIDEND_BEFORE_BUY
+    assert item['first_buy_date'] == BUY_BEFORE.isoformat()
+    assert item['recomputable'] is False
+    assert item['remedy']['action'] == 'fill_buy_shares'
+    assert '没记数量/份额' in item['remedy']['hint']
+
+
+def test_scan_amount_only_buy_only_is_missing_shares_not_no_buy(db, make_position, make_transaction):
+    """只有金额型买入（没有任何带份额买入）⇒ 是缺份额，不是「没有买入流水」。"""
+    p = _position(make_position, asset_type='bond', symbol='SH118000', quantity=0)
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=3432.17, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    _dividend(make_transaction, p, EX)
+    items = scan_dividend_evidence_gaps(db, p.family_id)
+    assert len(items) == 1
+    assert items[0]['reason'] == BUY_FLOW_MISSING_SHARES
+    assert items[0]['first_buy_date'] == BUY_BEFORE.isoformat()
+    assert items[0]['remedy']['action'] == 'fill_buy_shares'
+
+
 # ── 受控重算 + 撤销 ──────────────────────────────────────────────────────────
 
 
@@ -295,9 +336,9 @@ def test_recompute_requires_confirm_and_buy(db, make_position, make_transaction)
 
 
 def test_recompute_clears_auto_cash_dividends_and_undo(db, make_position, make_transaction):
-    """补买后重算：只清自动现金分红，写审计日志，可撤销。"""
+    """补买后重算：只清自动现金分红，写审计日志，可撤销（买入晚于分红时）。"""
     p = _position(make_position)
-    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_BEFORE, symbol=p.symbol)
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_AFTER, symbol=p.symbol)
     bad = _dividend(make_transaction, p, EX)
     # 手工记的分红不该被清
     manual = _dividend(make_transaction, p, BUY_AFTER, notes='我手工记的红利')
@@ -312,6 +353,19 @@ def test_recompute_clears_auto_cash_dividends_and_undo(db, make_position, make_t
     undo = undo_recompute(db, p.family_id, result['log_id'])
     assert undo['restored'] == 1
     assert db.query(Transaction).filter(Transaction.id == bad.id).first() is not None
+
+
+def test_recompute_refuses_buy_not_after_dividend(db, make_position, make_transaction):
+    """首笔买入不晚于首笔分红（含金额型历史买入 / 正常持仓）⇒ 不是错账，拒绝清除。"""
+    p = _position(make_position, asset_type='bond', symbol='SH113649', quantity=0)
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=4110.21, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_AFTER, symbol=p.symbol)
+    div = _dividend(make_transaction, p, EX)
+    with pytest.raises(ValueError, match='不晚于首笔分红'):
+        recompute_dividends(db, p.family_id, p.id, confirm=True)
+    assert db.query(Transaction).filter(Transaction.id == div.id).first() is not None
 
 
 # ── #3960：快照来源的持仓不判「缺买入流水」──────────────────────────────────

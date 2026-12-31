@@ -135,6 +135,20 @@ def test_amount_only_buy_without_shares_returns_none(db, make_position, make_tra
     assert held_shares_on(db, p, EX) is None
 
 
+def test_amount_only_buy_before_ex_with_future_share_buy_returns_none(db, make_position, make_transaction):
+    """除息日前只有金额型买入、带份额买入晚于除息日（丰山转债 SH113649 形态）⇒ None 不是 0。
+
+    旧实现用全量 rows 的 ``_has_share_quantity``，被 2026 年带份额买入误判成「当天未持有」；
+    day 之前既然有买入事实，就只能说「缺份额证据、无法判定」，不能断言未持有。
+    """
+    p = _make_position(make_position, quantity=0)
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=4110.21, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_AFTER, symbol=p.symbol)
+    assert held_shares_on(db, p, EX) is None
+
+
 def test_stale_anchor_does_not_revive_cleared_position(db, make_position, make_transaction):
     """锚点晚于卖出日时是陈旧证据，不得复活已清仓持仓（020106 的 10 月分红）。"""
     p = _make_position(

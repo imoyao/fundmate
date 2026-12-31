@@ -28,8 +28,12 @@
    SZ000568 2026-01-30 那条分红的成因（400 天回看抓到的历史事件，按快照份额补记）。
 
 故本模块只暴露一个判据函数 :func:`held_shares_on`，返回**当天净份额**（三态）：
-``None`` 无份额证据 ⇒ 沿用持仓现状；``0`` 当天未持有（已清仓或全部流水晚于当天）；
+``None`` 无份额证据 ⇒ 沿用持仓现状；``0`` 当天未持有（已清仓或份额流水全部晚于当天）；
 ``> 0`` 当天持有，数值即应据以计算分红金额的份额。``was_held_on`` 是 ``> 0`` 薄封装。
+
+⚠️ 「当天之前只有金额型买入（quantity=0）且带份额买入晚于当天」属于**无份额证据**
+（``None``），不是 ``0``——2026-12-31 丰山转债 SH113649 补：旧实现只看全量 rows 是否
+带份额，被 2026 年的带份额买入误判成「除息日当天未持有」。
 """
 
 from datetime import date
@@ -40,6 +44,7 @@ from app.domains.transactions.models import Transaction
 
 _SHARE_IN = ('buy', 'deposit', 'split', 'dividend_reinvest')
 _SHARE_OUT = ('sell', 'withdraw')
+_BUY_TYPES = ('buy', 'deposit')
 
 
 def _has_share_quantity(rows) -> bool:
@@ -49,7 +54,23 @@ def _has_share_quantity(rows) -> bool:
     它证明不了「当时持有」，但也证明不了「当时没持有」——只能算「无份额证据」。
     单独成函数是为了不把分支堆进 ``held_shares_on``（体量守卫按函数算复杂度）。
     """
-    return any(int(q or 0) > 0 for _t, q, _c, _d in rows)
+    return any(int(q or 0) > 0 for _t, q, _a, _c, _d in rows)
+
+
+def _has_amount_only_buy_on_or_before(rows, day: date) -> bool:
+    """``day`` 及之前存在只记金额、未记份额的买入流水（知道买过，但不知道份额）。
+
+    丰山转债 SH113649 形态（2026-12-31）：2023 年旧导入买入只落金额（quantity=0），
+    2026 年带份额买入晚于除息日——只看全量 rows 的 ``_has_share_quantity`` 会把
+    「有买入但缺份额」误判成「当天未持有」（0），这里应判为无法判定（None）。
+    """
+    for txn_type, quantity, amount, confirm_date, trade_date in rows:
+        if txn_type not in _BUY_TYPES or int(quantity or 0) > 0 or int(amount or 0) <= 0:
+            continue
+        flow_day = as_day(confirm_date or trade_date)
+        if flow_day is not None and flow_day <= day:
+            return True
+    return False
 
 
 def held_shares_on(db, position, day: date) -> Optional[int]:
@@ -68,6 +89,7 @@ def held_shares_on(db, position, day: date) -> Optional[int]:
         db.query(
             Transaction.txn_type,
             Transaction.quantity,
+            Transaction.amount,
             Transaction.confirm_date,
             Transaction.trade_date,
         )
@@ -79,7 +101,7 @@ def held_shares_on(db, position, day: date) -> Optional[int]:
     )
     # (日, 份额增量, 是否锚点)；同日先流水后锚点，保证卖清当天的旧锚点不翻盘
     events: list[tuple[date, int, bool]] = []
-    for txn_type, quantity, confirm_date, trade_date in rows:
+    for txn_type, quantity, _amount, confirm_date, trade_date in rows:
         flow_day = as_day(confirm_date or trade_date)
         qty = int(quantity or 0)
         if flow_day is None or flow_day > day or qty <= 0:
@@ -93,8 +115,11 @@ def held_shares_on(db, position, day: date) -> Optional[int]:
 
     if not events:
         # 有份额流水、但每一条都晚于 day ⇒ 本地账本明确显示当天还没建仓。
-        # 但「完全没有份额证据」必须返回 None，否则会吞掉真实分红，它有两种形态：
-        # rows 为空（纯快照导入），或流水的 quantity 全为 0（金额型买入，见 _has_share_quantity）。
+        # 但「无份额证据」必须返回 None，否则会吞掉真实分红，它有三种形态：
+        # rows 为空（纯快照导入）、流水的 quantity 全为 0（金额型买入），
+        # 或 day 之前只有金额型买入、带份额买入全在 day 之后（见下方 helper）。
+        if _has_amount_only_buy_on_or_before(rows, day):
+            return None
         return 0 if _has_share_quantity(rows) else None
 
     net = 0

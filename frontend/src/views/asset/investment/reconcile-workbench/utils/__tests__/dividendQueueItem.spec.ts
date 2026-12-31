@@ -73,6 +73,26 @@ describe("分红证据并入待办队列", () => {
     expect(b.actionLabel).toBe("补买入流水");
   });
 
+  it("历史买入缺数量/份额 → supplement，补数量，不误报成「分红在买入前」", () => {
+    const row = evidence({
+      position_id: 5,
+      reason: "buy_flow_missing_shares",
+      first_buy_date: "2023-02-17",
+      recomputable: false,
+      remedy: { action: "fill_buy_shares", hint: "请给历史买入补上数量" }
+    });
+    const item = buildReconQueue(source([row])).find(
+      i => i.id === "dividend-5"
+    )!;
+    expect(item.task).toBe("supplement");
+    expect(item.actionLabel).toBe("补买入数量");
+    expect(item.summary).toBe("有买入记录，但缺数量/份额。");
+    expect(item.facts.join(" ")).toContain("2023-02-17");
+    expect(item.tip).toContain("没记数量/份额");
+    expect(dividendActionsOf(row, false)).toEqual(["goTrail"]);
+    expect(dividendActionLabel(row, "goTrail")).toBe("去补买入数量");
+  });
+
   it("无自动现金分红早于买入 → manual_review，不提供空转的重算按钮", () => {
     const row = evidence({
       position_id: 3,

@@ -339,10 +339,11 @@ function dividendEvidenceItem(
   recomputeLogIds: number[] = []
 ): ReconQueueItem {
   const needBuyFlow = row.remedy.action === "add_buy_flow";
+  const fillShares = row.remedy.action === "fill_buy_shares";
   const manualReview = row.remedy.action === "manual_review";
   return finish({
     id: `dividend-${row.position_id}`,
-    task: needBuyFlow ? "supplement" : "repair",
+    task: needBuyFlow || fillShares ? "supplement" : "repair",
     state: "judge",
     sourceDomain: "E",
     // E 域默认标签是「分红扣税」，与本项语义（分红记账证据缺口）不同，显式覆盖
@@ -351,16 +352,20 @@ function dividendEvidenceItem(
     productName: row.name,
     productSymbol: row.symbol,
     undoable: recomputeLogIds.includes(row.position_id),
-    tip: manualReview
-      ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水（可能是红利税、红利再投或送股等），需要人工核对；请对照交割单到投资轨迹逐笔核对，必要时手工修正。"
-      : needBuyFlow
-        ? "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），没法判断该不该记、该按多少份额算。先补买入流水，再回来按真实持有重算。"
-        : "分红只在能确认「什么时候买入」时才记：这笔分红早于首笔买入，建仓前的分红不该记。系统可按真实持有重算：清除错记的分红后按正确份额重记。",
-    summary: needBuyFlow
-      ? "有分红流水，却缺带份额的买入流水。"
+    tip: fillShares
+      ? "买入记录里最早一笔早于首笔分红，但这些买入没记数量/份额（或带份额买入晚于首笔分红），系统没法按除息日份额核验分红金额。请到「投资轨迹」给历史买入补上数量（份额），再回来核对。"
       : manualReview
-        ? ""
-        : "分红记在建仓前，不该记。",
+        ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水（可能是红利税、红利再投或送股等），需要人工核对；请对照交割单到投资轨迹逐笔核对，必要时手工修正。"
+        : needBuyFlow
+          ? "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），没法判断该不该记、该按多少份额算。先补买入流水，再回来按真实持有重算。"
+          : "分红只在能确认「什么时候买入」时才记：这笔分红早于首笔买入，建仓前的分红不该记。系统可按真实持有重算：清除错记的分红后按正确份额重记。",
+    summary: fillShares
+      ? "有买入记录，但缺数量/份额。"
+      : needBuyFlow
+        ? "有分红流水，却缺带份额的买入流水。"
+        : manualReview
+          ? ""
+          : "分红记在建仓前，不该记。",
     facts: [
       reconCount(row.dividend_count, "笔分红"),
       `首笔分红 ${reconTradeDate(row.first_dividend_date)}`,
@@ -369,16 +374,20 @@ function dividendEvidenceItem(
         : "没有买入流水"
     ],
     count: row.dividend_count,
-    actionLabel: needBuyFlow
-      ? "补买入流水"
-      : manualReview
-        ? "核对分红流水"
-        : "重算分红",
-    stateReason: needBuyFlow
-      ? "先把买入流水补进交易记录"
-      : manualReview
-        ? "需要手工核对"
-        : "按真实持有重算这笔分红",
+    actionLabel: fillShares
+      ? "补买入数量"
+      : needBuyFlow
+        ? "补买入流水"
+        : manualReview
+          ? "核对分红流水"
+          : "重算分红",
+    stateReason: fillShares
+      ? "给历史买入补上数量/份额"
+      : needBuyFlow
+        ? "先把买入流水补进交易记录"
+        : manualReview
+          ? "需要手工核对"
+          : "按真实持有重算这笔分红",
     stateReasonScope: "drawer",
     batchId: null,
     payload: { kind: "dividend", row }

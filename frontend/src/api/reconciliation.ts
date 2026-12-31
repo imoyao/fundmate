@@ -1692,14 +1692,21 @@ export interface DividendEvidenceItem {
   quantity_now: number;
   dividend_count: number;
   first_dividend_date: string;
-  /** 首笔带份额买入日；no_buy_flow 时为 null */
+  /** 首笔买入日（含仅金额的历史买入）；no_buy_flow 时为 null */
   first_buy_date: string | null;
-  /** no_buy_flow（含只有卖出）/ dividend_before_buy / dividend_before_buy_manual */
-  reason: "no_buy_flow" | "dividend_before_buy" | "dividend_before_buy_manual";
+  /**
+   * no_buy_flow（含只有卖出）/ dividend_before_buy / dividend_before_buy_manual /
+   * buy_flow_missing_shares（买入早于首笔分红，但历史买入缺数量/份额）
+   */
+  reason:
+    | "no_buy_flow"
+    | "dividend_before_buy"
+    | "dividend_before_buy_manual"
+    | "buy_flow_missing_shares";
   /** 已有买入且存在自动现金分红、可重算（no_buy_flow 必须先补流水） */
   recomputable: boolean;
   remedy: {
-    action: "add_buy_flow" | "recompute" | "manual_review";
+    action: "add_buy_flow" | "fill_buy_shares" | "recompute" | "manual_review";
     hint: string;
   };
 }
