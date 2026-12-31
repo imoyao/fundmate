@@ -748,8 +748,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # #1864：`/trends/` 取数下沉到 `services/watchlist/watchlist_trends.py`（裸码 / 场所判据），
     # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /
     # 14→12 query / 53→46 max_func。
+    # #4296（#3855 收尾）：下线 `/holding-gaps/` 与 `/reconcile/` 两个端点，视图
+    # 570→531 行（其余三维不动）。按 `--report` 实测回写，基线只减不增。
     "backend/app/domains/watchlist/views.py": {
-        "lines": 570,
+        "lines": 531,
         "orm_queries": 12,
         "commits": 0,
         "max_func": 46,
