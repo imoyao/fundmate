@@ -155,6 +155,7 @@ export interface ManagerNarrativeResult {
   audience: "public" | "private";
   label: string;
   narrative: ManagerNarrativePayload | null;
+  message?: string;
   qc_violations?: string[];
 }
 

@@ -34,8 +34,11 @@ from app.services.manager import (
 NARRATIVE_FEATURE = 'manager_narrative'
 NARRATIVE_DAILY_QUOTA = 10  # 与 guards._get_usage 预置行一致，不挤占 OCR / research_summary
 NARRATIVE_LABEL = 'AI 解释 · 待核对'
+#: LLM 侧失败的可执行下一步：空响应 / QC 违规 / 服务不可用连续出现时，换源往往比原地重试更有效
+LLM_SOURCE_HINT = '如反复失败，可在「AI 模型设置」更换 LLM 源后重试'
 #: 上游空正文的用户可见提示：与「AI 解释未通过质量核对」分开，避免误导成内容违规
-UPSTREAM_EMPTY_MESSAGE = 'AI 服务未返回正文，请稍后重试；确定性事实层可直接阅读'
+UPSTREAM_EMPTY_MESSAGE = f'AI 服务未返回正文，请稍后重试；确定性事实层可直接阅读。{LLM_SOURCE_HINT}'
+QC_DEGRADED_MESSAGE = f'AI 解释未通过质量核对，请稍后重试；确定性事实层可直接阅读。{LLM_SOURCE_HINT}'
 
 
 def _bad(message: str, status_code: int = 400) -> SBException:
@@ -186,6 +189,7 @@ def generate_narrative(
             'status': 'degraded',
             'cached': False,
             'narrative': None,
+            'message': QC_DEGRADED_MESSAGE,
             'qc_violations': exc.violations[:10],
         }
     except llm_response.EmptyLLMResponseError as exc:

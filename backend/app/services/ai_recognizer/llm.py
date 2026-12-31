@@ -22,15 +22,20 @@ from typing import Callable, List, Optional, Tuple
 import requests
 from dotenv import load_dotenv
 
-from app.services.ai_recognizer import llm_backup, llm_providers, llm_response, llm_retry, retry_policy, usage_stats  # noqa: F401
+from app.services.ai_recognizer import (  # noqa: F401
+    llm_backup,
+    llm_providers,
+    llm_response,
+    llm_retry,
+    retry_policy,
+    usage_stats,
+)
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
 # 与既有测试都从本模块取它，搬家会让这些引用点散落到两个模块里。
 from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run_with_retry  # noqa: F401
 
-# 失败处置（分类 / 退避 / 重试循环）已下沉到 llm_retry（2026-12-01 D144）：
-# call_llm 的最长函数已到 services 体量基线的 max_func 上限（120 行），
-# 而「失败之后怎么办」是横切职责——流式与非流式两条路径共用同一套判定。
+# 失败处置（分类 / 退避 / 重试循环）已下沉到 llm_retry（2026-12-01 D144）；
 # 下面两个别名保留给既有引用方（retry_policy 文档 / llm_stream / 探针脚本）。
 _classify_failure = llm_retry.classify_failure  # noqa: F401
 _sleep_unless_aborted = llm_retry.sleep_unless_aborted  # noqa: F401
@@ -184,10 +189,9 @@ def _post_with_retry(
         resp.raise_for_status()
         data = resp.json()
         tokens, cached = usage_stats.record(data.get('usage') or {}, usage_sink, charge=spec.charge)
-        choice = data['choices'][0]
-        text = choice['message']['content']
+        text = data['choices'][0]['message']['content']
         llm_response.log_call_outcome(
-            text, state['attempt'], model, tokens, cached, choice.get('finish_reason'), started
+            text, state['attempt'], model, tokens, cached, data['choices'][0].get('finish_reason'), started
         )
         return text, resp
 

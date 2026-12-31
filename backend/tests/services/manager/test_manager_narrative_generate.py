@@ -127,6 +127,7 @@ def test_qc_failure_degrades_without_half_render_or_cache(wiring, monkeypatch):
     assert result['status'] == 'degraded'
     assert result['narrative'] is None
     assert result['qc_violations']
+    assert '更换 LLM 源' in result['message']
     assert _cache_count(wiring) == 0
 
     # 变异探针：放行 QC → 判据必须转红
