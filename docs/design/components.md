@@ -13,6 +13,7 @@ title: 组件使用规范（设计语言实现层）
 页面级 UI **必须复用**以下组件，禁止在各页面重新手写同类结构：
 
 - `SectionHeader` — 区块统一标题行
+- `CareerTimeline` — 基金经理职业生涯竖向时间线（`src/views/manager/components/CareerTimeline.vue`）：经理详情页与深度报告共用，段 / 空档落在同一根轴上、断点不另起文字、颜色只留给收益数字；`detailed` 开关切报告页多出来的机构类型 / 风格 / 附注。行的合并去重在 `careerTimelineModel.ts`，禁两页再各写一套彩条块（规范见 `frontend/design.md`「职业生涯时间线」）
 - `MetricCard` / `MetricGrid` — 指标卡 / 指标网格
 - 数值与状态展示（设计令牌强制统一，见下节）：
   - `MoneyDisplay` — 金额展示（千分位 + 涨红跌绿 + 等宽数字）

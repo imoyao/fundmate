@@ -2,15 +2,17 @@
   职业生涯时间轴与跨公司收益链（P7 #4197 PR-2）。
 
   三档窗口 3y / 5y（默认）/ all + 「包含历史任职」开关，均调同一真相源
-  `/api/products/manager-career/`。公司色带标边界，断点逐条给原因；
+  `/api/products/manager-career/`。段、空档与收尾画法全在 CareerTimeline.vue
+  （与经理详情页共用，竖向）：无净值段空心节点 +「—」，空档是轴上一截虚线 + 时长；
   公转私无公开净值段显式留空，不跨段硬连；基准仅 885001.WI；
   跨公司稳定性只陈述事实，不是投资评分或建议。
+  报告页比详情页多机构类型、风格、附注与窗口控件——多出来的字段走 `detailed` 开关。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import CareerTimeline from "./CareerTimeline.vue";
 import {
   getManagerCareer,
   type CareerWindow,
@@ -63,15 +65,6 @@ const hasData = computed(
 const windowReturn = computed(
   () => data.value?.window_stats?.return_pct ?? null
 );
-const gapReason = (kind: string | null) =>
-  kind === "no_public_nav"
-    ? "无公开净值（公转私 / 无净值覆盖），显式留空不硬连"
-    : kind === "no_fund_history"
-      ? "无历任基金记录"
-      : kind === "gap"
-        ? "任职日期空档，水平延续不插值"
-        : "断点";
-
 /** 后端 reason 枚举不直接上屏，统一翻成人话 */
 const dataReason = computed(() => {
   const reason = data.value?.reason;
@@ -126,68 +119,14 @@ const dataReason = computed(() => {
         {{ pct(windowReturn) }}
       </p>
 
-      <div class="career-timeline__bands">
-        <div
-          v-for="(seg, idx) in segments"
-          :key="seg.stint_key"
-          class="career-timeline__band"
-          :class="`is-band-${idx % 4}`"
-        >
-          <div class="career-timeline__band-head">
-            <strong>{{ seg.company_name }}</strong>
-            <span>{{
-              seg.org_type === "public_fund" ? "公募" : "非公募 / 未知"
-            }}</span>
-          </div>
-          <div class="career-timeline__band-body">
-            <span
-              >{{ seg.start_date || "未知" }} →
-              {{ seg.end_date || "至今" }}</span
-            >
-            <span
-              >年化
-              {{
-                seg.available ? pct(seg.metrics.annualized_return_pct) : "—"
-              }}</span
-            >
-            <span
-              >回撤
-              {{
-                seg.available ? pct(seg.metrics.max_drawdown_pct) : "—"
-              }}</span
-            >
-            <span v-if="seg.metrics.style_exposure"
-              >风格 {{ seg.metrics.style_exposure }}</span
-            >
-          </div>
-          <p v-if="seg.reason" class="career-timeline__hint">
-            {{ gapReason(seg.reason) }}
-          </p>
-        </div>
-      </div>
-
-      <div v-if="data?.gaps.length" class="career-timeline__breaks">
-        <p
-          v-for="(gap, idx) in data.gaps"
-          :key="`${gap.kind}-${gap.start}-${idx}`"
-          class="career-timeline__hint"
-        >
-          断点：{{ gap.start || "起点" }} → {{ gap.end || "终点" }} ·
-          {{ gapReason(gap.kind) }}
-        </p>
-      </div>
-
-      <p v-if="stability?.narrative" class="career-timeline__stability">
-        跨公司稳定性：{{ stability.narrative }}
-        <span v-if="stability.annualized_dispersion_pp !== null"
-          >，各段年化极差
-          {{ stability.annualized_dispersion_pp }} 个百分点</span
-        >。{{ stability.disclaimer }}
-      </p>
-      <BasisTip
-        class="career-timeline__basis"
-        :text="data?.disclaimer || ''"
-        aria-label="职业链口径说明"
+      <!-- 段 / 空档 / 收尾全在 CareerTimeline：与经理详情页同一根轴、同一份排法。
+           报告页多机构类型、风格与较长的无净值说明（detailed），整体口径并进总结的问号。 -->
+      <CareerTimeline
+        detailed
+        :segments="segments"
+        :gaps="data?.gaps ?? []"
+        :stability="stability"
+        :tip="data?.disclaimer || ''"
       />
     </template>
   </CardBlock>
@@ -232,65 +171,11 @@ const dataReason = computed(() => {
 }
 
 .career-timeline__hint,
-.career-timeline__meta,
-.career-timeline__stability {
+.career-timeline__meta {
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
 
-.career-timeline__bands {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.career-timeline__band {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border-left: 4px solid var(--border-light);
-}
-
-.career-timeline__band.is-band-0 {
-  border-left-color: var(--brand-500);
-}
-
-.career-timeline__band.is-band-1 {
-  border-left-color: var(--color-rise-ink);
-}
-
-.career-timeline__band.is-band-2 {
-  border-left-color: var(--color-fall-ink);
-}
-
-.career-timeline__band.is-band-3 {
-  border-left-color: var(--text-tertiary-ink);
-}
-
-.career-timeline__band-head,
-.career-timeline__band-body {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  font-size: var(--text-label);
-  font-variant-numeric: tabular-nums;
-}
-
-.career-timeline__band-head span,
-.career-timeline__band-body span {
-  color: var(--text-tertiary-ink);
-}
-
-.career-timeline__breaks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.career-timeline__basis {
-  align-self: flex-end;
-  margin: 0;
-}
+/* 段 / 空档 / 收尾的样式都在 CareerTimeline.vue——报告页不再另有一套色条与断点灰字 */
 </style>

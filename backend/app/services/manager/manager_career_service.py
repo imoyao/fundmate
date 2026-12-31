@@ -321,6 +321,20 @@ def _chain_stats(chain: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _gap_narrative(segments: Sequence[Mapping[str, Any]], gaps: Sequence[Mapping[str, Any]]) -> Tuple[int, str]:
+    """断点计数与叙事尾句。
+
+    ``gaps`` 里 ``kind='unavailable'`` 的条目与任职段完全同区间（表达「这段无净值」），
+    不是日期空档；只有 ``kind='gap'`` 才计入断点数，避免同一事实被重复算成断点。
+    """
+    gap_count = sum(1 for g in gaps if g.get('kind') == 'gap')
+    unavailable = sum(1 for s in segments if not s.get('available'))
+    parts = [f'{gap_count} 处日期空档'] if gap_count else []
+    if unavailable:
+        parts.append(f'{unavailable} 段无公开净值')
+    return gap_count, ('，' + '，'.join(parts) if parts else '')
+
+
 def _stability(segments: Sequence[Mapping[str, Any]], gaps: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     companies = sorted({str(s.get('company_name')) for s in segments if s.get('company_name')})
     anns = [
@@ -335,17 +349,14 @@ def _stability(segments: Sequence[Mapping[str, Any]], gaps: Sequence[Mapping[str
         if start and end and end >= start:
             days += (end - start).days
     dispersion = round(max(anns) - min(anns), 2) if len(anns) >= 2 else None
-    unavailable = sum(1 for s in segments if not s.get('available'))
-    narrative = (
-        f'{len(companies)} 家公司 {len(segments)} 段任职，覆盖 {round(days / 365.25, 1)} 年，'
-        f'{len(gaps)} 处断点（其中 {unavailable} 段无公开净值）'
-    )
+    gap_count, gap_tail = _gap_narrative(segments, gaps)
+    narrative = f'{len(companies)} 家公司 {len(segments)} 段任职，覆盖 {round(days / 365.25, 1)} 年{gap_tail}'
     return {
         'company_count': len(companies),
         'company_names': companies,
         'stint_count': len(segments),
         'covered_years': round(days / 365.25, 1),
-        'gap_count': len(gaps),
+        'gap_count': gap_count,
         'annualized_dispersion_pp': dispersion,
         'narrative': narrative,
         'disclaimer': _DISCLAIMER,
