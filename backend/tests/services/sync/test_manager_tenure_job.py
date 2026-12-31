@@ -39,7 +39,7 @@ from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 ORCHESTRATOR_PY = BACKEND_DIR / 'app' / 'services' / 'sync' / 'orchestrator.py'
-SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'daily_scheduler.py'
+SCHEDULER_PY = BACKEND_DIR / 'app' / 'services' / 'scheduler' / 'specs.py'
 
 FUND_CODE = '990001'
 MGR_NAME = '任期经理'

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from app.domains.ledgers.models import Ledger
 from app.domains.summary.models import AssetSnapshot
-from app.services.daily_scheduler import (
+from app.services.scheduler import (
     _JOB_TEMPLATES,
     _NOT_SCHEDULED,
     REST_DAY_JOB_NAMES,

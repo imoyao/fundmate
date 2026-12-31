@@ -291,7 +291,7 @@ job 名与 stage 名都要写（后者是查询锚点）。
   - `services/import_records.py`：导入标准化记录（解析器 / `position_service` / OCR 共用）。
   - `services/thermometer/`：温度计（含全 A 中位 PB 历史基线）。
   - `services/bias/`、`importer/`、`performance/`（XIRR）。
-  - `services/daily_scheduler.py`：本机常驻每日调度（进程内 APScheduler；自选/持仓净值 + 温度计，#1467）。
+  - `services/scheduler/`：本机常驻每日调度（进程内 APScheduler；自选/持仓净值 + 温度计，#1467）。
 - **同步入口**：两套 CLI（`pdm run invoke grab.*` 和 `pdm run sync --job`），共用 `DataSyncOrchestrator`。
   **本机常驻**另有两条路：`.env` 置 `SCHEDULER_ENABLED=1` 随应用启动，或 `pdm run scheduler-daemon`
   独立守护（同机靠单实例锁只跑一份）；详见 `docs/dev/scheduler-tasks.md`。

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-import app.services.daily_scheduler as ds
+import app.services.scheduler as ds
 
 TZ = ZoneInfo('Asia/Shanghai')
 
@@ -46,7 +46,7 @@ def _reset_singleton():
     """用例之间清掉模块级单例，避免上一个用例启动的调度器泄漏到下一个。"""
     yield
     ds.shutdown_daily_scheduler(wait=False)
-    ds._scheduler = None
+    ds.service._scheduler = None
 
 
 # ── 配置解析 ────────────────────────────────────────────────────────────
@@ -453,27 +453,27 @@ class TestShouldStart:
         assert ds.should_start(_config()) is False
 
     def test_starts_when_all_guards_pass(self, monkeypatch):
-        monkeypatch.setattr(ds, '_in_test_process', lambda: False)
-        monkeypatch.setattr(ds, '_in_ci', lambda: False)
-        monkeypatch.setattr(ds, '_is_reloader_parent', lambda debug=None: False)
+        monkeypatch.setattr(ds.time_rules, '_in_test_process', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_in_ci', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_is_reloader_parent', lambda debug=None: False)
         assert ds.should_start(_config()) is True
 
     def test_skipped_in_ci(self, monkeypatch):
-        monkeypatch.setattr(ds, '_in_test_process', lambda: False)
-        monkeypatch.setattr(ds, '_in_ci', lambda: True)
-        monkeypatch.setattr(ds, '_is_reloader_parent', lambda debug=None: False)
+        monkeypatch.setattr(ds.time_rules, '_in_test_process', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_in_ci', lambda: True)
+        monkeypatch.setattr(ds.time_rules, '_is_reloader_parent', lambda debug=None: False)
         assert ds.should_start(_config()) is False
 
     def test_skipped_in_reloader_parent(self, monkeypatch):
-        monkeypatch.setattr(ds, '_in_test_process', lambda: False)
-        monkeypatch.setattr(ds, '_in_ci', lambda: False)
-        monkeypatch.setattr(ds, '_is_reloader_parent', lambda debug=None: True)
+        monkeypatch.setattr(ds.time_rules, '_in_test_process', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_in_ci', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_is_reloader_parent', lambda debug=None: True)
         assert ds.should_start(_config()) is False
 
     def test_skipped_without_any_job(self, monkeypatch):
-        monkeypatch.setattr(ds, '_in_test_process', lambda: False)
-        monkeypatch.setattr(ds, '_in_ci', lambda: False)
-        monkeypatch.setattr(ds, '_is_reloader_parent', lambda debug=None: False)
+        monkeypatch.setattr(ds.time_rules, '_in_test_process', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_in_ci', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_is_reloader_parent', lambda debug=None: False)
         assert ds.should_start(_config(jobs=())) is False
 
     def test_reloader_parent_detection(self, monkeypatch):
@@ -688,7 +688,7 @@ class TestRunSyncJob:
         是最难排查的一类故障，故用测试钉死。
         """
         fake = _FakeOrchestrator()
-        monkeypatch.setattr(ds, '_build_orchestrator', lambda db: fake)
+        monkeypatch.setattr(ds.runner, '_build_orchestrator', lambda db: fake)
 
         spec = ds.DailyJobSpec('fund_nav', '30 21 * * *', 'fund', '净值')
         result = ds.run_sync_job(spec, jitter_seconds=0)
@@ -698,7 +698,7 @@ class TestRunSyncJob:
 
     def test_targetless_job_passes_none(self, monkeypatch):
         fake = _FakeOrchestrator()
-        monkeypatch.setattr(ds, '_build_orchestrator', lambda db: fake)
+        monkeypatch.setattr(ds.runner, '_build_orchestrator', lambda db: fake)
 
         spec = ds.DailyJobSpec('temperature', '0 20 * * *', None, '温度计')
         ds.run_sync_job(spec, jitter_seconds=0)
@@ -718,7 +718,7 @@ class TestRunSyncJob:
                 'stock': ['SH600519'],
             }
         )
-        monkeypatch.setattr(ds, '_build_orchestrator', lambda db: fake)
+        monkeypatch.setattr(ds.runner, '_build_orchestrator', lambda db: fake)
 
         spec = ds.DailyJobSpec('fund_position', '0 9 * * 1', ('fund', 'etf'), '持仓明细')
         ds.run_sync_job(spec, jitter_seconds=0)
@@ -740,7 +740,7 @@ class TestRunSyncJob:
         def _boom(db):
             raise RuntimeError('数据源不可用')
 
-        monkeypatch.setattr(ds, '_build_orchestrator', _boom)
+        monkeypatch.setattr(ds.runner, '_build_orchestrator', _boom)
         spec = ds.DailyJobSpec('fund_nav', '30 21 * * *', 'fund', '净值')
 
         result = ds.run_sync_job(spec, jitter_seconds=0)
@@ -750,8 +750,8 @@ class TestRunSyncJob:
 
     def test_jitter_applied_when_configured(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(ds, 'apply_jitter', lambda window, label='': calls.append((window, label)))
-        monkeypatch.setattr(ds, '_build_orchestrator', lambda db: _FakeOrchestrator())
+        monkeypatch.setattr(ds.runner, 'apply_jitter', lambda window, label='': calls.append((window, label)))
+        monkeypatch.setattr(ds.runner, '_build_orchestrator', lambda db: _FakeOrchestrator())
 
         ds.run_sync_job(ds.DailyJobSpec('fund_nav', '30 21 * * *', 'fund', '净值'), jitter_seconds=600)
 
@@ -766,8 +766,8 @@ class TestRunJobOnRestDay:
             calls.append(spec.job_name)
             return {'job_name': spec.job_name, 'status': 'success', 'stats': {}}
 
-        monkeypatch.setattr(ds, 'run_sync_job', _fake_run)
-        monkeypatch.setattr(ds, 'is_rest_day', lambda today=None: True)
+        monkeypatch.setattr(ds.service, 'run_sync_job', _fake_run)
+        monkeypatch.setattr(ds.service, 'is_rest_day', lambda today=None: True)
         return ds.DailyScheduler(_config(lock_file=tmp_path / 'rest.lock'))
 
     def test_backfill_job_runs_on_rest_day(self, tmp_path, monkeypatch):
@@ -856,9 +856,9 @@ class TestSingleInstanceLock:
         assert ds.get_daily_scheduler() is None
 
     def test_start_daily_scheduler_is_idempotent(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(ds, '_in_test_process', lambda: False)
-        monkeypatch.setattr(ds, '_in_ci', lambda: False)
-        monkeypatch.setattr(ds, '_is_reloader_parent', lambda debug=None: False)
+        monkeypatch.setattr(ds.time_rules, '_in_test_process', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_in_ci', lambda: False)
+        monkeypatch.setattr(ds.time_rules, '_is_reloader_parent', lambda debug=None: False)
 
         cfg = _config(lock_file=tmp_path / 's4.lock')
         scheduler = ds.start_daily_scheduler(cfg)
@@ -899,7 +899,7 @@ class TestInterpreterExitShutdown:
             scheduler.shutdown()
 
     def test_stopping_flag_blocks_new_job_and_catch_up(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(ds, 'run_sync_job', lambda *a, **k: pytest.fail('停止期不得跑 job'))
+        monkeypatch.setattr(ds.service, 'run_sync_job', lambda *a, **k: pytest.fail('停止期不得跑 job'))
         scheduler = ds.DailyScheduler(_config(lock_file=tmp_path / 'exit2.lock'))
         scheduler._stopping = True
 
@@ -916,13 +916,13 @@ class TestInterpreterExitShutdown:
         import sys
         from pathlib import Path
 
-        backend_dir = Path(ds.__file__).resolve().parents[2]
+        backend_dir = Path(ds.__file__).resolve().parents[3]
         lock_file = tmp_path / 'subproc.lock'
         code = (
             'import sys, time, logging\n'
             'logging.basicConfig(level=logging.ERROR, stream=sys.stderr)\n'
             'from pathlib import Path\n'
-            'import app.services.daily_scheduler as ds\n'
+            'import app.services.scheduler as ds\n'
             'cfg = ds.load_config({})\n'
             "cfg = __import__('dataclasses').replace("
             '    cfg, jobs=(), checks=(), run_on_start=True, startup_delay_seconds=1,'

@@ -141,8 +141,8 @@ from app.models.user_ima_target_kb import (  # noqa: F401, E402  # 用户自选 
 )
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
 from app.models.user_storage_config import UserStorageConfig  # noqa: F401, E402  # BYO 存储授权随 init_db 建表
-from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402
 from app.services.mcp.provider_catalog import seed_provider_catalog  # noqa: E402
+from app.services.scheduler import start_daily_scheduler  # noqa: E402
 
 # —— 关掉 werkzeug 开发服务器的地址复用（#1816，配合 #1809 单实例守门）——
 # WHY：Windows 的 `SO_REUSEADDR` 语义与 POSIX 不同，**两个都带该选项的 socket 可以

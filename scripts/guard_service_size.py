@@ -467,7 +467,7 @@ NEW_FILE_LIMITS = {
 #   `agent_memory.prepare`，调用点只剩两行；这是真实功能增长，不是放宽阈值。
 # 2026-12-01 策略诊断「状态跃迁预警 + 策略筛选 + 人话文案」按 `--report` 实测回写四项、
 # 新增三个文件，理由留痕（三项是接线增量，一项是**向下收紧**，没有放宽任何阈值口径）：
-# - `services/daily_scheduler.py` 1160→1188 / max_func 39 / max_cc 10 均未变：`strategy_signal`
+# - `services/scheduler/specs.py` 1160→1188 / max_func 39 / max_cc 10 均未变：`strategy_signal`
 #   是纯本地 job（读自己库、不算净值、不发外部请求），仍要占满四个注册点里的两个——
 #   `_JOB_TEMPLATES` 一行（含 cron 默认值、开关变量、人话说明）与 `REST_DAY_JOB_NAMES`
 #   一行（休市日也要判定「靠前一日净值发生跃迁」）。增量全是这两处常量表 + 三行注释，没有
@@ -943,7 +943,6 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-29 #4197：`_NOT_SCHEDULED` 登记 manager_history（手动 / 默认热基金池）→
     # 1658→1661，max_func / max_cc 未变（39/10）。纯调度登记，逻辑全在
     # services/sync/jobs/manager_history_job.py（走 NEW_FILE_LIMITS）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1661, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开

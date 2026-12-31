@@ -85,8 +85,8 @@
 | 文件 | 位置 | 内容 |
 |---|---|---|
 | `backend/app/services/sync/orchestrator.py` | `_register_jobs()` 末尾 | `self.jobs['strategy_signal'] = StrategySignalJob(self.db)` |
-| `backend/app/services/daily_scheduler.py` | `_JOB_TEMPLATES` 末尾（`asset_snapshot` 之后） | `('strategy_signal', ENV_SIGNAL_ALERT_ENABLED, ENV_SIGNAL_ALERT_CRON, DEFAULT_SIGNAL_ALERT_CRON, None, '策略状态跃迁预警（纯本地，读当日净值写站内提醒）')` |
-| `backend/app/services/daily_scheduler.py` | `REST_DAY_JOB_NAMES` | 加 `'strategy_signal'`：休市日 `fund_nav` 会补上一交易日净值（`fund_valuation_reconcile` 的注释即此场景），若本 job 休市日不跑，周五的跃迁要等到周一才判；`as_of` 幂等保证补跑不产生重复消息 |
+| `backend/app/services/scheduler/specs.py` | `_JOB_TEMPLATES` 末尾（`asset_snapshot` 之后） | `('strategy_signal', ENV_SIGNAL_ALERT_ENABLED, ENV_SIGNAL_ALERT_CRON, DEFAULT_SIGNAL_ALERT_CRON, None, '策略状态跃迁预警（纯本地，读当日净值写站内提醒）')` |
+| `backend/app/services/scheduler/specs.py` | `REST_DAY_JOB_NAMES` | 加 `'strategy_signal'`：休市日 `fund_nav` 会补上一交易日净值（`fund_valuation_reconcile` 的注释即此场景），若本 job 休市日不跑，周五的跃迁要等到周一才判；`as_of` 幂等保证补跑不产生重复消息 |
 | `backend/app/services/sync/orchestrator.py` | `build_execution_plan()` 第一梯队，`('asset_snapshot', [])` **之前** | `('strategy_signal', [])`——一次性进程（CI `daily-snapshot.yml` 跑 `pdm run scheduler`）只认这张表，不加就等于部署侧永不执行（这正是 `guard_job_schedule_coverage.py` 存在的原因） |
 
 > 注：`periodic_review` 目前只注册进 APScheduler、**不在** `build_execution_plan` 里，因此一次性进程路径上它不跑。本设计不复刻这个缺口：本 job 两条路径都登记，并在 T05 加一条断言（`test_strategy_signal_job_wiring.py`）钉住「四处登记齐全」。
@@ -165,7 +165,7 @@
 
 | 文件 | 当前 | 本 PR 后（估） | 增量用途 |
 |---|---|---|---|
-| `app/services/daily_scheduler.py` | 1160 | ~1176 | `_JOB_TEMPLATES` 一项 + `REST_DAY_JOB_NAMES` 一行 + 两行常量/注释 |
+| `app/services/scheduler/specs.py` | 1160 | ~1176 | `_JOB_TEMPLATES` 一项 + `REST_DAY_JOB_NAMES` 一行 + 两行常量/注释 |
 | `app/services/sync/orchestrator.py` | 827 | ~835 | import + `self.jobs[...]` + 执行计划一行 + 注释 |
 | `app/core/db_factory.py` | 1083 | 1084 | 域登记一行 |
 | `app/core/notification_categories.py` | 72 | 74 | 枚举成员 + STRATEGY 集合 |
@@ -566,7 +566,7 @@ StrategyDiagnosisCard.vue（105 → ~135 行，只做四态分派与布局）
 | `backend/app/core/notification_categories.py` | 枚举 + STRATEGY 集合 |
 | `backend/app/domains/notification/models.py` | `source_type` 注释示例改名 |
 | `backend/app/services/sync/orchestrator.py` | import + `self.jobs['strategy_signal']` + `build_execution_plan` 一行 |
-| `backend/app/services/daily_scheduler.py` | 2 个 ENV 常量 + `_JOB_TEMPLATES` 一项 + `REST_DAY_JOB_NAMES` |
+| `backend/app/services/scheduler/specs.py` | 2 个 ENV 常量 + `_JOB_TEMPLATES` 一项 + `REST_DAY_JOB_NAMES` |
 | `frontend` 无关；`backend/app/domains/strategy/engine/views.py` | 响应三键 + `state_since` 注入 |
 
 ### 后端（测试，新增）
@@ -675,7 +675,7 @@ def refresh_signal_alerts(db, family_id: int, *, data: dict | None = None,
 
 2. 新建 `backend/app/services/sync/jobs/strategy_signal_job.py`：`class StrategySignalJob(SyncJob)`，`get_name() -> 'strategy_signal'`，覆写 `run(full_sync=False, targets=None)`（仿 `PeriodicReviewJob`：`NullAdapter()` 占位、`self._family_id_pages(200)` 生成器、逐家庭 `try/commit/except rollback`、`self.status`/`self.stats`/`_build_result()`），四段抽象方法给**有语义**的实现（`_fetch_data` 返回家庭页、`_validate_data` 过滤空家庭、`_deduplicate` 按 `(symbol,code,as_of)` 归并、`_save_data` 调 `refresh_signal_alerts`），`run()` 直接调它们，不留空实现。
 3. `backend/app/services/sync/orchestrator.py`：import + `self.jobs['strategy_signal'] = StrategySignalJob(self.db)` + `build_execution_plan()` 里 `('strategy_signal', [])` 放在 `('asset_snapshot', [])` 之前。
-4. `backend/app/services/daily_scheduler.py`：`ENV_SIGNAL_ALERT_ENABLED` / `ENV_SIGNAL_ALERT_CRON` / `DEFAULT_SIGNAL_ALERT_CRON='45 22 * * *'` / `_JOB_TEMPLATES` 一项（`target_kind=None`）/ `REST_DAY_JOB_NAMES` 加 `'strategy_signal'`。
+4. `backend/app/services/scheduler/specs.py`：`ENV_SIGNAL_ALERT_ENABLED` / `ENV_SIGNAL_ALERT_CRON` / `DEFAULT_SIGNAL_ALERT_CRON='45 22 * * *'` / `_JOB_TEMPLATES` 一项（`target_kind=None`）/ `REST_DAY_JOB_NAMES` 加 `'strategy_signal'`。
 
 **验收**
 - `python -m pytest backend/tests/services/test_strategy_signal_job.py -q`：①3 家庭中第 2 个抛异常 ⇒ 家庭 1、3 的通知与快照仍在库（逐家庭事务）；②同家庭跑两次 ⇒ 第二次 `signal_created=0`、`skipped_same_asof>0`；③空持仓家庭计 `skipped_no_holding`；

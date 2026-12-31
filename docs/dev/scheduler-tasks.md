@@ -62,7 +62,7 @@ daily-snapshot 因 secrets 缺失连续 7 天全红，本地库净值止于 2026
 - **启动补跑**：应用启动后延迟 180s 检查「当天已过触发时刻、却还没有成功记录」的任务并补跑。
   早上 9 点启动不会抢跑（那时数据还没发布），晚上到家开机则能把当天漏掉的补上。
 - **抓取礼仪**：每个任务开工前做随机延迟，窗口复用 `SYNC_JITTER_SECONDS`（#1400）。
-- **扩任务**：想再加一项，在 `app/services/daily_scheduler.py` 的 `_JOB_TEMPLATES` 加一行即可，
+- **扩任务**：想再加一项，在 `app/services/scheduler/specs.py` 的 `_JOB_TEMPLATES` 加一行即可，
   配置项会自动出现在 `--status` 里；**同时**要在 `backend/.env.example` 登记开关
   （守卫 `scripts/guard_scheduler_env_example.py` 断言「每个进每日调度的 job 都有开关」，
   漏写即 CI 红——本段曾因此漏掉 7 个 job，见 #1186），并从 `_NOT_SCHEDULED` 移除
@@ -170,7 +170,7 @@ pdm run invoke sched.status     # 或 pdm run scheduler --status（只读）
 
 ### 实现位置
 
-- 调度器：`app/services/daily_scheduler.py`（配置 / 进程判定 / 交易日 / 补跑 / 单实例锁）
+- 调度器：`app/services/scheduler/specs.py`（配置 / 进程判定 / 交易日 / 补跑 / 单实例锁）
 - 应用接线：`app/main.py` 的 `create_app()` → `start_daily_scheduler(debug=app.debug)`
 - 守护进程：`app/tools/scheduler_daemon.py`（`pdm run scheduler-daemon`）
 - 文件锁：`app/core/file_lock.py`（从 orchestrator 抽出，供调度器与编排器共用）

@@ -18,7 +18,7 @@ from app.domains.notification.models import Notification
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
-from app.services import daily_scheduler as ds
+from app.services import scheduler as ds
 from app.services.alerts import service as alert_service
 from app.services.alerts.business_key import canonical_identity
 from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob

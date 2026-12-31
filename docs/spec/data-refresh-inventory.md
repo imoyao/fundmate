@@ -127,7 +127,7 @@ workflow 已按如下三处改（定义仍在 `main`，因为 `schedule` 只认�
 
 上表的根因是**「本机库没有任何触发器」**（CI 通道跑的是生产库），于是本机页面上看到的
 净值 / 温度永远是陈旧的。#1467 补上本机这一环：应用启动时起**进程内 APScheduler**
-（`app/services/daily_scheduler.py`），按 cron 跑两项：
+（`app/services/scheduler/specs.py`），按 cron 跑两项：
 
 | job | 触发（北京） | 对应第 4 节的数据项 |
 |-----|-------------|-------------------|

@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 import guard_scheduler_env_example as guard  # noqa: E402
 
-SCHEDULER_PY = ROOT / 'backend' / 'app' / 'services' / 'daily_scheduler.py'
+SCHEDULER_PY = ROOT / 'backend' / 'app' / 'services' / 'scheduler' / 'specs.py'
 ENV_EXAMPLE = ROOT / 'backend' / '.env.example'
 
 # 修复「漏登记 7 个 job」之前的 dev tip（本 worktree 的 base）。

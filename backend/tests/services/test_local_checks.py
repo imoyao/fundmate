@@ -22,11 +22,10 @@ from app.core import database
 from app.models.sync_log import SyncLog
 from app.services.common import cold_set_guard
 from app.services.common.cold_set_guard import GuardReport
-from app.services.daily_scheduler import _JOB_TEMPLATES, load_config
 from app.services.index import index_daily_outlier_check
 from app.services.manager import manager_cache_prune
 from app.services.position import position_share_audit
-from app.services.scheduler import cold_set_check, local_checks
+from app.services.scheduler import _JOB_TEMPLATES, cold_set_check, load_config, local_checks
 from app.services.scheduler.cold_set_check import CheckOutcome
 
 _DDL = """
