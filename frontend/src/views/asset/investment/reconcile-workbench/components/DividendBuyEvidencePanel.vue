@@ -11,7 +11,7 @@
       @click="open = !open"
     >
       <span class="dividend-evidence__toggle-title">
-        {{ missingCount }} 只持仓的分红缺买入流水 / 记在买入之前
+        {{ missingCount }} 只持仓的分红缺买入证据 / 记在买入之前
       </span>
       <span class="dividend-evidence__toggle-action">
         {{ open ? "收起" : "去处理" }}
@@ -22,9 +22,10 @@
       <!-- 标题只在折叠按钮那行出现一次（2026-12-21 评审稿 §3.1） -->
       <header class="dividend-evidence__head">
         <p class="dividend-evidence__desc">
-          分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），
-          或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。
-          请先把买入流水补进「交易记录」，再对已有错账点「重算」按真实持有重记。
+          分红只在能确认「什么时候买入」时才记：没有买入流水（只有卖出不算）、
+          历史买入没记数量/份额，或分红日期早于第一笔买入，就没法判断该不该记、
+          该按多少份额算。请先把买入流水（含数量/份额）补进「交易记录」，
+          再对已有错账点「重算」按真实持有重记。
         </p>
       </header>
 
@@ -47,6 +48,13 @@
               size="small"
             >
               缺买入流水
+            </el-tag>
+            <el-tag
+              v-else-if="item.reason === 'buy_flow_missing_shares'"
+              type="warning"
+              size="small"
+            >
+              缺买入数量
             </el-tag>
             <el-tag
               v-else-if="item.reason === 'dividend_before_buy_manual'"
@@ -79,7 +87,13 @@
               :loading="busyIds.includes(item.position_id)"
               @click="emit('go-transactions', item)"
             >
-              去补买入流水
+              {{
+                item.remedy.action === "fill_buy_shares"
+                  ? "去补买入数量"
+                  : item.remedy.action === "manual_review"
+                    ? "查看分红流水"
+                    : "去补买入流水"
+              }}
             </el-button>
             <el-button
               v-if="item.recomputable"
@@ -135,9 +149,14 @@ const emit = defineEmits<{
 
 const open = ref(false);
 
-/** 必须补买流的条数（recomputable 的可以先重算，但补流水仍是根因解法） */
+/** 必须补买流/补数量的条数（recomputable 的可以先重算，但补流水仍是根因解法） */
 const missingCount = computed(
-  () => props.items.filter(i => i.reason === "no_buy_flow").length
+  () =>
+    props.items.filter(
+      i =>
+        i.remedy.action === "add_buy_flow" ||
+        i.remedy.action === "fill_buy_shares"
+    ).length
 );
 </script>
 

@@ -550,8 +550,9 @@ def list_dividend_buy_evidence():
 
     ``no_buy_flow``（含只有卖出）——必须先补带份额的买入流水；``dividend_before_buy``
     ——已有买入且存在自动现金分红，可重算；``dividend_before_buy_manual``——无自动
-    现金分红（如仅红利税/再投/送股），需人工核对。每条的 ``remedy.hint`` 是可直接
-    给用户看的操作文案。
+    现金分红（如仅红利税/再投/送股），需人工核对；``buy_flow_missing_shares``——买入
+    早于首笔分红但历史买入没记数量/份额（不得说成「分红在买入之前」），提示补数量。
+    每条的 ``remedy.hint`` 是可直接给用户看的操作文案。
     """
     family_id = get_family_id()
     with user_session() as db:

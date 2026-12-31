@@ -12,13 +12,23 @@
 
 ## 判据（宁可漏记不可记错）
 
-扫描「名下有分红类流水」的持仓，逐条比对带份额买入流水（buy/deposit 且 quantity>0，
-口径与 ``dividend_buy_evidence.has_buy_flow`` 一字不差）：
-- 无带份额买入 ⇒ ``no_buy_flow``（只有卖出也算这一种：只有卖出推不出建仓日）；
-- 有买入但某笔分红早于首笔买入 ⇒ ``dividend_before_buy``（建仓前的分红不该记），
+扫描「名下有分红类流水」的持仓，把两件事分开判，**不得混成一条**（2026-12-31 修正）：
+- **「什么时候买的」**：任何 buy/deposit 流水（带份额 **或** 只有金额）都是买入事实——
+  与 ``position_display`` 的首笔买入日同口径；
+- **「分红该按多少份额算」**：必须有带份额买入（quantity>0，口径与
+  ``dividend_buy_evidence.has_buy_flow`` 一致）。
+
+分类（顺序有意义）：
+- 没有任何买入事实 ⇒ ``no_buy_flow``（只有卖出也算这一种：只有卖出推不出建仓日）；
+- 首笔分红早于首笔买入 ⇒ ``dividend_before_buy``（建仓前的分红不该记），
   仅当存在自动现金分红流水时标记 ``recomputable``；否则归为
-  ``dividend_before_buy_manual``（需人工核对，不提供必然空转的重算按钮）。
-两种都提示补流水；可重算者可按真实持有重算。
+  ``dividend_before_buy_manual``（需人工核对，不提供必然空转的重算按钮）；
+- 买入早于首笔分红，但历史买入**没记数量/份额**（根本没有带份额买入，或首笔带份额
+  买入晚于首笔分红）⇒ ``buy_flow_missing_shares``（提示补数量/份额）。
+  反例（2026-12-31 真库）：丰山转债 SH113649 的 2023-2026 历史买入是旧导入只落金额
+  （quantity=0），2026-11-30 的 ths_stock 只补了 2026 年带份额买入——旧判据只看
+  quantity>0，于是把首笔买入误读成 2026-03-17、把 2023-06-26 的正确分红判成
+  「分红在买入之前」。
 
 品种无关：基金 / 股票 / ETF 都走同一套流水判据，``asset_type`` 只作展示。
 
@@ -62,10 +72,12 @@ NO_BUY_FLOW = 'no_buy_flow'
 SNAPSHOT_SOURCES = frozenset({'e_account_holding'})
 DIVIDEND_BEFORE_BUY = 'dividend_before_buy'
 DIVIDEND_BEFORE_BUY_MANUAL = 'dividend_before_buy_manual'
+#: 有买入事实（金额型），但缺数量/份额证据：不能据此核验分红金额，也不是「没买过」。
+BUY_FLOW_MISSING_SHARES = 'buy_flow_missing_shares'
 AUTO_CASH_DIVIDEND_TYPES = ('dividend', 'dividend_cash')
 
 _HINT_NO_BUY = (
-    '「{symbol}」有 {count} 笔分红，但交易记录里没有带份额的买入流水'
+    '「{symbol}」有 {count} 笔分红，但交易记录里没有买入流水'
     '（只有卖出不算）。不知道什么时候买入，就没法确认这些分红该不该记、'
     '金额该按多少份额算。请先到「交易记录」把买入流水补上。'
 )
@@ -79,6 +91,19 @@ _HINT_BEFORE_BUY_MANUAL = (
     '但没有可自动清除的自动现金分红流水（可能是红利税、红利再投或送股等）。'
     '这类流水口径不同，系统不会自动删除；请到投资轨迹逐笔核对，必要时手工修正。'
 )
+_HINT_MISSING_SHARES = (
+    '「{symbol}」有 {count} 笔分红；买入记录里最早一笔在 {first_buy}（早于首笔分红 {first_div}），'
+    '但这些买入没记数量/份额（或首笔带份额买入晚于首笔分红），'
+    '系统没法按除息日份额核验分红金额。请到「交易记录」给历史买入补上数量（份额），再回来核对。'
+)
+
+
+def _is_buy_flow(quantity, amount) -> bool:
+    """有买入事实（带份额，或只有金额）——判断「什么时候买的」用它。
+
+    要算分红金额才需要带份额（见 ``dividend_buy_evidence.has_buy_flow``）。
+    """
+    return int(quantity or 0) > 0 or int(amount or 0) > 0
 
 
 def _is_auto_cash_dividend(txn_type, quantity, notes) -> bool:
@@ -95,6 +120,52 @@ def _day(t) -> date | None:
     return as_day(getattr(t, 'confirm_date', None) or getattr(t, 'trade_date', None))
 
 
+def _classify_gap(pos, days: list[date], buys: list[date], share_buys: list[date], has_auto_cash: bool) -> dict | None:
+    """一只持仓的缺口分类（判据顺序有意义）；无缺口返回 None。
+
+    ``buys`` 是任何带买入事实（金额或份额）的日期，``share_buys`` 是其中带份额的。
+    「什么时候买的」看 ``buys``；「按多少份额算」才看 ``share_buys``。
+    """
+    first_div = days[0].isoformat()
+    if not buys:
+        reason, action, first_buy = NO_BUY_FLOW, 'add_buy_flow', None
+        hint = _HINT_NO_BUY.format(symbol=pos.symbol, count=len(days))
+    elif days[0] < buys[0]:
+        first_buy = buys[0].isoformat()
+        before_count = sum(1 for d in days if d < buys[0])
+        if has_auto_cash:
+            reason, action = DIVIDEND_BEFORE_BUY, 'recompute'
+            hint = _HINT_BEFORE_BUY.format(
+                symbol=pos.symbol, count=before_count, first_div=first_div, first_buy=first_buy
+            )
+        else:
+            reason, action = DIVIDEND_BEFORE_BUY_MANUAL, 'manual_review'
+            hint = _HINT_BEFORE_BUY_MANUAL.format(
+                symbol=pos.symbol, count=before_count, first_div=first_div, first_buy=first_buy
+            )
+    elif not share_buys or days[0] < share_buys[0]:
+        # 买入早于首笔分红，只是历史买入没记数量/份额 ⇒ 不得说成「分红在买入之前」
+        reason, action, first_buy = BUY_FLOW_MISSING_SHARES, 'fill_buy_shares', buys[0].isoformat()
+        hint = _HINT_MISSING_SHARES.format(symbol=pos.symbol, count=len(days), first_div=first_div, first_buy=first_buy)
+    else:
+        return None
+    return {
+        'position_id': pos.id,
+        'symbol': pos.symbol,
+        'name': pos.name,
+        'asset_type': pos.asset_type,
+        'ledger_id': pos.ledger_id,
+        'account_name': pos.account_name,
+        'quantity_now': Money.min_unit_to_shares(pos.quantity or 0),
+        'dividend_count': len(days),
+        'first_dividend_date': first_div,
+        'first_buy_date': first_buy,
+        'reason': reason,
+        'recomputable': action == 'recompute',
+        'remedy': {'action': action, 'hint': hint},
+    }
+
+
 def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
     """只读扫描「分红流水缺买入证据」的持仓（不写库、不重算）。
 
@@ -108,6 +179,7 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
             Transaction.position_id,
             Transaction.txn_type,
             Transaction.quantity,
+            Transaction.amount,
             Transaction.confirm_date,
             Transaction.trade_date,
             Transaction.notes,
@@ -117,8 +189,9 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
     )
     div_days: dict[int, list[date]] = defaultdict(list)
     buy_days: dict[int, list[date]] = defaultdict(list)
+    share_buy_days: dict[int, list[date]] = defaultdict(list)
     auto_cash_pids: set[int] = set()
-    for pid, txn_type, quantity, confirm_date, trade_date, notes in rows:
+    for pid, txn_type, quantity, amount, confirm_date, trade_date, notes in rows:
         if _is_auto_cash_dividend(txn_type, quantity, notes):
             auto_cash_pids.add(pid)
         day = as_day(confirm_date or trade_date)
@@ -126,8 +199,11 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
             continue
         if txn_type in DIVIDEND_TYPES:
             div_days[pid].append(day)
-        elif txn_type in BUY_EVIDENCE_TYPES and int(quantity or 0) > 0:
-            buy_days[pid].append(day)
+        elif txn_type in BUY_EVIDENCE_TYPES:
+            if _is_buy_flow(quantity, amount):
+                buy_days[pid].append(day)
+            if int(quantity or 0) > 0:
+                share_buy_days[pid].append(day)
 
     if not div_days:
         return []
@@ -140,50 +216,15 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
         if (pos.source or '') in SNAPSHOT_SOURCES:
             skipped_snapshot += 1
             continue
-        days = sorted(div_days[pos.id])
-        buys = sorted(buy_days.get(pos.id, []))
-        if not buys:
-            reason, first_buy = NO_BUY_FLOW, None
-            action = 'add_buy_flow'
-            hint = _HINT_NO_BUY.format(symbol=pos.symbol, count=len(days))
-        elif days[0] < buys[0]:
-            first_buy = buys[0].isoformat()
-            before_count = sum(1 for d in days if d < buys[0])
-            if pos.id in auto_cash_pids:
-                reason, action = DIVIDEND_BEFORE_BUY, 'recompute'
-                hint = _HINT_BEFORE_BUY.format(
-                    symbol=pos.symbol,
-                    count=before_count,
-                    first_div=days[0].isoformat(),
-                    first_buy=first_buy,
-                )
-            else:
-                reason, action = DIVIDEND_BEFORE_BUY_MANUAL, 'manual_review'
-                hint = _HINT_BEFORE_BUY_MANUAL.format(
-                    symbol=pos.symbol,
-                    count=before_count,
-                    first_div=days[0].isoformat(),
-                    first_buy=first_buy,
-                )
-        else:
-            continue  # 分红都落在首笔买入之后：有买入证据，闸门已保证金额正确
-        found.append(
-            {
-                'position_id': pos.id,
-                'symbol': pos.symbol,
-                'name': pos.name,
-                'asset_type': pos.asset_type,
-                'ledger_id': pos.ledger_id,
-                'account_name': pos.account_name,
-                'quantity_now': Money.min_unit_to_shares(pos.quantity or 0),
-                'dividend_count': len(days),
-                'first_dividend_date': days[0].isoformat(),
-                'first_buy_date': first_buy,
-                'reason': reason,
-                'recomputable': action == 'recompute',
-                'remedy': {'action': action, 'hint': hint},
-            }
+        gap = _classify_gap(
+            pos,
+            sorted(div_days[pos.id]),
+            sorted(buy_days.get(pos.id, [])),
+            sorted(share_buy_days.get(pos.id, [])),
+            pos.id in auto_cash_pids,
         )
+        if gap is not None:
+            found.append(gap)
     found.sort(key=lambda r: (r['first_dividend_date'], r['symbol']))
     if skipped_snapshot:
         # 不静默：给出条数与来源，否则「一条都没有」会被读成「问题不存在」
@@ -250,6 +291,32 @@ def _restore_payload(row: dict) -> dict:
     return out
 
 
+def _first_buy_and_dividend_days(db: Session, position_id: int) -> tuple[date | None, date | None]:
+    """该持仓的首笔买入事实日（金额或份额）与首笔分红日。"""
+    rows = (
+        db.query(
+            Transaction.txn_type,
+            Transaction.quantity,
+            Transaction.amount,
+            Transaction.confirm_date,
+            Transaction.trade_date,
+        )
+        .filter(Transaction.position_id == position_id)
+        .all()
+    )
+    buys: list[date] = []
+    divs: list[date] = []
+    for txn_type, quantity, amount, confirm_date, trade_date in rows:
+        day = as_day(confirm_date or trade_date)
+        if day is None:
+            continue
+        if txn_type in DIVIDEND_TYPES:
+            divs.append(day)
+        elif txn_type in BUY_EVIDENCE_TYPES and _is_buy_flow(quantity, amount):
+            buys.append(day)
+    return (min(buys) if buys else None, min(divs) if divs else None)
+
+
 def preview_recompute(db: Session, family_id: int, position_id: int) -> dict:
     """重算前预览（**纯只读**）：会清除哪些自动现金分红。"""
     pos = db.query(Position).filter(Position.id == position_id, Position.family_id == family_id).first()
@@ -279,6 +346,9 @@ def recompute_dividends(db: Session, family_id: int, position_id: int, *, confir
     ``confirm`` 必须为真；先写整行快照进 ``adjustment_logs``，再删除。真正的
     「按真实持有重记」由调用方在成功后重跑 ``dividend_split`` job——那时买入证据
     已在库，建仓前的事件会被闸门正确跳过，建仓后的按除息日份额重算。
+
+    保守闸门：首笔买入（金额或份额）不晚于首笔分红，就不是「分红记在买入之前」
+    的错账（可能是历史买入缺份额，见 ``buy_flow_missing_shares``），拒绝清除。
     """
     if confirm is not True:
         raise ValueError('必须显式确认才能清除分红流水')
@@ -287,6 +357,9 @@ def recompute_dividends(db: Session, family_id: int, position_id: int, *, confir
         raise ValueError('持仓不存在')
     if not has_buy_flow(db, pos):
         raise ValueError('该持仓还没有带份额的买入流水，请先补交易流水再重算')
+    first_buy, first_div = _first_buy_and_dividend_days(db, position_id)
+    if first_buy is not None and first_div is not None and first_buy <= first_div:
+        raise ValueError('该持仓的首笔买入不晚于首笔分红，不属于「分红记在买入之前」的错账，已拒绝清除')
     rows = _auto_cash_dividends(db, family_id, position_id)
     before = [_snapshot(r) for r in rows]
     for r in rows:
@@ -346,6 +419,7 @@ __all__ = [
     'NO_BUY_FLOW',
     'DIVIDEND_BEFORE_BUY',
     'DIVIDEND_BEFORE_BUY_MANUAL',
+    'BUY_FLOW_MISSING_SHARES',
     'scan_dividend_evidence_gaps',
     'preview_recompute',
     'recompute_dividends',

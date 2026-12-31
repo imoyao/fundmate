@@ -24,13 +24,19 @@ export const DIVIDEND_ACTION_LABELS: Record<DividendActionKey, string> = {
   undo: "撤销上次重算"
 };
 
-/** 需人工核对的分红项没有可补的买入流水，轨迹入口改名为查看流水 */
+/**
+ * 轨迹入口文案按补救动作区分：
+ * - manual_review 无需补流水 → 「查看分红流水」；
+ * - fill_buy_shares 已有买入、缺数量/份额 → 「去补买入数量」；
+ * - 其余缺买入流水 → 「去补买入流水」。
+ */
 export function dividendActionLabel(
   row: DividendEvidenceItem,
   key: DividendActionKey
 ): string {
-  if (key === "goTrail" && row.remedy.action === "manual_review") {
-    return "查看分红流水";
+  if (key === "goTrail") {
+    if (row.remedy.action === "manual_review") return "查看分红流水";
+    if (row.remedy.action === "fill_buy_shares") return "去补买入数量";
   }
   return DIVIDEND_ACTION_LABELS[key];
 }
