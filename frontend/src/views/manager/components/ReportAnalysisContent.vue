@@ -8,7 +8,6 @@
     <template v-if="section === 'return'">
       <ReportMiniBox
         title="累计净值 vs 比较基准"
-        sub="起点 = 1；只算共同交易日，停牌日不补 0"
         :src="srcLine"
         :mini="reportCopy?.readers.return"
         :windows="windows"
@@ -35,7 +34,6 @@
     <template v-else-if="section === 'drawdown'">
       <ReportMiniBox
         title="回撤深度与修复"
-        sub="从历史高点向下的跌幅面积"
         :src="`本地库日频净值；${report.drawdown.basis}`"
         :mini="reportCopy?.readers.drawdown"
         :windows="windows"
@@ -61,7 +59,6 @@
     <template v-else-if="section === 'timing'">
       <ReportMiniBox
         title="滚动 252 个交易日累计超额"
-        sub="复利后相减，不是日均 × 天数"
         src="本地库日频净值与基准；本报告计算"
         :mini="reportCopy?.readers.rolling"
       >
@@ -74,7 +71,6 @@
       </ReportMiniBox>
       <ReportMiniBox
         title="分年度收益与超额"
-        sub="点击表头排序；悬停行高亮图中对应年度"
         src="本地库年度收益；不完整年度已标注"
         :mini="reportCopy?.readers.annual"
       >
@@ -117,7 +113,6 @@
       </ReportMiniBox>
       <ReportMiniBox
         title="风格象限：月均超额与胜率"
-        sub="均值必须与胜率一起看，少数月份大赚会把均值拉正"
         :src="`本地库风格象限统计；${report.quadrants.basis}`"
         :mini="reportCopy?.readers.quadrants"
       >

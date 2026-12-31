@@ -15,13 +15,9 @@
     />
     <div class="rsc__box">
       <h3>四项判据与实测</h3>
-      <p class="rsc__sub">
-        每条判据给出实测值与判定阈值，不满足或缺数据时如实标注。
-      </p>
       <ReportJudgementCards
         :rules="report.conclusion.rules"
         :narrative="narrative"
-        :coverage-note="report.conclusion.coverage_note"
       />
     </div>
     <ManagerNarrativeBlock
@@ -74,11 +70,5 @@ defineProps<{
   margin: 0 0 var(--space-1);
   font-size: var(--text-body);
   color: var(--text-primary);
-}
-
-.rsc__sub {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 </style>

@@ -49,6 +49,9 @@ def _verdict_summary(fact: Dict[str, Any]) -> str:
         return '判据覆盖数据不足，暂不给可评估结论；缺口见 06 页。'
     if not available:
         return f'{total} 条判据均不可评估，暂不给结论；缺口见 06 页。'
+    if available == total == satisfied:
+        # 四条全满足时页头标题与四张判据卡已经把计数说完，小结只补唯一没展示的规则下限
+        return f'{satisfied}/{total} 满足；低于 3 条即降为「观察」。'
     return (
         f'{total} 条判据中 {available} 条可评估、{satisfied} 条满足，'
         f'跟踪强度为「{label or "—"}」；结论只覆盖可核对部分，缺口见 06 页。'
@@ -74,7 +77,7 @@ def _drawdown_summary(fact: Dict[str, Any]) -> str:
         return '回撤数据不足，不给持有体验结论。'
     recover = dd.get('recover_days')
     days = '至今未修复' if recover is None else f'{_num(recover, 0)} 天修复'
-    return f'最大回撤 {_num(mdd)}%、{days}：这轮深跌已在历史净值中走完；单一样本不足以推断下一次回撤也能同样恢复。'
+    return f'最大回撤 {_num(mdd)}%，{days}：这轮深跌已在历史净值中走完；单一样本不足以推断下一次回撤也能同样恢复。'
 
 
 def _timing_summary(series: Dict[str, Any]) -> str:
@@ -139,21 +142,18 @@ def _return_heading(series: Dict[str, Any]) -> str:
 
 def _drawdown_heading(fact: Dict[str, Any]) -> str:
     dd = _scope(fact, 'drawdown')
-    mdd = dd.get('max_drawdown')
-    if mdd is None:
+    if dd.get('max_drawdown') is None:
         return '回撤：数据不足'
-    recover = dd.get('recover_days')
-    days = '至今未修复' if recover is None else f'{_num(recover, 0)} 天修复'
-    return f'最大回撤 {_num(mdd)}%，{days}'
+    # 数字只在本页小结里报一次，页头给主题，避免「最大回撤 X%、Y 天」上下复读
+    return '最深回撤与修复周期'
 
 
 def _timing_heading(series: Dict[str, Any]) -> str:
     rolling = series.get('rolling_excess') or []
     if not rolling:
         return '超额什么时候出现：样本不足一年'
-    positive = sum(1 for _, value in rolling if (value or 0) > 0)
-    ratio = round(positive / len(rolling) * 100)
-    return f'近一年滚动超额 {_num(rolling[-1][1], 2, True)}%，{ratio}% 的窗口跑赢基准'
+    # 胜窗占比与末值由本页小结统一给出，页头不再复述同一组数
+    return '超额出现的时间分布'
 
 
 def _source_heading(fact: Dict[str, Any]) -> str:
@@ -161,9 +161,8 @@ def _source_heading(fact: Dict[str, Any]) -> str:
     alpha, t = attr.get('alpha_annual'), attr.get('alpha_t')
     if attr.get('available') is False or alpha is None or t is None:
         return '超额从哪里来：数据不足'
-    if attr.get('significant'):
-        return f'α {_num(alpha, 2, True)}% 且统计显著（t = {_num(t)}）'
-    return f'α {_num(alpha, 2, True)}%，但 t = {_num(t)} 不足以与运气区分'
+    # α 与 t 由本页小结统一给出，页头不复读同一组统计量
+    return '扣风格因子后还剩多少超额'
 
 
 def _headings(fact: Dict[str, Any], series: Dict[str, Any]) -> Dict[str, str]:
