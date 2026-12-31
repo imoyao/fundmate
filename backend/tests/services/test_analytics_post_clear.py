@@ -232,7 +232,7 @@ def nav_stub(monkeypatch):
 
     _stub.data = {}
     monkeypatch.setattr(
-        'app.services.nav_service.NavService.get_navs_at_or_before',
+        'app.services.nav.NavService.get_navs_at_or_before',
         staticmethod(_stub),
     )
     return _stub

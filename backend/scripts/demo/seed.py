@@ -31,7 +31,7 @@ from app.services.entitlements.check import PRO_FEATURES
 from app.services.position.position_service import PositionService
 from app.services.reconciliation.reconciliation_service import run_reconciliation
 from app.services.summary import write_asset_snapshot
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 from scripts.demo import reset, spec, store
 
 PORTFOLIO_ALLOCATION = {'growth': 'longterm', 'steady': 'stable', 'cash': 'liquid'}

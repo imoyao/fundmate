@@ -26,7 +26,7 @@ from app.domains.positions.models import Position, PositionImportMeta, SalesInst
 
 # 🔄 NavService 统一入口：替代此前分散在各处的净值取数逻辑
 # （见 nav_service.py 模块 docstring 的迁移指引表）
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 
 # 🔄 市值口径收口（#1174）：三处派生计算统一委托此唯一入口，禁止再各写一套
 from app.services.position.position_valuation import market_value_cents

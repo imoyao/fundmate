@@ -10,7 +10,7 @@ WHY（缺口是真实发生的，不是假想）
 于是结构持续退化，读代码的人只能靠文件名前缀猜归属。
 
 2026-12-30 模块层收束把 153 个业务前缀文件 ``git mv`` 进 32 个模块包，顶层只保留
-跨家族共享 / 调度 / 聚合入口等历史共享件（7 个，含 ``__init__.py``）。本守卫把这份
+跨家族共享 / 调度 / 聚合入口等历史共享件（4 个，含 ``__init__.py``）。本守卫把这份
 清单冻结成机器判据：**只允许收敛，不允许再次平铺**。
 
 判据（全部静态可判，纯标准库）
@@ -56,12 +56,13 @@ SERVICES_REL = Path('backend') / 'app' / 'services'
 # 基础设施」的历史共享件；业务前缀模块（position_* / fund_* / index_* 等）已全部
 # 迁至对应 ``services/<模块>/``，不得再回到顶层。
 #
-# 2026-12-31：再下沉 6 个单调用方共享件（7 个，含 ``__init__.py``）——
+# 2026-12-31：再下沉 6 个单调用方共享件（4 个，含 ``__init__.py``）——
 # enums_service → common/、login_identifier / user_profile → account/、
 # financial_plan_service → financial_plan/、convertible_bond_ytm → bond/、
 # adj_close_lookup → price/。
 # 2026-12-31：M28 步骤2 把 daily_scheduler.py 拆入 services/scheduler/ 包（9→8）。
 # 2026-12-31：M28 步骤3 把 summary_service.py 拆入 services/summary/ 包（8→7）。
+# 2026-12-31：M28 步骤4 把 penetration / nav_service / trading 归位到各自包（7→4）。
 WHITELIST: frozenset[str] = frozenset(
     {
         # 包初始化 / R5 登记的跨家族共享基类与数据模型
@@ -70,9 +71,6 @@ WHITELIST: frozenset[str] = frozenset(
         'import_records.py',
         'scope.py',
         # 跨模块聚合 / 展示 / 口径单一出口
-        'nav_service.py',
-        'penetration.py',
-        'trading.py',
         # 跨域巡检 / 回填 / 挂回等进程级工具
         # 外部数据源 / 品种元数据共享件
     }

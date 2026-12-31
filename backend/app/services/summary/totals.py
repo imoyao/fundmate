@@ -21,7 +21,7 @@ from app.services.family.family_member_service import ledger_ids_for_member
 
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
 
 from .constants import _LIABILITY_KEY

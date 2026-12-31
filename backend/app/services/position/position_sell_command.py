@@ -73,7 +73,7 @@ from app.services.position.position_write_support import (
     _resolve_fund_name_by_code,
     _resolve_ledger_name_by_id,
 )
-from app.services.trading import TransactionService, validate_sell
+from app.services.transaction.trading import TransactionService, validate_sell
 
 
 @dataclass(frozen=True)

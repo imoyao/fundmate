@@ -32,7 +32,7 @@ from app.services.importer.replay_order import sort_records_for_replay
 from app.services.position.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
 from app.services.position.position_service import PositionService
 from app.services.sync.jobs.position_price_job import refresh_position_prices_after_import
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 # #1882 决策 (a)：勾选保留行绕开 (ledger_id, import_hash) 复合唯一约束的确定性后缀。
 # 确定性（不带随机数）即自幂等——同一行再次「勾选保留」导入时命中已存在的 suffixed hash，

@@ -36,7 +36,7 @@ from app.services.position.position_service import (
 from app.services.position.position_txn_read import serialize_position_transactions
 from app.services.position.position_valuation import allocate_value
 from app.services.price.price_range_service import validate_trade_price_within_range
-from app.services.trading import TradeService
+from app.services.transaction.trading import TradeService
 from app.services.transaction.transfer_group_service import delete_position_transactions
 
 bp = APIBlueprint('positions', __name__, url_prefix='/api/positions/')

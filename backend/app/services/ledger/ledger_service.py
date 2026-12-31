@@ -22,7 +22,7 @@ from app.services.dividend import dividend_pair
 from app.services.fund.fund_utils import should_exclude_from_investment
 from app.services.ledger import ledger_position_metrics
 from app.services.money_fund import money_fund_pending
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.pnl.pnl_settle import is_settled_today
 from app.services.position.position_diluted_cost import attach_diluted_cost
 from app.services.summary import orphan_cash_like_breakdown, orphan_money_fund_totals_by_ledger

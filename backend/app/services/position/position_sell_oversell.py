@@ -69,7 +69,7 @@ from app.services.position.position_write_support import (
     _resolve_fund_name_by_code,
     _resolve_ledger_name_by_id,
 )
-from app.services.trading import TransactionService
+from app.services.transaction.trading import TransactionService
 
 #: 写进流水 ``extra`` 的键名：卖出份额**超出**账面（差额多半是漏记买入 / 红利再投未记份额）。
 OVERSOLD_KEY = 'oversold'

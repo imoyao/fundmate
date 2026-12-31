@@ -37,7 +37,7 @@ from app.services.analytics.rebalance_reference import BROAD_INDEX_TARGETS, buil
 from app.services.analytics.trading_behavior import build_trading_behavior
 from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.common.position_scope import active_holdings
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.pnl.pnl_calendar import compute_range_attribution
 from app.services.summary import get_summary_data
 from app.services.thermometer.service import TemperatureService

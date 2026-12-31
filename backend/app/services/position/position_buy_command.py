@@ -83,7 +83,7 @@ from app.services.position.position_write_support import (
     _resolve_fund_name_by_code,
     _resolve_ledger_name_by_id,
 )
-from app.services.trading import TransactionService, validate_buy
+from app.services.transaction.trading import TransactionService, validate_buy
 
 # 只允许 balance（直接余额）记账的品类：共同点是**系统拿不到公开净值**，落成 nav 模式
 # 不会报错，而是市值恒为 0（`position_price` job 不给它定价），用户看到一张「持仓 0 元」的卡。

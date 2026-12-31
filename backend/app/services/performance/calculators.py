@@ -23,7 +23,7 @@ from app.domains.securities.models import Security
 from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import exclude_shadow
 from app.services.common.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
-from app.services.nav_service import NavService
+from app.services.nav import NavService
 from app.services.performance.xirr_engine import (
     calculate_modified_dietz,
     calculate_xirr,
