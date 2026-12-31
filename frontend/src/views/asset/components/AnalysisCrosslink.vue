@@ -10,6 +10,10 @@
 
   按钮走 28px 描边胶囊（design.md「小尺寸胶囊按钮」语言，同 RoadCardFooter .road-op）：
   --radius-pill + --border-default 描边 + hover 升品牌色，不用裸文字按钮（反馈「不像按钮、不统一」）。
+
+  文案只做导航，不留解释句（2026-12-31，owner 反馈「太啰嗦、AI 味」；design.md「先删，再重排」）：
+  「诊断是家庭级口径，配比可按组合切换」在策略配置页卡外注记里已写一遍（strategy-config.spec.ts 钉着），
+  「结构区只放表现归因那几面」由区块标题自证——写在这里是同一句话入两次界面。
 -->
 <script setup lang="ts">
 import { useRouter } from "vue-router";
@@ -27,16 +31,15 @@ function goStrategies() {
 
 <template>
   <p class="analysis-crosslink">
-    大类构成与账户拆解仍在
+    大类构成、账户拆解
     <button type="button" class="crosslink-pill" @click="goPanorama">
       资产总览
     </button>
-    ；策略诊断与目标配比在
+    <span class="crosslink-sep" aria-hidden="true">·</span>
+    策略诊断、目标配比
     <button type="button" class="crosslink-pill" @click="goStrategies">
       策略配置
     </button>
-    ；诊断是家庭级口径，配比可按组合切换。下方的结构区只放与「表现从哪来」直接相关的那几面（钱压在哪些品种
-    / 哪些行业 / 什么风格）。
   </p>
 </template>
 
@@ -49,6 +52,10 @@ function goStrategies() {
   margin-top: calc(var(--space-section) * -1 + 8px);
   font-size: var(--el-font-size-small);
   color: var(--text-tertiary-ink);
+}
+
+.crosslink-sep {
+  color: var(--text-tertiary);
 }
 
 /* 28px 描边胶囊：与 RoadCardFooter / FilterGroupActions 同一语言。
