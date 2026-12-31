@@ -52,6 +52,7 @@ from app.services.ai_recognizer import (
     agent_decision,
     agent_memory,
     agent_prose_labels,
+    agent_provenance,
     cancellation,
     fallback_replies,
     guards,
@@ -874,6 +875,8 @@ def _narrative_tail(
         'content': narrative,
         'blocks': blocks,
         'data': ctx.result['data'],
+        # D208：溯源随权威信封一起下发，流式与非流式同体（前端不另开请求）
+        'provenance': agent_provenance.collect_provenance(ctx.result, ctx.tool_name),
         'session_id': session.session_id,
     }
 

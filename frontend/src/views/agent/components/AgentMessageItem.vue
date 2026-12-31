@@ -5,7 +5,6 @@
     blocks 缺失（后端契约漂移降级）回退纯文本，两态互斥；
   - error：服务提示。
   另带 `pending` 变体（思考中）——它复用 `.msg*` 样式，故不做成独立组件。
-
   2026-11 改版（去掉「demo 感」的关键一步）：
   - **助手回复不再套气泡**。旧版每条助手消息都是「头像 + 角色名 + 灰底圆角气泡」，
     一条结构化回答被塞进气泡 78% 宽度里，表格挤成豆腐块——读起来像聊天插件截图，
@@ -77,14 +76,16 @@
       </div>
 
       <AgentMessageMetrics v-if="message.data" :data="message.data" />
-
       <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <AgentProvenancePanel
+        v-if="message.provenance"
+        :value="message.provenance"
+      />
       <AgentMessageUsage
         v-if="message.usage"
         :usage="message.usage"
         :session-tokens="message.sessionTokens"
       />
-
       <!-- 底部组合（#3757 复制 / #3758 赞踩 / #3760 历史回答 + 重新生成）：
            空消息不摆一排点不动的按钮；思考态在 v-else 分支外 -->
       <AgentMessageFooter
@@ -100,7 +101,6 @@
     </template>
   </div>
 </template>
-
 <script setup lang="ts">
 import { computed } from "vue";
 import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
@@ -109,8 +109,8 @@ import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageFooter from "./AgentMessageFooter.vue";
 import AgentMessageMetrics from "./AgentMessageMetrics.vue";
 import AgentMessageUsage from "./AgentMessageUsage.vue";
+import AgentProvenancePanel from "./AgentProvenancePanel.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
-
 defineOptions({ name: "AgentMessageItem" });
 
 const props = withDefaults(
