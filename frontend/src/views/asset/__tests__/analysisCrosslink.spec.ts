@@ -39,9 +39,13 @@ describe("复盘页跨页入口（#3840）", () => {
     expect(body).not.toMatch(/<el-button\b/);
   });
 
-  it("文案含口径说明且无装饰性破折号", () => {
+  it("文案只做导航，不留解释句且无装饰性破折号", () => {
     const body = stripped(crosslink);
-    expect(body).toContain("诊断是家庭级口径，配比可按组合切换");
+    expect(body).toContain("大类构成、账户拆解");
+    expect(body).toContain("策略诊断、目标配比");
+    // 口径说明由策略配置页卡外注记承担（strategy-config.spec.ts），不在指路条里复述
+    expect(body).not.toContain("家庭级口径");
+    expect(body).not.toContain("表现从哪来");
     expect(body).not.toMatch(/——|—/);
   });
 
