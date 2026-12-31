@@ -6,7 +6,7 @@
  * 银行理财到期只是钱回到活期，持仓仍按当前金额计入。写成字符串散在模板里，迟早
  * 一处说「到期就没了」、另一处说「到期还在」。
  *
- * 品类集合与后端 `services/position_write_policy.MATURITY_ASSET_TYPES` 同源：
+ * 品类集合与后端 `services/position/position_write_policy.MATURITY_ASSET_TYPES` 同源：
  * 前端多一个品类 ⇒ 点了就 400；少一个 ⇒ 明明是逆回购却没有入口。
  */
 

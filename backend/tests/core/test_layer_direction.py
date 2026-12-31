@@ -1,17 +1,21 @@
 # -*- coding: utf-8 -*-
-"""后端分层依赖方向测试（#1607）。
+"""后端分层依赖方向测试（#1607；R8/R9 为 M28 步骤6 #4278 增补）。
 
 分层规则（`docs/spec/decisions.md` 2026-09-19 行 D24、`architecture.md` §6）：
 
     core ← domains.{models,schemas} ← services ← domains.{views}
 
-本文件把七条**非法边**（R1~R7）钉进 pytest，与 `scripts/guard_layer_direction.py`
+本文件把九条**非法边**（R1~R9）钉进 pytest，与 `scripts/guard_layer_direction.py`
 共用同一份判定逻辑（按路径加载脚本，不重复实现）——本地跑 `pytest` 即可发现回潮，
 不必等 CI 守卫。
 
 参数化用例覆盖「每条规则都能报错」的**灵敏度**（防「永远返回空」的假绿）、
 **合法边**的反向保护（防守卫收得过紧把正常写法判红），以及 R5 冻结基线的边界
 （已登记的既有边放行、同源的其它反向边仍须报错）。
+
+R8（common 不得依赖单域服务包）与 R9（跨包只走 public 出口）的基线/包索引细节
+（`__init__.py` 重导出、伪子模块、陈旧基线、`--freeze`）由
+`scripts/tests/test_guard_layer_direction_packages.py`（unittest，进 `scripts_test` job）覆盖。
 """
 
 import importlib.util
@@ -77,6 +81,14 @@ _PROBES = [
     ('services/mcp/providers/probe.py', 'from app.services.adapters.qieman_fetcher import QiemanFetcher\n', 'R7'),
     ('services/mcp/transport.py', 'from app.services.adapters.fetcher_base import SingleValueFetcher\n', 'R7'),
     ('services/mcp/providers/probe.py', 'from app.services.thermometer.constants import X\n', 'R7'),
+    # ── R8：services/common 不得依赖单域服务包（M28 步骤6，#4278） ──
+    ('services/common/probe_src.py', 'from app.services.fund.fund_utils import normalize_fund_code\n', 'R8'),
+    ('services/common/probe_src.py', 'import app.services.position.position_valuation\n', 'R8'),
+    # 允许清单按「源模块 → 目标模块」精确匹配：换一个 common 模块引同一目标仍须报错
+    ('services/common/probe_src.py', 'from app.services.position.position_valuation import market_value_cents\n', 'R8'),
+    # ── R9：跨包不得直连内部模块，只走 public 出口（M28 步骤6，#4278） ──
+    ('services/fund/probe_src.py', 'from app.services.position.position_valuation import market_value_cents\n', 'R9'),
+    ('services/adapters/probe_src.py', 'import app.services.fund.fund_utils\n', 'R9'),
     # ── 合法边（反向保护）：以下写法必须放行 ──
     ('domains/ledgers/views.py', 'from app.services.common.position_presenter import enrich_position_dict\n', None),
     ('domains/positions/views.py', 'from app.domains.positions.schemas import PositionOut\n', None),
@@ -98,12 +110,13 @@ _PROBES = [
         None,
     ),
     # 家族包依赖共享件（正确方向）与同包内互引必须放行
+    # （路径取真实存量模块：R9 只放行基线内的跨包内部 import）
     (
         'services/sync/company_resolver.py',
         'from app.services.adapters.eastmoney_adapter import fetch_fund_company_list\n',
         None,
     ),
-    ('services/sync/jobs/probe.py', 'from app.services.common.job_base import SyncJob\n', None),
+    ('services/sync/jobs/dividend_split_job.py', 'from app.services.common.job_base import SyncJob\n', None),
     # R6 合法边：job / scheduler 属**编排侧**，可依赖编排层与其它领域的服务
     (
         'services/sync/jobs/dividend_split_job.py',
@@ -114,7 +127,7 @@ _PROBES = [
     ('services/bias/job.py', 'from app.services.thermometer.service import TemperatureService\n', None),
     # 领域服务之间互引与「领域服务 → 共享件」不受 R6 约束
     ('services/fund_service.py', 'from app.services.position_service import PositionService\n', None),
-    ('services/fund_service.py', 'from app.services.adapters.akshare_adapter import AkshareAdapter\n', None),
+    ('services/fund/fund_service.py', 'from app.services.adapters.akshare_adapter import AkshareAdapter\n', None),
     # R7 合法边（反向保护）：MCP 层依赖 core / 自身子包、以及 adapters → mcp 都是正确方向
     ('services/mcp/transport.py', 'from app.core.constants import DEFAULT_REQUEST_TIMEOUT\n', None),
     ('services/mcp/providers/qieman.py', 'from app.services.mcp.base import McpProvider\n', None),
@@ -134,6 +147,21 @@ _PROBES = [
         'services/adapters/qieman_advisor_adapter.py',
         'from app.services.sync.orchestrator import DataSyncOrchestrator\n',
         'R5',
+    ),
+    # ── R8 合法边：common → 平台包自由，common → 单域服务包仅限 R8_ALLOWLIST 精确对 ──
+    ('services/common/async_backfill.py', 'from app.services.adapters.akshare_adapter import AkshareAdapter\n', None),
+    (
+        'services/common/position_presenter.py',
+        'from app.services.position.position_valuation import market_value_cents\n',
+        None,
+    ),
+    # ── R9 合法边：`api.py` 是公开出口；同包内部 import 不受限 ──
+    ('services/fund/probe_src.py', 'from app.services.pnl.api import build_daily_pnl_series\n', None),
+    ('services/fund/probe_src.py', 'from app.services.fund.fund_utils import normalize_fund_code\n', None),
+    (
+        'services/common/async_backfill.py',
+        'import importlib\nimportlib.import_module("app.services.common.scope")\n',
+        None,
     ),
 ]
 

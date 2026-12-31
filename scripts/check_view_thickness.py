@@ -91,14 +91,14 @@ NEW_FILE_LIMITS = {
 # 代价是 importers max_func +1（52 → 53）、ocr lines +23（191 → 214），两者仍 ≤ 60 / 远低于基线；
 # 用 +1 行换掉一条违规边与一个空壳模块，账是划算的。基线只减不增。
 # 2026-10-04 重取（**新增端点**，非放宽）：#1826 给 summary 加 `GET /summary/penetration/`
-# （基金持仓穿透，计算全在 `services/penetration.py`）—— 视图侧只有「入参解析 + 400 校验 +
+# （基金持仓穿透，计算全在 `services/penetration/`）—— 视图侧只有「入参解析 + 400 校验 +
 # 调服务 + 三字段信封」，`orm_queries` / `commits` 仍为 **0**，没有业务规则可下沉（口径与四类
 # `reason` 全在 services），属本文件允许的视图职责。summary 141 → 176 行、max_func 20 → 31，
 # 其中 11 行是穿透口径的 docstring（覆盖率硬上限 / gics 非主口径 / 季报个股只披露前十大），
 # 值得写清。按本文件既有先例（2026-09-20「summary +2」那次）以 `--report` 实测回写，非手工拍数。
 # 2026-10-08 收紧（#1929，**非放宽**）：给 `money-fund-income` 端点加「组合」维度时，
 # scope 合法性校验、账户/组合归属校验与「组合 → 关联账户 ID 集合」解析一并下沉到
-# `services/money_fund_income.resolve_money_fund_scope`（`views → services` 是合法边，D26），
+# `services/money_fund/money_fund_income.resolve_money_fund_scope`（`views → services` 是合法边，D26），
 # 视图只留「入参解析 + 调服务 + 组响应」——顺带修掉 #1929 第一版把 portfolio 分支写在视图里
 # 导致的 orm_queries / max_func 回潮（守卫拦下 113/3/55 超基线）。按 `--report` 实测回写：
 # 93/1/0/36 → 87/0/0/31（orm_queries 归零，与全仓 views 收敛趋势一致）。基线只减不增。
@@ -106,7 +106,7 @@ NEW_FILE_LIMITS = {
 # **没有**把参数一行行加进视图，而是用 `parse_query(PositionListRequest)` 把入参声明收口到
 # `domains/positions/schemas.py`，视图反而净减 2 行（288 → 286）；过滤仍在 service 下推到 SQL。
 # 2026-10-14 重取（**新增端点**，非放宽）：#2141 给 summary 加 `GET /summary/fund-valuation/`
-# （收盘估值定格清单，查询全在 `services/summary_service.list_fund_valuation_rows`）——
+# （收盘估值定格清单，查询全在 `services/summary/valuation.py::list_fund_valuation_rows`）——
 # 视图侧只有「入参解析 + 400 校验 + 调服务 + 信封」，`orm_queries` / `commits` 仍为 **0**，
 # `max_func` 不变（31）。summary 198 → 229 行（+31，含端点 docstring）。按 `--report` 实测回写。
 # 这是「新增功能但视图变薄」的样本：入参声明本就不该在视图，业务规则更不该。
@@ -130,7 +130,7 @@ NEW_FILE_LIMITS = {
 # 最小表达，与本文件明列的视图职责同层。按既有先例以 `--report` 实测回写（仅 lines）：
 # ledgers 723 → 725、positions 286 → 288、transactions 136 → 138。
 # 2026-10-15 收紧（#981，**非放宽**）：把 PATCH 组合的「账户关联 diff（归属校验 +
-# 集合差 + 批量写）」从视图下沉到 `services/portfolio_service.replace_portfolio_ledger_links`
+# 集合差 + 批量写）」从视图下沉到 `services/portfolio/portfolio_service.replace_portfolio_ledger_links`
 # （`views → services` 是合法边，D26），视图只留「入参解析 + 调服务 + 异常→HTTP」；
 # 顺带把逐字段 if 压成等价 getattr/setattr 循环、删 `get_owned_or_404` 后的永假分支。
 # 按 `--report` 实测回写：lines 166 → 161、max_func 29 → 25（orm_queries / commits 不动）。
@@ -147,7 +147,7 @@ NEW_FILE_LIMITS = {
 # JSON 文本↔对象转换 + 信封」，无业务规则可下沉（upsert 是唯一写语义，合并策略在前端）。
 # 按 `--report` 实测回写：lines 115 → 160、orm_queries 4 → 6（max_func / commits 不动）。
 # 2026-10-17 重取（#2272，**新增端点**，非放宽）：给 products 加 `GET /api/products/pro/`
-# （#994 Phase 1 接口骨架）——视图侧只有「parse_query + 调 services/product_pro_status +
+# （#994 Phase 1 接口骨架）——视图侧只有「parse_query + 调 services/product/product_pro_status +
 # 信封」，`orm_queries` / `commits` 仍为 **0**、`max_func` 不变（30）。骨架不查库（模块
 # 是否上线是发布状态而非用户数据），没有任何可下沉的业务规则；docstring 占比高是在写
 # 「为什么一期后端全开 / 为什么路径落 products 域」的决策，值得留。products 437 → 458。
@@ -159,7 +159,7 @@ NEW_FILE_LIMITS = {
 # 按本文件既有先例以 `--report` 实测回写，非手工拍数。
 # 2026-10-17 再取（#2278，**新增端点**，非放宽）：给 products 加 `GET /api/products/index-returns/`
 # 与 `GET /api/products/index-weights/`（详情页指数区块：阶段性收益 + 十大权重）——视图侧
-# 只有「parse_query + 调 services/index_metrics + 信封」，与同族 index-profile 同款薄编排；
+# 只有「parse_query + 调 services/index/index_metrics + 信封」，与同族 index-profile 同款薄编排；
 # 名录查询（orm 的 query）在 service 内做（视图层零 db.query 红线不动），`orm_queries` /
 # `commits` 仍为 **0**、`max_func` 不变（30）。docstring 在写「数据链为何中证官网优先 /
 # 降级语义」的口径，值得留。products 458 → 502（`--report` 实测，其余三维不动）。
@@ -237,8 +237,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-21 重取（#2478 / #2480，**新增端点**，非放宽）：基金域加 4 个只读端点——
     # 风格箱 3 个（style/latest、style/history、style/portfolio，#2478，日频快照由
     # sync/jobs/fund_style_job.py 写入，视图只做 normalize_fund_code + 调
-    # services/fund_style_service + 信封）+ 相似基金 1 个（similar/，#2480，
-    # 降级契约在 services/similar_fund_service，视图零 try/except）。orm_queries /
+    # services/fund/fund_style_service + 信封）+ 相似基金 1 个（similar/，#2480，
+    # 降级契约在 services/fund/similar_fund_service，视图零 try/except）。orm_queries /
     # commits / max_func 三项实测不动（2/0/39），唯 lines 197 → 263（+66，含端点签名与
     # 口径 docstring）。无可下沉的业务规则，按 `--report` 实测回写。
     "backend/app/domains/importers/views.py": {
@@ -260,14 +260,14 @@ BASELINE: dict[str, dict[str, int]] = {
     },
     # 2026-10-22 收紧（#2497，**下沉**而非放宽）：删除账户的「有数据不可删 + 级联删除
     # 关联数据 + 清理 position_import_meta 引用」下沉到
-    # `services/ledger_write_service.delete_ledger`（视图只留归属校验 / 调服务 / 异常→信封），
+    # `services/ledger/ledger_write_service.delete_ledger`（视图只留归属校验 / 调服务 / 异常→信封），
     # 视图层少 5 处 `db.query` ⇒ orm_queries 16 → 10、lines 728 → 701。
     # 起因是线上 500：影子记录的 `attributed_to_ledger_id` 未随持仓删除清理，
     # `DELETE FROM ledgers` 被外键拦下；该清理逻辑正属于业务规则，不该留在视图。
     # 按 `--report` 实测回写，基线只减不增。
     # 2026-10-22 再收紧（#2137，**下沉**而非放宽）：交易编辑 PATCH 的响应组装
     # （Money 反算 + 日期归一 + 新增 fee_breakdown）下沉到
-    # `services/transaction_service.transaction_edit_payload`——给响应加字段若写在
+    # `services/transaction/transaction_service.transaction_edit_payload`——给响应加字段若写在
     # 视图里必然变厚（lines 701 → 704 已被守卫拦），而组装属展示职责、本就该在
     # services；顺带删除 `_ymd` 闭包与 10 字段字典。orm_queries / commits 不动
     # （10/0），lines 701 → 679、max_func 60 → 44。按 `--report` 实测回写。
@@ -309,13 +309,13 @@ BASELINE: dict[str, dict[str, int]] = {
     },
     # 2026-10-21 重取（#2481，**新增端点**，非放宽）：加 `GET /api/market/industry-pbroe/`
     # （探市行业 PB-ROE 散点，日频快照由 sync/jobs/industry_pbroe_job.py 写入）——
-    # 视图侧只有「get_db() + 调 services/industry_pbroe_service + 信封」，orm_queries /
+    # 视图侧只有「get_db() + 调 services/industry/industry_pbroe_service + 信封」，orm_queries /
     # commits / max_func 三项实测不动（0/0/21），唯 lines 61 → 85（+24，新增
     # /industry-emotion/ 端点，纯 HTTP 编排：开 db → 调 service → jsonify，无内联
     # 业务逻辑；增长来自端点签名与口径 docstring）。按 `--report` 实测回写。
     # 2026-10-28 重取（#1460 P2，**新增端点**，非放宽）：加
     # `GET /api/market/asset/<asset_key>/history/`（资产日线历史，按需回填在
-    # services/market_history_service 内完成）——视图仍是「解析参数 → 调 service → 信封」，
+    # services/market/market_history_service 内完成）——视图仍是「解析参数 → 调 service → 信封」，
     # 实测 orm_queries / commits 均为 0，max_func 21 → 34、lines 85 → 124，增长全部
     # 来自新端点的签名与口径 docstring（含错误码 400/404/503 的说明）。
     # 2026-12-16 qiangungun guide 只读出口（+17）：行业投资分 / 周度信号两个薄 API，
@@ -414,7 +414,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 等既有规则，动它们属另一件事（范围外），换行数的正当路径是**下沉规则**而不是
     # 把无关重构塞进这张卡；端点本身已无进一步下沉空间（服务不再拥有 HTTP 语义）。
     # 2026-11-04 收紧（307 → 282，**净减**）：写路径的成交价区间拦截整段下沉为
-    # `services/price_range_service.validate_trade_price_within_range`（形态正是守卫要的
+    # `services/price/price_range_service.validate_trade_price_within_range`（形态正是守卫要的
     # 「视图只做 HTTP 编排」）。同批修复场外品种误入区间校验的缺陷：此前不判场所，
     # 场外基金裸码会被归一成场内代码去抓日线，且与深市股票同码时（000001 华夏成长 vs
     # 平安银行）会拿股票区间拦截基金申购。orm_queries / commits / max_func 三项不动。
@@ -458,7 +458,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与同族端点一致的薄编排（入参解析 / 调服务 / 组响应），业务规则全部下沉 etf_compare.py。
     # 2026-10-17 四取（#994 Phase 2 新增 pro-insight 端点）：528 → 548，其余三维不动——
     # 同族薄编排，聚合逻辑全在 pro_insight.py。
-    # 查询口径全在 services/user_flags_for_codes），端点本身只多一行调用。
+    # 查询口径全在 services/fund/fund_risk_ranking.py::user_flags_for_codes），端点本身只多一行调用。
     # orm_queries / commits 仍为 0、max_func 30 不动，唯 lines 548 → 570
     # （+22：助手 10 行 + 两个入参透传 + import 多行展开）。按 `--report` 实测回写。
     # 2026-10-17 六取（#994 Phase 2 **新增 pro-risk 端点**，非放宽）：给 products 加
@@ -529,7 +529,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-16：#2255 收敛合并带入 CNB 域 D 对账（duoduobei/fundmate#477/#486）代码，225→311 重取基线（守卫自述「确因合并需要重取基线」场景）
     # 2026-10-19：#541 域 E 由「只读列表」扩为「列表 + 补记」，311→390 重取基线。
     #   已按本守卫的正解先下沉业务规则：金额/日期解析与落库全在
-    #   `services/dividend_tax_service.record_tax_from_payload`，视图只剩参数校验与组响应。
+    #   `services/dividend/dividend_tax_service.record_tax_from_payload`，视图只剩参数校验与组响应。
     #   增量是**两个新端点**（GET 扩字段 + POST 补记）的拆包与注释，不是业务规则回流。
     # 2026-11-08：第二轮补产品名时把「批量查名 + 差异列表取数口径」写进了视图，
     #   触发本守卫红线。按正解下沉到 `services/reconciliation/reconciliation_query.py`（视图只留
@@ -540,7 +540,7 @@ BASELINE: dict[str, dict[str, int]] = {
     #   现合并为一行（106 列），净减 3 行 ⇒ 379→378，仍只减不增。
     # 2026-11-15：差异出参加 `asset_type`（补录表单要判「能不能按金额 + 当日净值填」）。
     #   按正解把整段「份额换算 + 产品名 + 品种」下沉到
-    #   `services/reconciliation_query.serialize_discrepancies`，视图只留入参解析与信封；
+    #   `services/reconciliation/reconciliation_query.serialize_discrepancies`，视图只留入参解析与信封；
     #   实测回写 378→358，其余三维不动（只减不增）。
     # 2026-12-22 #3872：新增 `DELETE /discrepancies/<id>/ignore/`（撤销忽略）。为不撑厚视图，
     #   顺带把「忽略」的状态写入 + 审计（原在视图里直接掌 ORM）下沉到新文件
@@ -589,8 +589,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-24 重取（#1173，**新增过滤参数**，非放宽）：给 summary 的 4 个端点
     # （`/summary/` `/summary/sankey/` `/summary/distributions/` `/summary/groups/`）
     # 加 `member_id` 查询参数——按家庭成员档案切片持仓与汇总。切片口径全在
-    # `services/summary_service.py`（「成员 → 账户集合」收口在
-    # `services/family_member_service.ledger_ids_for_member`，持仓/资产/盈亏同一份集合），
+    # `services/summary/`（「成员 → 账户集合」收口在
+    # `services/family/family_member_service.ledger_ids_for_member`，持仓/资产/盈亏同一份集合），
     # 视图侧只有「入参解析 + 调服务 + 信封」，`orm_queries` / `commits` 仍 **0**、
     # `max_func` 不变（31）。
     # 增量构成：summary 327 → 334（+7 = import 2 + `MemberSliceQuery` 解析 4 + 注释 1）。
@@ -611,7 +611,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （穿透端点自身 span 43 ≤ 硬上限 60）。同 #2134 / #2135 先例。
     # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
     # `/summary/distributions/` 各补一个 `visible_ledger_id_set(db)` 实参（+1 import 行、
-    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/common/summary_scope.py`，
+    # +1 局部变量），聚合口径全在 `services/summary/` 与 `services/common/summary_scope.py`，
     # 视图仍零 ORM 查询、零事务（orm_queries / commits / max_func 三维实测不动）。
     "backend/app/domains/summary/views.py": {
         # 2026-11-28 重取（D135 组合快照，`/summary/snapshots/` 多一个可选 `portfolio_id`：
@@ -686,7 +686,7 @@ BASELINE: dict[str, dict[str, int]] = {
         "max_func": 38,
     },
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：CSV 导出的取数 / 有效交易日排序 /
-    # 逐行金额换算下沉到 `services/transaction_service.build_transactions_csv`，视图只留
+    # 逐行金额换算下沉到 `services/transaction/transaction_service.build_transactions_csv`，视图只留
     # 「取会话 → 调服务 → 包 Response」。顺带复用 `order_by_effective_day(descending=False)`，
     # 让导出与列表页共享同一份「有效交易日」口径——初版在导出里手抄了一份 coalesce，
     # 且单元格兜底写成 trade_date 单列，空交易日的行整批沉底（守卫之外的口径漂移）。
@@ -743,7 +743,7 @@ BASELINE: dict[str, dict[str, int]] = {
     },
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：清仓「特别关注」的条件判定
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到
-    # `services/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
+    # `services/watchlist/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
     # lines 622 → 570（orm_queries 14 / max_func 53 不动）。
     # #1864：`/trends/` 取数下沉到 `services/watchlist/watchlist_trends.py`（裸码 / 场所判据），
     # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /

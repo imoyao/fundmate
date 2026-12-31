@@ -5,7 +5,7 @@
 的 `DATA_DOMAIN_REGISTRY`（user 域，含 family_id）。
 
 读写分工：
-  - 写：`services/notification_service.emit`（幂等，按 dedup_key 去重）
+  - 写：`services/notification/notification_service.emit`（幂等，按 dedup_key 去重）
   - 读：`GET /api/notifications/` 列表 + 未读数，前端 `lay-notice` 消费
 
 范围边界：本域只做**站内**消息。#508（站外推送：App / 邮件 / SocketIO）不在本期，

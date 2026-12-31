@@ -284,14 +284,21 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '只校验路径尾字符与文档覆盖；字段 / 状态码契约不管',
     },
     'scripts/guard_layer_direction.py': {
-        'rule': '后端分层依赖方向（core ← domains ← services ← views）',
+        'rule': (
+            '后端分层依赖方向（core ← domains ← services ← views；#4278 增补 R8 common 不得依赖单域服务包 / '
+            'R9 跨包只走 public 出口）'
+        ),
         'runner': 'both',
         'stage': 'default',
         'tests': 'backend/tests/core/test_layer_direction.py',
         'covered': (
             '函数内延迟 import 同样算依赖边（刻意从严）；'
             '例外：R1 的 core→services 只判导入期（函数体内延迟导入不参与导入链，故放行）；'
-            '不判包级双向依赖对（多由 views→services 与 services→models 两条合法边叠加）'
+            '不判包级双向依赖对（多由 views→services 与 services→models 两条合法边叠加）；'
+            'R8 存量按 R8_ALLOWLIST 精确到「源模块 → 目标模块」冻结（20 条、只减不增），'
+            'R9 存量按 scripts/guard_cross_package_imports.baseline.json 冻结（只减不增、陈旧亦红）；'
+            '基线只保证「不再新增直连内部模块」，不判存量是否该收敛。'
+            'R8/R9 细节与基线/包索引回归网：scripts/tests/test_guard_layer_direction_packages.py'
         ),
     },
     'scripts/check_view_thickness.py': {
@@ -429,6 +436,17 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
             '不判「该不该拆」「拆得对不对」（那是 code review 的事）；不扫 services 之外的模块；'
             '不判运行时行为。基线虚胖（实测低于基线未回写）只提示不阻断——该收敛由 '
             'scripts/tests/test_guard_service_size.py::test_baseline_matches_current_metrics 钉死'
+        ),
+    },
+    'scripts/guard_services_top_level.py': {
+        'rule': 'services 顶层零模块（只允许 __init__.py，不得再平铺 / 不得放宽白名单）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_guard_services_top_level.py',
+        'covered': (
+            '只判 services/ 顶层的文件集合与子目录形态：顶层 .py 只能是 __init__.py，'
+            '白名单被放宽（塞入任何顶层 .py）本身即红；不判模块包内部的命名与体量'
+            '（guard_service_size.py 管体量）、不判跨包依赖出口（guard_layer_direction.py R8/R9 管）、'
+            '不判运行时导入是否可用（后端测试 job 管）'
         ),
     },
     'scripts/bridge/check_branch_divergence.py': {

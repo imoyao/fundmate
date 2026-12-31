@@ -35,7 +35,7 @@
 手输裸码又被大写化）。
 
 ``core/constants.py`` 早就写过「展示名解析须剥离该前缀回查 ``managers`` 表，
-见 ``services/watchlist_service.lookup_manager`` 唯一实现」——本模块把这件
+见 ``services/watchlist/watchlist_service.lookup_manager`` 唯一实现」——本模块把这件
 「唯一实现」真拎出来，免得再出现第三个漏做的调用点。
 
 ## 口径

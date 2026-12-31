@@ -141,7 +141,7 @@ function buildCell(
  * 把后端出参铺成矩阵。
  *
  * 成员**不由前端截断**：后端按「累计市值覆盖 ≥90%、上限 20、下限 8」裁好放在
- * `matrix.funds`（`services/matrix_members.py`，与相关性矩阵共用）。前端若自己再截
+ * `matrix.funds`（`services/holding/matrix_members.py`，与相关性矩阵共用）。前端若自己再截
  * 一次，两张矩阵就可能在同一個组合上给出不同的行列——「切换视图少了 8 只」比
  * 「矩阵格子多一点」难解释得多。
  *

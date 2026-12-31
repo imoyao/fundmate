@@ -12,7 +12,7 @@
  *
  * - `end_date` 恒为今日，取**本地**日期（不走 `toISOString`，UTC 偏移会把区间挪一天）；
  * - 「成立来」不在前端算起点，发 `start_date=inception` **哨兵**由后端按作用域解析
- *   最早一笔资金流水（`services/scope.py::first_investment_date`）。前端此刻并不知道
+ *   最早一笔资金流水（`services/common/scope.py::first_investment_date`）。前端此刻并不知道
  *   `first_txn_date`，「先取一次再发第二次」既多一轮请求（冷启动鸡生蛋），
  *   也会让两次请求的区间口径各算一遍而漂移；
  * - 月 / 年回退用 dayjs（月末夹取到当月最后一天）。原生 `Date.setMonth` 会把
@@ -59,7 +59,7 @@ export const ALL_CHART_RANGE_KEYS: readonly ChartRangeKey[] = [
   ...MORE_CHART_RANGE_KEYS
 ];
 
-/** 「成立来」哨兵：起点交后端按作用域解析（与 `services/scope.py::INCEPTION` 同值） */
+/** 「成立来」哨兵：起点交后端按作用域解析（与 `services/common/scope.py::INCEPTION` 同值） */
 export const CHART_RANGE_INCEPTION = "inception";
 
 /** 固定回退月数（不含 ytd / inception，二者另有算法） */

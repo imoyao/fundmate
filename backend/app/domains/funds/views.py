@@ -60,7 +60,7 @@ def resolve_fund_nav_batch():
 
     导入预览、记账、净值排查共用这一个入口（此前三条链路各自直连东财 JSONP，
     无法限流也无法落库）。取不到的代码不出现在结果里——**不编价格**。
-    载荷组装在 `services/fund_nav_resolve.resolve_nav_payload_batch`，视图只做 HTTP 编排。
+    载荷组装在 `services/fund/fund_nav_resolve.resolve_nav_payload_batch`，视图只做 HTTP 编排。
     """
     json_data: FundNavResolveRequest = parse_body(FundNavResolveRequest)
     target = json_data.target_date or date.today()
@@ -137,7 +137,7 @@ def resolve_fund_nav(fund_code: str):
 
     `?date=YYYY-MM-DD` 缺省今天；取不到返回 `data: null`（**不编价格**）。
     编辑交易弹窗的「重新获取净值」按钮读它，用户据此纠正错误净值。
-    载荷组装在 `services/fund_nav_resolve.resolve_nav_payload`，视图只做 HTTP 编排。
+    载荷组装在 `services/fund/fund_nav_resolve.resolve_nav_payload`，视图只做 HTTP 编排。
     """
     from datetime import date as _date
 

@@ -91,7 +91,7 @@ def exclude_shadow(query: Query) -> Query:
 
     用于「持仓行本身要全、但镜像行不算持仓」的场景——典型是 XIRR 现金流：
     已清仓行的市值是 0，可它名下的买卖 / 分红流水仍要参与年化计算
-    （`services/symbol_scope.query_positions_by_symbol` 的既有口径），
+    （`services/common/symbol_scope.query_positions_by_symbol` 的既有口径），
     而镜像行既没有自己的流水、也不该贡献市值，留在结果里只会把期末市值算大。
 
     `active_holdings` 比它更严（连 `cleared` 一起排），两者不可互相替代：

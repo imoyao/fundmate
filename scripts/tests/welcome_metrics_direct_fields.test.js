@@ -5,7 +5,7 @@
  *
  * 首页「家庭资产看板」同时展示 总资产 / 净资产 / 总负债 三项。净资产与总负债
  * 后端 `/api/summary/` **已经直出**（`net_assets_cny` / `total_liabilities_cny`，
- * 见 `backend/app/services/summary_service.py`），但历史上这两个槽位长期是
+ * 见 `backend/app/services/summary/`），但历史上这两个槽位长期是
  * 「—（即将上线）」死位——同一份数据，卡片头用了、别处不用（#119 的原始现象）。
  *
  * 修法 A 的口径（#119 拍板）：三个指标一律消费直出字段，

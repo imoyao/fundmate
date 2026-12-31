@@ -625,7 +625,7 @@ export function getGhostDuplicates() {
 }
 
 /* ──────────────────────────────持仓穿透（#870 B2）──────────────────────────────
- * 后端 services/penetration.py 的出参**逐字段照抄**，不在前端二次推导比率：
+ * 后端 services/penetration/ 的出参**逐字段照抄**，不在前端二次推导比率：
  * 后端已按「已穿透 / 未穿透」两栏算好，并把「现金等价物（本质无股票敞口）」与
  * 三个真缺口分开标了 reason。**禁止在前端把 penetrated_ratio 与
  * other_schemes 的比率并列或相加**——两套分类体系不可相加（GICS 只标注港股）。

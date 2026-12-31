@@ -356,7 +356,7 @@ owner 原话：`1.B 2.补导航 3.不做`。
 
 | 层 | 现状 | 位置 |
 |---|---|---|
-| 服务 | `portfolio_style_exposure(db, family_id, portfolio_id=None, ledger_id=None)` 三级口径，作用域统一委托 `services/scope.filter_positions_by_scope`；作用域内无持仓返回空结构、不回退家庭级 | `backend/app/services/fund/fund_style_service.py` |
+| 服务 | `portfolio_style_exposure(db, family_id, portfolio_id=None, ledger_id=None)` 三级口径，作用域统一委托 `services/common/scope.filter_positions_by_scope`；作用域内无持仓返回空结构、不回退家庭级 | `backend/app/services/fund/fund_style_service.py` |
 | 端点 | `GET /api/funds/style/portfolio/?ledger_id=`；同传 `ledger_id` + `portfolio_id` 由 `scope.py` 抛 `ValueError` → 400 | `backend/app/domains/funds/views.py` |
 | 前端 API | `getPortfolioStyle({ ledger_id })` | `frontend/src/api/funds.ts` |
 | 面板 | `PortfolioStylePanel` 已有 `ledgerId?: number` prop，`load()` 组装 scope 且 `watch` 重载 | `frontend/src/views/asset/portfolio/PortfolioStylePanel.vue` |

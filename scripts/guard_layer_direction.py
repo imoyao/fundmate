@@ -6,7 +6,7 @@
 --------------------------------------------------------------------------------
     core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.views
 
-本守卫把下面七条**非法边**变成红灯（AST 静态可判、零误报面）：
+本守卫把下面九条**非法边**变成红灯（AST 静态可判、零误报面）：
 
 | 规则 | 非法边 | 为什么 |
 |---|---|---|
@@ -18,6 +18,8 @@
 | R5 | `app.services.adapters.*` / `job_base` / `import_records` → `app.services.{sync,importer,thermometer,bias,ai_recognizer}.*` | services 顶层**共享件**反向依赖家族包（共享件必须是叶子，否则又长回「寄生」） |
 | R6 | **领域服务**（模块名 `*_service` / `service`）→ `app.services.{sync.orchestrator, thermometer.jobs, importer.orchestrator*, daily_scheduler}` | services 内部方向：**编排 / 注册类**（orchestrator / jobs / scheduler）可依赖其它领域的服务与 job，**领域服务不得反向依赖编排层**（批次 5 机器化，见 `decisions.md` D25 定调 / D32 落地） |
 | R7 | `app.services.mcp.*` → `app.services.{adapters,sync,importer,thermometer,bias,ai_recognizer}.*` | **MCP 接入层是共享件**（#2488）：家族包与 `adapters` 依赖它，它不得认识任何一家业务适配器 —— 否则「接第二家 MCP 服务时复用传输层」会退化成「MCP 层认识且慢」 |
+| R8 | `app.services.common.*` → 非平台包 `app.services.<pkg>.*`（`common` / `adapters` / `mcp` 之外）且不在 `R8_ALLOWLIST` | **common 是跨域共享底座**（#4278）：不得依赖单域服务包；2026-12-31 存量 20 条精确登记（只减不增） |
+| R9 | `app.services.<A>.*` → `app.services.<B>.<内部模块>`（A≠B；绕过 `__init__.py` 重导出 / `api.py`）且不在 `guard_cross_package_imports.baseline.json` | **跨包只走 public 出口**（#4278）：`from app.services.B import 公开名` 或 `from app.services.B.api import ...`；直连内部模块的存量冻结、只减不增（陈旧条目亦红） |
 
 **不判的（刻意）**：`views → services`、`services → domains.models/schemas`、
 `domains.A.models ↔ domains.B.models`、`家族包 → 共享件` 等**合法边**；
@@ -25,9 +27,12 @@
 （如 `domains.positions` ↔ `services.position_service`），不构成违规。
 `services` 内部方向（编排层 vs 领域服务）由 **R6** 机器化（#1607 批次 5，`decisions.md` D25 定调 / D32 落地）。
 MCP 接入层（`app.services.mcp`）与业务适配器的方向由 **R7** 机器化（#2488，MCP S1）。
+服务层分包后的两条包级规则由 **R8 / R9** 机器化（M28 步骤 6，#4278）；同一条 import 只报第一条命中的规则
+（R1~R8 优先，R9 仅在该节点未被 R1~R8 命中时判定）。
 
 检测策略（AST，纯标准库）：import 语句 + 动态 import 字面量
 （`importlib.import_module('app.domains...')` / `__import__('app.models...')`）。
+相对导入按文件所在包解析后同样纳入判定（`from ..other.internal import x` 也算跨包内部导入）。
 注释与 docstring 里的提及**不算违规**（决策原文即「除注释外零引用」；
 `decisions.md`、本守卫、迁移说明都需要在文字里引用这些路径）。
 
@@ -37,12 +42,14 @@ MCP 接入层（`app.services.mcp`）与业务适配器的方向由 **R7** 机�
 
 用法
 ----
-    python scripts/guard_layer_direction.py [--app-dir backend/app]
-退出码：0 = 干净；1 = 发现违规（并打印修复方向）；2 = 参数错误。
+    python scripts/guard_layer_direction.py [--app-dir backend/app] [--baseline <json>] [--freeze]
+退出码：0 = 干净；1 = 发现违规（并打印修复方向）；2 = 参数错误 / 输入不可信（app 目录或 R9 基线缺失）。
+`--freeze` 按当前代码重写 R9 基线 JSON（仅基线维护用，PR 需说明）。
 """
 
 import argparse
 import ast
+import json
 import sys
 from pathlib import Path
 
@@ -83,6 +90,44 @@ ORCHESTRATION_MODULES = (
 MCP_SERVICE_PACKAGE = 'app.services.mcp'
 #: R7 禁止的目标：业务适配器 + 家族包
 MCP_FORBIDDEN_TARGETS = SERVICE_FAMILY_PACKAGES + ('app.services.adapters',)
+
+# R8：services/common 是跨域共享底座，只允许依赖平台包（common / adapters / mcp）；
+# 依赖单域服务包的存量边必须逐条登记在 R8_ALLOWLIST（精确到「源模块 → 目标模块」，只减不增）。
+COMMON_SERVICE_PACKAGE = 'app.services.common'
+COMMON_PLATFORM_PACKAGES = (
+    'app.services.common',
+    'app.services.adapters',
+    'app.services.mcp',
+)
+# 2026-12-31 M28 步骤6 冻结的 20 条存量边（common → 单域服务包）。收敛一条删一条。
+R8_ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
+    {
+        ('app.services.common.async_backfill', 'app.services.fund.fund_fee_backfill'),
+        ('app.services.common.async_backfill', 'app.services.fund.fund_scale_history_store'),
+        ('app.services.common.async_backfill', 'app.services.money_fund.money_fund_yield'),
+        ('app.services.common.async_backfill', 'app.services.price.price_depth'),
+        ('app.services.common.async_backfill', 'app.services.securities.hk_security_basics'),
+        ('app.services.common.cash_flow_scope', 'app.services.performance.twr'),
+        ('app.services.common.cash_flow_scope', 'app.services.pnl.pnl_calendar'),
+        ('app.services.common.cold_set_guard', 'app.services.scheduler.hot_codes'),
+        ('app.services.common.cold_set_write_scope', 'app.services.scheduler.hot_codes'),
+        ('app.services.common.display_names', 'app.services.securities.hk_security_basics'),
+        ('app.services.common.display_names', 'app.services.watchlist.watchlist_service'),
+        ('app.services.common.institution_resolver', 'app.services.sync.company_resolver'),
+        ('app.services.common.position_presenter', 'app.services.fund.fund_utils'),
+        ('app.services.common.position_presenter', 'app.services.pnl.pnl_settle'),
+        ('app.services.common.position_presenter', 'app.services.position.position_valuation'),
+        ('app.services.common.qdii_classifier', 'app.services.fund.fund_utils'),
+        ('app.services.common.sell_gap_guard', 'app.services.position.lof_transfer_todo'),
+        ('app.services.common.snapshot_scope', 'app.services.nav'),
+        ('app.services.common.snapshot_scope', 'app.services.position.position_valuation'),
+        ('app.services.common.summary_scope', 'app.services.family.family_member_service'),
+    }
+)
+
+# R9：跨包 import 只允许走目标包 public 出口（`__init__.py` 绑定的名字 / `api.py`），
+# 直连内部模块的存量冻结在同目录 JSON 基线里（只减不增；陈旧条目同样报红）。
+R9_BASELINE_PATH = Path(__file__).resolve().parent / 'guard_cross_package_imports.baseline.json'
 
 
 def _matches(module: str, packages: tuple[str, ...]) -> bool:
@@ -171,6 +216,16 @@ def _violation(module_name: str, target_module: str, *, import_time: bool = True
                 '它不得认识任何一家业务适配器，否则接第二家服务时必然分叉）'
             )
         if (
+            _matches(module_name, (COMMON_SERVICE_PACKAGE,))
+            and _is_services_module(target_module)
+            and not _matches(target_module, COMMON_PLATFORM_PACKAGES)
+            and (module_name, target_module) not in R8_ALLOWLIST
+        ):
+            return (
+                'R8 services/common 不得依赖单域服务包（common 是跨域共享底座，只允许依赖 common / '
+                'adapters / mcp 平台包；存量边须在 R8_ALLOWLIST 中精确登记且只减不增）'
+            )
+        if (
             _is_domain_service_module(module_name)
             and not _matches(module_name, ORCHESTRATION_MODULES)
             and _matches(target_module, ORCHESTRATION_MODULES)
@@ -218,7 +273,168 @@ def _import_time_nodes(tree: ast.AST) -> set[int]:
     return found
 
 
-def scan_file(path: Path, app_dir: Path, violations: list[str]) -> None:
+class _ServicesIndex:
+    """`app/services/<pkg>/` 各包的对外出口索引（R9 判定依据）。
+
+    - ``public_names``：包 ``__init__.py`` 模块级绑定的名字（重导出即对外出口）；
+    - ``submodules``：包内子模块名（``*.py`` 的 stem + 非 ``__pycache__`` 子目录名）。
+    """
+
+    def __init__(self) -> None:
+        self.public_names: dict[str, set[str]] = {}
+        self.submodules: dict[str, set[str]] = {}
+
+    def is_submodule(self, pkg: str, name: str) -> bool:
+        return name in self.submodules.get(pkg, set())
+
+    def is_public(self, pkg: str, name: str) -> bool:
+        return name in self.public_names.get(pkg, set())
+
+
+def _collect_target_names(target: ast.AST, names: set[str]) -> None:
+    if isinstance(target, ast.Name):
+        names.add(target.id)
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for elt in target.elts:
+            _collect_target_names(elt, names)
+    elif isinstance(target, ast.Starred):
+        _collect_target_names(target.value, names)
+
+
+def _init_bound_names(init_path: Path) -> set[str]:
+    """收集包 ``__init__.py`` 在模块级绑定的名字（函数/类体内不展开）。"""
+    if not init_path.is_file():
+        return set()
+    try:
+        tree = ast.parse(init_path.read_text(encoding='utf-8'))
+    except Exception:
+        return set()
+    names: set[str] = set()
+
+    def walk(nodes: list[ast.stmt]) -> None:
+        for node in nodes:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+                continue
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    _collect_target_names(target, names)
+            elif isinstance(node, ast.AnnAssign):
+                _collect_target_names(node.target, names)
+            elif isinstance(node, ast.ImportFrom):
+                names.update(alias.asname or alias.name for alias in node.names if alias.name != '*')
+            elif isinstance(node, ast.Import):
+                names.update(alias.asname or alias.name.split('.')[0] for alias in node.names)
+            for attr in ('body', 'orelse', 'finalbody'):
+                child = getattr(node, attr, None)
+                if isinstance(child, list):
+                    walk(child)
+            for handler in getattr(node, 'handlers', None) or []:
+                walk(handler.body)
+
+    walk(tree.body)
+    return names
+
+
+def _build_services_index(app_dir: Path) -> _ServicesIndex:
+    index = _ServicesIndex()
+    services_dir = app_dir / 'services'
+    if not services_dir.is_dir():
+        return index
+    for pkg_dir in sorted(p for p in services_dir.iterdir() if p.is_dir()):
+        if pkg_dir.name == '__pycache__':
+            continue
+        index.public_names[pkg_dir.name] = _init_bound_names(pkg_dir / '__init__.py')
+        subs: set[str] = set()
+        try:
+            children = list(pkg_dir.iterdir())
+        except OSError:
+            children = []
+        for child in children:
+            if child.is_file() and child.suffix == '.py' and child.name != '__init__.py':
+                subs.add(child.stem)
+            elif child.is_dir() and child.name != '__pycache__':
+                subs.add(child.name)
+        index.submodules[pkg_dir.name] = subs
+    return index
+
+
+def _iter_internal_imports(
+    tree: ast.AST, module_name: str, *, is_package: bool, index: _ServicesIndex
+) -> list[tuple[ast.AST, str]]:
+    """R9 对象：跨包直连内部模块的 import，返回 ``[(AST 节点, 目标内部模块)]``。
+
+    放行形态：``from app.services.B import 公开名``（``__init__.py`` 绑定 / 非子模块名）、
+    ``from app.services.B.api import ...``、``import app.services.B``、包内自引。
+    """
+    parts = module_name.split('.')
+    if parts[:2] != ['app', 'services'] or len(parts) < 3:
+        return []
+    src_pkg = parts[2]
+    base_parts = parts if is_package else parts[:-1]
+    findings: list[tuple[ast.AST, str]] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                if not node.module:
+                    continue
+                drop = node.level - 1
+                if drop > len(base_parts):
+                    continue
+                target = '.'.join(base_parts[: len(base_parts) - drop] + node.module.split('.'))
+            else:
+                target = node.module or ''
+            if not target.startswith('app.services.'):
+                continue
+            tp = target.split('.')
+            if len(tp) < 3 or tp[2] == src_pkg:
+                continue
+            if len(tp) >= 4:
+                if tp[3] == 'api':
+                    continue
+                findings.append((node, target))
+            else:
+                for alias in node.names:
+                    if alias.name in ('*', 'api'):
+                        continue
+                    if index.is_submodule(tp[2], alias.name) and not index.is_public(tp[2], alias.name):
+                        findings.append((node, f'{target}.{alias.name}'))
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if not alias.name.startswith('app.services.'):
+                    continue
+                tp = alias.name.split('.')
+                if len(tp) < 3 or tp[2] == src_pkg:
+                    continue
+                if len(tp) >= 4 and tp[3] != 'api':
+                    findings.append((node, alias.name))
+        else:
+            dyn = _dynamic_import_target(node)
+            if dyn and dyn.startswith('app.services.'):
+                tp = dyn.split('.')
+                if len(tp) >= 4 and tp[2] != src_pkg and tp[3] != 'api':
+                    findings.append((node, dyn))
+    return findings
+
+
+def _load_r9_baseline(path: Path = R9_BASELINE_PATH) -> frozenset[str]:
+    """读取 R9 冻结基线（JSON 数组，条目形如 ``"源模块 -> 目标模块"``）。"""
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if not isinstance(data, list) or not all(isinstance(item, str) and ' -> ' in item for item in data):
+        raise ValueError('基线格式应为「源模块 -> 目标模块」字符串数组')
+    return frozenset(data)
+
+
+def scan_file(
+    path: Path,
+    app_dir: Path,
+    violations: list[str],
+    *,
+    index: _ServicesIndex | None = None,
+    r9_baseline: frozenset[str] | None = None,
+    r9_seen: set[str] | None = None,
+) -> None:
     """扫描单个文件，命中即追加违规描述（含规则号、行号与源码原文）。"""
     try:
         source = path.read_text(encoding='utf-8')
@@ -233,11 +449,13 @@ def scan_file(path: Path, app_dir: Path, violations: list[str]) -> None:
     module_name = _module_name_of(path, app_dir)
     lines = source.splitlines()
     import_time_ids = _import_time_nodes(tree)
+    flagged: set[int] = set()
 
     def _report(lineno: int, target: str, node_id: int) -> None:
         why = _violation(module_name, target, import_time=node_id in import_time_ids)
         if why is None:
             return
+        flagged.add(node_id)
         snippet = lines[lineno - 1].strip() if 0 < lineno <= len(lines) else ''
         violations.append(f'{path}:{lineno}  {why}\n         源码：{snippet}')
 
@@ -257,6 +475,29 @@ def scan_file(path: Path, app_dir: Path, violations: list[str]) -> None:
             target = _dynamic_import_target(node)
             if target is not None:
                 _report(node.lineno, target, id(node))
+
+    # R9：跨包直连内部模块（同节点已被 R1~R8 命中则不重复报）
+    if index is None:
+        index = _build_services_index(app_dir)
+    if r9_baseline is None:
+        r9_baseline = _load_r9_baseline()
+    for node, target in _iter_internal_imports(
+        tree, module_name, is_package=path.name == '__init__.py', index=index
+    ):
+        if id(node) in flagged:
+            continue
+        key = f'{module_name} -> {target}'
+        if r9_seen is not None:
+            r9_seen.add(key)
+        if key in r9_baseline:
+            continue
+        lineno = getattr(node, 'lineno', 0)
+        snippet = lines[lineno - 1].strip() if 0 < lineno <= len(lines) else ''
+        violations.append(
+            f'{path}:{lineno}  R9 跨包 import 不得直连内部模块（应走目标包 public 出口：'
+            '`__init__.py` 重导出的公开名，或 `api.py`；存量须登记 '
+            f'{R9_BASELINE_PATH.name} 且只减不增）\n         源码：{snippet}'
+        )
 
 
 def _dynamic_import_target(node: ast.AST) -> str | None:
@@ -282,39 +523,91 @@ def _module_name_of(path: Path, app_dir: Path) -> str:
     return '.'.join(parts)
 
 
-def scan_app(app_dir: Path) -> list[str]:
-    """扫描整个 app 目录，返回违规清单（空列表 = 干净）。"""
+def scan_app(
+    app_dir: Path,
+    *,
+    baseline: frozenset[str] | None = None,
+    seen: set[str] | None = None,
+) -> list[str]:
+    """扫描整个 app 目录，返回违规清单（空列表 = 干净）。
+
+    ``baseline`` 为 R9 冻结基线（默认读仓库 JSON）；``seen`` 收集实际出现的跨包内部
+    import 键（供 ``check`` 判陈旧与 ``--freeze`` 重写）。
+    """
     violations: list[str] = []
+    index = _build_services_index(app_dir)
+    r9_baseline = _load_r9_baseline() if baseline is None else baseline
     for py_file in sorted(app_dir.rglob('*.py')):
-        scan_file(py_file, app_dir, violations)
+        scan_file(py_file, app_dir, violations, index=index, r9_baseline=r9_baseline, r9_seen=seen)
     return violations
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description='后端分层依赖方向守卫（#1607）')
+def check(
+    app_dir: Path,
+    baseline_path: Path | None = None,
+    *,
+    freeze: bool = False,
+) -> tuple[int, list[str]]:
+    """返回 ``(退出码, 问题列表)``；退出码 2 表示输入不可信（目录 / 基线缺失）。"""
+    if not app_dir.is_dir():
+        return 2, [f'app 目录不存在：{app_dir}']
+    path = Path(baseline_path) if baseline_path is not None else R9_BASELINE_PATH
+    try:
+        baseline = _load_r9_baseline(path)
+    except (OSError, ValueError) as exc:
+        return 2, [f'R9 基线无法读取：{path}（{exc}）']
+    seen: set[str] = set()
+    violations = scan_app(app_dir, baseline=baseline, seen=seen)
+    if freeze:
+        path.write_text(json.dumps(sorted(seen), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        return 0, []
+    for key in sorted(baseline - seen):
+        violations.append(
+            f'R9 基线陈旧（对应内部 import 已不存在，请从 {path.name} 删除，或运行 --freeze 重建）：{key}'
+        )
+    return (1 if violations else 0), violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='后端分层依赖方向守卫（#1607 / #4278）')
     parser.add_argument(
         '--app-dir',
         default=str(Path(__file__).resolve().parent.parent / 'backend' / 'app'),
         help='要扫描的 app 目录（默认仓库 backend/app）',
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        '--baseline',
+        default=str(R9_BASELINE_PATH),
+        help='R9 跨包基线 JSON（默认 scripts/guard_cross_package_imports.baseline.json）',
+    )
+    parser.add_argument(
+        '--freeze',
+        action='store_true',
+        help='按当前代码重写 R9 基线（仅基线维护用，PR 需说明）',
+    )
+    args = parser.parse_args(argv)
 
     app_dir = Path(args.app_dir)
-    if not app_dir.is_dir():
-        print(f'ERROR: app 目录不存在：{app_dir}', file=sys.stderr)
-        return 2
-
-    violations = scan_app(app_dir)
-    if violations:
-        print('ERROR: 发现违反分层依赖方向的 import（core ← domains ← services ← domains.views）：', file=sys.stderr)
-        for violation in violations:
+    rc, errors = check(app_dir, Path(args.baseline), freeze=args.freeze)
+    if errors:
+        if rc == 1:
+            print(
+                'ERROR: 发现违反分层依赖方向的 import（core ← domains ← services ← domains.views；R8/R9 见下）：',
+                file=sys.stderr,
+            )
+        for violation in errors:
             print(f'  - {violation}', file=sys.stderr)
-        print(
-            '\n规则与修复方向见 docs/spec/decisions.md 2026-09-19 行 / docs/spec/architecture.md §6。', file=sys.stderr
-        )
-        return 1
+        if rc == 1:
+            print(
+                '\n规则与修复方向见 docs/spec/decisions.md 2026-09-19 行 / docs/spec/architecture.md §6。',
+                file=sys.stderr,
+            )
+        return rc
 
-    print(f'OK: 分层依赖方向无违规（扫描 {len(list(app_dir.rglob("*.py")))} 个文件，R1~R7 全绿）')
+    if args.freeze:
+        print(f'OK: R9 基线已按当前代码重写（{Path(args.baseline).name}）')
+        return 0
+    print(f'OK: 分层依赖方向无违规（扫描 {len(list(app_dir.rglob("*.py")))} 个文件，R1~R9 全绿）')
     return 0
 
 

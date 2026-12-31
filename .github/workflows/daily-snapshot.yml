@@ -56,7 +56,7 @@
 #   （否则「只跑了一个 job 成功」会被当成「每日调度已恢复」，把真故障的卡关掉）。
 #
 # ── #3083 巡检告警卡（2026-11-12，决策 D112）──
-#   本地巡检（冷集膨胀等，见 backend/app/services/local_checks.py）的结论此前只落在摘要里，
+#   本地巡检（冷集膨胀等，见 backend/app/services/scheduler/local_checks.py）的结论此前只落在摘要里，
 #   而告警卡只在 `failure()` 时开——巡检判了 `bloated` / `error` 时进程照常退 0，
 #   于是「判了膨胀，谁看得见？」的答案是**没人**。这里给它单独一张自愈型卡：
 #   `check_alert_needed=true` 开/更新，`false` 关掉，`unknown`（摘要缺失 / 本轮无到期巡检）

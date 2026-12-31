@@ -650,7 +650,7 @@ def _seed_recon_sample(db: Session, family_id: int, ledgers: Dict[str, Ledger]) 
 def _grant_pro(db: Session, family_id: int) -> int:
     """给演示家庭开通全部 Pro 权益（否则 Pro 页面必然 403 / 显示付费墙）。
 
-    为什么必须种：``entitlements`` 表是权益的唯一真相（``services/entitlement_check``），
+    为什么必须种：``entitlements`` 表是权益的唯一真相（``services/entitlements/check``），
     演示家庭是一个全新的 ``families`` 行，**不会继承家庭 1 的任何权益**；而 reset 会把
     演示家庭的 entitlements 一并删掉。于是「播种完的演示账户点开高级洞察就是付费墙」。
 

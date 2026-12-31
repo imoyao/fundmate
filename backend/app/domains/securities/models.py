@@ -28,7 +28,7 @@ class SecurityIndustryMap(Base, PrimaryKeyMixin, TimestampMixin):
 
     ## 为什么需要这张表
 
-    组合穿透（`services/penetration.py`）原先只对**基金**做行业层穿透：基金的行业配置
+    组合穿透（`services/penetration/`）原先只对**基金**做行业层穿透：基金的行业配置
     来自 `fund_industry_allocs`（季报披露）。而**直持的股票 / 可转债**没有这条披露链，
     只能拿到市值、回答不了「这笔钱压在哪些行业」，于是被归为
     `industry_map_missing` —— 实测占组合 35.9%，是穿透率上不去的两大原因之一。

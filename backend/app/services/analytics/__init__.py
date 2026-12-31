@@ -23,7 +23,7 @@ Pro 面板四模块（#994）的指标分两类：
 | drawdown（回撤族） | ✅ 已实现（基金级，RiskMetricsResult 全家桶） | `services/fund/fund_risk_metrics.py` |
 | volatility（年化波动） | ✅ 已实现（同上 + `fund_performance._annualized_volatility`） | 同上 |
 | sharpe / sortino / calmar / UI / UPI | ✅ 已实现（#167 风险指标块） | 同上 |
-| penetration（持仓穿透） | ✅ 已实现（#870 Step 2） | `services/penetration.py` |
+| penetration（持仓穿透） | ✅ 已实现（#870 Step 2） | `services/penetration/` |
 | XIRR（账户级权益分拆） | ✅ 已实现（position/symbol/portfolio 三 scope） | `services/performance/` |
 | **behavior（交易行为画像）** | ✅ **本包**（账户级核心第一块） | `analytics/behavior.py` |
 | **cleared_cycles（清仓周期统计）** | ✅ **本包**（#2131 账本对齐 A'，周期级汇总） | `analytics/cleared_cycles.py` |

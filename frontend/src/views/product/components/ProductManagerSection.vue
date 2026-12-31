@@ -33,7 +33,7 @@ import ManagerScore from "./mgrSection/ManagerScore.vue";
  * 还会被 `resolve_product_identity` 大写化；**归一收口在后端**
  * （`services/manager/manager_code.py`），前端若自己剥前缀，就会出现「两个地方各剥一半」。
  *
- * **换算全部交给后端**（#1970 扩展 · `services/tenure_display.py`）：
+ * **换算全部交给后端**（#1970 扩展 · `services/manager/tenure_display.py`）：
  * 本组件直接用后端给的 `*_display` 文本，**不做任何÷365 / toFixed 换算**。
  * 后端存的是为计算而存的原值（从业天数 5125、规模 307.94），展示口径收口在
  * 服务层单点——前端再写一次换算正是要消灭的那种重复，口径迟早会漂移。
