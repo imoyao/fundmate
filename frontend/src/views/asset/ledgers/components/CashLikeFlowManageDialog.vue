@@ -84,7 +84,7 @@
             type="danger"
             size="small"
             :disabled="row.covered"
-            @click="removeFlow(row)"
+            @click="removeFlow(row as CashLikeFlow)"
           >
             删除
           </el-button>
