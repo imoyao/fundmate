@@ -1095,6 +1095,107 @@ export function getCashLikeBreakdown() {
   );
 }
 
+/** 单笔账外类现金流水（#4261 逐笔管理） */
+export type CashLikeFlow = {
+  id: number;
+  ledger_id: number | null;
+  ledger_name: string;
+  asset_type: string;
+  txn_type: string;
+  amount: number;
+  position_name: string;
+  symbol: string;
+  trade_date: string | null;
+  confirm_date: string | null;
+  notes: string;
+  is_income: boolean;
+  covered: boolean;
+  covered_position_id: number | null;
+  is_manual: boolean;
+  bucket: string | null;
+};
+
+export type CashLikeFlowList = {
+  items: CashLikeFlow[];
+  total: number;
+  page: number;
+  per_page: number;
+  has_more: boolean;
+};
+
+export type CashLikeFlowQuery = {
+  ledger_id?: number;
+  asset_type?: string;
+  q?: string;
+  include_covered?: boolean;
+  page?: number;
+  per_page?: number;
+};
+
+export type CashLikeFlowCreateInput = {
+  ledger_id: number;
+  asset_type: string;
+  kind: string;
+  position_name: string;
+  symbol?: string;
+  amount: number;
+  confirm_date: string;
+  trade_date?: string;
+  notes?: string;
+  client_token?: string;
+};
+
+export type CashLikeFlowUpdateInput = {
+  amount?: number;
+  confirm_date?: string;
+  trade_date?: string;
+  position_name?: string;
+  symbol?: string;
+  txn_type?: string;
+  notes?: string;
+};
+
+/** 账外类现金流水列表（#4261；默认只列未归置） */
+export function listCashLikeFlows(params: CashLikeFlowQuery) {
+  return http.request<ApiResponse<CashLikeFlowList>>(
+    "get",
+    BASE_URL + "cash-like/flows/",
+    { params }
+  );
+}
+
+/** 补录一笔账外类现金流水（#4261） */
+export function createCashLikeFlow(payload: CashLikeFlowCreateInput) {
+  return http.request<
+    ApiResponse<{
+      ids: number[];
+      created: number;
+      reused: number;
+      kind: string;
+    }>
+  >("post", BASE_URL + "cash-like/flows/", { data: payload });
+}
+
+/** 单笔编辑账外类现金流水（#4261） */
+export function updateCashLikeFlow(
+  id: number,
+  payload: CashLikeFlowUpdateInput
+) {
+  return http.request<ApiResponse<CashLikeFlow>>(
+    "patch",
+    `${BASE_URL}cash-like/flows/${id}/`,
+    { data: payload }
+  );
+}
+
+/** 单笔删除未归置的账外类现金流水（#4261） */
+export function deleteCashLikeFlow(id: number) {
+  return http.request<ApiResponse<null>>(
+    "delete",
+    `${BASE_URL}cash-like/flows/${id}/`
+  );
+}
+
 /* ───────────────────────清仓周期统计（#2131 · 账本对齐 A'）───────────────────────
  * 后端 services/analytics/cleared_cycles.py 的出参逐字段照抄，前端不做二次计算：
  * 盈亏由后端 FIFO 配对自算并**扣买卖双边手续费**（买入费按份额摊入配对成本，

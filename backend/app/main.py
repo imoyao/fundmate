@@ -30,6 +30,7 @@ from app.domains.asset_metadata.models import AssetMetadata  # noqa: F401, E402 
 from app.domains.asset_metadata.views import bp as asset_metadata_bp  # noqa: E402
 from app.domains.assets.views import bp as assets_bp  # noqa: E402
 from app.domains.auth.views import auth_bp  # noqa: E402
+from app.domains.cash_like.views import bp as cash_like_bp  # noqa: E402
 from app.domains.dividends.views import dividends_bp  # noqa: E402
 from app.domains.families.member_views import member_bp  # noqa: E402
 from app.domains.families.views import families_bp  # noqa: E402
@@ -224,6 +225,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(assets_bp)
     app.register_blueprint(transactions_bp)
     app.register_blueprint(summary_bp)
+    app.register_blueprint(cash_like_bp)
     app.register_blueprint(dividends_bp)
     app.register_blueprint(financial_plan_bp)
     app.register_blueprint(securities_bp)
