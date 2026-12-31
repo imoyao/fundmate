@@ -122,9 +122,7 @@ def _accumulate_mapped_direct_and_build_industries(
     return penetrated_cents, industries, direct_industry_cents, direct_industry_names
 
 
-def _direct_other_industries(
-    db: Session, mappable: list[_Leg], scheme: str
-) -> tuple[dict[str, int], dict[str, str]]:
+def _direct_other_industries(db: Session, mappable: list[_Leg], scheme: str) -> tuple[dict[str, int], dict[str, str]]:
     """直持腿在其他分类体系下的行业分布（不与主口径 agg 混算）。"""
     direct_other_map = _load_security_industry_map(db, [leg.code for leg in mappable], scheme)
     direct_agg: dict[str, int] = defaultdict(int)
