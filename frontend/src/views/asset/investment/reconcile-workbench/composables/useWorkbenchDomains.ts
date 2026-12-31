@@ -50,7 +50,12 @@ import {
   buildRecomputePayload,
   recomputeResultMessage
 } from "../utils/adjustmentPayload";
-import { reconMoney, reconQuantity } from "../utils/reconDisplay";
+import { formatDate } from "@/utils/date";
+import {
+  reconMoney,
+  reconQuantity,
+  reconTradeDate
+} from "../utils/reconDisplay";
 import {
   buildClearSharePayload,
   clearShareConfirmText,
@@ -455,7 +460,7 @@ export function useWorkbenchDomains() {
       .filter(Boolean)
       .sort()
       .pop();
-    return t ? t.slice(0, 10) : "—";
+    return t ? formatDate(t) : "—";
   });
 
   /** 是否有待处理差异（Banner 显示条件，用全局总数判断） */
@@ -574,7 +579,10 @@ export function useWorkbenchDomains() {
         return;
       }
       const lines = preview.data.to_delete
-        .map(t => `${t.trade_date || "日期未记"} ${reconMoney(t.amount)}`)
+        .map(
+          t =>
+            `${t.trade_date ? reconTradeDate(t.trade_date) : "日期未记"} ${reconMoney(t.amount)}`
+        )
         .join("\n");
       await ElMessageBox.confirm(
         `将清除「${item.symbol}」按错误份额记的 ${preview.data.total} 笔自动现金分红：\n\n${lines}\n\n` +

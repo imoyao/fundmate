@@ -119,7 +119,7 @@
               <span class="bond-conv__arrow">→</span>
               <ReconProductDisplay :product="stockProductOf(row)" />
               <span v-if="row.day" class="bond-conv__ignored-day">
-                {{ row.day }}
+                {{ formatDate(row.day) }}
               </span>
             </span>
             <el-button size="small" :disabled="busy" @click="undoIgnore(row)">
@@ -137,6 +137,7 @@ import type {
   BondConversionCandidate,
   BondConversionIgnore
 } from "@/api/reconciliation";
+import { formatDate } from "@/utils/date";
 import { reconProductOf } from "../utils/reconProduct";
 import { formatCents, formatShares } from "../composables/useBondConversion";
 import ReconCard from "./ReconCard.vue";

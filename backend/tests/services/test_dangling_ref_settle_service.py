@@ -389,6 +389,21 @@ def test_history_lists_recent_settled_with_ledger_and_undoable(db, ledger):
     assert item['undo_block_reason'] is None
 
 
+def test_history_normalizes_legacy_cleared_at_with_time(db, ledger):
+    """旧日志 metadata 的 cleared_at 带时分秒时，列表也应收成 YYYY-MM-DD。"""
+    group, _buys = _real_shape(db, ledger.id)
+    result = svc.settle_cleared(db, _FAMILY, [t.id for t in group])
+    log = db.get(AdjustmentLog, result['log_id'])
+    after = json.loads(log.after_json)
+    after['cleared_at'] = '2026-01-26 00:00:00.000000'
+    log.after_json = json.dumps(after, ensure_ascii=False)
+    db.flush()
+
+    item = svc.list_settle_cleared_history(db, _FAMILY)['items'][0]
+
+    assert item['cleared_at'] == '2026-01-26'
+
+
 def test_history_excludes_undone_and_reports_block_reason(db, ledger):
     group, _buys = _real_shape(db, ledger.id)
     other = _second_group(db, ledger.id)

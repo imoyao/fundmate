@@ -44,7 +44,9 @@
           >
             <span class="olf-row__id">#{{ t.id }}</span>
             <span>{{ t.txn_type }}</span>
-            <span>{{ t.trade_date || "缺交易日期" }}</span>
+            <span>{{
+              t.trade_date ? formatDate(t.trade_date) : "缺交易日期"
+            }}</span>
             <span>{{ t.account_name || "缺账户名" }}</span>
             <span>{{ t.amount }} 元</span>
             <span v-if="t.block_reason" class="olf-row__block">
@@ -99,6 +101,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from "vue";
 import { ElMessage } from "element-plus";
+import { formatDate } from "@/utils/date";
 import { useNestedDialog } from "../composables/useNestedDialog";
 import {
   backfillOrphanLedgers,

@@ -25,7 +25,8 @@
           <li>所在账本：{{ reconLedgerName(result.ledger_name) }}</li>
           <li>产品：{{ reconGroupTitle(result.symbol, result.name, true) }}</li>
           <li>
-            清仓日期：{{ result.cleared_at }}；持仓份额为 0，流水已挂回这条持仓
+            清仓日期：{{ formatDate(result.cleared_at) }}；持仓份额为
+            0，流水已挂回这条持仓
           </li>
         </ul>
         <p v-if="result.avg_price_unknown" class="dsc__note">
@@ -77,7 +78,9 @@
               所在账本：{{ reconLedgerName(preview.ledger_name) }}
             </li>
             <li>
-              清仓日期：{{ preview.cleared_at }}（取这组最后一条交易的日期）
+              清仓日期：{{
+                formatDate(preview.cleared_at)
+              }}（取这组最后一条交易的日期）
             </li>
             <li>
               保留 {{ preview.attach_count }} 条交易：本组
@@ -124,6 +127,7 @@ import {
   type SettleClearedPreview,
   type SettleClearedResult
 } from "@/api/reconciliation";
+import { formatDate } from "@/utils/date";
 import { reconGroupTitle, reconLedgerName } from "../utils/reconDisplay";
 import { settleClearedLedgerRoute } from "../utils/settleClearedTrail";
 

@@ -405,7 +405,7 @@ describe("分段计数与队列同源", () => {
   it("批次选项只列真实批次且去重", () => {
     const options = queueBatchOptions(buildReconQueue(fullSource()));
     expect(options.map(o => o.id)).toEqual([1, 2]);
-    expect(options[0].label).toContain("来自 2026-06-07 18:33 的导入");
+    expect(options[0].label).toContain("来自 2026-06-07 的导入");
   });
 });
 
@@ -1378,11 +1378,24 @@ describe("补建已清仓持仓历史并入「已处理」段", () => {
     expect(item.count).toBe(7);
     expect(item.facts.join(" ")).toContain("操作编号 #88");
     expect(item.facts.join(" ")).toContain("同花顺");
+    // 日期统一到日：清仓日与操作时间都不带时分秒
+    expect(item.facts.join(" ")).toContain("清仓日 2026-12-20");
+    expect(item.facts.join(" ")).toContain("操作时间 2026-12-22");
+    expect(item.facts.join(" ")).not.toContain("20:11:48");
     expect(item.payload.kind).toBe("settleCleared");
     const counts = countBySegment(items, "all");
     expect(counts.ready).toBe(0);
     expect(counts.judge).toBe(0);
     expect(counts.done).toBe(1);
+  });
+
+  it("旧日志 cleared_at 带时分秒时也统一成日期", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      settleHistory: [{ ...base, cleared_at: "2026-01-26 00:00:00.000000" }]
+    })[0];
+    expect(item.facts.join(" ")).toContain("清仓日 2026-01-26");
+    expect(item.facts.join(" ")).not.toContain("00:00");
   });
 
   it("不可撤销项带后端原因，不再给撤销口", () => {
