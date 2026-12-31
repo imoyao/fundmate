@@ -33,7 +33,7 @@ def iso_or_none(value: Optional[Union[date, datetime]]) -> Optional[str]:
     **不接**三种同名实现（刻意保留）：
     - ``services/mcp/call_log._iso``：naive 墙钟需先 ``as_shanghai``，输出带偏移；
     - ``services/adapters/macro_cache._iso``：输入是 Unix 时间戳、输出到分钟；
-    - ``services/dangling_ref_remediation_service._iso``：非日期类型**原值透传**，
+    - ``services/dangling/dangling_ref_remediation_service._iso``：非日期类型**原值透传**，
       供后续 ``json.dumps`` 序列化，把字符串变 ``None`` 会丢字段。
     """
     if value is None:

@@ -2,7 +2,7 @@
  * `useFundTradeDate`：确认日计算必须把 symbol 交给后端判定 QDII（#3592）。
  *
  * 为什么钉这个契约：前端曾写死 `fund_type: "domestic"`，QDII（118001 等）被按 T+1
- * 算确认日；判定真源在后端 services/qdii_classifier，前端只负责传 symbol。
+ * 算确认日；判定真源在后端 services/common/qdii_classifier，前端只负责传 symbol。
  * 反向验证：把 symbol 去掉 / 改回写死 domestic，下面的断言必须转红。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -881,7 +881,7 @@ def _apply_sqlite_write_begin(engine: Engine) -> None:
     ## 现象（2026-11-09 实测，日志 `backend/logs/fundmate_2026-11-09.log`）
 
     dev 单库（market 与 user 域同一个 ``invest.db``）+ 进程内调度 + 导入期间派发的
-    ``services/async_backfill`` 回填线程共写一个文件时，**导入确认会随机整批失败**：
+    ``services/common/async_backfill`` 回填线程共写一个文件时，**导入确认会随机整批失败**：
 
         sqlite3.OperationalError: database is locked
         [SQL: DELETE FROM pnl_daily_snapshots WHERE pnl_daily_snapshots.family_id = ?]

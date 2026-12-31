@@ -50,7 +50,7 @@ def portfolio_position_conditions(portfolio_id: int, ledger_ids: list[int]) -> l
     （D20 一期回归测试 ``test_position_explicit_portfolio_id_takes_precedence``）。
     `ledger_ids` 为空时只保留显式条件——这正是「组合不绑任何账户、纯靠持仓归属可见」的场景。
 
-    **等价实现**：``services/scope.filter_positions_by_scope`` 是同一语义的内存版
+    **等价实现**：``services/common/scope.filter_positions_by_scope`` 是同一语义的内存版
     （对已取出的持仓列表过滤，供穿透 / 收益日历 / 策略视图复用）。两者必须同步修改，
     改任一处前先看另一处的注释。
     """
@@ -351,7 +351,7 @@ def list_portfolio_cards(db, family_id: int) -> list[dict]:
 
     批量：3 次查询算完全部组合（账户表 / 持仓表 / 资产表），不做逐组合 N 次。
     归属口径 = ``portfolio_position_conditions`` 的内存版（显式 portfolio_id 优先，
-    未指派时继承 ``ledger.portfolio_id``）；与 ``services/scope.filter_positions_by_scope``
+    未指派时继承 ``ledger.portfolio_id``）；与 ``services/common/scope.filter_positions_by_scope``
     同源，改任一处须同步核对另两处。
     """
     portfolios = (

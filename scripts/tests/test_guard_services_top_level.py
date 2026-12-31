@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""回归网：``scripts/guard_services_top_level.py``（services 顶层平铺回潮守卫）。
+"""回归网：``scripts/guard_services_top_level.py``（services 顶层零模块守卫，M28 步骤6/#4278）。
 
 覆盖（守卫绿 ≠ 守卫有效，故大多是变异探针）：
-1. 真实仓库通过（白名单与真实顶层文件精确一致）；
+1. 真实仓库通过（顶层零模块，白名单恰为 ``{"__init__.py"}``）；
 2. R1 新增顶层平铺业务模块 ⇒ 红；放进模块子包 ⇒ 绿；
-3. R2 白名单陈旧（共享件收敛后未从名单删除）⇒ 红；
-4. R3 顶层子目录缺 ``__init__.py`` / 只有空壳无 ``.py`` ⇒ 红；
-5. ``__pycache__`` 不误报；
-6. R4 ``services`` 目录缺失 ⇒ 退出码 2，不得退化成「通过」。
+3. R1 白名单被放宽（塞入任何顶层 `.py`）⇒ 红（变异探针：文件真实存在也不放行）；
+4. R2 白名单陈旧 ⇒ 红；
+5. R3 顶层子目录缺 ``__init__.py`` / 只有空壳无 ``.py`` ⇒ 红；
+6. ``__pycache__`` 不误报；
+7. R4 ``services`` 目录缺失 ⇒ 退出码 2（`check` 与 CLI 一致），不得退化成「通过」。
 
 跑法：``python -m unittest discover -s scripts/tests -p "test_*.py"``
 （scripts_test job 只收集 ``unittest.TestCase`` 子类）。
@@ -20,6 +21,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _GUARD_PATH = _REPO_ROOT / 'scripts' / 'guard_services_top_level.py'
@@ -73,9 +75,24 @@ class GuardServicesTopLevelTest(unittest.TestCase):
         rc, errors = self.guard.check(self.tmp)
         self.assertEqual(rc, 0, errors)
 
+    def test_whitelist_is_zero_module_only(self) -> None:
+        """顶层零模块：白名单恰为 {"__init__.py"}。"""
+        self.assertEqual(self.guard.ZERO_MODULE_WHITELIST, frozenset({'__init__.py'}))
+        self.assertEqual(self.guard.WHITELIST, frozenset({'__init__.py'}))
+
+    def test_relaxed_whitelist_is_blocked(self) -> None:
+        """R1 变异探针：往白名单塞顶层模块（文件真实存在）⇒ 「放宽规则」本身转红。"""
+        flat = self.services / 'flat_module.py'
+        flat.write_text('', encoding='utf-8')
+        relaxed = frozenset({'__init__.py', 'flat_module.py'})
+        with mock.patch.object(self.guard, 'WHITELIST', relaxed):
+            rc, errors = self.guard.check(self.tmp)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any('R1' in e and '放宽' in e and 'flat_module.py' in e for e in errors), errors)
+
     def test_stale_whitelist_entry_is_blocked(self) -> None:
         """R2：白名单不许陈旧（收敛一个删一个）。"""
-        removed = next(n for n in sorted(self.guard.WHITELIST) if n != '__init__.py')
+        removed = next((n for n in sorted(self.guard.WHITELIST) if n != '__init__.py'), '__init__.py')
         (self.services / removed).unlink()
         rc, errors = self.guard.check(self.tmp)
         self.assertEqual(rc, 1)
@@ -114,6 +131,11 @@ class GuardServicesTopLevelTest(unittest.TestCase):
         self.assertEqual(self.guard.main(['--root', str(self.tmp)]), 0)
         (self.services / 'flat_again.py').write_text('', encoding='utf-8')
         self.assertEqual(self.guard.main(['--root', str(self.tmp)]), 1)
+
+    def test_cli_missing_services_dir_exits_2(self) -> None:
+        """R4：CLI 在输入不可信时同样退出码 2。"""
+        shutil.rmtree(self.services)
+        self.assertEqual(self.guard.main(['--root', str(self.tmp)]), 2)
 
 
 if __name__ == '__main__':

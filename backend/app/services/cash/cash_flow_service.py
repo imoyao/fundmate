@@ -33,8 +33,8 @@ from typing import Optional
 
 from app.core.time_utils import today_shanghai
 from app.services.common.cash_flow_scope import daily_series, derive_asset_totals, latest_market_value, resolve_scope
+from app.services.common.scope import INCEPTION, first_investment_date
 from app.services.performance import cashflow_layers
-from app.services.scope import INCEPTION, first_investment_date
 
 #: 缺省区间长度（天）：与 pnl-calendar 的缺省口径保持一致的量级（近一年）
 DEFAULT_RANGE_DAYS = 365
@@ -132,7 +132,7 @@ def build_cash_flow(
     Args:
         ledger_id: 账户级口径；必须属于当前家庭（跨家庭 `ValueError`，不泄漏存在性）。
         portfolio_id: 组合级口径（#2681）；成员账本集合的唯一出口
-            `services/scope.member_ledger_ids`（含组合存在性 / 归属校验）。
+            `services/common/scope.member_ledger_ids`（含组合存在性 / 归属校验）。
         scope: 显式作用域 `ledger` / `family` / `portfolio`（2026-11-27 加家庭级；家庭级只能
             这样请求，缺省时按传入的 id 推断以兼容旧调用点）。自洽校验在 `cash_flow_scope`。
         start_date / end_date: 区间视图（逐笔流水 / 月度柱状 / 净值曲线）；累计指标不受影响。

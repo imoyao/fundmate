@@ -53,7 +53,7 @@ export function useFundTradeDate() {
     navLoading.value = true;
     try {
       // 传 symbol 让后端按 funds 官方简称判定 QDII（T+2），不再写死 domestic（#3592）；
-      // 判定真源唯一（services/qdii_classifier），前端不建第二份代码表。
+      // 判定真源唯一（services/common/qdii_classifier），前端不建第二份代码表。
       const res = await calcFundConfirmDate({
         trade_date: tradeDate,
         ...(symbol ? { symbol } : {}),

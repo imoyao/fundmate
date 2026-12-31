@@ -28,6 +28,7 @@ from app.domains.watchlist.models import (
 from app.domains.watchlist.schemas import (
     WatchlistGroupCreate,
     WatchlistGroupOut,
+    WatchlistGroupReorder,
     WatchlistGroupUpdate,
     WatchlistItemCreate,
     WatchlistItemUpdate,
@@ -37,6 +38,7 @@ from app.domains.watchlist.schemas import (
 )
 from app.services import watchlist_display as display
 from app.services.asset import asset_metadata as asset_metadata_service
+from app.services.watchlist import watchlist_groups as group_rules
 from app.services.watchlist import watchlist_trends as trends
 from app.services.watchlist.watchlist_service import (
     build_groups_data,
@@ -194,20 +196,17 @@ def list_groups():
 def create_group():
     json_data = parse_body(WatchlistGroupCreate)
     with get_db() as db:
+        family_id = get_family_id()
         name = json_data.name.strip()
-        # 检查是否已存在同名分组（家庭维度），避免重名
-        existing = (
-            db.query(WatchlistGroup)
-            .filter(WatchlistGroup.name == name, WatchlistGroup.family_id == get_family_id())
-            .first()
-        )
-        if existing:
-            abort(409, f'分组「{name}」已存在')
+        try:
+            group_rules.ensure_group_name_available(db, family_id, name)
+        except ValueError as exc:
+            abort(409, str(exc))
 
         data = json_data.model_dump()
         data['name'] = name
-        group = WatchlistGroup(**data, family_id=get_family_id())
-        group.is_system = False
+        group = WatchlistGroup(**data, family_id=family_id, is_system=False)
+        group.sort_order = group_rules.next_group_sort_order(db, family_id)
         db.add(group)
         db.flush()
         db.refresh(group)
@@ -224,24 +223,25 @@ def update_group(group_id):
             abort(404, '分组不存在')
         # 重命名时校验是否与其他分组重名（排除自身）
         if json_data.name is not None:
-            name = json_data.name.strip()
-            name_conflict = (
-                db.query(WatchlistGroup)
-                .filter(
-                    WatchlistGroup.name == name,
-                    WatchlistGroup.family_id == get_family_id(),
-                    WatchlistGroup.id != group_id,
-                )
-                .first()
-            )
-            if name_conflict:
-                abort(409, f'分组「{name}」已存在')
-            json_data.name = name
+            json_data.name = json_data.name.strip()
+            try:
+                group_rules.ensure_group_name_available(db, get_family_id(), json_data.name, exclude_id=group_id)
+            except ValueError as exc:
+                abort(409, str(exc))
         update_data = json_data.model_dump(exclude_unset=True)
         for field, value in update_data.items():
             setattr(group, field, value)
         db.flush()
         return jsonify({'data': WatchlistGroupOut.model_validate(group).model_dump(), 'message': 'ok'})
+
+
+@watchlist_bp.patch('/groups/reorder/')
+def reorder_groups():
+    """自定义分组手动排序落库（拖拽 / 键盘重排共用），规则见 watchlist_groups.reorder_custom_groups。"""
+    json_data = parse_body(WatchlistGroupReorder)
+    with get_db() as db:
+        group_rules.reorder_custom_groups(db, get_family_id(), json_data.ordered_ids)
+    return jsonify({'data': None, 'message': 'ok'})
 
 
 @watchlist_bp.delete('/groups/<int:group_id>/')

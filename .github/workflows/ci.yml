@@ -232,18 +232,22 @@ jobs:
       - name: 守卫:API 约定（尾斜杠 + api.md）
         run: python ../scripts/check_api_conventions.py
 
-      # 守卫：后端分层依赖方向（#1607：core ← domains ← services ← domains.views）。
+      # 守卫：后端分层依赖方向（#1607：core ← domains ← services ← domains.views；
+      # #4278 增补 R8 common 不得依赖单域服务包 / R9 跨包只走 public 出口，基线
+      # scripts/guard_cross_package_imports.baseline.json 只减不增）。
       # 不新增 job（同 layout_guard 的教训）：不新增 job 就不必改 gate.needs，
       # 少动一次少一次「合并冲突把 needs 弄丢」的风险。
+      # 回归网：backend/tests/core/test_layer_direction.py（pytest 探针）+
+      # scripts/tests/test_guard_layer_direction_packages.py（R8/R9 回归网）。
       - name: 守卫:分层依赖方向
         run: python ../scripts/guard_layer_direction.py
 
-      # 守卫：services 顶层只允许冻结白名单中的跨模块共享件（2026-12-30 模块层收束）。
-      # 196 个顶层 .py 已收束进模块包，剩 44 个跨家族共享件；本守卫禁止新业务模块
-      # 继续平铺回潮，并要求白名单「收敛一个删一个」、顶层子目录是规范包。
+      # 守卫：services 顶层零模块（只允许 __init__.py；2026-12-30 模块层收束 +
+      # #4278 顶层共享件全部下沉）。本守卫禁止新模块继续平铺回潮、禁止放宽白名单，
+      # 并要求白名单「收敛一个删一个」、顶层子目录是规范包。
       # 不新增 job（同 layout_guard 的教训）：不新增 job 就不必改 gate.needs。
       # 回归网：scripts/tests/test_guard_services_top_level.py（随 unittest discover 收进来）。
-      - name: 守卫:services 顶层白名单
+      - name: 守卫:services 顶层零模块
         run: python ../scripts/guard_services_top_level.py
 
       # 守卫：账户可见性判定单点（#3246 第三段）。视图层不许读账户的 visibility 列、

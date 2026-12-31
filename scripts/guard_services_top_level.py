@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""守卫：``backend/app/services/`` 顶层只允许冻结白名单中的跨模块共享件。
+"""守卫：``backend/app/services/`` 顶层零模块（只允许 ``__init__.py``，不得再平铺）。
 
 WHY（缺口是真实发生的，不是假想）
 ------------------------------------
@@ -9,24 +9,26 @@ WHY（缺口是真实发生的，不是假想）
 `guard_service_size.py` 只管单文件体量，没有任何一条判据管「文件归哪个模块」，
 于是结构持续退化，读代码的人只能靠文件名前缀猜归属。
 
-2026-12-30 模块层收束把 153 个业务前缀文件 ``git mv`` 进 32 个模块包，顶层只保留
-跨家族共享 / 调度 / 聚合入口等历史共享件（4 个，含 ``__init__.py``）。本守卫把这份
-清单冻结成机器判据：**只允许收敛，不允许再次平铺**。
+2026-12-30 模块层收束把 153 个业务前缀文件 ``git mv`` 进 32 个模块包；2026-12-31
+M28 步骤 1~5 又把剩余的顶层共享件逐个下沉（``common`` / ``account`` / ``bond`` /
+``price`` / ``financial_plan`` / ``scheduler`` / ``summary`` / ``nav`` 等），顶层
+``.py`` 最终只剩 ``__init__.py``。本守卫把「顶层零模块」钉成机器判据：
+**只允许 ``__init__.py`` 留在顶层，任何业务/共享模块都必须落进模块包**。
 
 判据（全部静态可判，纯标准库）
 ----------------------------------
-R1 **顶层文件白名单**：``services/*.py`` 集合必须是 ``WHITELIST`` 的子集；
-   新增任何顶层 ``.py``（业务模块也好、临时工具也好）即红，必须落进模块包。
-R2 **白名单不许陈旧**：``WHITELIST`` 里每条都必须对应真实存在的顶层文件；
-   共享件下沉进模块包后「收敛一个删一个」，与其余冻结基线与白名单守卫同规。
+R1 **顶层零模块 + 白名单不许放宽**：``WHITELIST`` 必须恰为 ``{"__init__.py"}``；
+   白名单被加入任何其它 ``.py`` 即红（防止用「补一条白名单」绕回平铺）；
+   ``services/*.py`` 集合必须是 ``WHITELIST`` 的子集，新增任何顶层 ``.py`` 即红。
+R2 **白名单不许陈旧**：``WHITELIST`` 里每条都必须对应真实存在的顶层文件。
 R3 **子目录必须是规范包**：除 ``__pycache__`` 外，每个顶层子目录都必须有
    ``__init__.py`` 且至少含一个 ``.py``，杜绝「建个空壳目录绕开平铺判据」。
 R4 **输入可信**：``services`` 目录缺失 / 不可读 ⇒ 退出码 2，绝不退化成「通过」。
 
 刻意不覆盖
 ----------
-- 不判白名单内共享件的职责是否纯（由 ``guard_layer_direction.py`` R5 管「共享件必须是叶子」）；
 - 不判模块包内部的命名与体量（由 ``guard_service_size.py`` 与代码评审管）；
+- 不判跨包依赖出口（由 ``guard_layer_direction.py`` R8/R9 管）；
 - 不判运行时导入是否可用（由后端测试 job 管）。
 
 退出码
@@ -50,31 +52,11 @@ from pathlib import Path
 
 SERVICES_REL = Path('backend') / 'app' / 'services'
 
-# 冻结基线（2026-12-30 模块层收束后的顶层共享件；只减不增）
-#
-# 分组只为阅读方便，判据只看集合本身。这里收的都是「跨多个模块包复用、或进程级
-# 基础设施」的历史共享件；业务前缀模块（position_* / fund_* / index_* 等）已全部
-# 迁至对应 ``services/<模块>/``，不得再回到顶层。
-#
-# 2026-12-31：再下沉 6 个单调用方共享件（4 个，含 ``__init__.py``）——
-# enums_service → common/、login_identifier / user_profile → account/、
-# financial_plan_service → financial_plan/、convertible_bond_ytm → bond/、
-# adj_close_lookup → price/。
-# 2026-12-31：M28 步骤2 把 daily_scheduler.py 拆入 services/scheduler/ 包（9→8）。
-# 2026-12-31：M28 步骤3 把 summary_service.py 拆入 services/summary/ 包（8→7）。
-# 2026-12-31：M28 步骤4 把 penetration / nav_service / trading 归位到各自包（7→4）。
-WHITELIST: frozenset[str] = frozenset(
-    {
-        # 包初始化 / R5 登记的跨家族共享基类与数据模型
-        '__init__.py',
-        'job_base.py',
-        'import_records.py',
-        'scope.py',
-        # 跨模块聚合 / 展示 / 口径单一出口
-        # 跨域巡检 / 回填 / 挂回等进程级工具
-        # 外部数据源 / 品种元数据共享件
-    }
-)
+# 顶层零模块：唯一允许留在 services/ 顶层的文件是包初始化。
+ZERO_MODULE_WHITELIST: frozenset[str] = frozenset({'__init__.py'})
+
+# 冻结白名单（M28 步骤 5 收束后顶层只剩 __init__.py；与 ZERO_MODULE_WHITELIST 一致，不得放宽）
+WHITELIST: frozenset[str] = ZERO_MODULE_WHITELIST
 
 
 def check(root: Path) -> tuple[int, list[str]]:
@@ -90,12 +72,20 @@ def check(root: Path) -> tuple[int, list[str]]:
     top_files = {p.name for p in entries if p.is_file() and p.suffix == '.py'}
     errors: list[str] = []
 
-    # R1：禁止新增顶层平铺模块
+    # R1a：顶层零模块，白名单本身不得被放宽（否则「补一条白名单」就能绕回平铺）
+    relaxed = sorted(WHITELIST - ZERO_MODULE_WHITELIST)
+    if relaxed:
+        errors.append(
+            'R1 顶层零模块规则被放宽：WHITELIST 只允许 {"__init__.py"}，不得加入顶层模块——'
+            f'请把模块落进 services/<模块>/：{", ".join(relaxed)}'
+        )
+
+    # R1b：禁止新增顶层平铺模块
     extra = sorted(top_files - WHITELIST)
     if extra:
         errors.append(
-            'R1 services 顶层出现未登记的业务/平铺模块——请 git mv 到 services/<模块>/，'
-            f'不要继续堆在顶层：{", ".join(extra)}'
+            'R1 services 顶层出现未登记的平铺模块（顶层零模块：只允许 __init__.py）——'
+            f'请 git mv 到 services/<模块>/：{", ".join(extra)}'
         )
 
     # R2：白名单陈旧（收敛一个删一个）
@@ -119,18 +109,18 @@ def check(root: Path) -> tuple[int, list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='守卫：services 顶层只允许冻结白名单共享件')
+    parser = argparse.ArgumentParser(description='守卫：services 顶层零模块（只允许 __init__.py）')
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args(argv)
 
     rc, errors = check(args.root)
     if errors:
         print('ERROR: services 顶层平铺回潮 / 白名单漂移——请把业务模块收束到模块层', file=sys.stderr)
-        print('       判据：顶层 .py 集合必须等于冻结白名单；子目录必须是规范包', file=sys.stderr)
+        print('       判据：顶层零模块（WHITELIST 只允许 __init__.py）；子目录必须是规范包', file=sys.stderr)
         for err in errors:
             print(f'  {err}', file=sys.stderr)
     else:
-        print(f'OK: services 顶层白名单无漂移（{len(WHITELIST)} 个共享件）')
+        print(f'OK: services 顶层零模块（顶层仅 {len(WHITELIST)} 个 __init__.py）')
     return rc
 
 

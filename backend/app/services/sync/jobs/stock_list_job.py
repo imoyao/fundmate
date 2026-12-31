@@ -4,7 +4,7 @@
 from typing import List
 
 from app.domains.securities.models import Security
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked
 
 

@@ -42,7 +42,7 @@ from app.domains.funds.models import DailyWorth
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.position.position_service import PositionService
 
 

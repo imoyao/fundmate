@@ -12,7 +12,7 @@
 from datetime import date
 
 from app.domains.indices.models import IndexConstituent, IndexValuation, IndexValuationBaseline
-from app.services.job_base import JobStatus
+from app.services.common.job_base import JobStatus
 from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
 from app.services.sync.jobs.index_constituent_job import IndexConstituentSyncJob
 from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob

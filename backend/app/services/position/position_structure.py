@@ -59,9 +59,9 @@ from app.core.constants import EXCHANGE_RATES
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.services.asset.asset_class import CLASS_LABELS, CLASS_ORDER, class_of_asset_type
+from app.services.common.scope import filter_positions_by_scope
 from app.services.fund.fund_utils import is_cash_equivalent_position
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope
 from app.services.summary import _load_user_assets
 
 MAX_TOP_N = 50

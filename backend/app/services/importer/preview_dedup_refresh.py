@@ -39,7 +39,7 @@ def refresh_preview_duplicates(db, family_id: int, rows: List[Dict[str, Any]]) -
       前端提交端已不再放行重复行）。``error`` 行本就不参与判重，保持不动。
     """
     from app.domains.transactions.dates import as_day
-    from app.services.import_records import StandardTransactionRecord, compute_record_hash
+    from app.services.common.import_records import StandardTransactionRecord, compute_record_hash
 
     # 先清掉旧的重复标记 + 手动保留标，重判时才有「本次新命中」的差异可比。
     for row in rows:

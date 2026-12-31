@@ -40,7 +40,7 @@ from app.services.bond.bond_adjust_log_scan import (
     scan_targets,
     symbol_of,
 )
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.bulk_ops import set_if_changed, values_equal
 
 #: 兼容旧名（既有的 ``test_bond_adjust_log_job.py`` 按 `_bare_bond_code` / `_VALUE_FIELDS` 取）

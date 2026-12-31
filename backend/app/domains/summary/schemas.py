@@ -36,7 +36,7 @@ class TodayPnlQuery(BaseModel):
     - `dimension`：响应 `groups[]` 按什么分组。默认 `class`（股票 / 基金），
       与首页既有行为逐位等价；`ledger` / `portfolio` 供列表页一次批量取数。
     - `ledger_id` / `portfolio_id`：作用域。均不传 = 家庭级；互斥校验与组合
-      存在性交给 `services/scope.py` 的 `ValueError`（视图转 400），不在此重复。
+      存在性交给 `services/common/scope.py` 的 `ValueError`（视图转 400），不在此重复。
       `scope` **不作为入参**：它由这两个 id 推导，响应回带即可；让调用方再传
       一个可能与之矛盾的 `scope` 只会制造第三种真相。
 

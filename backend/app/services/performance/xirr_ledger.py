@@ -18,7 +18,7 @@ from typing import Any, Dict
 
 from sqlalchemy.orm import Session
 
-from app.services.scope import family_ledger_ids
+from app.services.common.scope import family_ledger_ids
 
 
 def ledger_scope_xirr(

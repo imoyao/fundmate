@@ -1,7 +1,7 @@
 /**
  * 家庭级基金风格分布的展示口径（#2628）。
  *
- * 后端 `services/fund_style_service.portfolio_style_exposure` 已经把三件事定死：
+ * 后端 `services/fund/fund_style_service.portfolio_style_exposure` 已经把三件事定死：
  * 按持仓市值加权、无风格箱的基金**不计入加权但计入分母**、覆盖率单独给。
  * 前端**不二次推导**，本文件只做展示层的三件事：
  *

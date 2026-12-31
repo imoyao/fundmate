@@ -276,6 +276,10 @@ class WatchlistGroupUpdate(BaseModel):
     is_visible: Optional[bool] = Field(None, description='是否显示')
 
 
+class WatchlistGroupReorder(BaseModel):
+    ordered_ids: list[int] = Field(..., description='自定义分组完整有序 id 列表（拖拽/键盘重排后前端整表下发）')
+
+
 class WatchlistGroupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

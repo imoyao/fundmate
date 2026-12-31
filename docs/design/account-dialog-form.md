@@ -52,7 +52,7 @@
 | `confirm` 400 | 没有任何输入控件，只有一段说明 + 2 个按钮 | 删除账户 / 移除自选 / 退出登录 / 离开导入拦截 |
 | `compact` 440 | 单列、输入控件 ≤3、每行一个（不需要并排） | 回款（2 个输入）/ 到期日（2）/ 提醒默认值（3）/ 分组表单 |
 | `form` 600 | 输入控件 ≥4，或字段必须并排，或要并排阅读多段说明 | 创建账户（10）/ 编辑交易（11）/ 定投（12）/ 对账补标（7） |
-| `wide` 720 | 表格、左导航双栏、批量预览清单、列表管理 | 列设置 / 分组管理 / AI 导入 / 批量修复结果 |
+| `wide` 720 | 表格、左导航双栏、批量预览清单、列表管理 | 列设置 / 管理标签 / AI 导入 / 批量修复结果 |
 
 **为什么是四档而不是两档**：原设计只有 `form(600)` / `compact(440)`。普查发现两档装不下
 两端——300px 的「退出登录」和 800px 的「表格列显示」都被迫硬编码，而 720 这一档有 11 个
@@ -80,24 +80,25 @@
 | 回填账本 `OrphanLedgerFixDialog` | 620 |
 | 对账补录 `SupplementDialog` / 赎回费率 `SellFeeRateDialog` | 600 / 600 |
 
-**`wide` 720（12）**
+**`wide` 720（11）**
 
 | 弹窗 | 改前 |
 |---|---|
 | 表格列显示 `ColumnSettingsModal` | 800（左导航 + 勾选网格，内部 flex） |
-| 管理分组 `GroupManagerDialog` / 管理标签 `TagManagerDialog` | 640 / 640 |
+| 管理标签 `TagManagerDialog` | 640 |
 | AI 批量导入 `OcrImportModal` | 640（原并列的 AI 识别入库 `RecognizerImportModal` 720 / AI 识别交易 `AiImportModal` 680，已于 2026-12-08 改为页面内联面板，不再是弹窗） |
 | 已填充数据 / 逆回购转换结果 `BatchFixDialogs` ×2 | 720 / 720 |
 | 确认迁移 `MigrationResolveDialog` | 720 |
 | 未归置数据明细 `OrphanCleanupDialogs`（14 张表） | 640 |
 | 顶部全局搜索 `lay-search/SearchModal.vue`（#4059 二轮收口：原 40vw 响应式特例迁入 wide 档） | 40vw |
 
-**`compact` 440（19）**：回款 ×2（`CashLikeTable` / `LedgerReverseRepoSettleDialog`，440→440，
+**`compact` 440（20）**：回款 ×2（`CashLikeTable` / `LedgerReverseRepoSettleDialog`，440→440，
 单列 4 行只有 2 个真输入，**刻意不放宽**）、到期日 `PositionMaturityDialog`（480）、
 提醒默认值 `AlertSettingsDialog`（480，开关+标签+96px 数字的单行流）、
 分批操作 `BatchMigrateDialog` / `MigrateDialog`（400）、重置密码（400）、
 修改邮箱 / 密码 `ProfileAccountDialogs` ×2、家庭组合 `family`、现金变动 `LedgerCashEntryDialog`、
 归档到账户 `PortfolioUnarchivedCard`、加入分组 / 编辑标签 / 分组表单 / 标签表单、
+分组管理 `GroupManagerDialog`（2026-12-31 由 `wide` 降档：单列名称列表 + 图标操作按钮，440 够用，`#4298`）、
 策略标签管理 `StrategyTagManagerDialog`、快捷筛选 `QuickFilterConfigDialog`、持仓海报 `SharePosterDialog`。
 
 **`confirm` 400（6）**：删除账户（400）、删除持仓（420）、移除自选（400）、

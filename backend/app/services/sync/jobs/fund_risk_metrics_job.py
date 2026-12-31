@@ -42,13 +42,13 @@ from typing import Any, Dict, List, Optional, Set
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import DailyWorth, Fund, FundRiskMetrics
 from app.services.adapters.null_adapter import NullAdapter
+from app.services.common.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.fund.fund_metrics import load_nav_points
 from app.services.fund.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
     WINDOW_3Y,
     compute_risk_metrics,
 )
-from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 
 # 口径版本号：改动窗口 / rf / 指标公式（即任何会让同一份净值算出不同数字的改动）时
 # **必须 +1**。读路径按版本过滤，不符即视为无数据回退现算——避免「新旧口径混在一张表里」

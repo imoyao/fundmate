@@ -27,8 +27,10 @@ from app.services.product.product_evidence import build_manager_evidence_reuse
 TODAY = date(2026, 12, 29)
 MGR_A = 'p7a000000001'
 MGR_B = 'p7b000000001'
+MGR_C = 'p7c000000001'
 FUND_A = '710001'
 FUND_B = '710002'
+FUND_C = '710003'
 
 
 def _seed(db, *, confirmed: bool = True, private_stint: bool = False):
@@ -143,7 +145,9 @@ def test_segment_metrics_and_cross_company_stability(db):
     stability = out['stability']
     assert stability['company_count'] == 2
     assert stability['stint_count'] == 2
-    assert stability['gap_count'] >= 1
+    assert stability['gap_count'] == 1
+    assert '1 处日期空档' in stability['narrative']
+    assert '无公开净值' not in stability['narrative']
     assert stability['annualized_dispersion_pp'] is not None
     assert '不是投资评分或建议' in stability['disclaimer']
 
@@ -157,7 +161,62 @@ def test_private_no_nav_segment_stays_explicitly_unavailable(db):
     assert private['metrics']['annualized_return_pct'] is None
     assert private['metrics']['max_drawdown_pct'] is None
     assert any(g['kind'] == 'unavailable' for g in out['gaps'])
-    assert out['stability']['gap_count'] >= 1
+    # unavailable 条目与任职段同区间，表达的是「这段无净值」，不是日期空档
+    assert out['stability']['gap_count'] == 0
+    assert '1 段无公开净值' in out['stability']['narrative']
+    assert '日期空档' not in out['stability']['narrative']
+
+
+def test_unavailable_segment_is_not_counted_as_date_gap(db):
+    """中间夹一段无净值任职：gap_count 只数两侧可用段之间的日期空档。"""
+    person_id = _seed(db, private_stint=True)
+    mgr_c = Manager(mgr_code=MGR_C, name='陈 careers', person_id=person_id)
+    db.add(mgr_c)
+    db.flush()
+    private = db.query(ManagerStint).filter(ManagerStint.stint_key == 'p7b|B公司|2021-01-01').one()
+    private.end_date = date(2022, 12, 31)
+    private.is_current = False
+    db.add(Fund(fund_code=FUND_C, name='P7 混合C', fund_type_id=1, fund_variety_id=1, company_id=1))
+    db.add_all(
+        [
+            ManagerStint(
+                stint_key='p7c|C公司|2023-01-01',
+                person_id=person_id,
+                mgr_id=mgr_c.id,
+                company_name='C公司',
+                org_type='public_fund',
+                start_date=date(2023, 1, 1),
+                end_date=None,
+                is_current=True,
+                source='test',
+            ),
+            ManagerFundHistory(
+                manager_name='陈 careers',
+                mgr_id=mgr_c.id,
+                source_company_name='',
+                fund_code=FUND_C,
+                fund_name='P7 混合C',
+                fund_type='混合型-偏股',
+                start_date=date(2023, 1, 1),
+                end_date=None,
+            ),
+        ]
+    )
+    day, nav = date(2023, 1, 1), 1.0
+    while day <= date(2026, 12, 1):
+        db.add(DailyWorth(fund_code=FUND_C, date=day, acc_nav=nav))
+        nav *= 1.0005
+        day = date.fromordinal(day.toordinal() + 30)
+    db.flush()
+    out = build_manager_career_result(db, MGR_A, window='all', today=TODAY)
+    kinds = [g['kind'] for g in out['gaps']]
+    assert kinds.count('unavailable') == 1
+    assert kinds.count('gap') == 1
+    stability = out['stability']
+    assert stability['gap_count'] == 1
+    assert stability['stint_count'] == 3
+    assert stability['company_count'] == 3
+    assert '1 处日期空档，1 段无公开净值' in stability['narrative']
 
 
 def test_unconfirmed_namesake_never_crosses_mgr_code(db):

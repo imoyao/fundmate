@@ -31,7 +31,7 @@ from loguru import logger
 
 from app.domains.funds.models import ChannelLink, Fund, FundCompany
 from app.domains.indices.models import IndexCatalog
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.channel_link_layers import build_extra_links
 from app.services.sync.name_match import ChannelNameMatcher, pick_manager
 

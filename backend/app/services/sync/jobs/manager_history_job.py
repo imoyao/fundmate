@@ -25,7 +25,7 @@ from typing import Any, Dict, List
 from loguru import logger
 
 from app.services.adapters.manager_history import ManagerHistoryAdapter
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.jobs.manager_history_writer import save_manager_history
 
 _SIX_DIGITS = 6

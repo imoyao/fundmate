@@ -20,7 +20,7 @@ from app.domains.positions.models import (
     Position,
     PositionImportMeta,
 )
-from app.services.import_records import (
+from app.services.common.import_records import (
     compute_position_hash,
 )
 

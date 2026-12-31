@@ -102,7 +102,7 @@ class BondProfileRequest(BaseModel):
 
     只要 symbol：条款快照 / 下修历史 / 区间行情全在服务端一次查完。入参形态可能是
     裸 6 位码（用户手输 `/bond/113050`）或带前缀/后缀形态，归一在 service 内做
-    （与「不信任入口形态」同源，见 `services/bond_profile.normalize_bond_symbol`）。
+    （与「不信任入口形态」同源，见 `services/bond/bond_profile.normalize_bond_symbol`）。
     """
 
     symbol: str = Field(

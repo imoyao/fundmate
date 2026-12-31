@@ -118,6 +118,18 @@ export function deleteWatchlistGroup(id: number) {
   return http.request<DeleteResponse>("delete", `/api/watchlist/groups/${id}/`);
 }
 
+/**
+ * 自定义分组拖拽排序落库（服务端按 ordered_ids 次序写 sort_order）。
+ * 每次拖拽/键盘重排都发送**当前自定义分组的完整有序 id 列表**（与后端约定一致）。
+ */
+export function reorderWatchlistGroups(orderedIds: number[]) {
+  return http.request<ApiResponse<null>>(
+    "patch",
+    "/api/watchlist/groups/reorder/",
+    { data: { ordered_ids: orderedIds } }
+  );
+}
+
 // 资产更新 / 删除 / 置顶 / 特别关注
 export function updateWatchlistItem(
   id: number,

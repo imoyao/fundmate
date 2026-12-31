@@ -88,7 +88,7 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
     # 指数（#3817 P3）：自选 symbol 是命名空间形态（SH000300 / CSI930950 / 881001），
     # 而点位在 index_daily 存原生形态（000300.SH / 930950.CSI / 881001.WI）——
     # 上面两条按原样 symbol 的链路都查不到，万得指数加自选后最新价恒 `—`。
-    # 候选映射只做同命名空间推导（不跨交易所回退），见 services/index_quote。
+    # 候选映射只做同命名空间推导（不跨交易所回退），见 services/index/index_quote。
     from app.services.index.index_quote import index_quote_for_symbol
 
     return index_quote_for_symbol(db, symbol)
@@ -222,7 +222,7 @@ def build_groups_data(db: Session, family_id: int) -> list[dict]:
     custom_groups = (
         db.query(WatchlistGroup)
         .filter(WatchlistGroup.is_system.is_(False), WatchlistGroup.family_id == family_id)
-        .order_by(WatchlistGroup.sort_order)
+        .order_by(WatchlistGroup.sort_order, WatchlistGroup.id)  # 同值按 id 兜底：历史 sort_order=0 保持稳定顺序
         .all()
     )
     for g in custom_groups:

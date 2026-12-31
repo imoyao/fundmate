@@ -20,7 +20,7 @@ from typing import Any, Dict, List
 
 from loguru import logger
 
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.market.market_service import MarketOverviewService
 from app.services.market.market_snapshot_store import save_overview_to_db
 

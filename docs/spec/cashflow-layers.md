@@ -124,7 +124,7 @@ title: 资金流水分层口径（L1/L2/L3）
 - **可加性**：家庭内互转在家庭集合里同样配对抵消，故 `家庭净投入 ≡ Σ 账户净投入`。
   ⚠️ 相等的是**净额**，不是每个字段：账户级 A 出金 1 万 / B 入金 1 万，家庭级 deposit 与
   withdraw 都是 0（这笔钱没跨出家庭）。
-- 解析与参数自洽校验的唯一出口：`services/cash_flow_scope.resolve_scope`
+- 解析与参数自洽校验的唯一出口：`services/common/cash_flow_scope.resolve_scope`
   （改这里等于改三个作用域的口径，别在视图层另写一份）。
 - **期末资产 / 累计收益按作用域分档**：账户级 / 组合级照 §4 推导；家庭级为 `null`
   （见 §4 最后一条），`coverage.cash_residual_is_derived` 随之为 `false`。

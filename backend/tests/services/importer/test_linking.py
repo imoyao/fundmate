@@ -13,7 +13,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.linking import RULES, apply_linking_rules
 
 DAY = date(2026, 6, 26)

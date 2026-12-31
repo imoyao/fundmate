@@ -13,12 +13,12 @@ from sqlalchemy.exc import IntegrityError
 from app.core.database import Session
 from app.core.money import Money
 from app.domains.summary.models import AssetSnapshot
-from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
 
 # 成员切片的账户集合唯一出口（#1173）
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
-from app.services.scope import ensure_portfolio
+from app.services.common.scope import ensure_portfolio
+from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
 
 from .distributions import get_distributions, get_ledger_distributions
 from .duplicates import _nearest_before, _net_of

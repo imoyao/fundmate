@@ -30,7 +30,7 @@ QDII 场外申赎 T+2 确认。#3565 修净值精度时发现 118001 的卖出�
 
 ## 与判重的关系
 
-``import_hash`` 是**源行指纹**（``services/import_records.compute_record_hash`` 用
+``import_hash`` 是**源行指纹**（``services/common/import_records.compute_record_hash`` 用
 confirm_date/symbol/份额/净值；对账单上的 trade_date 仍是源行的 04-16）。本脚本
 **只写 ``transactions.trade_date`` 一列**，金额、份额、价格、确认日、import_hash
 逐行不变——与 #3565 同一不变量：重导仍命中原指纹，不会因改了库里的日期而重复落账。

@@ -74,7 +74,7 @@ from datetime import date
 from app.core.constants import AnchorKind
 from app.core.money import Money
 from app.domains.transactions.dates import order_by_effective_day
-from app.services.import_records import compute_position_hash
+from app.services.common.import_records import compute_position_hash
 from app.services.position.position_service import _txn_effective_date
 
 # 比值判定的容差：实测重复累加是精确 2 倍，留 1% 吸收份额舍入与手续费尾差

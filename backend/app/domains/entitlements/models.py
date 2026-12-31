@@ -2,7 +2,7 @@
 """权益模型：家庭级 Pro 功能开通记录。
 
 - `family_id` 家庭作用域：权益随家庭共享，非用户私有
-- `feature` 功能键：白名单制（见 services/entitlement_check.PRO_FEATURES）
+- `feature` 功能键：白名单制（见 services/entitlements/check.PRO_FEATURES）
 - `granted` / `expires_at`：布尔开关 + 可选过期时间（订阅制预留）
 - `source`：来源标记，便于运营审计（manual / subscription / trial）
 """

@@ -433,7 +433,7 @@ def _attach_ledger(db, ledger_id, portfolio_id):
 def test_portfolio_style_scope_portfolio(db, make_position):
     """组合口径 = 成员账本继承 + 持仓显式归属；组合外持仓不进结果。
 
-    口径必须与 `services/scope.py` 一致（显式 `positions.portfolio_id` 优先，
+    口径必须与 `services/common/scope.py` 一致（显式 `positions.portfolio_id` 优先，
     否则继承 `ledger.portfolio_id`）——手写「只按成员账本查」会漏掉显式归属那条路径，
     这正是穿透 / 归因把解析收敛成唯一出口的原因。
     """

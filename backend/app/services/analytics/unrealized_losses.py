@@ -52,9 +52,9 @@ def count_unrealized_losses(
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
     from app.core.money import Money
     from app.domains.positions.models import Position
+    from app.services.common.scope import filter_positions_by_scope
     from app.services.nav import NavService
     from app.services.pnl.pnl_service import position_pnl_cents
-    from app.services.scope import filter_positions_by_scope
 
     query = db.query(Position).filter(
         Position.family_id == family_id,

@@ -26,7 +26,7 @@ from sqlalchemy import func
 from app.core.time_utils import today_shanghai
 from app.domains.temperature.models import MarketComposite
 from app.services.adapters.jiucaishuo_adapter import PBROE_SOURCE, JiucaishuoAdapter
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 
 # 数据来源标记（写入 market_composites.source 与 sync_logs 审计）
 

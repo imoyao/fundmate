@@ -26,7 +26,7 @@ from app.services.bond.convertible_bond_ytm import (
     parse_coupon_schedule,
     parse_redeem_price,
 )
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 
 
 def _parse_date(value) -> Optional[date]:

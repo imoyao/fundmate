@@ -15,7 +15,7 @@
 ## 为什么组合行只含持仓市值
 
 通用资产（房产 / 负债 / 现金）与孤儿货基流水只挂**账户**，没有组合归属（组合的归属
-规则见 ``services/scope.py``：显式 ``positions.portfolio_id`` 覆盖账户继承）。故
+规则见 ``services/common/scope.py``：显式 ``positions.portfolio_id`` 覆盖账户继承）。故
 ``Σ组合 ≤ Σ账户 ≤ 家庭总资产``，差额是「不属于任何组合的东西」，不是漏算。
 
 ## 方言

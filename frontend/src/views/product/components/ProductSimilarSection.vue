@@ -2,7 +2,7 @@
 <!--
   详情页「相似基金」区块（#2480 · 韭圈儿 simfund，免登录）。
 
-  数据契约（后端 services/similar_fund_service.py，契约留档
+  数据契约（后端 services/fund/similar_fund_service.py，契约留档
   docs/working-notes/similar-funds-api-contract-2026-10-21.md）：
   · 按需取 + 后端 6h 缓存，**不落库**（相似度是快照概念）；
   · 降级三态必须分开渲染——「上游暂时取不到」（degraded）与「上游确实没有

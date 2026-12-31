@@ -8,14 +8,14 @@
 
 ``transactions`` 表里**没有** ``portfolio_id``：流水只能靠 ``position_id`` 归属到
 持仓，再由持仓的「显式归属覆盖继承」规则落到组合上（与
-``services/scope.filter_positions_by_scope`` 同一套语义）。按账户过滤历史流水，
+``services/common/scope.filter_positions_by_scope`` 同一套语义）。按账户过滤历史流水，
 等于把「组合」当成「组合成员账户的并集」——两处会静默分叉：
 
 - 持仓显式指派到组合 P、但账本默认组合是 Q ⇒ 该持仓的流水按账户过滤会被漏掉；
 - 持仓显式指派到别处的 Q、流水却记在 P 的成员账户里（#1916 的历史错配形态）
   ⇒ 按账户过滤会把别人的流水算进 P。
 
-故组合档必须**逐笔判归属**，且判据与持仓侧同源。``services/scope.py`` 的模块
+故组合档必须**逐笔判归属**，且判据与持仓侧同源。``services/common/scope.py`` 的模块
 注释写明「只挂在账本上的实体（交易流水等）只有继承这一个维度」——那句话成立的
 前提是「流水不属于任何持仓」。带 ``position_id`` 的流水属于持仓，就得走本模块。
 
@@ -41,7 +41,7 @@ from typing import Optional, Sequence, TypeVar
 from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
-from app.services.scope import ERR_MUTEX, member_ledger_ids
+from app.services.common.scope import ERR_MUTEX, member_ledger_ids
 
 _T = TypeVar('_T')
 

@@ -18,8 +18,8 @@ from typing import List
 from loguru import logger
 
 from app.domains.indices.models import FundRiskMetricsExt
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.etf_connectors.service import invoke_etf
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 #: ETF 代码 → 华宝 Wind 代码（策展；新增前必须用系统 Key 实测）

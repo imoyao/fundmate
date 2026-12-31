@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 from app.core.constants import EXCHANGE_RATES
 from app.domains.funds.models import FundHolding, FundIndustryAlloc
 from app.domains.securities.models import SecurityIndustryMap
+from app.services.common.scope import filter_positions_by_scope
 from app.services.fund.fund_utils import (
     is_cash_equivalent_position,
     resolve_money_fund_flags_strict,
 )
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope
 
 # 复用 summary_service 的持仓加载器（同一过滤口径：active only）。
 # 跨模块引用「私有」函数是刻意的：口径只有一份，比各自查一遍更不容易漂。

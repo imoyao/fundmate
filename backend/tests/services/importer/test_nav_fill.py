@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.domains.funds.models import DailyWorth
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.nav_fill import fill_missing_nav_and_shares, navs_on_or_before
 
 

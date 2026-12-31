@@ -141,7 +141,7 @@ def penetration():
     - `top_n`：个股分布截断条数，默认 20；`<=0` 表示不截断（超出部分合并为「其他」）。
     - `ledger_id` / `portfolio_id`：可选，账户级 / 组合级口径（#2595，互斥，
       同时传 400；均不传=家庭级）。组合级语义同归因（#2135）：显式归属 +
-      成员账本继承，解析唯一出口 `services/scope.py`。
+      成员账本继承，解析唯一出口 `services/common/scope.py`。
 
     覆盖率有硬上限（本机实测约 53%）：直持股票无「个股→行业」映射、场内 ETF 无
     底层持仓数据、货基债基本身无股票敞口。`unpenetrated` 逐条带 `reason`，区分
@@ -170,7 +170,7 @@ def penetration():
             )
         return jsonify({'data': data, 'message': 'ok'})
     except ValueError as e:
-        # scope 参数冲突 / 组合不存在（services/scope.py 约定），与归因端点同款 400
+        # scope 参数冲突 / 组合不存在（services/common/scope.py 约定），与归因端点同款 400
         return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
     except Exception as e:
         # 标准错误信封 {data, message, error_code}（AGENTS.md 接口契约）

@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/24
 # File : scope.py
-# backend/app/services/scope.py
+# backend/app/services/common/scope.py
 
 """持仓作用域解析 —— family / ledger / portfolio 三级口径的唯一出口（#2595）。
 

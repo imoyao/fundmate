@@ -15,7 +15,7 @@ from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.import_records import StandardTransactionRecord, compute_record_hash
+from app.services.common.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.position.position_service import PositionService
 

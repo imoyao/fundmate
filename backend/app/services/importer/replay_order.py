@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import List
 
-from app.services.import_records import StandardTransactionRecord
+from app.services.common.import_records import StandardTransactionRecord
 from app.services.importer.mappings import BusinessType
 
 # 份额「减少」的操作：同日排队时排在增仓类之后，否则 T+0 当天卖出会落到买入之前。

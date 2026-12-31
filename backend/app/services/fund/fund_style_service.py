@@ -17,7 +17,7 @@
 1. **数据不足诚实回空**：无风格箱的基金 / 持仓一律不进结果，不用 0 或默认值顶替
    （manager_style 同款纪律）。组合透视额外报告覆盖率与未覆盖清单——遮住不看的
    「100% 覆盖」比明示的缺口更危险。
-2. **市值唯一口径**：组合加权走 ``services/position_valuation.market_value_cents``
+2. **市值唯一口径**：组合加权走 ``services/position/position_valuation.market_value_cents``
    （strategy_engine/allocation.py 的契约），外币按 ``EXCHANGE_RATES`` 折 CNY 后
    再算权重，净值走 ``NavService.get_latest_navs(allow_remote=False)``——
    展示路径不得为拿净值阻塞请求。
@@ -37,10 +37,10 @@ from app.core.constants import EXCHANGE_RATES
 from app.domains.funds.models import FundStyleExposure
 from app.domains.positions.models import Position
 from app.services.common.qdii_classifier import resolve_qdii_fund_types
+from app.services.common.scope import filter_positions_by_scope
 from app.services.fund.fund_utils import normalize_fund_code
 from app.services.nav import NavService
 from app.services.position.position_valuation import market_value_cents
-from app.services.scope import filter_positions_by_scope
 
 # 8 分类展示顺序（晨星式）。上游顺序确定，但读取侧自持一份固定序，
 # 上游调整顺序时 API 响应不变；上游增删分类时未知名追加在末尾（排序稳定）。

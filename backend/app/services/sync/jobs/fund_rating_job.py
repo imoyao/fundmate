@@ -21,7 +21,7 @@ from datetime import date
 from typing import Dict, Iterator, List
 
 from app.domains.funds.models import Fund
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_update_by_key, values_equal
 
 

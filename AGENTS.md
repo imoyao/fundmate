@@ -214,7 +214,7 @@ job 名与 stage 名都要写（后者是查询锚点）。
 │   │   ├── main.py         # 工厂函数 create_app()
 │   │   ├── core/           # 核心基础设施（DB、money、auth、异常、补丁）
 │   │   ├── domains/        # 领域分包（models, schemas, views）
-│   │   ├── services/       # 同步、温度计、偏差、导入、绩效
+│   │   ├── services/       # 领域/平台服务分包（common / adapters / mcp / sync / scheduler / <ctx>），顶层零模块
 │   │   └── tools/          # CLI 入口（sync_cli, sync_metadata）
 │   ├── fundmate/           # V1 代码（已于 2026-08-01 退役，禁止新增引用）
 │   ├── tests/              # 测试（pytest，单进程）
@@ -283,15 +283,11 @@ job 名与 stage 名都要写（后者是查询锚点）。
     锁被占即在 `init_db()` 之前退出；`main.py` 导入期置
     `BaseWSGIServer.allow_reuse_address = False`，让第二个实例直接死在绑端口
     （打印 `Port <n> is in use by another program.`），同样见 #1816。
-- **服务层**：
-  - `services/sync/`：同步编排器 + 各 `SyncJob` 实现（编排/注册类）。
-  - `services/adapters/`：第三方数据适配层（xalpha / akshare / 东财直连 / 韭圈儿 / 各投顾平台）；
-    与 job 家族无关，跨家族共享（#1607 批次 3 从 `sync/adapters/` 上提）。
-  - `services/job_base.py`：任务基类 `SyncJob`（sync / thermometer / bias 共用，**不属任何家族**）。
-  - `services/import_records.py`：导入标准化记录（解析器 / `position_service` / OCR 共用）。
-  - `services/thermometer/`：温度计（含全 A 中位 PB 历史基线）。
-  - `services/bias/`、`importer/`、`performance/`（XIRR）。
-  - `services/scheduler/`：本机常驻每日调度（进程内 APScheduler；自选/持仓净值 + 温度计，#1467）。
+- **服务层（M28 分包，2026-12-31，#4273~#4278）**：`services/` **顶层零模块**——顶层只留 `__init__.py`，任何业务/共享模块一律落进 `services/<上下文>/` 包（判据 `scripts/guard_services_top_level.py`，白名单放宽 / 顶层平铺回潮即红）。分层图、依赖方向矩阵与命名规范见 `docs/spec/architecture.md` §6.2：
+  - 平台包：`services/common/`（`job_base.py` 任务基类 `SyncJob`，sync / thermometer / bias 共用、**不属任何家族**；`import_records.py` 导入标准化记录，解析器 / `position_service` / OCR 共用；`scope.py` / `position_presenter.py` 等跨域共享底座）、`services/adapters/`（第三方数据适配层：xalpha / akshare / 东财直连 / 韭圈儿 / 各投顾平台；与 job 家族无关，跨家族共享，`#1607` 批次 3 从 `sync/adapters/` 上提）、`services/mcp/`（MCP 接入层）。
+  - 编排包：`services/sync/`（同步编排器 + 各 `SyncJob` 实现，编排/注册类）、`services/scheduler/`（本机常驻每日调度，进程内 APScheduler；自选/持仓净值 + 温度计，#1467）。
+  - 领域包：按上下文归位（`fund/` `position/` `pnl/` `ledger/` `watchlist/` `summary/` `penetration/` `nav/` `transaction/` `securities/` `price/` `account/` `family/` `thermometer/` `bias/` `importer/` `performance/` 等）；门面文件命名 `<ctx>_service.py`（`fund/fund_service.py`、`position/position_service.py`），模块名末段 `*_service` / `service` 即 R6 的「领域服务」；跨包出口是 `__init__.py` 重导出的公开名或 `api.py`。
+  - 包级依赖方向判据 `scripts/guard_layer_direction.py`：R8 `services/common` 不得依赖单域服务包（只允许 common / adapters / mcp 平台包，存量 20 条精确冻结在 `R8_ALLOWLIST`，只减不增）；R9 跨包 import 不得直连内部模块（应走 `from app.services.B import 公开名` 或 `from app.services.B.api... import ...`，存量冻结在 `scripts/guard_cross_package_imports.baseline.json`，只减不增、陈旧条目也红）。
 - **同步入口**：两套 CLI（`pdm run invoke grab.*` 和 `pdm run sync --job`），共用 `DataSyncOrchestrator`。
   **本机常驻**另有两条路：`.env` 置 `SCHEDULER_ENABLED=1` 随应用启动，或 `pdm run scheduler-daemon`
   独立守护（同机靠单实例锁只跑一份）；详见 `docs/dev/scheduler-tasks.md`。

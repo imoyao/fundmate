@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
 from app.services.analytics.portfolio_risk import WINDOW_DAYS, compute_portfolio_risk
+from app.services.common.scope import resolve_scope_label
 from app.services.pnl.pnl_calendar import build_daily_pnl_series
-from app.services.scope import resolve_scope_label
 
 DISCLAIMER = '客观参考，非投资建议'
 SOURCE_RISK = 'pnl_calendar（逐日盈亏 / 净资产）'

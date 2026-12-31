@@ -25,8 +25,20 @@
         >」加入以下自定义分组（可多选）：
       </p>
       <p v-else class="gm-hint">请先选择一个产品</p>
-      <ul v-if="groups.length" class="gm-list">
-        <li v-for="g in groups" :key="g.id" class="gm-row">
+      <!-- 分组多了平铺列表太长：给搜索框 + 限高滚动（约 8 行），已勾选分组优先置顶 -->
+      <el-input
+        v-if="groups.length"
+        v-model="keyword"
+        placeholder="搜索分组..."
+        aria-label="搜索分组"
+        clearable
+      >
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
+      <ul v-if="displayedGroups.length" class="gm-list">
+        <li v-for="g in displayedGroups" :key="g.id" class="gm-row">
           <el-checkbox
             :model-value="isMember(g.id)"
             :disabled="loading"
@@ -36,6 +48,7 @@
           </el-checkbox>
         </li>
       </ul>
+      <p v-else-if="groups.length" class="gm-empty">未找到匹配的分组</p>
       <p v-else class="gm-empty">暂无自定义分组，请先在分组栏新建</p>
     </div>
     <template #footer>
@@ -45,8 +58,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
+import { Search } from "@element-plus/icons-vue";
 import {
   addItemToGroup,
   removeItemFromGroup,
@@ -66,6 +80,30 @@ const emit = defineEmits<{
 }>();
 
 const loading = ref(false);
+const keyword = ref("");
+
+// 每次打开清空搜索词（否则上次的过滤会残留在下一次弹窗里）
+watch(
+  () => props.modelValue,
+  visible => {
+    if (visible) keyword.value = "";
+  }
+);
+
+/**
+ * 弹窗内显示的分组：先按关键词过滤，再把**已勾选**的排前面（保持各自原有相对顺序）。
+ * 已勾选含「刚取消勾选」的情况——toggle 已乐观同步 item.group_ids，排序随之即时更新。
+ */
+const displayedGroups = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  const matched = kw
+    ? props.groups.filter(g => (g.name ?? "").toLowerCase().includes(kw))
+    : props.groups.slice();
+  return [
+    ...matched.filter(g => isMember(g.id as number)),
+    ...matched.filter(g => !isMember(g.id as number))
+  ];
+});
 
 /** 当前产品是否已在该分组（按 item.group_ids，与列表「所属分组」列同源） */
 function isMember(gid: number): boolean {
@@ -132,7 +170,9 @@ function close(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-height: 50vh;
+
+  /* 约 8 行高：分组再多也只滚动，不把弹窗撑长 */
+  max-height: 280px;
   padding: 0;
   margin: 0;
   overflow-y: auto;

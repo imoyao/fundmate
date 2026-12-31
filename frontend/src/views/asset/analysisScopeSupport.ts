@@ -21,7 +21,7 @@
  *   三期 D 第一版补（D134）；
  * - **净值曲线 `snapshots`**：`asset_snapshots` 长出 `portfolio_id` 后才成立（D135）。
  *   它的组合行只含持仓市值，且**历史从启用日起累积**（D62 禁止回填）——口径差写在
- *   `services/snapshot_scope.py` 的模块注释里，前端在区块上写一句说明。
+ *   `services/common/snapshot_scope.py` 的模块注释里，前端在区块上写一句说明。
  *
  * ⚠️ 组合档能开的前提是**每一块都真的传了** `portfolioId`：`toScopeProps` 返回 `{}`
  * 时面板读到的是家庭级（#2595 的形态），所以「表里写了 portfolio」与「区块真收到了」

@@ -4,7 +4,7 @@
   与 `ProductProfitPanel.vue`（用户账户累计已实现盈亏）明确区分口径：
   本模块是基金层面公开披露事实（定期报告正文与 F10 持有人结构），
   不计算账户收益、不引入买卖口吻；缺失字段显式留空 + reason，不填 0、不估算。
-  与经理深度报告共用后端 `services/product_evidence.build_fund_holder_profit` 单一真相源。
+  与经理深度报告共用后端 `services/product/product_evidence.build_fund_holder_profit` 单一真相源。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";

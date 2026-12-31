@@ -93,7 +93,7 @@ const quickViewVisible = bridge(props.actions.quickViewVisible);
   />
 
   <!-- 分组管理弹窗（GitHub Labels 风格，与标签同构，见 docs/design/components.md）。
-       系统分组可见但不可编辑/删除（managerGroups 含系统分组虚拟行），自定义分组可管理。 -->
+       all-groups 含系统分组虚拟行，组件内只列自定义分组（系统分组固定在前、不可改，不在此出现）。 -->
   <GroupManagerDialog
     v-model="groupManagerVisible"
     :all-groups="groups.managerGroups.value"

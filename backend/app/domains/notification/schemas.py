@@ -22,7 +22,7 @@ class NotificationOut(BaseModel):
     created_at: Optional[str] = Field(None, description='创建时间（ISO，东八区）')
     read_at: Optional[str] = Field(None, description='已读时间（ISO，东八区）')
     # 四要素（设计文档 docs/design/notifications-ia.md §3）：前端只读这四个字段，
-    # 不再认识任何业务类别。由 `services/notification_presenter.serialize` 派生。
+    # 不再认识任何业务类别。由 `services/notification/notification_presenter.serialize` 派生。
     kind: str = Field('fyi', description='todo 待办（不进全部已读）/ fyi 提醒')
     action_label: str = Field('', description='落地页按钮文案；空串表示无动作')
     action_path: Optional[str] = Field(None, description='落地页路径；None 表示这条没有可去的地方')

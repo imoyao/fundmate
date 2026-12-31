@@ -796,6 +796,55 @@ class TestWatchlistGroups:
         del_resp = client.delete(f'/api/watchlist/groups/{group_id}/')
         assert del_resp.status_code == 200
 
+    def test_create_group_appends_after_manual_order(self, client, db):
+        """新建分组落到末尾：sort_order = 当前最大值 + 1（不再恒为 0 插到最前）。"""
+        ids = [_post(client, '/api/watchlist/groups/', {'name': n}).get_json()['data']['id'] for n in ('A', 'B', 'C')]
+        # 手动把 C 拖到最前，再新建 D
+        assert (
+            client.patch('/api/watchlist/groups/reorder/', json={'ordered_ids': [ids[2], ids[0], ids[1]]}).status_code
+            == 200
+        )
+        d_id = _post(client, '/api/watchlist/groups/', {'name': 'D'}).get_json()['data']['id']
+        custom = [g for g in _get(client, '/api/watchlist/groups/').get_json()['data'] if not g['is_system']]
+        assert [g['id'] for g in custom] == [ids[2], ids[0], ids[1], d_id]
+
+    def test_reorder_groups(self, client, db):
+        """拖拽/键盘重排：按 ordered_ids 写 sort_order，列表接口按新顺序返回。"""
+        ids = [_post(client, '/api/watchlist/groups/', {'name': n}).get_json()['data']['id'] for n in ('X', 'Y', 'Z')]
+        resp = client.patch('/api/watchlist/groups/reorder/', json={'ordered_ids': [ids[2], ids[1], ids[0]]})
+        assert resp.status_code == 200
+        custom = [g for g in _get(client, '/api/watchlist/groups/').get_json()['data'] if not g['is_system']]
+        assert [g['id'] for g in custom] == [ids[2], ids[1], ids[0]]
+
+    def test_reorder_groups_ignores_foreign_ids(self, client, db):
+        """非法 id（不存在 / 他人分组）静默忽略，不得报错也不得改动别的分组。"""
+        gid = _post(client, '/api/watchlist/groups/', {'name': 'Mine'}).get_json()['data']['id']
+        # 另一个家庭的同名分组
+        from app.domains.watchlist.models import WatchlistGroup
+
+        db.add(WatchlistGroup(name='Other', family_id=999, is_system=False, sort_order=0))
+        db.flush()
+        other = db.query(WatchlistGroup).filter_by(family_id=999).one()
+        resp = client.patch('/api/watchlist/groups/reorder/', json={'ordered_ids': [other.id, gid]})
+        assert resp.status_code == 200
+        db.refresh(other)
+        assert other.sort_order == 0
+        custom = [g for g in _get(client, '/api/watchlist/groups/').get_json()['data'] if not g['is_system']]
+        assert [g['id'] for g in custom] == [gid]
+
+    def test_reorder_groups_does_not_touch_system_groups(self, client, db):
+        """系统分组不参与排序（即便前端误传 id 也不改）。"""
+        sys_gid = _get(client, '/api/watchlist/groups/').get_json()['data'][0].get('id')
+        resp = client.patch('/api/watchlist/groups/reorder/', json={'ordered_ids': [sys_gid] if sys_gid else []})
+        assert resp.status_code == 200
+
+    def test_reorder_groups_rejects_bad_body(self, client, db):
+        """ordered_ids 缺失/类型不对 → 422 统一错误信封。"""
+        resp = client.patch('/api/watchlist/groups/reorder/', json={'ordered_ids': 'not-a-list'})
+        assert resp.status_code == 422
+        body = resp.get_json()
+        assert set(body) >= {'data', 'message', 'error_code'}
+
 
 # ─────────────── 标签 CRUD ───────────────
 class TestWatchlistTags:

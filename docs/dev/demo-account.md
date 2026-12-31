@@ -146,7 +146,7 @@ family_financial_plans periodic_review_reports target_allocations strategy_signa
 
 ## 4. 写入路径：只走服务层，绝不直插持仓
 
-持仓份额是**流水派生**的（`services/position_service.compute_anchored_state`），直插 `positions` 会立刻造出「有持仓无流水」的失真数据——正是 #3127 里 104 条不自洽流水的成因。
+持仓份额是**流水派生**的（`services/position/position_service.compute_anchored_state`），直插 `positions` 会立刻造出「有持仓无流水」的失真数据——正是 #3127 里 104 条不自洽流水的成因。
 
 脚本的每一步都走现有命令：
 
@@ -156,7 +156,7 @@ PositionCreate(dict) → PositionService.dispatch_position_op(db, data, op_type)
 
 覆盖 `buy / sell / dividend / dividend_reinvest / deposit / withdraw`；转换走
 `ConversionService.submit_conversion`；银行理财/投顾的 `balance` 约束由
-`services/position_buy_command._BALANCE_ONLY_ASSET_TYPES` 强制（nav 模式会被拒，正好自证数据合法）。
+`services/position/position_buy_command._BALANCE_ONLY_ASSET_TYPES` 强制（nav 模式会被拒，正好自证数据合法）。
 
 写入后统一跑一次 `run_reconciliation(db, demo_family_id)`：**零差异**说明「持仓与流水自洽」，这是脚本的自检，也是演示时对账页的真实内容。
 

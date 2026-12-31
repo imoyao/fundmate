@@ -81,7 +81,7 @@ export interface OverlapUncovered {
 /**
  * 矩阵成员裁剪结果（#2686 第二期）。
  *
- * 规则在后端 `services/matrix_members.py` 唯一实现：累计市值覆盖 ≥90%、上限 20 只、
+ * 规则在后端 `services/holding/matrix_members.py` 唯一实现：累计市值覆盖 ≥90%、上限 20 只、
  * 下限 8 只。前端**只读结果**，不自己算——两张矩阵（重叠度 / 相关性）必须共用同一份
  * 成员，否则切换视图会「少了几只」，用户没法对照。
  *

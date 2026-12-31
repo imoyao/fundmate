@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import CASH_SYMBOL
 from app.core.symbol_candidates import symbol_identity_candidates
 from app.domains.transactions.models import Transaction
-from app.services.job_base import IN_CHUNK_SIZE
+from app.services.common.job_base import IN_CHUNK_SIZE
 
 # 首笔流水日往前的缓冲（天）。理由见模块 docstring。
 FIRST_TXN_BUFFER_DAYS = 14

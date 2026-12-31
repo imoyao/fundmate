@@ -21,7 +21,7 @@ venue 解析**不再在本脚本内重复实现**：统一走 `app/core/venues.p
 
 **场内货基例外**：`SH` 前缀 + 代码段 `^97\\d{4}$`（如 `SH970164` 银河水星现金添利）
 资产类型是货基却属交易所，故显式判为 EXCHANGE、**不剥前缀**。与
-`app/services/fund_utils._CODE_FALLBACK_RE` 那条「沪市现金管理 97xxxx」同源。
+`app/services/fund/fund_utils._CODE_FALLBACK_RE` 那条「沪市现金管理 97xxxx」同源。
 
 ## 用法
 
@@ -44,7 +44,7 @@ venue 解析**不再在本脚本内重复实现**：统一走 `app/core/venues.p
   这条是本脚本最容易犯的错，合并前会对作用域再断言一次；
 - transactions **永不合并**（同一 symbol 多笔流水是正常业务）；更严格地说，
   **transactions 的 `symbol` 只报不改**：它是交易发生时的快照，且
-  `import_hash` 的输入含 symbol（`services/import_records.compute_record_hash`），
+  `import_hash` 的输入含 symbol（`services/common/import_records.compute_record_hash`），
   改写会让重导去重失效、凭空产生重复流水 —— 而历史 hash 无法从库内列反推复现，
   「改完再重算」同样不可行。形态债由 `audit_immutable_symbols()` 单独提示、
   不计入退出码；「同一产品」由派生列 `symbol_norm` 统一（PR #2782）。
@@ -92,7 +92,7 @@ TABLES = {
         merge=False,  # 同一 symbol 多笔流水正常，永不合并
         # symbol 是**交易发生时的快照**，且 `import_hash` 的输入含 symbol
         # （source|confirm_date|symbol|business_type|shares|nav，见
-        # services/import_records.compute_record_hash）——改写它会让重导去重失效、
+        # services/common/import_records.compute_record_hash）——改写它会让重导去重失效、
         # 凭空产生重复流水。而历史 hash 无法从库内列反推复现（实测：15 种 source ×
         # 8 种 business_type × 多种精度全不命中），所以「改完再重算 hash」这条路也堵死。
         # 结论：本表形态不合规**只报不改**；「同一产品」由 symbol_norm 统一（PR #2782）。

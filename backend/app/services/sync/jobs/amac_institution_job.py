@@ -33,7 +33,7 @@ import requests
 
 from app.domains.funds.models import FundCompany
 from app.domains.positions.models import SalesInstitution
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 from app.services.sync.company_resolver import build_fund_company_index, match_fund_company
 from app.services.sync.institution_pinyin import derive_pinyin
 

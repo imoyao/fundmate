@@ -433,7 +433,7 @@ class DataSyncOrchestrator:
         # 与 index_daily 的 Wind 路同范式用 NullAdapter 占位；依赖名录（_JOB_ORDER 排在它之后）。
         self.jobs['index_wind_profile'] = IndexWindProfileSyncJob(NullAdapter(), self.db)
         # #1981：个股 / 可转债 → 行业映射（申万宏源全量 31 请求 + 巨潮按 targets 补）。
-        # 取数在 services/security_industry_map_service 内直连上游（两家**非东财**源），
+        # 取数在 services/market/security_industry_map_service 内直连上游（两家**非东财**源），
         # 故与 market_asset_daily 同范式用 NullAdapter 占位。
         self.jobs['security_industry_maps'] = SecurityIndustryMapSyncJob(NullAdapter(), self.db)
         # #275：指数日线点位（万得全A 经韭圈儿公开接口，独立数据源）

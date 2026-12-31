@@ -39,7 +39,7 @@ SCHEMA = (
 
 
 def _hash(source, confirm_date, symbol, business_type, shares, nav):
-    """与 ``services/import_records.compute_record_hash`` 同口径（无流水号分支）。"""
+    """与 ``services/common/import_records.compute_record_hash`` 同口径（无流水号分支）。"""
     raw = f'{source}|{confirm_date}|{symbol}|{business_type}|{shares:.4f}|{nav:.4f}'
     return hashlib.md5(raw.encode()).hexdigest()
 

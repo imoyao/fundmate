@@ -5,7 +5,7 @@
 发布日期/样本数/发布机构全称靠中证官网取（不收录万得自有指数）。本 job 经
 `adapters/wind_index_profile` 走 Wind 聚合网关 `get_index_basicinfo` 补齐，
 落 `market_multi_items`（source='wind_index_profile'），读路径在
-`services/index_profile_meta`（供 index_profile 聚合消费）。
+`services/index/index_valuation_lookup`（供 index_profile 聚合消费）。
 
 目标池 = `index_catalog` 里 source='wind' 的条目（与 WIND_INDEX_CATALOG_PAIRS
 同源，名录随月下重建自动增删，无需在本 job 再维护一份清单）。
@@ -25,7 +25,7 @@ from sqlalchemy import func
 from app.domains.indices.models import IndexCatalog
 from app.domains.temperature.models import MarketMultiItem
 from app.services.adapters import wind_index_profile
-from app.services.job_base import SyncJob
+from app.services.common.job_base import SyncJob
 
 
 class IndexWindProfileSyncJob(SyncJob):

@@ -87,7 +87,7 @@ _CASH_SENTINEL = CASH_SYMBOL.strip().upper()
 
 # 场内货基（沪市现金管理）：`SH970164` 银河水星现金添利 —— asset_type 是货基、场所却是交易所。
 # 这是 `asset_type → venue` 唯一一处「缺省必然判错」的例外，故给一条**显式代码段规则**兜底
-# （不是「猜」：97xxxx 段由交易所分配，判据确定）。与 `services/fund_utils._CODE_FALLBACK_RE`
+# （不是「猜」：97xxxx 段由交易所分配，判据确定）。与 `services/fund/fund_utils._CODE_FALLBACK_RE`
 # 的「沪市现金管理 97xxxx」同源；`scripts/audit_symbol_venue_conformance.py` 亦以此为准。
 SH_EXCHANGE_MONEY_FUND_RE = re.compile(r'^SH97\d{4}$')
 

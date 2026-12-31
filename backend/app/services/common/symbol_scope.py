@@ -97,7 +97,7 @@ def query_positions_by_symbol(db: Session, symbol: str, family_id: int = 1) -> L
     不是持仓。它没有自己的流水，却带着一份与真身等量的 `quantity`——留在结果里会让
     期末市值翻倍（本地库实测 021180：真身 3,421.9622 份 + 镜像 3,421.96 份），
     直接把产品级持有年化算歪。这里只排 `shadow`、不动 `cleared`，理由见
-    `services/position_scope.exclude_shadow`。
+    `services/common/position_scope.exclude_shadow`。
     """
     return exclude_shadow(
         db.query(Position).filter(Position.family_id == family_id, or_(*build_position_symbol_conditions(symbol)))

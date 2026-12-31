@@ -108,7 +108,7 @@ def resolve_product():
     authenticated = _is_authenticated()
 
     # 双域会话：watchlist/positions 在 user 域，funds/securities/… 在 market 域，
-    # 生产下是独立引擎，必须分别取（详见 services/product_identity 模块 docstring）。
+    # 生产下是独立引擎，必须分别取（详见 services/product/product_identity 模块 docstring）。
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as market_db:
         try:
             result = resolve_product_identity(
@@ -665,7 +665,7 @@ def _family_ranking_flags() -> tuple[set, set]:
 @bp.get('/fund-risk-ranking/')
 def fund_risk_ranking():
     """按风险指标筛同类基金（#167）。口径 / 为什么 `fund_type_id` 必填见
-    `services/fund_risk_ranking.list_by_metric` 的 docstring——视图只做入参校验与编排。"""
+    `services/fund/fund_risk_ranking.list_by_metric` 的 docstring——视图只做入参校验与编排。"""
     query: FundRiskRankingRequest = parse_query(FundRiskRankingRequest)
 
     metric = (query.metric or '').strip()
@@ -698,7 +698,7 @@ def fund_risk_ranking():
 @bp.get('/fund-risk-types/')
 def fund_risk_types():
     """列出**当前有榜**的基金小类（#167）。为什么单开端点见
-    `services/fund_risk_ranking.list_fund_types` 的 docstring。"""
+    `services/fund/fund_risk_ranking.list_fund_types` 的 docstring。"""
     query: FundRiskTypesRequest = parse_query(FundRiskTypesRequest)
     with closing(db_f.market_session_factory()()) as db:
         data = list_fund_types(db, caliber_version=query.caliber_version)

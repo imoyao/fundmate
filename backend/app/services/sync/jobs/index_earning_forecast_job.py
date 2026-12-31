@@ -17,9 +17,9 @@ from typing import Dict, List, Optional
 from loguru import logger
 
 from app.domains.indices.models import IndexEarningForecast
+from app.services.common.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.etf_connectors.external_id import resolve_fund_inner_code
 from app.services.etf_connectors.service import invoke_etf
-from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
 #: ETF 代码 → 华泰 innerCode 策展种子（已实测）；解析优先缓存/上游，仅兜底时使用
