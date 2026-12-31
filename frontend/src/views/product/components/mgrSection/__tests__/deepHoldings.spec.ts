@@ -55,6 +55,31 @@ describe("DeepHoldings（#4041）", () => {
   });
 });
 
+describe("持仓穿透现有数据版（行情回填前）", () => {
+  it("半截行情列不展示，开关留待日线回填后打开", () => {
+    expect(holdings).toContain("QUOTE_COMPARE_ENABLED = false");
+    expect(holdings).toContain('v-if="showQuotes"');
+    expect(holdings).toContain("同期涨幅待行情补齐");
+  });
+
+  it("available 分支不复读后端的缺行情长句", () => {
+    const availableBranch = holdings.split("<template v-else>")[1] ?? "";
+    expect(availableBranch).not.toContain("block.reason");
+    expect(availableBranch).not.toContain("coverageText");
+    expect(availableBranch).not.toContain("report_date");
+  });
+
+  it("占净值条与数字同行，几何走纯函数", () => {
+    expect(holdings).toContain("itemBarWidth");
+    expect(holdings).toContain("dhold__ratio-track");
+    expect(holdings).toContain("dhold__ratio-value");
+  });
+
+  it("未计入趋势的期次折叠，不常驻审计日志", () => {
+    expect(holdings).toMatch(/<details[^>]*class="dhold__skipped"/);
+  });
+});
+
 describe("可变口径（#4042）", () => {
   it("腿选项来自后端注册表，前端不硬编码指数代码", () => {
     expect(host).toContain("legs_options");
