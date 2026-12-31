@@ -234,10 +234,12 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
   facade 自身「本文件勿再堆业务逻辑」的约定）；现前者删除、后者改落 `importer/candidates.py`，
   代价是 `importers` max_func +1（52 → 53）、`ocr` 视图 +23 行（191 → 214），两者仍远在 60 行判据之内。
 
-### 6.2 服务层分包与跨包规则（M28，2026-12-31，#4273~#4278）
+### 6.2 服务层分包与跨包规则（M28，2026-12-31，#4273~#4279）
 
-M28 把原先平铺在 `backend/app/services/` 顶层的 196 个模块按上下文收束进 `services/<ctx>/` 包，
-顶层只保留 `__init__.py`。分包后的分层与依赖：
+M28 把最后平铺在 `backend/app/services/` 顶层的 26 个模块（含 1661 行的 `daily_scheduler`、1496 行的
+`summary_service`、950 行的 `penetration`）按上下文收束进 `services/<ctx>/` 包，顶层只保留 `__init__.py`
+（重构前 services 共 867 个 `.py`，收口后 893 个、69 个包 + 顶层 1 个 `__init__.py`；
+收口验收记录见 `docs/working-notes/m28-services-closeout-2026-12-31.md`）。分包后的分层与依赖：
 
 ```plain
 core（基础设施：DB / money / auth / 异常 / 补丁 / 缓存 / 迁移）
