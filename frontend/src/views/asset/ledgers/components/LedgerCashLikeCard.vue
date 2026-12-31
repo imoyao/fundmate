@@ -72,6 +72,14 @@
           >
             {{ accountCash > 0 ? "修改账户现金" : "录入账户现金" }}
           </el-button>
+          <el-button
+            v-if="ledgerId"
+            size="small"
+            plain
+            @click="flowsDialogVisible = true"
+          >
+            管理流水
+          </el-button>
         </div>
       </template>
     </SectionHeader>
@@ -168,6 +176,13 @@
       :account-cash="accountCash"
       @saved="emit('saved')"
     />
+    <!-- 账外类现金流水逐笔管理（#4261）：搜索 / 补录 / 编辑 / 删除 -->
+    <CashLikeFlowManageDialog
+      v-if="ledgerId"
+      v-model="flowsDialogVisible"
+      :ledger-id="ledgerId"
+      @saved="emit('saved')"
+    />
   </template>
 </template>
 
@@ -180,6 +195,7 @@ import MetricGrid from "@/components/MetricGrid/index.vue";
 import CashLikeDetailTable from "@/components/CashLikeDetailTable/index.vue";
 import LedgerCashEntryDialog from "./LedgerCashEntryDialog.vue";
 import LedgerCashLikeSettle from "./LedgerCashLikeSettle.vue";
+import CashLikeFlowManageDialog from "./CashLikeFlowManageDialog.vue";
 import { formatAmount } from "@/utils/currency";
 import type { LedgerSummaryData } from "@/composables/ledger/types";
 
@@ -248,6 +264,7 @@ const visible = computed(() => !isEmpty.value || props.ledgerId != null);
 // 账户现金录入 / 修改弹窗（G5）：写入逻辑与两条路径的语义差异全部下沉到
 // LedgerCashEntryDialog，本卡片只负责入口与刷新信号（文件规模门禁 400 行）。
 const cashDialogVisible = ref(false);
+const flowsDialogVisible = ref(false);
 </script>
 
 <style lang="scss" scoped>
