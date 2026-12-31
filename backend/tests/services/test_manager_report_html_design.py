@@ -5,6 +5,7 @@ import re
 
 from app.services.manager import manager_report_html
 from app.services.manager import manager_report_html_components as comp
+from app.services.manager.manager_report_copy import build_report_copy
 from tests.services.test_manager_narrative import FINGERPRINT, _payload
 from tests.services.test_manager_report_html import _fact, _series
 
@@ -101,6 +102,24 @@ def test_highlight_text_only_marks_first_conclusion_sentence():
     assert out.count('<mark class="hl">') == 1
     assert '<mark class="hl">累计净值跑赢基准 3.2 个百分点，统计显著。</mark>' in out
     assert '<script>' not in comp.highlight_text('<script>alert(1)</script>跑赢基准')
+
+
+def test_page_mini_is_after_body_and_matches_single_source():
+    """小结是正文之后的判断收口，且在线页与单文件 HTML 共用同一来源。"""
+    fact, series = _fact(), _series()
+    html_text = manager_report_html.render_manager_report_html(fact, series, _payload())
+    copy = build_report_copy(fact, series)
+    for cid, _ in manager_report_html.TOC:
+        start = html_text.index(f'<section id="{cid}"')
+        end = html_text.index('</section>', start)
+        section = html_text[start:end]
+        # 图表卡读图 .mini 也在正文内，页级小结是最后一个 .mini（位于 pager 之前）
+        page_mini = section.rfind('class="mini"')
+        assert page_mini > section.index('<h2>')
+        assert page_mini < section.index('class="pager"')
+        plain = re.sub(r'<[^>]+>', '', section)
+        assert plain.count(copy['summaries'][cid]) == 1
+        assert copy['headings'][cid] in plain
 
 
 def test_embedded_data_only_contains_public_view_fields():

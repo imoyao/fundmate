@@ -10,7 +10,7 @@
         title="累计净值 vs 比较基准"
         sub="起点 = 1；只算共同交易日，停牌日不补 0"
         :src="srcLine"
-        :mini="`任职以来${navTotal != null && benchTotal != null && navTotal >= benchTotal ? '跑赢' : '跑输'}基准 ${Math.abs(((navTotal || 0) - (benchTotal || 0)) * 100).toFixed(2)} 个百分点。`"
+        :mini="reportCopy?.readers.return"
         :windows="windows"
         :active-window="windowKey"
         @update:active-window="emit('update:windowKey', $event)"
@@ -37,7 +37,7 @@
         title="回撤深度与修复"
         sub="从历史高点向下的跌幅面积"
         :src="`本地库日频净值；${report.drawdown.basis}`"
-        mini="曲线从高点向下累计，回到 0 才算修复；面积越深、修复越久，持有体验越煎熬。"
+        :mini="reportCopy?.readers.drawdown"
         :windows="windows"
         :active-window="windowKey"
         @update:active-window="emit('update:windowKey', $event)"
@@ -63,7 +63,7 @@
         title="滚动 252 个交易日累计超额"
         sub="复利后相减，不是日均 × 天数"
         src="本地库日频净值与基准；本报告计算"
-        :mini="timingHeading"
+        :mini="reportCopy?.readers.rolling"
       >
         <ReportChart
           :categories="rollingCats"
@@ -76,7 +76,7 @@
         title="分年度收益与超额"
         sub="点击表头排序；悬停行高亮图中对应年度"
         src="本地库年度收益；不完整年度已标注"
-        :mini="`${(series?.annual || []).length} 个年度样本，超额为正的年份 ${positiveYears} 个。`"
+        :mini="reportCopy?.readers.annual"
       >
         <ReportChart
           ref="annualChart"
@@ -90,7 +90,10 @@
           @hover="onAnnualHover"
         />
       </ReportMiniBox>
-      <ReportExcessShape :shape="report.excess_shape" />
+      <ReportExcessShape
+        :shape="report.excess_shape"
+        :mini="reportCopy?.readers.excess_shape"
+      />
       <ManagerNarrativeBlock
         :narrative="narrative"
         section-id="timing"
@@ -104,7 +107,7 @@
         title="因子暴露 β 与 t 值"
         sub="年化 α 扣除了市场、成长价值、大小盘三种风格"
         :src="`本地库因子回归；${report.attribution.basis}`"
-        :mini="sourceHeading"
+        :mini="reportCopy?.readers.beta"
       >
         <ReportDataTable
           :columns="betaColumns"
@@ -116,7 +119,7 @@
         title="风格象限：月均超额与胜率"
         sub="均值必须与胜率一起看，少数月份大赚会把均值拉正"
         :src="`本地库风格象限统计；${report.quadrants.basis}`"
-        mini="格子内为月均超额，结合胜率判断稳定性；悬停象限或气泡双向高亮。"
+        :mini="reportCopy?.readers.quadrants"
       >
         <div class="rac__quad">
           <div
@@ -195,15 +198,12 @@ const emit = defineEmits<{
 }>();
 
 const {
-  navTotal,
-  benchTotal,
+  reportCopy,
   rollingCats,
   rollingSeries,
   annualCats,
   annualSeries,
-  betaRows,
-  timingHeading,
-  sourceHeading
+  betaRows
 } = useManagerReportPresentation(
   computed(() => props.report),
   computed(() => props.series)
@@ -249,10 +249,6 @@ const slicedDdSeries = computed(() => [
     area: true
   }
 ]);
-
-const positiveYears = computed(
-  () => (props.series?.annual || []).filter(r => (r.excess || 0) > 0).length
-);
 
 const annualColumns: ReportColumn[] = [
   { key: "year", label: "年度", sortable: true, sortValue: "yearNum" },

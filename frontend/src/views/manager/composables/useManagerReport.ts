@@ -1,4 +1,4 @@
-// 报告页的展示派生：格式化、图表 series 与「结论句」计算。
+// 报告页的展示派生：格式化与图表 series；页头标题/小结/读图文案由后端 report_copy 单一来源提供。
 // 独立成 composable 的原因：这些派生只依赖 (report, series) 两个只读 ref，
 // 与路由/权限/加载状态无关，既不撑大页面文件，也能单独测。
 
@@ -48,6 +48,9 @@ export function useManagerReportPresentation(
   report: Ref<ManagerDeepAnalysisResult | null>,
   series: Ref<ManagerSeriesResult | null>
 ) {
+  /** 与单文件 HTML 共享的页面文案（后端 manager_report_copy 派生） */
+  const reportCopy = computed(() => series.value?.report_copy);
+
   const navTotal = computed(() => {
     const list = series.value?.nav;
     return list && list.length ? list[list.length - 1][1] : null;
@@ -129,24 +132,6 @@ export function useManagerReportPresentation(
     }));
   });
 
-  /** 图表的结论句是「算出来的」而不是写死的：回撤 -32% 与 -8% 不该共用一个标题 */
-  const returnHeading = computed(() => {
-    const fund = navTotal.value;
-    const bench = benchTotal.value;
-    if (fund == null || bench == null) return "任职以来的收益与基准";
-    const diff = (fund - bench) * 100;
-    const verb = diff >= 0 ? "跑赢" : "跑输";
-    return `任职以来${verb}基准 ${Math.abs(diff).toFixed(2)} 个百分点`;
-  });
-
-  const drawdownHeading = computed(() => {
-    const dd = report.value?.drawdown;
-    if (!dd || dd.max_drawdown == null) return "回撤：数据不足";
-    const days =
-      dd.recover_days == null ? "至今未修复" : `${dd.recover_days} 天修复`;
-    return `最大回撤 ${fmt(dd.max_drawdown, 2)}%，${days}`;
-  });
-
   const drawdownCaption = computed(() => {
     const dd = report.value?.drawdown;
     if (!dd) return "";
@@ -158,23 +143,6 @@ export function useManagerReportPresentation(
     return parts.join(" · ");
   });
 
-  const timingHeading = computed(() => {
-    const list = series.value?.rolling_excess || [];
-    if (!list.length) return "超额什么时候出现：样本不足一年";
-    const positive = list.filter(p => p[1] > 0).length;
-    const ratio = Math.round((positive / list.length) * 100);
-    const last = list[list.length - 1][1];
-    return `近一年滚动超额 ${fmt(last, 2, true)}%，${ratio}% 的窗口跑赢基准`;
-  });
-
-  const sourceHeading = computed(() => {
-    const attr = report.value?.attribution;
-    if (!attr?.available) return "超额从哪里来：数据不足";
-    return attr.significant
-      ? `α ${fmt(attr.alpha_annual, 2)}% 且统计显著（t = ${fmt(attr.alpha_t, 2)}）`
-      : `α ${fmt(attr.alpha_annual, 2)}%，但 t = ${fmt(attr.alpha_t, 2)} 不足以与运气区分`;
-  });
-
   const alphaCaption = computed(() => {
     const attr = report.value?.attribution;
     if (!attr) return "";
@@ -182,6 +150,7 @@ export function useManagerReportPresentation(
   });
 
   return {
+    reportCopy,
     navTotal,
     benchTotal,
     navCats,
@@ -193,11 +162,7 @@ export function useManagerReportPresentation(
     annualCats,
     annualSeries,
     betaRows,
-    returnHeading,
-    drawdownHeading,
     drawdownCaption,
-    timingHeading,
-    sourceHeading,
     alphaCaption
   };
 }

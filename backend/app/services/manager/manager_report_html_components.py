@@ -133,7 +133,7 @@ def render_mini_box(
     *,
     windows: bool = False,
 ) -> str:
-    """图表卡片外壳（design.md §2.1）：标题 → 坐标说明 → 窗口 → 图表 → 来源 → 小结。"""
+    """图表卡片外壳（design.md §2.1）：标题 → 坐标说明 → 窗口 → 图表 → 来源 → 读图。"""
     switch = render_window_switch() if windows else ''
     return (
         '<div class="panel"><div class="ph">'
@@ -423,12 +423,12 @@ def render_page(
     prev_id: str,
     next_id: str,
 ) -> str:
-    """每页五件套外壳（design.md §2.1）：页头 → 小结框 → 内容 → 翻页。"""
+    """每页五件套外壳（design.md §2.1）：页头 → 内容 → 小结框（判断收口）→ 翻页。"""
     return (
         f'<section id="{_e(cid)}" data-page="{_e(cid)}">'
         f'<p class="sec-tag">{_e(tag)}</p><h2>{_e(heading)}</h2>'
-        + render_mini(mini)
         + body
+        + render_mini(mini)
         + render_pager(prev_id, next_id)
         + '</section>'
     )

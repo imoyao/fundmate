@@ -6,7 +6,7 @@
   <ReportMiniBox
     title="超额形态：超额集中在哪几个月"
     sub="月度超额按共同交易日复利后相减；正负按中国市场惯例着色"
-    src="来源：本地库日频净值与基准；本报告计算"
+    src="本地库日频净值与基准；本报告计算"
     :mini="mini"
   >
     <template v-if="shape?.available">
@@ -59,7 +59,7 @@ import ReportMiniBox from "./ReportMiniBox.vue";
 
 defineOptions({ name: "ReportExcessShape" });
 
-const props = defineProps<{ shape?: ManagerExcessShape }>();
+const props = defineProps<{ shape?: ManagerExcessShape; mini?: string }>();
 
 const shape = computed(() => props.shape);
 const categories = computed(() =>
@@ -73,11 +73,6 @@ const chartSeries = computed(() => [
     data: (shape.value?.monthly || []).map(row => row.excess_pct)
   }
 ]);
-const mini = computed(() => {
-  const s = shape.value;
-  if (!s?.available) return "样本不足时不给集中度结论。";
-  return `${s.sample_months || 0} 个完整月：超额为正 ${s.positive_months || 0} 个月、为负 ${s.negative_months || 0} 个月。${s.basis || ""}`;
-});
 </script>
 
 <style scoped lang="scss">

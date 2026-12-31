@@ -18,6 +18,13 @@ export interface ReportAnnualRow {
   days: number;
 }
 
+/** 报告页文案：headings 为页头事实句，summaries 为判断收口，readers 为图表方法说明；与单文件 HTML 同源 */
+export interface ReportCopy {
+  headings: Record<string, string>;
+  summaries: Record<string, string>;
+  readers: Record<string, string>;
+}
+
 export interface ManagerSeriesResult {
   available: boolean;
   reason?: string;
@@ -55,6 +62,7 @@ export interface ManagerSeriesResult {
     dropped: number;
   };
   basis?: string;
+  report_copy?: ReportCopy;
 }
 
 /**

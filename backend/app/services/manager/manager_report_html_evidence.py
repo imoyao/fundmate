@@ -417,19 +417,9 @@ _RENDERERS = (
 def render_evidence_section(fact: Dict[str, Any]) -> str:
     """装配「证据核对」页正文：五维度按固定顺序渲染，缺失块也如实占位。"""
     panels = [renderer(fact) for renderer in _RENDERERS]
-    coverage = [_as_dict(fact.get(key)).get('coverage') or 'unavailable' for key, _ in _EVIDENCE_TITLES]
-    available = sum(1 for c in coverage if c == 'available')
-    partial = sum(1 for c in coverage if c == 'partial')
-    missing = sum(1 for c in coverage if c == 'unavailable')
-    summary = (
-        f'五项证据中 {available} 项可核对、{partial} 项部分可核对、{missing} 项无数据；'
-        '缺失项保留原因，不以 0 或估算值补齐。'
-    )
     from app.services.manager.manager_report_html_evidence_deep import render_evidence_deep_section  # noqa: PLC0415
 
-    return (
-        render_mini(summary) + '<div class="ev-list">' + ''.join(panels) + render_evidence_deep_section(fact) + '</div>'
-    )
+    return '<div class="ev-list">' + ''.join(panels) + render_evidence_deep_section(fact) + '</div>'
 
 
 __all__ = [

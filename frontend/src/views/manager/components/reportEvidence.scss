@@ -3,17 +3,12 @@
   gap: var(--space-3);
 }
 
-.rev__summary,
 .rev__mini {
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-small);
   color: var(--text-secondary);
   background: var(--bg-muted);
   border-radius: var(--radius-xs);
-}
-
-.rev__summary b {
-  color: var(--text-primary);
 }
 
 .rev__card {
