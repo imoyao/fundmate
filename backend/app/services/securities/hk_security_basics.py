@@ -30,7 +30,7 @@ import re
 from typing import Dict, List, Optional
 
 from app.core.symbol_utils import get_normalizer
-from app.services.cross_domain import to_security_key
+from app.services.common.cross_domain import to_security_key
 
 # **只判形态，不定义格式**：纯裸码（如 ``00700``）在别处可能与 A 股代码混淆，
 # 必须带 HK 前缀或 .HK 后缀才认作港股；补零与后缀由 to_security_key 负责。

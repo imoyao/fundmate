@@ -57,7 +57,7 @@ class HoldingsReconcileMixin:
         流程：
         1. 防复活检查：按三元组查影子 meta，is_attributed/is_ignored → 跳过并计数；
         2. 影子记录专用 upsert（ledger_id=NULL, ownership_status='shadow'）；
-        3. 渠道匹配：source_broker → SalesInstitution（判据见 app/services/institution_resolver.py：
+        3. 渠道匹配：source_broker → SalesInstitution（判据见 app/services/common/institution_resolver.py：
            原文精确 → 别名精确 → 手工别名 → 归一化名 + 业务族唯一命中）→
            按 sales_institution_id 查/建 Ledger(fund)（name=display_name or org_name，自动关联机构）；
            名录未命中回退按 name=source_broker 查/建（不关联机构，记 warning）；

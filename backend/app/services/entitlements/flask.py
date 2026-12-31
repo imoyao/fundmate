@@ -7,7 +7,7 @@
 放在 `core/` 会造出一条 `core → services` 的反向依赖（分层方向是
 `core ← domains.models ← services ← domains.views`，见 `architecture.md` §6 / D24），
 而 `core/` 的定位是**框架无关**的基础设施（同层 `core/cache.py` 明示「不 import flask」）。
-纯判定逻辑仍在 `services/entitlement_check.py`（零框架耦合，FastAPI 侧可直接复用）。
+纯判定逻辑仍在 `services/entitlements/check.py`（零框架耦合，FastAPI 侧可直接复用）。
 """
 
 from functools import wraps
@@ -16,7 +16,7 @@ from flask import g
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
-from app.services.entitlement_check import PRO_FEATURES, check_entitlement, get_pro_status
+from app.services.entitlements.check import PRO_FEATURES, check_entitlement, get_pro_status
 
 
 def require_pro_feature(feature: str):

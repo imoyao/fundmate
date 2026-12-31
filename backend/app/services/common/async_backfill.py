@@ -235,7 +235,7 @@ def _backfill_scale_history(fund_code: str):
 
 def _security_by_target_symbol(db, symbol: str):
     """按目标池形态查证券：港股 HK00700 → securities 契约 00700.HK，其余原样。"""
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     code = to_security_code(symbol)
     if code is None:

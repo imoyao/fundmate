@@ -1074,7 +1074,7 @@ class TestLocalCheckScheduling:
     """
 
     def test_registered_in_scheduler(self, tmp_path):
-        from app.services import local_checks
+        from app.services.scheduler import local_checks
 
         check = local_checks.build_checks({})[0]
         cfg = _config(lock_file=tmp_path / 's7.lock', checks=(check,))
@@ -1091,7 +1091,7 @@ class TestLocalCheckScheduling:
 
     def test_registered_job_is_not_a_sync_job(self):
         """巡检不注入目标池：`DailyJobSpec` 那条通道会被要求 target_kind。"""
-        from app.services import local_checks
+        from app.services.scheduler import local_checks
 
         check = local_checks.build_checks({})[0]
         assert not isinstance(check, ds.DailyJobSpec)
@@ -1099,7 +1099,7 @@ class TestLocalCheckScheduling:
 
     def test_check_ids_do_not_collide_with_scheduled_jobs(self, tmp_path):
         """撞名时 APScheduler 的 replace_existing 会静默顶掉一个日跑 job。"""
-        from app.services import local_checks
+        from app.services.scheduler import local_checks
 
         cfg = ds.load_config({'SCHEDULER_COLD_SET_GUARD_ENABLED': '1'})
         overlap = {c.job_name for c in cfg.checks} & {j.job_name for j in cfg.jobs}

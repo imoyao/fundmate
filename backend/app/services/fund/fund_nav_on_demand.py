@@ -148,7 +148,7 @@ def maybe_trigger_nav_backfill(
         _cache.set(cache_key, '1', ttl=_ATTEMPT_TTL_SECONDS)
 
     try:
-        from app.services import async_backfill
+        from app.services.common import async_backfill
 
         async_backfill.trigger_backfill('fund', code)
     except Exception as e:  # noqa: BLE001 - 读路径绝不能因触发失败而报错

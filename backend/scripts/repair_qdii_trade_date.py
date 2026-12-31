@@ -71,7 +71,7 @@ CENT_QUANT = Decimal('0.01')
 IMPLIED_TOL = Decimal('0.002')
 WINDOW_DAYS = 10
 
-#: 与 services/qdii_classifier.py 同源；脚本独立运行不 import app（任何 cwd 可跑）
+#: 与 services/common/qdii_classifier.py 同源；脚本独立运行不 import app（任何 cwd 可跑）
 QDII_NAME_MARKERS = ('QDII', '海外', '亚洲', '标普', '纳指', '纳斯达克', '美国', '全球')
 _LOF_MARKER = 'LOF'
 _EXCHANGE_PREFIXES = ('SH', 'SZ', 'BJ')

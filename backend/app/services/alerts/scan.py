@@ -32,7 +32,7 @@ from app.services.alerts import quotes as prices
 from app.services.alerts.business_key import rule_identity
 from app.services.alerts.settings import get_settings
 from app.services.alerts.targets import AlertTarget, collect_targets, load_holding_costs
-from app.services.display_names import NameIndex
+from app.services.common.display_names import NameIndex
 from app.services.notification import notification_service
 
 

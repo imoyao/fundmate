@@ -22,7 +22,7 @@
 
 from typing import Optional
 
-from app.services.entitlement_check import PRO_FEATURES
+from app.services.entitlements.check import PRO_FEATURES
 
 #: 模块键 → 落地 Phase（#994 五阶段排期：P2 模块一/二、P3 模块三、P4 模块四）。
 #: 新增模块必须在此登记，否则前端拿不到可用性位、也不会渲染占位卡。

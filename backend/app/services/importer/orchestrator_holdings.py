@@ -32,6 +32,7 @@ from app.domains.positions.models import (
     PositionImportMeta,
 )
 from app.domains.transactions.models import Transaction
+from app.services.common.institution_resolver import resolve_sales_institution_id
 from app.services.import_records import (
     SBImportError,
     StandardHoldingRecord,
@@ -41,7 +42,6 @@ from app.services.importer.orchestrator_commit import refresh_prices_best_effort
 from app.services.importer.orchestrator_reconcile import HoldingsReconcileMixin
 from app.services.importer.registry import get_holding_parser
 from app.services.importer.stale_snapshot_guard import is_stale_cleared_snapshot
-from app.services.institution_resolver import resolve_sales_institution_id
 from app.services.position.position_service import PositionService
 
 
@@ -531,7 +531,7 @@ class HoldingsMixin(HoldingsReconcileMixin):
         （删账户要让用户决定），但新导入一律复用"真正在用"的那一条，不再继续分裂。
 
         匹配链路（2026-08-17 重构，AMAC 权威名录为唯一基准；判据见
-        `app/services/institution_resolver.py`，与 `resolve_sales_institution_id` 共用一份）：
+        `app/services/common/institution_resolver.py`，与 `resolve_sales_institution_id` 共用一份）：
         1. source_broker → SalesInstitution（原文精确 → 别名精确 → 手工别名 → 归一化名 + 业务族）；
         2. 命中机构 → 查 Ledger.sales_institution_id == 机构.id：
            - 找到 → 返回该 Ledger（name 为用户创建时的名字，权威名仅存后台不展示）；
@@ -611,7 +611,7 @@ class HoldingsMixin(HoldingsReconcileMixin):
         """本编排器实例复用的机构匹配器（名录索引只建一次，逐行对账时不再全表扫）。"""
         resolver = getattr(self, '_institution_resolver_cache', None)
         if resolver is None:
-            from app.services.institution_resolver import SalesInstitutionResolver
+            from app.services.common.institution_resolver import SalesInstitutionResolver
 
             resolver = SalesInstitutionResolver(self.db)
             self._institution_resolver_cache = resolver

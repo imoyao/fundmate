@@ -40,7 +40,6 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.services import unowned_reattach_service as unowned_reattach_svc
 from app.services.dangling import dangling_ref_mislink_service as mislink_svc
 from app.services.dangling import dangling_ref_settle_service as settle_svc
 from app.services.dangling import dangling_ref_unowned_service as unowned_svc
@@ -77,6 +76,7 @@ from app.services.dividend.dividend_evidence_audit import (
     undo_recompute as undo_dividend_recompute,
 )
 from app.services.orphan import orphan_coverage_service as coverage_svc
+from app.services.orphan import unowned_reattach as unowned_reattach_svc
 from app.services.orphan.orphan_ledger_service import (
     backfill_orphan_ledgers,
     scan_orphan_ledgers,

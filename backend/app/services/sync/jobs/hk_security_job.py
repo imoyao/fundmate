@@ -10,8 +10,8 @@ from typing import List
 
 from app.domains.securities.models import Security
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.hk_security_basics import collect_hk_candidates
 from app.services.job_base import IN_CHUNK_SIZE, SyncJob
+from app.services.securities.hk_security_basics import collect_hk_candidates
 
 
 class HKSecuritySyncJob(SyncJob):

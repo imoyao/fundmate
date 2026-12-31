@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# app/services/institution_resolver.py
+# app/services/common/institution_resolver.py
 """销售机构（AMAC 名录）名称匹配的**唯一实现**。
 
 ## 为什么需要它

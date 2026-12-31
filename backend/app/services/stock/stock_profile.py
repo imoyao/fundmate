@@ -169,7 +169,7 @@ def build_stock_profile(
         ValueError: ``symbol`` 为空。
     """
     from app.domains.securities.models import Security
-    from app.services.hk_security_basics import to_security_code
+    from app.services.securities.hk_security_basics import to_security_code
 
     code = (symbol or '').strip().upper()
     if not code:

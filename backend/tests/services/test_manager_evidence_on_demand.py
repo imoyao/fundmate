@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.time_utils import now_shanghai
-from app.services import async_backfill
+from app.services.common import async_backfill
 from app.services.manager import manager_evidence_on_demand as mod
 
 

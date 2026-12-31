@@ -62,7 +62,7 @@ from app.core.cache import CacheService
 from app.services.adapters import direct_feeds
 from app.services.etf.etf_scale_fee import build_fee_map, build_scale_map
 from app.services.index.index_metrics import _catalog_entry, compute_period_returns
-from app.services.related_symbols import build_related_symbols
+from app.services.relations.related_symbols import build_related_symbols
 
 # 对比表窗口（key 与前端 IndexEtfCompareRow.returns 对齐）：无 ytd/y2/y3——
 # 同指数 ETF 对比场景用不到，窗口越少外部计算越省

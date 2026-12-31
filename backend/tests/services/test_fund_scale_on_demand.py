@@ -31,7 +31,7 @@ def triggered(monkeypatch):
     def _fake_trigger(asset_type, code):
         calls.append((asset_type, code))
 
-    from app.services import async_backfill
+    from app.services.common import async_backfill
 
     monkeypatch.setattr(async_backfill, 'trigger_backfill', _fake_trigger)
     return calls
@@ -89,7 +89,7 @@ class TestTriggerGates:
         assert triggered == []
 
     def test_trigger_failure_does_not_raise(self, monkeypatch):
-        from app.services import async_backfill
+        from app.services.common import async_backfill
 
         def _boom(*_args, **_kw):
             raise RuntimeError('boom')

@@ -48,7 +48,7 @@ def _grant_pro_features(db):
     from datetime import datetime
 
     from app.domains.entitlements.models import Entitlement
-    from app.services.entitlement_check import PRO_FEATURES
+    from app.services.entitlements.check import PRO_FEATURES
 
     for feature in PRO_FEATURES:
         db.merge(

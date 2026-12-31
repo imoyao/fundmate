@@ -6,7 +6,7 @@
 一条规则 = 一个标的一个类型（`watchlist_alerts` 的一行）。
 
 ## 付费判据不新造枚举
-全仓已有权益表 `entitlements`（`services/entitlement_check.py`，白名单 `PRO_FEATURES`）。
+全仓已有权益表 `entitlements`（`services/entitlements/check.py`，白名单 `PRO_FEATURES`）。
 但「提醒扩容」不是 Pro 模块（Pro 是 pro-insight / pro-risk / pro-allocation / pro-status
 四个内容模块），故**不往 PRO_FEATURES 里塞**（那会让 4 个模块的语义被污染，
 且 `guard_pro_endpoint_registry` 的判据是「Pro 端点必须挂权益校验」）。

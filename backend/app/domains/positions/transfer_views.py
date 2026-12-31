@@ -17,7 +17,7 @@ from app.core.database import get_db
 from app.core.validation import parse_body
 from app.domains.ledgers.access import visible_ledger_id_set
 from app.domains.positions.schemas import VenueTransferSubmit
-from app.services.lof_transfer_todo import build_lof_transfer_todos
+from app.services.position.lof_transfer_todo import build_lof_transfer_todos
 from app.services.position.venue_transfer_service import VenueTransferService
 
 bp = APIBlueprint('positions_transfer', __name__, url_prefix='/api/positions/')

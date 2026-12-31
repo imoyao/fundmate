@@ -982,7 +982,7 @@ if code == 1:
 3. **抓取目标池必须显式**——只能来自用户触达范围（`positions ∪ watchlist`，经 `orchestrator.resolve_targets()`）或代码内明确配置的核心池常量。**禁止 `targets if targets else 全库` 这类静默退化**（反例 `fund_manager_job.py:37`）；空 targets 的正确语义是「跳过」。
 4. **`__full__` 使用有前提**——仅当该 job 单次调用**不产生逐条外部请求**时可用全量；逐只抓取类 job 一律按目标池限量，且须设批量上限与节流。
 5. **job 名称 / docstring 必须与行为一致**——禁止「名为全量、实为只增不改」这类契约谎报。
-6. **请求路径禁止全表扫描**——接口 / 页面渲染路径中禁止无条件 `db.query(Model).all()`；跨域读走 `services/cross_domain.py` 两步法。
+6. **请求路径禁止全表扫描**——接口 / 页面渲染路径中禁止无条件 `db.query(Model).all()`；跨域读走 `services/common/cross_domain.py` 两步法。
 7. **同一实体只能有一张可写表，每个字段只有一个 job 有写权**（沿用既有防漂移原则）。
 8. **孤儿表 / 死列不得私自删除**（`conventions.md` §16.3）——发现后登记 `docs/spec/tech-debt.md` 并报用户拍板；库内游离于 `DATA_DOMAIN_REGISTRY` 之外的表须登记或清理，不得长期沉默。
 9. **验收口径纪律**——issue 验收标准不得未经第 1~3 问验证就写「全库覆盖率 ≥X%」；参考展示类数据优先采用「用户触达口径」。

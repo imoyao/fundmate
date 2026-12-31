@@ -16,8 +16,8 @@ from sqlalchemy import exc as sa_exc
 from app.domains.funds.models import DailyWorth
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
-from app.services import async_backfill
-from app.services.async_backfill import _backfill_stock_price
+from app.services.common import async_backfill
+from app.services.common.async_backfill import _backfill_stock_price
 
 
 class TestBackfillStockPrice:
@@ -52,7 +52,7 @@ class TestBackfillStockPrice:
         ]
 
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_adapter = mock_adapter_class.return_value
@@ -86,7 +86,7 @@ class TestBackfillStockPrice:
             }
         ]
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_adapter = mock_adapter_class.return_value
@@ -119,7 +119,7 @@ class TestBackfillStockPrice:
         ]
 
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_adapter_class.return_value.fetch_stock_price.return_value = mock_records
@@ -134,7 +134,7 @@ class TestBackfillStockPrice:
     def test_backfill_stock_price_security_not_found(self, db):
         """证券不存在时静默返回，不抛异常"""
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_session.return_value = db
@@ -150,7 +150,7 @@ class TestBackfillStockPrice:
         db.commit()
 
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_adapter_class.return_value.fetch_stock_price.return_value = []
@@ -183,7 +183,7 @@ class TestBackfillStockPrice:
         ]
 
         with (
-            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.services.common.async_backfill.AkshareAdapter') as mock_adapter_class,
             patch('app.core.database.get_session') as mock_session,
         ):
             mock_adapter_class.return_value.fetch_stock_price.return_value = mock_records

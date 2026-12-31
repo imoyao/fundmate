@@ -23,7 +23,7 @@ from app.domains.products.schemas import (
     ManagerReportSnapshotHtmlQuery,
     ManagerReportSnapshotQuery,
 )
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.manager import (
     manager_decision_card_access,
     manager_report_archive,

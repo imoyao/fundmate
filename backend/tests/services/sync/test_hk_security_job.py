@@ -6,7 +6,7 @@ import pytest
 from app.domains.funds.models import FundHolding
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistItem
-from app.services.hk_security_basics import collect_hk_candidates, to_security_code
+from app.services.securities.hk_security_basics import collect_hk_candidates, to_security_code
 from app.services.sync.jobs.hk_security_job import HKSecuritySyncJob
 
 

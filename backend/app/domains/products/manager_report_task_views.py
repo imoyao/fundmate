@@ -14,7 +14,7 @@ from app.core.auth import get_family_id
 from app.core.exceptions import ErrorCode, SBException
 from app.core.validation import parse_body, parse_query
 from app.domains.products.schemas import ManagerReportTaskQuery, ManagerReportTaskRequest
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.manager import manager_report_task
 
 manager_report_task_bp = APIBlueprint('manager_report_task', __name__, url_prefix='/api/products')

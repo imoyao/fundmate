@@ -36,7 +36,7 @@ def grant_all_pro(db):
     from datetime import datetime
 
     from app.domains.entitlements.models import Entitlement
-    from app.services.entitlement_check import PRO_FEATURES
+    from app.services.entitlements.check import PRO_FEATURES
 
     for feature in PRO_FEATURES:
         db.merge(
@@ -103,7 +103,7 @@ def test_pro_status_paywall_required_without_entitlement(client):
     assert data['paywall_required'] is True
     # 权益键集合随 PRO_FEATURES 白名单增长：'pro-watchlist-capacity' 是自选容量放宽
     # （免费 500 / Pro 不限，见 services/watchlist/watchlist_sync.py）；'manager-deep-analysis'
-    # 是经理深度分析（从第一天锁成付费，见 services/entitlement_check.py）
+    # 是经理深度分析（从第一天锁成付费，见 services/entitlements/check.py）
     assert set(data['entitlements']) == {
         'manager-deep-analysis',
         'pro-insight',

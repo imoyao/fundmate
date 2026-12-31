@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """#1608 回归：消费方不得 from-import 早绑定 ``trigger_backfill``。
 
-背景：``trigger_backfill`` 定义在 ``app.services.async_backfill``，三个消费方
+背景：``trigger_backfill`` 定义在 ``app.services.common.async_backfill``，三个消费方
 （``watchlist_service`` / ``position_service`` / ``importer.orchestrator_commit``）原先各自
-``from app.services.async_backfill import trigger_backfill`` —— 导入期就把函数对象绑进
+``from app.services.common.async_backfill import trigger_backfill`` —— 导入期就把函数对象绑进
 自己的命名空间，patch 源头无效，于是 conftest 只能按「模块名清单」逐个 patch 其模块属性
 （那份清单里还混着一个死条目：``importer.orchestrator`` 根本没有该属性，靠 ``raising=False``
 才没报错，真正的消费者是 ``importer.orchestrator_commit``）。
@@ -28,7 +28,7 @@ CONSUMERS = (
 def test_consumer_must_not_early_bind_trigger_backfill(mod_name):
     """结构断言：消费方模块命名空间不得出现 ``trigger_backfill``。
 
-    一旦有人退回 ``from app.services.async_backfill import trigger_backfill``，本用例立即失败
+    一旦有人退回 ``from app.services.common.async_backfill import trigger_backfill``，本用例立即失败
     —— 那意味着 conftest 又得重新维护「模块名清单」式补丁（#1608 要消除的形态）。
     """
     mod = importlib.import_module(mod_name)
@@ -39,13 +39,13 @@ def test_consumer_must_not_early_bind_trigger_backfill(mod_name):
 
 
 def test_patching_source_suffices_to_intercept_backfill(monkeypatch, client):
-    """行为断言：只 patch 源头 ``app.services.async_backfill.trigger_backfill``，即可拦住
+    """行为断言：只 patch 源头 ``app.services.common.async_backfill.trigger_backfill``，即可拦住
     「自选添加」触发的回填调用。
 
     反向验证：把任一消费方退回 early binding，源头 patch 便不会生效，``calls`` 为空 → 用例必失败。
     """
     calls = []
-    monkeypatch.setattr('app.services.async_backfill.trigger_backfill', lambda *a, **k: calls.append(a))
+    monkeypatch.setattr('app.services.common.async_backfill.trigger_backfill', lambda *a, **k: calls.append(a))
 
     resp = client.post('/api/watchlist/items/', json={'symbol': '600519', 'venue': 'EXCHANGE'})
     assert resp.status_code == 200, resp.get_json()

@@ -33,7 +33,7 @@ from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts.settings import get_settings, update_settings  # noqa: F401  (旧调用点兼容)
 from app.services.alerts.targets import load_holding_costs  # noqa: F401  (旧调用点兼容)
-from app.services.display_names import NameIndex
+from app.services.common.display_names import NameIndex
 
 __all__ = [
     'alert_to_dict',

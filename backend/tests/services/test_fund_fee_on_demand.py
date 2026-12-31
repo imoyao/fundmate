@@ -35,7 +35,7 @@ def triggered(monkeypatch):
     def _fake_trigger(asset_type, code):
         calls.append((asset_type, code))
 
-    from app.services import async_backfill
+    from app.services.common import async_backfill
 
     monkeypatch.setattr(async_backfill, 'trigger_backfill', _fake_trigger)
     return calls

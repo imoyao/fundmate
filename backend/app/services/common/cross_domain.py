@@ -3,7 +3,7 @@
 
 合并说明（2026-09-09）：原位于 ``services/common/`` 包内且该包**无 ``__init__.py``**、
 仅此一个模块（113 行），属「为分层而分层」的空壳包，已上提为
-``app.services.cross_domain``；对外符号与行为不变。
+``app.services.common.cross_domain``；对外符号与行为不变。
 
 背景：market 域（Turso）与 user 域（Supabase）是独立引擎，SQL 层无法 JOIN。
 需要"用户自选 + 市场净值"这类联合视图时，必须走"先取键 → 批量取 → 应用层拼装"，

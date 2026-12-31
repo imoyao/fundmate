@@ -18,7 +18,7 @@ from app.core.auth import get_family_id
 from app.core.exceptions import ErrorCode, SBException
 from app.core.validation import parse_body
 from app.domains.products.schemas import ManagerNarrativeRequest
-from app.services.entitlements_flask import require_pro_feature
+from app.services.entitlements.flask import require_pro_feature
 from app.services.manager.manager_narrative_generate import generate_narrative
 
 manager_narrative_bp = APIBlueprint('manager_narrative', __name__, url_prefix='/api/products')
