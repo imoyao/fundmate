@@ -31,6 +31,8 @@ import {
 
 export interface MemoCache<T> {
   fetch(key: string): Promise<T>;
+  /** 绕过缓存的静默重拉（#4313「准备中」局部轮询用）：结果照常写回缓存，并发共用在途请求 */
+  refresh(key: string): Promise<T>;
   /** 仅测试用：清空缓存，避免用例之间互相污染 */
   reset(): void;
 }
@@ -43,6 +45,20 @@ export function memoCache<T>(load: (key: string) => Promise<T>): MemoCache<T> {
     fetch(key: string) {
       const hit = cache.get(key);
       if (hit !== undefined) return Promise.resolve(hit);
+      const running = inflight.get(key);
+      if (running) return running;
+      const request = load(key)
+        .then(value => {
+          cache.set(key, value);
+          return value;
+        })
+        .finally(() => {
+          inflight.delete(key);
+        });
+      inflight.set(key, request);
+      return request;
+    },
+    refresh(key: string) {
       const running = inflight.get(key);
       if (running) return running;
       const request = load(key)
@@ -94,6 +110,13 @@ export function fetchFundProfile(code: string): Promise<FundProfileResult> {
   return fundProfile.fetch(code);
 }
 
+/** 基金资料静默重拉（#4313「准备中」局部轮询）：绕过缓存，结果写回供后续命中 */
+export function fetchFundProfileFresh(
+  code: string
+): Promise<FundProfileResult> {
+  return fundProfile.refresh(code);
+}
+
 /** 股票 / ETF 行情档案（`stock-profile` 端点）：hero 锚点与行情区块共用一次请求 */
 export function fetchStockProfile(
   symbol: string,
@@ -119,6 +142,13 @@ export function fetchFundPerformance(
   code: string
 ): Promise<FundPerformanceResult> {
   return fundPerformance.fetch(code);
+}
+
+/** 基金业绩与风险静默重拉（#4313「准备中」局部轮询）：绕过缓存 */
+export function fetchFundPerformanceFresh(
+  code: string
+): Promise<FundPerformanceResult> {
+  return fundPerformance.refresh(code);
 }
 
 /** 仅测试用：清空全部缓存 */

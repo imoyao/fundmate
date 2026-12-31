@@ -14,7 +14,9 @@ vi.mock("@/api/products", () => ({
 
 const {
   fetchFundProfile,
+  fetchFundProfileFresh,
   fetchFundPerformance,
+  fetchFundPerformanceFresh,
   fetchStockProfile,
   fetchIndexReturnsCached,
   resetProductProfileCaches
@@ -85,5 +87,46 @@ describe("productProfileCache：hero 锚点与下方区块共用同一次请求�
     const b = await fetchFundProfile("B");
     expect(a.fund_code).toBe("A");
     expect(b.fund_code).toBe("B");
+  });
+});
+
+describe("refresh：绕过缓存的静默重拉（#4313「准备中」局部轮询）", () => {
+  beforeEach(() => {
+    resetProductProfileCaches();
+    getFundProfile.mockReset();
+    getFundPerformance.mockReset();
+  });
+
+  it("refresh 绕过缓存重新发请求，并把结果写回缓存", async () => {
+    getFundProfile.mockResolvedValueOnce({
+      data: { fund_code: "000001", nav_pending: true }
+    });
+    await fetchFundProfile("000001");
+    expect(getFundProfile).toHaveBeenCalledTimes(1);
+
+    getFundProfile.mockResolvedValueOnce({
+      data: { fund_code: "000001", nav_pending: false }
+    });
+    const fresh = await fetchFundProfileFresh("000001");
+    expect(fresh.nav_pending).toBe(false);
+    expect(getFundProfile).toHaveBeenCalledTimes(2); // 没吃缓存
+
+    const again = await fetchFundProfile("000001");
+    expect(again).toBe(fresh); // 重拉结果已写回，后续 fetch 命中
+    expect(getFundProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it("refresh 并发共用在途请求；fetch 亦加入同一在途", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    getFundPerformance.mockReturnValue(
+      new Promise(r => {
+        resolve = r;
+      })
+    );
+    const a = fetchFundPerformanceFresh("023887");
+    const b = fetchFundPerformanceFresh("023887");
+    resolve({ data: { applicable: false } });
+    await Promise.all([a, b]);
+    expect(getFundPerformance).toHaveBeenCalledTimes(1);
   });
 });

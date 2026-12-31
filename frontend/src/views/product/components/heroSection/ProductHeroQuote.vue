@@ -4,9 +4,11 @@ import RiseFallText from "@/components/RiseFallText/index.vue";
 import type { ProductResolveResult } from "@/api/products";
 import {
   fetchFundProfile,
+  fetchFundProfileFresh,
   fetchIndexReturnsCached,
   fetchStockProfile
 } from "../productProfileCache";
+import { useSectionPending } from "../../composables/useSectionPending";
 import {
   fundHeroQuote,
   indexHeroQuote,
@@ -50,8 +52,12 @@ async function load() {
   }
   try {
     let next: HeroQuote | null = null;
+    let fundNavPending = false;
     if (assetType === "fund") {
-      next = fundHeroQuote(await fetchFundProfile(p.symbol));
+      const profile = await fetchFundProfile(p.symbol);
+      // #4313：冷基金首访净值回补在途 → hero 骨架占位 + 局部轮询，出数自动展示
+      fundNavPending = !!profile.nav_pending;
+      next = fundHeroQuote(profile);
     } else if (assetType === "stock" || assetType === "etf") {
       next = stockHeroQuote(
         await fetchStockProfile(p.symbol, p.market),
@@ -60,12 +66,40 @@ async function load() {
     } else if (assetType === "index") {
       next = indexHeroQuote(await fetchIndexReturnsCached(p.symbol));
     }
-    if (token === seq) quote.value = next;
+    if (token === seq) {
+      quote.value = next;
+      syncPending(fundNavPending);
+    }
   } catch {
     // 未收录 / 网络异常：锚点不渲染，不影响识别卡其余事实项（各区块自行降级）
-    if (token === seq) reset();
+    if (token === seq) {
+      reset();
+      syncPending(false);
+    }
   }
 }
+
+/**
+ * 「准备中」静默重拉（轮询专用，#4313）：绕过缓存取最新净值；失败维持上一
+ * pending 状态（一次网络抖动不该掐断轮询，封顶/清空由 composable 负责）。
+ * seq 与 load 同源：轮询回来前用户换了标的 → 结果作废。
+ */
+async function silentRefetch(): Promise<boolean> {
+  const token = ++seq;
+  try {
+    const profile = await fetchFundProfileFresh(props.product.symbol);
+    if (token === seq) quote.value = fundHeroQuote(profile);
+    return !!profile.nav_pending;
+  } catch {
+    return pending.value;
+  }
+}
+
+const {
+  pending,
+  preparingTimedOut,
+  sync: syncPending
+} = useSectionPending(silentRefetch);
 
 watch(
   () => [props.product.symbol, props.product.asset_type, props.product.market],
@@ -95,6 +129,16 @@ const visible = computed(() => quote.value !== null);
       </span>
     </p>
     <p v-if="quote.note" class="hero-quote__date">{{ quote.note }}</p>
+  </div>
+
+  <!-- #4313：冷基金首访净值回补在途 → 骨架占位（8s 超时换提示语，轮询继续）。
+       旧后端无 nav_pending → pending 恒 false → 整块不渲染（原行为不变）。 -->
+  <div v-else-if="pending" class="hero-quote" aria-label="净值数据准备中">
+    <template v-if="!preparingTimedOut">
+      <span class="hero-quote__skeleton hero-quote__skeleton--value" />
+      <span class="hero-quote__skeleton hero-quote__skeleton--note" />
+    </template>
+    <p v-else class="hero-quote__preparing">净值数据准备中，稍后自动出现…</p>
   </div>
 </template>
 
@@ -156,6 +200,42 @@ const visible = computed(() => quote.value !== null);
   margin: 0;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
+}
+
+/* 「准备中」骨架（#4313）：主数字 + 日期两条呼吸条，8s 超时由模板换成提示语。
+   令牌已核（colors.css:310/472，dark.scss:197 有同键覆盖）。 */
+.hero-quote__skeleton {
+  display: block;
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
+  animation: hero-pending-pulse 1.2s ease-in-out infinite;
+}
+
+.hero-quote__skeleton--value {
+  width: 96px;
+  height: 28px;
+}
+
+.hero-quote__skeleton--note {
+  width: 140px;
+  height: 14px;
+}
+
+@keyframes hero-pending-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+.hero-quote__preparing {
+  margin: 0;
+  font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
 </style>

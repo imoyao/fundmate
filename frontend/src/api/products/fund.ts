@@ -84,6 +84,8 @@ export interface FundProfileResult {
     /** A/C 平衡天数缺数原因（有值时 balance_days 为 null） */
     ac_balance_reason?: string | null;
   } | null;
+  /** #4313：true = 净值后台回补在途（冷基金首访），前端对净值/日涨跌局部轮询 */
+  nav_pending?: boolean;
   /** 数据来源站点名（如「天天基金」）；#1969 前脚注写的是 daily_worth 这类表名 */
   source: string;
 }
@@ -122,6 +124,8 @@ export interface FundPerformanceResult {
   applicable: boolean;
   /** 口径标记：acc_nav / money_fund / insufficient */
   basis: string;
+  /** #4313：true = 净值后台回补在途（窗口盖不住最长档位），前端局部轮询出数后自动展示 */
+  nav_pending?: boolean;
   /** acc_nav 口径说明（场外基金）：累计净值口径，非严格分红再投复权净值 */
   acc_nav_caveat?: string;
   /** 区间收益切面（仅 fund_kind=fund 且有数据时非空） */

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund.fund_company_backfill import ensure_fund_company
+from app.services.fund.fund_detail_pending import profile_backfill_pending
 from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.fund.fund_scale_fallback import resolve_scale
 from app.services.manager.manager_representative import mark_representatives
@@ -122,6 +123,9 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
     latest_nav = float(latest_nav) if latest_nav is not None else None
     prev_nav = float(prev_nav) if prev_nav is not None else None
 
+    # 冷基金净值缺失（#4313）：回补在途则透出 nav_pending；只读工具路径不出网恒 False
+    nav_pending = profile_backfill_pending(db, code, navs_missing=not navs) if allow_backfill else False
+
     company = getattr(fund, 'company', None)
     fund_type = getattr(fund, 'fund_type', None)
     variety = getattr(fund, 'variety', None)
@@ -142,6 +146,8 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'prev_unit_nav': prev_nav,
         'prev_nav_date': prev_date.isoformat() if prev_date else None,
         'change_pct': _change_pct(latest_nav, prev_nav),
+        # #4313：True = 净值后台回补在途，前端对净值/日涨跌做局部轮询
+        'nav_pending': nav_pending,
         # 资料项
         'scale': scale_value,
         # 退档到季报期末净资产时给出报告期（ISO 日期）；`funds.scale` 当期值时为 None
