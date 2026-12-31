@@ -165,6 +165,7 @@
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
 | [backend-architecture-audit-2026-09-19](./backend-architecture-audit-2026-09-19.md) | 278 | ✅ 📌 | title: 后端架构审查（结构性问题分级 · 2026-09-19） |
+| [m28-services-closeout-2026-12-31](./m28-services-closeout-2026-12-31.md) | 90 | — | M28 收口验收：5 条判据逐条核对、三个大模块拆包指标、四个守卫实跑退出码、回归网 115 passed、旧路径零代码残留、剩余已知例外 |
 | [amac-encoding-incident-2026-08-17](./amac-encoding-incident-2026-08-17.md) | 51 | ✅ 📌 | amac_institution 同步 job 首次验证时，库中 AMAC 销售机构（394 条）/ 公募基金管理人 |
 | [doc-code-discrepancy-2026-08-03](./doc-code-discrepancy-2026-08-03.md) | 34 | ✅ | - 鉴权方向：用户要求单用户→家庭成员多用户，且拒绝写死变量。建议继续用 Supabase Auth + Flask |
 | [deployment-implementation-guide-2026-08-04](./deployment-implementation-guide-2026-08-04.md) | 216 | 📌 | [用户/前端] --HTTPS--> [EdgeOne Pages：Vue SPA，免费全球 CDN] |
