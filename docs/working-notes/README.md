@@ -15,7 +15,7 @@
 | — | 判据未跑 | 索引生成后才入库的卡，机械判据未覆盖；补录时不硬套上面四档 |
 
 
-## 账本与记账（24 张）
+## 账本与记账（25 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
@@ -44,6 +44,7 @@
 | [portfolio-lot-attribution-design-2026-08-25](./portfolio-lot-attribution-design-2026-08-25.md) | 180 | ◐ | - 同标的分批分属不同组合的场景，现有 positions 聚合行（同账户同标的 = 一行，总量 + 摊薄成本）在  |
 | [reconciliation-framework-design-2026-08-31](./reconciliation-framework-design-2026-08-31.md) | 423 | ◐ | 手动导入是投资记账的核心场景，数据源头在用户手里，系统永远无法 100% 自动正确。现有三套流程各自独立、形态不一： |
 | [share-precision-tail-diff-2026-12-24](./share-precision-tail-diff-2026-12-24.md) | 167 | — | 基金记账与平台对账的精度分层：4 位不能降，要改的是对账判据（`diff != 0` → 按舍入上限判）；建议 A 档先做（统一舍入 + 单一容差判据），附只读统计脚本 |
+| [asset-operation-taxonomy-2026-12-31](./asset-operation-taxonomy-2026-12-31.md) | 150 | — | 资产操作类型注册表与流水映射整理：可转债/股票/场外基金操作全集 + operation 标注 + 自动识别判据 + 分阶段 TODO |
 
 ## 数据源与落库（36 张）
 
