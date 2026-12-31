@@ -66,8 +66,8 @@
            域 D 存在之前留在本页，因为「异常要看得见」优先于「归属洁癖」。 -->
       <GhostDuplicateBanner />
 
-      <!-- 跨页指路条：#2150 删重复四块的可见交代 + #3840 策略配置入口。胶囊按钮见组件。 -->
-      <AnalysisCrosslink />
+      <!-- 2026-12-31：跨页指路条已删（owner：页面不自留导航条，跨页引用只在相关章节内按需给）。
+           #2150 删重复四块的去向由侧边栏导航承载，不靠页面正文交代。 -->
 
       <!-- 页内导航：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail（PageToc）接管。
          条目由 usePageNav 按 DOM 里真实渲染的 nav-* 锚点动态生成，不留死链。 -->
@@ -219,7 +219,6 @@ import ReturnOverviewSection from "./ReturnOverviewSection.vue";
 import MoneyFundIncomeSection from "./MoneyFundIncomeSection.vue";
 import BreakEvenSection from "./BreakEvenSection.vue";
 import ExcessSection from "./ExcessSection.vue";
-import AnalysisCrosslink from "./components/AnalysisCrosslink.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import { useLazyNav } from "@/composables/useLazyNav";
 
