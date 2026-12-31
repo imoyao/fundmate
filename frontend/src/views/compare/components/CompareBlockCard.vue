@@ -286,9 +286,9 @@ function referenceOf(row: CompareTableRow, index: number): string | null {
 .compare-cell__pending.is-timed-out {
   min-width: 0;
   height: auto;
-  background: none;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+  background: none;
   animation: none;
 }
 
