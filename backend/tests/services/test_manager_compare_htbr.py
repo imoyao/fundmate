@@ -87,14 +87,15 @@ def _col(data, mgr_code):
 # ── 有快照：出值 + 零派发 ──
 
 
-def test_有快照_出值与watchlist同源(db, monkeypatch):
+def test_有快照_出值与watchlist同源(db, monkeypatch, _no_background):
     a, b = 'm4304a', 'm4304b'
     _seed_manager(db, a)
     _seed_manager(db, b)
     _seed_score(db, a, HTBR_PAYLOAD)
+    _seed_score(db, b, HTBR_PAYLOAD)
     data = _build(db, monkeypatch, f'MGR_{a.upper()},MGR_{b.upper()}')
     assert _col(data, a)['htbr_score'] == {'percent': 85.5, 'rank': 12, 'peer_count': 800, 'as_of': '2026-12-25'}
-    # 有快照走快路径：绝不派发后台
+    # 两列都有快照走快路径：绝不派发后台
     assert data['score_pending'] == []
     assert _no_background == []
 
@@ -123,7 +124,7 @@ def test_坏payload_兜底None不500(db, monkeypatch):
 # ── 缺快照：懒加载闸门派发 ──
 
 
-def test_无快照_派发后台进score_pending(db, monkeypatch):
+def test_无快照_派发后台进score_pending(db, monkeypatch, _no_background):
     a, b = 'm4304g', 'm4304h'
     _seed_manager(db, a)
     _seed_manager(db, b)
@@ -134,7 +135,7 @@ def test_无快照_派发后台进score_pending(db, monkeypatch):
     assert sorted(_no_background) == [(a, 'htbr'), (b, 'htbr')]
 
 
-def test_近期失败_不重试不进pending(db, monkeypatch):
+def test_近期失败_不重试不进pending(db, monkeypatch, _no_background):
     a, b = 'm4304i', 'm4304j'
     _seed_manager(db, a)
     _seed_manager(db, b)
