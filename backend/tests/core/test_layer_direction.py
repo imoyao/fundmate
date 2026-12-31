@@ -158,7 +158,11 @@ _PROBES = [
     # ── R9 合法边：`api.py` 是公开出口；同包内部 import 不受限 ──
     ('services/fund/probe_src.py', 'from app.services.pnl.api import build_daily_pnl_series\n', None),
     ('services/fund/probe_src.py', 'from app.services.fund.fund_utils import normalize_fund_code\n', None),
-    ('services/common/async_backfill.py', 'import importlib\nimportlib.import_module("app.services.common.scope")\n', None),
+    (
+        'services/common/async_backfill.py',
+        'import importlib\nimportlib.import_module("app.services.common.scope")\n',
+        None,
+    ),
 ]
 
 
