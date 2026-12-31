@@ -57,6 +57,8 @@ class SeefundgoProvider(McpProvider):
         # 静态映射，未知能力抛 KeyError 不猜（§6.3）。
         tools = {
             'manager_profile': 'sfg_manager',
+            # 公开 REST 目录里的任意端点均经此通用工具转发，不另起一条直连链路
+            'manager_consistency': 'sfg_call_api',
         }
         try:
             return tools[capability]
