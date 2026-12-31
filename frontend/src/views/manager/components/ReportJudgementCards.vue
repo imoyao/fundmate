@@ -1,14 +1,15 @@
 <!--
-  分项判断卡片（#4167，design.md §4.3 / §5.3）：结论标签 + 为什么配 +
-  为什么不多配 + 何时调整 + 刻度。所有字段来自事实层判据与 QC 叙事，
-  不臆造产品推荐；观点地图悬停对应卡片时 .is-sel 联动。
+  结论页四项判据卡（#4167，design.md §4.3 / §5.3）：每张卡只回答
+  「这条判据是什么 / 实测到什么 / 是否满足」，叙事层按 key 对齐时补一句边界说明。
+  只呈现可核验的实测与阈值，不套用四要素模板，也不拿覆盖率或通用套话填充，
+  避免四张卡复读同一句废话。
 -->
 <template>
   <div class="rjc">
     <div
       v-for="card in cards"
       :key="card.key"
-      :class="['rjc__card', { 'is-sel': selectedKey === card.key }]"
+      class="rjc__card"
       :data-a="card.key"
     >
       <div class="rjc__hd">
@@ -16,22 +17,20 @@
         <b>{{ card.name }}</b>
         <span class="rjc__tag" :class="card.tagClass">{{ card.tag }}</span>
       </div>
-      <div class="rjc__meter">
-        <div class="rjc__track" />
-        <div
-          class="rjc__dot"
-          :style="{ left: `${(card.pos / 4) * 100}%`, background: card.color }"
-        />
-        <div class="rjc__lab">
-          <span>不满足</span><span>待观察</span><span>满足</span>
-        </div>
-      </div>
-      <div class="rjc__pc">
-        <div class="rjc__pro"><em>为什么配</em>{{ card.pro }}</div>
-        <div class="rjc__con"><em>为什么不多配</em>{{ card.con }}</div>
-      </div>
-      <div class="rjc__chg"><b>何时调整：</b>{{ card.chg }}</div>
+      <dl class="rjc__facts">
+        <dt>实测</dt>
+        <dd class="rjc__obs" :class="card.obsClass">{{ card.observed }}</dd>
+        <dt>判据</dt>
+        <dd>{{ card.criterion }}</dd>
+      </dl>
+      <p v-if="card.boundary" class="rjc__extra">
+        <b>边界：</b>{{ card.boundary }}
+      </p>
+      <p v-if="card.adjust" class="rjc__extra">
+        <b>何时调整：</b>{{ card.adjust }}
+      </p>
     </div>
+    <p v-if="coverageNote" class="rjc__note">{{ coverageNote }}</p>
   </div>
 </template>
 
@@ -48,7 +47,6 @@ const props = defineProps<{
   rules: ManagerConclusionRule[];
   narrative: ManagerNarrativePayload | null;
   coverageNote?: string;
-  selectedKey?: string;
 }>();
 
 const COLORS = [
@@ -58,38 +56,28 @@ const COLORS = [
   "var(--chart-04)"
 ];
 
-const cards = computed(() =>
-  props.rules.map((rule, index) => {
+const cards = computed(() => {
+  const dims = new Map(
+    (props.narrative?.dimension_judgements || []).map(item => [item.key, item])
+  );
+  return props.rules.map((rule, index) => {
+    const dim = dims.get(rule.key);
     const passed = Boolean(rule.available && rule.passed);
     const tag = !rule.available ? "缺数据" : passed ? "满足" : "未满足";
-    const dimension = props.narrative?.dimension_judgements?.[index];
-    const falsifiable = props.narrative?.falsifiable_conditions?.[index];
     return {
       key: rule.key,
       name: rule.label,
       color: COLORS[index % COLORS.length],
       tag,
       tagClass: !rule.available ? "is-na" : passed ? "is-ow" : "is-uw",
-      pos: !rule.available ? 2 : passed ? 3.6 : 0.8,
-      pro:
-        dimension?.why_include?.text ||
-        [rule.criterion, rule.observed || rule.reason]
-          .filter(Boolean)
-          .join("；实测："),
-      con:
-        dimension?.why_limit?.text ||
-        rule.reason ||
-        props.coverageNote ||
-        "判据未满足或数据覆盖不足，不能据此推断超额可持续。",
-      chg:
-        dimension?.when_adjust?.text ||
-        falsifiable?.condition ||
-        (passed
-          ? "跌破该判据的阈值即重新复核"
-          : "补齐全量数据或达到阈值后再复核")
+      obsClass: !rule.available ? "is-na" : passed ? "is-pass" : "is-miss",
+      observed: rule.observed || rule.reason || "—",
+      criterion: rule.criterion,
+      boundary: dim?.why_limit?.text || null,
+      adjust: dim?.when_adjust?.text || null
     };
-  })
-);
+  });
+});
 </script>
 
 <style lang="scss" scoped>
@@ -112,10 +100,6 @@ const cards = computed(() =>
   border-radius: var(--radius-xs);
 }
 
-.rjc__card.is-sel {
-  box-shadow: 0 0 0 2px var(--brand-600) inset;
-}
-
 .rjc__hd {
   display: flex;
   gap: var(--space-2);
@@ -127,10 +111,18 @@ const cards = computed(() =>
   color: var(--text-primary);
 }
 
+.rjc__sw {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
 .rjc__tag {
   padding: 0 6px;
   margin-left: auto;
   font-size: var(--text-label);
+  font-weight: 600;
   border-radius: var(--radius-xs);
 }
 
@@ -140,7 +132,7 @@ const cards = computed(() =>
 }
 
 .rjc__tag.is-uw {
-  color: var(--color-fall-ink);
+  color: var(--color-info);
   background: var(--bg-muted);
 }
 
@@ -149,95 +141,56 @@ const cards = computed(() =>
   background: var(--bg-muted);
 }
 
-.rjc__sw {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
-
-.rjc__meter {
-  position: relative;
-  height: 34px;
-}
-
-.rjc__track {
-  position: absolute;
-  top: 6px;
-  right: 0;
-  left: 0;
-  height: 6px;
-  background: linear-gradient(
-    90deg,
-    var(--color-fall-ink),
-    var(--bg-muted) 50%,
-    var(--color-rise-ink)
-  );
-  border-radius: 3px;
-  opacity: 0.4;
-}
-
-.rjc__dot {
-  position: absolute;
-  top: 0;
-  width: 16px;
-  height: 16px;
-  margin-left: -8px;
-  border: 3px solid var(--bg-card);
-  border-radius: 50%;
-}
-
-.rjc__lab {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 18px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.rjc__pc {
+.rjc__facts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
   font-size: var(--text-label);
   line-height: 1.6;
 }
 
-.rjc__pc > div {
-  padding: var(--space-2);
-  border-radius: var(--radius-xs);
+.rjc__facts dt {
+  color: var(--text-tertiary-ink);
 }
 
-.rjc__pro {
-  background: var(--brand-100);
-}
-
-.rjc__con {
-  background: var(--bg-muted);
-}
-
-.rjc__pc em {
-  display: block;
-  margin-bottom: 2px;
-  font-style: normal;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.rjc__chg {
-  padding-top: var(--space-2);
-  font-size: var(--text-label);
+.rjc__facts dd {
+  margin: 0;
   color: var(--text-secondary);
-  border-top: 1px dashed var(--border-light);
 }
 
-.rjc__chg b {
-  color: var(--text-primary);
+.rjc__obs.is-pass {
+  font-family: var(--font-number);
+  font-weight: 600;
+  color: var(--color-rise-ink);
+}
+
+.rjc__obs.is-miss {
+  font-family: var(--font-number);
+  font-weight: 600;
+  color: var(--color-fall-ink);
+}
+
+.rjc__obs.is-na {
+  color: var(--text-tertiary-ink);
+}
+
+.rjc__extra {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.rjc__note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
 @include bp.below("md") {
-  .rjc,
-  .rjc__pc {
+  .rjc {
     grid-template-columns: 1fr;
   }
 }

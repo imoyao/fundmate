@@ -38,12 +38,16 @@ def test_design_ia_and_dual_mode_navigation():
 
 def test_design_components_and_highlight():
     html_text = manager_report_html.render_manager_report_html(_fact(), _series(), _payload())
+    verdict = html_text.split('<section id="nav-return"')[0]
+    appendix = html_text.split('<section id="nav-review"')[-1]
     assert '<mark class="hl">' in html_text
-    assert 'class="gloss"' in html_text  # 名词卡
-    assert 'class="grid g6"' in html_text  # 关键数字一览
-    assert '<svg viewBox="0 0 160 34"' in html_text  # sparkline 只画形状
-    assert 'class="acard"' in html_text  # 分项判断卡片
-    assert 'id="chart-omap"' in html_text  # 观点地图
+    assert 'class="gloss"' in appendix  # 名词卡只在附录出现一次
+    assert 'class="gloss"' not in verdict
+    assert 'class="grid g4"' in verdict  # 四张核心 KPI
+    assert 'class="grid g6"' not in html_text  # 不再叠加第二套六卡
+    assert 'class="acard"' in verdict  # 判据与实测卡
+    assert 'id="chart-omap"' not in verdict  # 观点地图下沉超额来源页
+    assert 'id="chart-omap"' in html_text.split('<section id="nav-source"')[1].split('<section id="nav-evidence"')[0]
     assert 'class="src">来源：' in html_text  # 逐图来源
     assert 'class="mini"' in html_text  # 逐图读图卡
     assert 'data-sortable' in html_text  # 表格排序
@@ -52,7 +56,43 @@ def test_design_components_and_highlight():
     assert 'data-window="1y"' in html_text
     assert 'echarts.connect' in html_text
     assert 'axisPointer' in html_text
-    assert '方法、名词与局限' in html_text
+    assert '口径与局限' in appendix
+    assert '核心判断' in verdict
+    assert '我的思路' not in html_text
+    assert '关键数字' not in html_text
+    assert '为什么不多配' not in html_text
+    assert '跌破该判据的阈值即重新复核' not in html_text
+
+
+def test_no_internal_fields_or_engineering_diagnostics_in_html():
+    fact = _fact()
+    fact['peer_quantiles'] = {
+        'coverage': 'unavailable',
+        'available': False,
+        'basis': '同类 = 同 funds.fund_type_id；收益/回撤/波动取 fund_risk_metrics(basis=acc_nav)',
+        'reason': '该基金未分类（fund_type_id 为空），无法建立同类池',
+    }
+    fact['product_matrix'] = {
+        'coverage': 'available',
+        'available': True,
+        'basis': 'P6-2 事实层 · 在管基金矩阵',
+        'unavailable_reason': '股票仓位无源；机构占比无持有人结构数据；年化费率三项未齐全',
+        'rows': [{'fund_code': '008261', 'reason': '股票仓位无源；经理自持区间未披露'}],
+    }
+    html_text = manager_report_html.render_manager_report_html(fact, _series(), _payload())
+    for leaked in (
+        'fund_type_id',
+        'fund_risk_metrics',
+        'basis=acc_nav',
+        'P0 事实层',
+        'P6-2 事实层',
+        '股票仓位无源',
+        '年化费率三项未齐全',
+        'no_stint_record',
+    ):
+        assert leaked not in html_text
+    assert '按基金类型分组，累计净值口径' in html_text
+    assert '未披露项保持为空' in html_text
 
 
 def test_highlight_text_only_marks_first_conclusion_sentence():

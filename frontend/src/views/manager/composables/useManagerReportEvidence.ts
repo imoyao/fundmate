@@ -36,15 +36,36 @@ export function covClass(block?: { coverage?: EvidenceCoverage }): string {
       ? "is-part"
       : "is-none";
 }
+/**
+ * 事实层文案里可能残留表名、字段名、内部枚举或工程诊断串（含旧缓存）。
+ * 展示层统一拦下并回落人话，避免代码细节漏到前端页面。
+ */
+const INTERNAL_TEXT_RE =
+  /(P\d(?:-\d)?\s*事实层|fund_[a-z_]+|basis\s*=|acc_nav|no_stint_record|manager_say_do_cache|cyrjg|无源|无风险快照|三项未齐全|[a-z_]+\.[a-z_]+)/i;
+
+export function displayReason(
+  raw?: string | null,
+  fallback = "本地暂无可核对的对应数据，缺失项不填 0、不估算。"
+): string {
+  const text = (raw || "").trim();
+  return text && !INTERNAL_TEXT_RE.test(text) ? text : fallback;
+}
+
+export function sourceText(
+  raw?: string | null,
+  fallback = "本地定期报告与净值库"
+): string {
+  const text = (raw || "").trim();
+  return text && !INTERNAL_TEXT_RE.test(text) ? text : fallback;
+}
+
 export function missingReason(block?: { reason?: string | null }): string {
-  return (
-    block?.reason || "本地无对应数据源，缺失字段保持为空，不以 0 或估算值回填。"
-  );
+  return displayReason(block?.reason);
 }
 
 export function overlapText(holdings?: EvidenceHoldingsDetail): string {
   const o = holdings?.overlap;
-  if (!o?.available) return `重合度：${o?.reason || "仅一期披露"}`;
+  if (!o?.available) return `重合度：${displayReason(o?.reason, "仅一期披露")}`;
   const denom = Math.max(o.latest_count || 0, o.prev_count || 0);
   return `${o.prev_period || "—"} → ${o.latest_period || "—"} 前十大重合 ${o.overlap_count ?? "—"} / ${denom}（${fmt(o.overlap_ratio, 1)}%）`;
 }

@@ -318,7 +318,7 @@ class TestPeerQuantiles:
         block = build_peer_quantiles(db, FUND)
         assert block['coverage'] == 'unavailable'
         assert block['metrics'] is None
-        assert '未分类' in block['reason']
+        assert '暂无类型划分' in block['reason']
 
 
 class TestEvidenceAnchors:

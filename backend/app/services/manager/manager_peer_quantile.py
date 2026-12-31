@@ -90,7 +90,7 @@ def build_peer_quantiles(db: Session, fund_code: Optional[str]) -> Dict[str, Any
         'metrics': None,
         'reason': None,
         'basis': (
-            '同类 = 同 funds.fund_type_id；收益/回撤/波动取 fund_risk_metrics(basis=acc_nav) 同类型池；'
+            '按基金类型分组，收益/回撤/波动采用累计净值口径；'
             '规模取同类型基金最新一期季报净资产；分位为升序位置（0=池内最小，100=池内最大）'
         ),
     }
@@ -100,7 +100,7 @@ def build_peer_quantiles(db: Session, fund_code: Optional[str]) -> Dict[str, Any
     row = db.query(Fund.fund_type_id).filter(Fund.fund_code == fund_code).first()
     fund_type_id = row[0] if row else None
     if fund_type_id is None:
-        return {**base, 'reason': '该基金未分类（fund_type_id 为空），无法建立同类池'}
+        return {**base, 'reason': '该基金暂无类型划分，无法建立同类参照池'}
     type_row = db.query(FundType.name).filter(FundType.id == fund_type_id).first()
     type_name = type_row[0] if type_row else None
 
@@ -126,7 +126,7 @@ def build_peer_quantiles(db: Session, fund_code: Optional[str]) -> Dict[str, Any
                 'basis': PEER_BASIS,
                 'pool_size': len(pool_rows),
             },
-            'reason': '该基金无同类风险指标快照（fund_risk_metrics 无记录或口径非 acc_nav）',
+            'reason': '该基金缺少可用的同类风险指标，暂无法计算分位',
         }
 
     metrics: Dict[str, Any] = {}
@@ -157,7 +157,7 @@ def build_peer_quantiles(db: Session, fund_code: Optional[str]) -> Dict[str, Any
             'fund_type_name': type_name,
             'window_label': subject[4],
             'basis': PEER_BASIS,
-            'pool_rule': '同 fund_type_id + fund_risk_metrics.basis=acc_nav；规模=同类型最新一期季报净资产',
+            'pool_rule': '按基金类型分组，收益/回撤/波动采用累计净值口径；规模取同类型最新一期季报净资产',
             'sample_size': sample_sizes,
         },
         'metrics': metrics,

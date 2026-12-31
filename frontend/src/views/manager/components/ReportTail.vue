@@ -1,6 +1,6 @@
 <!--
-  报告页附录（#4167，design.md §2 / §11）：复核条件 + 数据来源与口径 +
-  方法说明 + 名词卡片 + 局限，四段式 IA 的末页。纯展示，随只读 props 变化。
+  报告页附录（#4167，design.md §2 / §11）：复核条件 + 单一「口径与局限」末节
+  （数据来源、方法说明、局限与名词卡）。口径只在此处集中说明一次，不与页内逐卡来源交叠。
 -->
 <template>
   <section id="nav-review" class="rpt__sec">
@@ -9,7 +9,7 @@
     <div class="rpt__mini">
       <b>小结：</b>
       <mark class="hl">{{ report.conclusion.summary }}</mark>
-      复核条件与全部口径集中在本页，便于回看与核对。
+      复核条件与口径说明见本页末节。
     </div>
     <ul class="rpt__review">
       <li>
@@ -47,46 +47,44 @@
     />
   </section>
 
-  <footer class="rpt__foot">
-    <h3 class="rpt__foot-title">数据来源与口径</h3>
-    <ul>
-      <li>
-        净值：<b
-          ><FundRef
-            :code="series?.subject_fund || report.subject.fund_code"
-            :name="report.subject.fund_name" /></b
-        >累计净值（分红不造假跌），起点为任职窗口首日。
-      </li>
-      <li>
-        比较基准：<b>{{
-          series?.benchmark?.label || series?.benchmark?.code
-        }}</b
-        >（{{
-          report.legs.market_label || report.legs.market
-        }}），当前对比方案为「{{ report.legs.label }}」。
-      </li>
-      <li>
-        风格参照：用「{{
-          report.legs.style_label
-        }}」判断偏成长还是偏价值，用「{{
-          report.legs.size_label
-        }}」判断偏大盘还是偏小盘；股息影响已校正（{{
-          fmt(report.attribution.style_div_drift_annual, 2)
-        }}%/年）。
-      </li>
-      <li>{{ series?.basis }}</li>
-      <li v-if="series?.points?.dropped">
-        异常点：已剔除 {{ series.points.dropped }} 个单日涨跌超过 ±30%
-        的脏点（剔除后不做插值）。
-      </li>
-    </ul>
-    <p class="rpt__foot-note">本页所有数字由本地库计算，不构成投资建议。</p>
-  </footer>
-
   <section class="rpt__sec rpt__appendix">
-    <p class="rpt__tag">附录 · 方法、名词与局限</p>
-    <h2 class="rpt__h2">口径决定结论边界：方法、名词与局限</h2>
+    <p class="rpt__tag">附录 · 口径与局限</p>
+    <h2 class="rpt__h2">口径决定结论边界：来源、方法与局限</h2>
     <div class="rpt__appendix-grid">
+      <div>
+        <h3>数据来源</h3>
+        <ul>
+          <li>
+            净值：<b
+              ><FundRef
+                :code="series?.subject_fund || report.subject.fund_code"
+                :name="report.subject.fund_name" /></b
+            >累计净值（分红不造假跌），起点为任职窗口首日。
+          </li>
+          <li>
+            比较基准：<b>{{
+              series?.benchmark?.label || series?.benchmark?.code
+            }}</b
+            >（{{
+              report.legs.market_label || report.legs.market
+            }}），当前对比方案为「{{ report.legs.label }}」。
+          </li>
+          <li>
+            风格参照：用「{{
+              report.legs.style_label
+            }}」判断偏成长还是偏价值，用「{{
+              report.legs.size_label
+            }}」判断偏大盘还是偏小盘；股息影响已校正（{{
+              fmt(report.attribution.style_div_drift_annual, 2)
+            }}%/年）。
+          </li>
+          <li>{{ series?.basis }}</li>
+          <li v-if="series?.points?.dropped">
+            异常点：已剔除 {{ series.points.dropped }} 个单日涨跌超过 ±30%
+            的脏点（剔除后不做插值）。
+          </li>
+        </ul>
+      </div>
       <div>
         <h3>方法说明</h3>
         <ul>
@@ -165,7 +163,7 @@ defineProps<{
 
 .rpt__appendix-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-5);
   margin-bottom: var(--space-4);
 }
@@ -208,28 +206,5 @@ defineProps<{
 .rpt__review b {
   font-size: var(--text-small);
   color: var(--text-primary);
-}
-
-.rpt__foot {
-  padding-top: var(--space-6);
-  font-size: var(--text-label);
-  line-height: 1.8;
-  color: var(--text-tertiary-ink);
-}
-
-.rpt__foot-title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-heading);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.rpt__foot ul {
-  padding-left: 1.1em;
-  margin: 0;
-}
-
-.rpt__foot-note {
-  margin-top: var(--space-4);
 }
 </style>

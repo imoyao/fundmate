@@ -149,7 +149,7 @@ class TestProductMatrix:
         assert row_a['manager_holding_range'] == '10~50（万份）'
         assert row_a['total_operating_fee_pct'] == pytest.approx(1.8)
         assert row_a['equity_position_ratio'] is None
-        assert '股票仓位无源' in row_a['reason']
+        assert '股票仓位未披露' in row_a['reason']
         row_c = block['rows'][1]
         assert row_c['net_assets_yi'] is None
         assert row_c['manager_holding_range'] is None

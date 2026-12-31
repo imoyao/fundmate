@@ -1,4 +1,4 @@
-<!-- 结论节的确定性事实区（KPI + 判据清单），从 report.vue 拆出以守住 400 行门禁。 -->
+<!-- 结论节的确定性事实区（四张核心 KPI），判据与解读统一由 ReportJudgementCards 承载。 -->
 <template>
   <div class="rpt__facts">
     <div class="rpt__kpis">
@@ -28,20 +28,6 @@
         :caption="drawdownCaption"
       />
     </div>
-    <ul class="rpt__rules">
-      <li
-        v-for="rule in report.conclusion.rules"
-        :key="rule.key"
-        :class="ruleClass(rule)"
-      >
-        <span class="rpt__rule-label">{{ rule.label }}</span>
-        <span class="rpt__rule-obs">{{
-          rule.observed || rule.reason || "—"
-        }}</span>
-        <span class="rpt__rule-crit">{{ rule.criterion }}</span>
-      </li>
-    </ul>
-    <p class="rpt__note">{{ report.conclusion.coverage_note }}</p>
   </div>
 </template>
 
@@ -51,7 +37,7 @@ import type {
   ManagerSeriesResult
 } from "@/api/products";
 import MetricCard from "@/components/MetricCard/index.vue";
-import { fmt, pctPoint, ruleClass } from "../composables/useManagerReport";
+import { fmt, pctPoint } from "../composables/useManagerReport";
 
 defineOptions({ name: "ManagerVerdictFacts" });
 defineProps<{
@@ -71,58 +57,6 @@ defineProps<{
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
-  margin-bottom: var(--space-5);
-}
-
-.rpt__rules {
-  padding: 0;
-  margin: 0 0 var(--space-4);
-  list-style: none;
-}
-
-.rpt__rules li {
-  display: grid;
-  grid-template-columns: 6.5em 1fr;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.rpt__rule-label {
-  font-size: var(--text-small);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.rpt__rule-obs {
-  font-family: var(--font-number);
-  font-size: var(--text-small);
-  color: var(--text-secondary);
-}
-
-.rpt__rule-crit {
-  grid-column: 2;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.rpt__rules li.is-pass .rpt__rule-obs {
-  color: var(--color-rise-ink);
-}
-
-.rpt__rules li.is-miss .rpt__rule-obs {
-  color: var(--color-fall-ink);
-}
-
-.rpt__rules li.is-na .rpt__rule-obs {
-  color: var(--text-tertiary-ink);
-}
-
-.rpt__note {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-label);
-  line-height: 1.7;
-  color: var(--text-tertiary-ink);
 }
 
 @include bp.below("lg") {

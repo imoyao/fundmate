@@ -90,10 +90,7 @@
       </template>
       <p v-else class="rev__miss">{{ missingReason(holdings) }}</p>
       <p class="rev__src">
-        来源：{{
-          holdings?.basis_note ||
-          "P0 事实层 · fund_holdings / fund_industry_allocs"
-        }}
+        来源：{{ sourceText(holdings?.basis_note, "本地定期报告与持仓披露") }}
       </p>
     </section>
 
@@ -169,7 +166,7 @@
       </template>
       <p v-else class="rev__miss">{{ missingReason(scale) }}</p>
       <p class="rev__src">
-        来源：{{ scale?.basis_note || "P0 事实层 · fund_scale_history" }}
+        来源：{{ sourceText(scale?.basis_note, "本地定期报告与规模记录") }}
       </p>
     </section>
 
@@ -184,9 +181,11 @@
       </div>
       <template v-if="peer?.available">
         <p class="rev__mini">
-          同类为 {{ peer.peer_definition?.fund_type_name || "—" }}（{{
-            peer.peer_definition?.basis || "acc_nav"
-          }}，样本不足不给分位）；分位为升序位置，只给数值不做好坏染色。
+          同类为
+          {{
+            peer.peer_definition?.fund_type_name || "—"
+          }}；收益、回撤与波动按累计净值口径，
+          规模取同类型最新季报净资产；样本不足不给分位，只给数值不做好坏染色。
         </p>
         <table class="rev__table">
           <thead>
@@ -211,7 +210,12 @@
       </template>
       <p v-else class="rev__miss">{{ missingReason(peer) }}</p>
       <p class="rev__src">
-        来源：{{ peer?.basis || "P0 事实层 · fund_risk_metrics" }}
+        来源：{{
+          sourceText(
+            peer?.basis,
+            "按基金类型分组，累计净值口径；规模取同类型最新季报净资产"
+          )
+        }}
       </p>
     </section>
 
@@ -237,6 +241,7 @@ import {
   overlapText,
   peerRows,
   pct,
+  sourceText,
   tone
 } from "../composables/useManagerReportEvidence";
 import type {

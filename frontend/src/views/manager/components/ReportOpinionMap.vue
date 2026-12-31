@@ -1,7 +1,7 @@
 <!--
   观点地图气泡图（#4167，design.md §5.4）：横轴月均超额、纵轴胜率、
-  气泡大小 = 样本月数；悬停气泡联动分项判断卡片 .is-sel。
-  所有坐标来自事实层象限统计，不在前端重算。
+  气泡大小 = 样本月数；与同页四象限格共用键实现双向高亮。
+  纵轴按实际数据范围自适应，不留半屏空白；坐标来自事实层象限统计。
 -->
 <template>
   <div class="romap">
@@ -32,7 +32,10 @@ interface QuadrantCell {
   months: number | null;
 }
 
-const props = defineProps<{ cells: QuadrantCell[] }>();
+const props = withDefaults(
+  defineProps<{ cells: QuadrantCell[]; selectedKey?: string }>(),
+  { selectedKey: "" }
+);
 const emit = defineEmits<{ (e: "select", key: string): void }>();
 
 const themeTick = useThemeTick();
@@ -48,6 +51,19 @@ const points = computed(() =>
     c => c.mean_excess != null && c.win_rate != null && c.months != null
   )
 );
+
+/** 纵轴按实际胜率范围自适应，避免气泡挤在顶部/中部、下半区纯空 */
+const yRange = computed(() => {
+  const wins = points.value.map(c => c.win_rate as number);
+  if (!wins.length) return { min: 0, max: 100 };
+  let min = Math.max(0, Math.floor((Math.min(...wins) - 10) / 10) * 10);
+  let max = Math.min(100, Math.ceil((Math.max(...wins) + 10) / 10) * 10);
+  if (max - min < 20) {
+    min = Math.max(0, min - 10);
+    max = Math.min(100, max + 10);
+  }
+  return { min, max };
+});
 
 function onHover(params: unknown) {
   const data = (params as { data?: unknown })?.data;
@@ -96,8 +112,8 @@ const option = computed(() => {
       name: "胜率 %",
       nameLocation: "middle",
       nameGap: 34,
-      min: 0,
-      max: 100,
+      min: yRange.value.min,
+      max: yRange.value.max,
       nameTextStyle: { color: muted, fontSize: 11 },
       axisLine: { show: false },
       axisTick: { show: false },
@@ -117,7 +133,13 @@ const option = computed(() => {
           symbolSize: Math.max(14, Math.sqrt(c.months || 1) * 8),
           itemStyle: {
             color: (c.mean_excess || 0) >= 0 ? rise : fall,
-            opacity: 0.75
+            opacity: props.selectedKey
+              ? props.selectedKey === c.key
+                ? 0.95
+                : 0.3
+              : 0.75,
+            borderColor: props.selectedKey === c.key ? ink : "transparent",
+            borderWidth: props.selectedKey === c.key ? 2 : 0
           }
         })),
         label: {
@@ -143,7 +165,7 @@ const option = computed(() => {
 <style lang="scss" scoped>
 .romap {
   width: 100%;
-  height: 280px;
+  height: 220px;
 }
 
 .romap__empty {

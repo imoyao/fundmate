@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import {
+  displayReason,
+  sourceText
+} from "../composables/useManagerReportEvidence";
 
 /**
  * P4 证据核对页契约（#4177）：Vue 在线页与单文件 HTML 同五维度、同缺失语义；
@@ -163,5 +167,31 @@ describe("P4 证据核对页", () => {
     expect(analysis).toContain(
       '<ReportExcessShape :shape="report.excess_shape" />'
     );
+  });
+
+  it("内部字段、内部码与工程诊断串不进前端页面", () => {
+    expect(allEvidenceSource).not.toContain("P0 事实层 · ");
+    expect(allEvidenceSource).not.toContain("P6-2 事实层 · ");
+    expect(allEvidenceSource).not.toContain("fund_risk_metrics");
+    expect(allEvidenceSource).not.toContain("fund_type_id");
+    expect(allEvidenceSource).not.toContain(
+      "{{ row.fund_code }}：{{ row.reason }}"
+    );
+    expect(helperSource).toContain("INTERNAL_TEXT_RE");
+    expect(
+      displayReason("该基金未分类（fund_type_id 为空），无法建立同类池")
+    ).toBe("本地暂无可核对的对应数据，缺失项不填 0、不估算。");
+    expect(
+      sourceText(
+        "同类 = 同 funds.fund_type_id；取 fund_risk_metrics(basis=acc_nav)",
+        "按基金类型分组，累计净值口径"
+      )
+    ).toBe("按基金类型分组，累计净值口径");
+    expect(displayReason("该基金暂无类型划分，无法建立同类参照池")).toBe(
+      "该基金暂无类型划分，无法建立同类参照池"
+    );
+    const career = read("../components/ReportCareerTimeline.vue");
+    expect(career).not.toContain("{{ data?.reason ||");
+    expect(career).toContain('reason === "no_stint_record"');
   });
 });

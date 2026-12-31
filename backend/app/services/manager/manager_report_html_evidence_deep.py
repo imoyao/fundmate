@@ -17,6 +17,8 @@ from app.services.manager.manager_report_html_components import (
 )
 from app.services.manager.manager_report_html_evidence import (
     _as_dict,
+    _human_source,
+    _human_text,
     _kv_table,
     _missing,
     _panel,
@@ -25,7 +27,7 @@ from app.services.manager.manager_report_html_evidence import (
 
 def render_product_matrix(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('product_matrix'))
-    source = 'P6-2 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(block.get('basis'))
     rows_in = block.get('rows') or []
     if not rows_in:
         return _panel('⑦ 在管产品横向矩阵', block, '无在管基金候选，矩阵留空。', source, _missing(block, source))
@@ -44,18 +46,10 @@ def render_product_matrix(fact: Dict[str, Any]) -> str:
         ]
         for r in rows_in
     ]
-    mini = (
-        f'在管基金 {len(rows_in)} 只；A/C 份额按独立代码列示、不合并；'
-        '股票仓位等字段无源保持「—」+ reason，分位只给数值不做好坏染色。'
-    )
-    notes = ''.join(
-        '<p class="cap">' + _e(r.get('fund_code')) + '：' + _e(r.get('reason')) + '</p>'
-        for r in rows_in
-        if r.get('reason')
-    )
+    mini = f'在管基金 {len(rows_in)} 只；A/C 份额按独立代码列示、不合并；未披露项保持「—」，分位只给数值不做好坏染色。'
     body = (
         '<p class="cap">'
-        + _e(block.get('unavailable_reason'))
+        + _e(_human_text(block.get('unavailable_reason'), '未披露项保持为空，不以 0 或估算值回填。'))
         + '</p>'
         + _kv_table(
             [
@@ -73,7 +67,6 @@ def render_product_matrix(fact: Dict[str, Any]) -> str:
             rows,
             numeric_from=2,
         )
-        + notes
     )
     return _panel('⑦ 在管产品横向矩阵', block, mini, source, body)
 
@@ -81,7 +74,7 @@ def render_product_matrix(fact: Dict[str, Any]) -> str:
 def render_fund_return_caliber(fact: Dict[str, Any]) -> str:
     """独立卡片 A：基金层面持有人整体收益口径。"""
     block = _as_dict(fact.get('fund_return_caliber'))
-    source = 'P6-2 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(block.get('basis'))
     if not block.get('available'):
         return _panel(
             '⑧ 基金层面收益口径',
@@ -126,7 +119,7 @@ def render_fund_return_caliber(fact: Dict[str, Any]) -> str:
 
 def render_holding_layers(fact: Dict[str, Any]) -> str:
     block = _as_dict(fact.get('holding_layers'))
-    source = 'P6-2 事实层 · ' + _e(block.get('basis'))
+    source = _human_source(block.get('basis'))
     if not block.get('available'):
         return _panel(
             '⑪ 持仓分层与交易纪律', block, '最新报告期无持仓明细，保持空白。', source, _missing(block, source)

@@ -36,8 +36,8 @@
       <ReportMiniBox
         title="回撤深度与修复"
         sub="从历史高点向下的跌幅面积"
-        :src="`来源：本地库日频净值；${report.drawdown.basis}`"
-        :mini="`最深处 ${fmt(report.drawdown.max_drawdown, 2)}%，${report.drawdown.recover_days == null ? '至今未修复' : `${report.drawdown.recover_days} 天修复`}。`"
+        :src="`本地库日频净值；${report.drawdown.basis}`"
+        mini="曲线从高点向下累计，回到 0 才算修复；面积越深、修复越久，持有体验越煎熬。"
         :windows="windows"
         :active-window="windowKey"
         @update:active-window="emit('update:windowKey', $event)"
@@ -62,7 +62,7 @@
       <ReportMiniBox
         title="滚动 252 个交易日累计超额"
         sub="复利后相减，不是日均 × 天数"
-        src="来源：本地库日频净值与基准；本报告计算"
+        src="本地库日频净值与基准；本报告计算"
         :mini="timingHeading"
       >
         <ReportChart
@@ -75,7 +75,7 @@
       <ReportMiniBox
         title="分年度收益与超额"
         sub="点击表头排序；悬停行高亮图中对应年度"
-        src="来源：本地库年度收益；不完整年度已标注"
+        src="本地库年度收益；不完整年度已标注"
         :mini="`${(series?.annual || []).length} 个年度样本，超额为正的年份 ${positiveYears} 个。`"
       >
         <ReportChart
@@ -103,7 +103,7 @@
       <ReportMiniBox
         title="因子暴露 β 与 t 值"
         sub="年化 α 扣除了市场、成长价值、大小盘三种风格"
-        :src="`来源：本地库因子回归；${report.attribution.basis}`"
+        :src="`本地库因子回归；${report.attribution.basis}`"
         :mini="sourceHeading"
       >
         <ReportDataTable
@@ -115,14 +115,16 @@
       <ReportMiniBox
         title="风格象限：月均超额与胜率"
         sub="均值必须与胜率一起看，少数月份大赚会把均值拉正"
-        :src="`来源：本地库风格象限统计；${report.quadrants.basis}`"
-        mini="格子内为月均超额，结合胜率判断稳定性。"
+        :src="`本地库风格象限统计；${report.quadrants.basis}`"
+        mini="格子内为月均超额，结合胜率判断稳定性；悬停象限或气泡双向高亮。"
       >
         <div class="rac__quad">
           <div
             v-for="cell in report.quadrants.cells || []"
             :key="cell.key"
             :class="['rac__quad-cell', { 'is-sel': hoverKey === cell.key }]"
+            @mouseenter="hoverKey = cell.key"
+            @mouseleave="hoverKey = ''"
           >
             <span class="rac__quad-label">{{ cell.label }}</span>
             <span
@@ -139,6 +141,11 @@
             </span>
           </div>
         </div>
+        <ReportOpinionMap
+          :cells="report.quadrants.cells || []"
+          :selected-key="hoverKey"
+          @select="hoverKey = $event"
+        />
       </ReportMiniBox>
       <ManagerNarrativeBlock
         :narrative="narrative"
@@ -169,6 +176,7 @@ import ReportChart from "./ReportChart.vue";
 import ReportDataTable, { type ReportColumn } from "./ReportDataTable.vue";
 import ReportExcessShape from "./ReportExcessShape.vue";
 import ReportMiniBox from "./ReportMiniBox.vue";
+import ReportOpinionMap from "./ReportOpinionMap.vue";
 
 defineOptions({ name: "ReportAnalysisContent" });
 
@@ -206,7 +214,7 @@ const hoverKey = ref("");
 
 const srcLine = computed(
   () =>
-    `来源：本地库日频净值；${props.series?.benchmark?.label || props.series?.benchmark?.code || "—"}；${props.series?.basis || ""}`
+    `本地库日频净值；${props.series?.benchmark?.label || props.series?.benchmark?.code || "—"}；${props.series?.basis || ""}`
 );
 
 const slicedNavCats = computed(() =>
