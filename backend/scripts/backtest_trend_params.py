@@ -123,6 +123,7 @@ class DonchianParams:
     入场：收盘价创 entry_window 日新高；离场：收盘价创 exit_window 日新低。
     无均线、无确认日、无缓冲带——用来确认「确认日有效」是否只是均线规则的特例。
     """
+
     entry: int = 20
     exit: int = 10
 
@@ -139,8 +140,8 @@ def donchian_state_series(nav: Sequence[float], p: DonchianParams) -> list[str |
         if i < max(p.entry, p.exit):
             out.append(None)
             continue
-        window_hi = max(nav[i - p.entry:i])
-        window_lo = min(nav[i - p.exit:i])
+        window_hi = max(nav[i - p.entry : i])
+        window_lo = min(nav[i - p.exit : i])
         if not held and nav[i] > window_hi:
             held = True
         elif held and nav[i] < window_lo:
@@ -149,8 +150,9 @@ def donchian_state_series(nav: Sequence[float], p: DonchianParams) -> list[str |
     return out
 
 
-def backtest_states(nav: Sequence[float], dates: Sequence[date], st: Sequence[str | None],
-                    tiers: Sequence[tuple[int, float]]) -> dict:
+def backtest_states(
+    nav: Sequence[float], dates: Sequence[date], st: Sequence[str | None], tiers: Sequence[tuple[int, float]]
+) -> dict:
     """给定逐日状态序列执行回测（与 backtest_one 的仓位/费用口径完全一致）。"""
     ret = 1.0
     peak = 1.0
@@ -175,7 +177,7 @@ def backtest_states(nav: Sequence[float], dates: Sequence[date], st: Sequence[st
                     if days < end:
                         fee = rate
                         break
-                ret *= (1 - fee)
+                ret *= 1 - fee
                 fee_paid += fee
                 sells += 1
             else:
@@ -206,8 +208,7 @@ def backtest_states(nav: Sequence[float], dates: Sequence[date], st: Sequence[st
     }
 
 
-def backtest_one(nav: Sequence[float], dates: Sequence[date], p: Params,
-                 tiers: Sequence[tuple[int, float]]) -> dict:
+def backtest_one(nav: Sequence[float], dates: Sequence[date], p: Params, tiers: Sequence[tuple[int, float]]) -> dict:
     """均线规则入口：保持原调用签名不变，供既有网格复用。"""
     return backtest_states(nav, dates, state_series(nav, p), tiers)
 
@@ -223,8 +224,7 @@ def _connect_ro(db: Path) -> sqlite3.Connection:
 def load_funds(db: Path, mode: str, min_points: int) -> dict[str, list[tuple[date, float]]]:
     c = _connect_ro(db)
     if mode == 'holdings':
-        raw_syms = [r[0] for r in c.execute(
-            "select distinct symbol from positions where family_id=1 and quantity>0")]
+        raw_syms = [r[0] for r in c.execute('select distinct symbol from positions where family_id=1 and quantity>0')]
         codes = []
         for sym in raw_syms:
             digits = ''.join(ch for ch in (sym or '') if ch.isdigit())
@@ -232,14 +232,18 @@ def load_funds(db: Path, mode: str, min_points: int) -> dict[str, list[tuple[dat
                 codes.append(digits[-6:])
         codes = sorted(set(codes))
     else:
-        codes = [r[0] for r in c.execute(
-            'select fund_code from daily_worth group by fund_code having count(*) >= ?',
-            (min_points,))]
+        codes = [
+            r[0]
+            for r in c.execute(
+                'select fund_code from daily_worth group by fund_code having count(*) >= ?', (min_points,)
+            )
+        ]
     out: dict[str, list[tuple[date, float]]] = {}
     for code in codes:
         rows = c.execute(
-            'select date, unit_nav from daily_worth where fund_code=? and unit_nav is not null '
-            'order by date asc', (code,)).fetchall()
+            'select date, unit_nav from daily_worth where fund_code=? and unit_nav is not null order by date asc',
+            (code,),
+        ).fetchall()
         out[code] = [(date.fromisoformat(d), float(v)) for d, v in rows]
     c.close()
     return out
@@ -249,8 +253,9 @@ def load_tiers(db: Path) -> dict[str, tuple[tuple[int, float], ...]]:
     c = _connect_ro(db)
     raw: dict[str, list[tuple[int, float]]] = defaultdict(list)
     for code, end, rate in c.execute(
-        "select f.fund_code, r.end_day, f.rate from fee_ratios f "
-        "join redeem_rules r on r.id=f.redeem_rule_id where f.fee_type='redeem'"):
+        'select f.fund_code, r.end_day, f.rate from fee_ratios f '
+        "join redeem_rules r on r.id=f.redeem_rule_id where f.fee_type='redeem'"
+    ):
         raw[code].append((end if end is not None else 10**9, float(rate)))
     c.close()
     out = {}
@@ -288,18 +293,24 @@ def summarize(name: str, res: list[dict]) -> dict:
     }
 
 
-def run_grid(funds: dict[str, list[tuple[date, float]]],
-             tiers: dict[str, tuple[tuple[int, float], ...]],
-             params: Iterable[Params],
-             start: str | None = None, end: str | None = None,
-             half: str | None = None) -> dict[str, dict]:
+def run_grid(
+    funds: dict[str, list[tuple[date, float]]],
+    tiers: dict[str, tuple[tuple[int, float], ...]],
+    params: Iterable[Params],
+    start: str | None = None,
+    end: str | None = None,
+    half: str | None = None,
+) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for p in params:
         res = []
         for code, pts in funds.items():
             if start or end:
-                pts = [(d, v) for d, v in pts
-                       if (not start or d.isoformat() >= start) and (not end or d.isoformat() <= end)]
+                pts = [
+                    (d, v)
+                    for d, v in pts
+                    if (not start or d.isoformat() >= start) and (not end or d.isoformat() <= end)
+                ]
             if half:
                 mid = len(pts) // 2
                 pts = pts[:mid] if half == 'first' else pts[mid:]
@@ -312,30 +323,37 @@ def run_grid(funds: dict[str, list[tuple[date, float]]],
     return out
 
 
-def run_donchian_grid(funds: dict[str, list[tuple[date, float]]],
-                      tiers: dict[str, tuple[tuple[int, float], ...]],
-                      params: Iterable[DonchianParams],
-                      start: str | None = None, end: str | None = None) -> dict[str, dict]:
+def run_donchian_grid(
+    funds: dict[str, list[tuple[date, float]]],
+    tiers: dict[str, tuple[tuple[int, float], ...]],
+    params: Iterable[DonchianParams],
+    start: str | None = None,
+    end: str | None = None,
+) -> dict[str, dict]:
     """海龟规则的网格执行（复用 run_grid 的取数/汇总口径，只替换状态生成器）。"""
     out: dict[str, dict] = {}
     for p in params:
         res = []
         for code, pts in funds.items():
             if start or end:
-                pts = [(d, v) for d, v in pts
-                       if (not start or d.isoformat() >= start) and (not end or d.isoformat() <= end)]
+                pts = [
+                    (d, v)
+                    for d, v in pts
+                    if (not start or d.isoformat() >= start) and (not end or d.isoformat() <= end)
+                ]
             if len(pts) < 80:
                 continue
             nav = [v for _, v in pts]
             dates = [d for d, _ in pts]
-            res.append(backtest_states(nav, dates, donchian_state_series(nav, p),
-                                       tiers.get(code, GENERIC_TIERS)))
+            res.append(backtest_states(nav, dates, donchian_state_series(nav, p), tiers.get(code, GENERIC_TIERS)))
         out[p.label()] = summarize(p.label(), res)
     return out
 
 
-HDR = (f"{'参数':<24}{'只数':>5}{'触发/年':>8}{'离场%':>7}{'10日回归%':>9}"
-       f"{'收益%':>8}{'持有%':>8}{'超额%':>8}{'回撤%':>7}{'费%':>6}")
+HDR = (
+    f'{"参数":<24}{"只数":>5}{"触发/年":>8}{"离场%":>7}{"10日回归%":>9}'
+    f'{"收益%":>8}{"持有%":>8}{"超额%":>8}{"回撤%":>7}{"费%":>6}'
+)
 
 
 def print_table(title: str, table: dict[str, dict]) -> None:
@@ -344,15 +362,17 @@ def print_table(title: str, table: dict[str, dict]) -> None:
     for k, s in table.items():
         if not s['n']:
             continue
-        print(f"{k:<24}{s['n']:>5}{str(s['entry_per_year']):>8}{s['sell_share']:>7}"
-              f"{str(s['whip10']):>9}{s['ret']:>8}{s['bh']:>8}{s['excess']:>8}{s['mdd']:>7}{s['fee']:>6}")
+        print(
+            f'{k:<24}{s["n"]:>5}{str(s["entry_per_year"]):>8}{s["sell_share"]:>7}'
+            f'{str(s["whip10"]):>9}{s["ret"]:>8}{s["bh"]:>8}{s["excess"]:>8}{s["mdd"]:>7}{s["fee"]:>6}'
+        )
 
 
 DONCHIAN_PARAMS = [
-    DonchianParams(20, 10),   # 经典海龟：20 日突破入场、10 日反向突破离场
-    DonchianParams(55, 20),   # 海龟长周期：55/20
-    DonchianParams(20, 5),    # 更灵敏的离场
-    DonchianParams(60, 20),   # 更钝化的通道
+    DonchianParams(20, 10),  # 经典海龟：20 日突破入场、10 日反向突破离场
+    DonchianParams(55, 20),  # 海龟长周期：55/20
+    DonchianParams(20, 5),  # 更灵敏的离场
+    DonchianParams(60, 20),  # 更钝化的通道
 ]
 
 PARAMS = [
@@ -415,10 +435,8 @@ def main() -> None:
             entry['donchian_full'] = don
             if args.calendar_split:
                 dcal = {
-                    '2019-2022': run_donchian_grid(funds, tiers, DONCHIAN_PARAMS,
-                                                   start='2019-01-01', end='2022-12-31'),
-                    '2023-2026': run_donchian_grid(funds, tiers, DONCHIAN_PARAMS,
-                                                   start='2023-01-01', end='2026-12-18'),
+                    '2019-2022': run_donchian_grid(funds, tiers, DONCHIAN_PARAMS, start='2019-01-01', end='2022-12-31'),
+                    '2023-2026': run_donchian_grid(funds, tiers, DONCHIAN_PARAMS, start='2023-01-01', end='2026-12-18'),
                 }
                 print_table('海龟 · 2019-2022', dcal['2019-2022'])
                 print_table('海龟 · 2023-2026', dcal['2023-2026'])

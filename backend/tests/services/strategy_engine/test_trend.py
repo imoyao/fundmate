@@ -93,9 +93,7 @@ def test_below_slow_waits_for_confirmation():
 
 def test_below_slow_sells_once_confirm_met():
     """连续天数达到阈值才转 SELL；阈值可按参数覆盖。"""
-    signal = TrendFollowingStrategy().evaluate(
-        _drop_after_plateau(3, sell_confirm_days=3)
-    )
+    signal = TrendFollowingStrategy().evaluate(_drop_after_plateau(3, sell_confirm_days=3))
     assert signal.action is SignalAction.SELL
     assert signal.state is PositionState.CLEARED
     assert signal.metrics['below_slow_days'] == 3
@@ -104,9 +102,7 @@ def test_below_slow_sells_once_confirm_met():
 
 def test_confirm_one_restores_single_day_rule():
     """sell_confirm_days=1 保留老口径：单日跌破即结束。"""
-    signal = TrendFollowingStrategy().evaluate(
-        _drop_after_plateau(1, sell_confirm_days=1)
-    )
+    signal = TrendFollowingStrategy().evaluate(_drop_after_plateau(1, sell_confirm_days=1))
     assert signal.action is SignalAction.SELL
     assert signal.metrics['below_slow_days'] == 1
 
@@ -137,6 +133,4 @@ def test_invalid_windows_raise():
 
 def test_invalid_confirm_days_raise():
     with pytest.raises(ValueError):
-        TrendFollowingStrategy().evaluate(
-            _drop_after_plateau(3, sell_confirm_days=0)
-        )
+        TrendFollowingStrategy().evaluate(_drop_after_plateau(3, sell_confirm_days=0))
