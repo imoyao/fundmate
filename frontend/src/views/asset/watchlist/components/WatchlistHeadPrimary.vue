@@ -75,6 +75,8 @@ const batchMoveGroupId = computed({
         v-model="batchMoveGroupId"
         placeholder="移动到分组"
         class="batch-move-select"
+        popper-class="batch-move-select-popper"
+        filterable
         clearable
         @change="data.handleBatchMoveToGroup"
       >
@@ -323,5 +325,14 @@ const batchMoveGroupId = computed({
   /* audit-text-contrast: exempt .batch-delete-btn:disabled:hover 为**真禁用**控件，按 WCAG 1.4.3 对 inactive component 的豁免；**「无数据占位符」不适用本豁免**（那是信息，须用 --text-tertiary-ink）。登记见 docs/spec/tech-debt.md（#1599） */
   color: var(--text-disabled);
   background-color: transparent;
+}
+</style>
+
+<!-- 批量「移动到分组」下拉浮层被 teleport 到 body，scoped 样式命不中，
+     按 popper-class 限定作用域（同 LedgerSelect / AddToWatchlistSearch 范式）。
+     分组再多也只展示约 8 行，其余滚动；el-select 已加 filterable 可搜索。 -->
+<style>
+.batch-move-select-popper .el-select-dropdown__wrap {
+  max-height: 280px;
 }
 </style>

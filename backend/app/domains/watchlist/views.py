@@ -28,6 +28,7 @@ from app.domains.watchlist.models import (
 from app.domains.watchlist.schemas import (
     WatchlistGroupCreate,
     WatchlistGroupOut,
+    WatchlistGroupReorder,
     WatchlistGroupUpdate,
     WatchlistItemCreate,
     WatchlistItemUpdate,
@@ -245,8 +246,19 @@ def create_group():
 
         data = json_data.model_dump()
         data['name'] = name
+        # 新分组落到末尾（max+1）：此前 sort_order 恒为 0，与老分组并列靠 rowid 兜底，
+        # 一旦用户手动拖拽过（写 0..n-1），新建分组若还是 0 会插到最前面。
+        max_order = (
+            db.query(func.max(WatchlistGroup.sort_order))
+            .filter(
+                WatchlistGroup.family_id == get_family_id(),
+                WatchlistGroup.is_system.is_(False),
+            )
+            .scalar()
+        )
         group = WatchlistGroup(**data, family_id=get_family_id())
         group.is_system = False
+        group.sort_order = (max_order or 0) + 1
         db.add(group)
         db.flush()
         db.refresh(group)
@@ -281,6 +293,39 @@ def update_group(group_id):
             setattr(group, field, value)
         db.flush()
         return jsonify({'data': WatchlistGroupOut.model_validate(group).model_dump(), 'message': 'ok'})
+
+
+@watchlist_bp.patch('/groups/reorder/')
+def reorder_groups():
+    """自定义分组手动排序落库（拖拽 / 键盘重排共用）。
+
+    入参：{ ordered_ids: [int, ...] }——客户端每次发送**当前自定义分组的完整有序 id 列表**，
+    后端按序号写 sort_order（0-based，从 0 开始即可，排序只看相对大小）。
+    仅接受本家庭的自定义分组：系统分组 / 他人分组 / 不存在的 id 静默忽略
+    （与 ledgers reorder 同口径），未在下发列表里的分组保持原值。
+    """
+    json_data = parse_body(WatchlistGroupReorder)
+    ordered_ids = json_data.ordered_ids
+    with get_db() as db:
+        groups = (
+            db.query(WatchlistGroup)
+            .filter(
+                WatchlistGroup.family_id == get_family_id(),
+                WatchlistGroup.is_system.is_(False),
+                WatchlistGroup.id.in_(ordered_ids),
+            )
+            .all()
+        )
+        owned = {g.id: g for g in groups}
+        # 重复 id 只认最后一次出现的位置；先建立「每个 id 的最终下标」再写，
+        # 避免逐项边写边被同 id 的后续下标覆盖成中间值
+        final_pos = {gid: idx for idx, gid in enumerate(ordered_ids)}
+        for gid, idx in final_pos.items():
+            matched = owned.get(gid)
+            if matched is not None:
+                matched.sort_order = idx
+        db.flush()
+    return jsonify({'data': None, 'message': 'ok'})
 
 
 @watchlist_bp.delete('/groups/<int:group_id>/')
