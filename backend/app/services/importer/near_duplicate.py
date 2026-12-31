@@ -3,44 +3,23 @@
 
 ## 为什么精确指纹挡不住（2026-12-04 010710 事故）
 
-``compute_record_hash`` 的输入是
-``source|confirm_date|symbol|business_type|shares|nav``。其中 ``source`` 与 ``nav``
-恰好是跨来源最不稳的两个维度：
-
-===========  ==========================  =============================
-维度         2026-06-11 手工导入         2026-12-04 AI 识别补录
-===========  ==========================  =============================
-source       ``''``                      ``ai_txn``
-nav          1.5200（截图只给到分）      1.5218（确认净值 4 位）
-confirm_date 2025-09-24                  2025-09-24（相同）
-shares       657.12 份                   657.12 份（相同）
-amount       1000.01 元                  1000.01 元（相同）
-===========  ==========================  =============================
-
-同一笔申购因此算出两个 hash：预览阶段判不出重复，落库也撞不上
-``uq_txn_import_hash`` ⇒ 同一笔在账本里记了两遍，持仓份额直接翻倍。
-用户看到的现象是「AI 识别把申请日和确认日弄混、产生重复导入和交易」。
+``compute_record_hash`` 含 ``source`` / ``nav`` 两个跨来源最不稳的维度：手工导入与 AI
+补录各写一个 hash，落库也撞不上 ``uq_txn_import_hash`` ⇒ 同一笔记两遍、份额翻倍。
 
 ## 判据（缺一不可，宁可漏判不可错杀）
 
 1. 同 ``ledger_id`` / 同 ``symbol`` / 同方向 —— 跨账本、跨标的、买卖相反都不算；
-2. 日期对齐：``confirm_date`` ±1 天，缺失时用 ``trade_date`` 顶替。
-   **不能按 trade_date 建索引**：各来源对「申请日 T / 确认日 T+1」的记法不一致，
-   本例两边 confirm_date 完全相同、trade_date 反而差一天；按 trade_date 比对
-   （``importer.flow_dedup.is_near_duplicate`` 的口径）在这种数据上必然漏判；
+2. 日期对齐：``confirm_date`` ±1 天，缺失时用 ``trade_date`` 顶替（不按 trade_date 建索引，
+   各来源 T/T+1 记法不一致）；转股腿结转后金额改写只能按份额兜底，详见 ``_match``；
 3. 金额差 ≤ 1% —— 跨来源的四舍五入与手续费口径差；
-4. 两边都有份额时份额差 ≤ 0.5%；**金额完全相同（≤0.01%）时放宽到 2%**——同一笔因
-   两次录入净值口径不同（2 位 / 4 位）会差 1%~2%，同日同基金净值只有一个 ⇒ 同额却
-   份额不同正是重复信号（2026-12-14 ledger 15：30 组重复里 21 组落在这个缝隙）；
-5. **一对一消费**：一条本地流水只能抵掉一条待判行。本地只有 1 条、批内来 2 条时，
-   第 2 条必须放行 —— 同一天分两笔申购是真实现象，静默吞掉等于让账变少。
+4. 两边都有份额时份额差 ≤ 0.5%；**金额完全相同（≤0.01%）时放宽到 2%**——净值口径差
+   会让同额份额差 1%~2%（2026-12-14 ledger 15：30 组重复里 21 组落在缝隙）；
+5. **一对一消费**：一条本地流水只能抵掉一条待判行，第 2 条必须放行（同日两笔申购是真实现象）。
 
 ## 两个入口
 
 - :func:`mark_duplicates`：预览阶段就地打 ``is_duplicate``（供前端逐行核对）；
-- :func:`drop_confirmed_duplicates`：落库前**复核**一遍并剔除。
-  预览标记只是建议值（前端可改、草稿可能存了几天），落库前重判才守得住
-  「一条业务只记一遍」——这也是 #1882「前端放、后端拦」的反面。
+- :func:`drop_confirmed_duplicates`：落库前**复核**并剔除（预览标记只是建议值）。
 """
 
 from __future__ import annotations
@@ -48,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
@@ -56,6 +36,7 @@ from sqlalchemy import and_, or_
 from app.domains.transactions.dates import filter_by_confirm_range
 from app.domains.transactions.dates import preview_row_day as _row_day
 from app.domains.transactions.models import Transaction
+from app.services.conversion.conversion_meta import conversion_meta
 from app.services.importer.mappings import dup_type_key
 
 #: 确认日容差（天）：T 日申请、T+1 确认的记法差异
@@ -83,6 +64,7 @@ class LocalFlow:
     day: date
     amount: Decimal
     shares: Optional[Decimal]
+    is_conversion_leg: bool = False  # 转股腿：金额已改写为账面成本，只能按份额认
 
 
 def _within(base: Decimal, other: Decimal, tol: Decimal) -> bool:
@@ -132,9 +114,7 @@ def _load_local(
     lo: date,
     hi: date,
 ) -> List[LocalFlow]:
-    """取日期窗口内的本地流水；窗口按归属日（confirm_date 优先、trade_date 兜底），
-    #3453——此前只比 confirm_date，trade_date-only 流水在 SQL 层被整批排除。
-    """
+    """取日期窗口内的本地流水；窗口按归属日（confirm_date 优先、trade_date 兜底，#3453）。"""
     rows = filter_by_confirm_range(
         db.query(
             Transaction.id,
@@ -146,6 +126,7 @@ def _load_local(
             Transaction.trade_date,
             Transaction.amount,
             Transaction.quantity,
+            Transaction.extra,
         ).filter(
             Transaction.family_id == family_id,
             Transaction.ledger_id.in_(ledger_ids),
@@ -175,6 +156,7 @@ def _load_local(
                 day=day,
                 amount=Decimal(int(t.amount or 0)) / _CENTS,
                 shares=(Decimal(int(t.quantity)) / _UNITS) if t.quantity else None,
+                is_conversion_leg=conversion_meta(SimpleNamespace(extra=t.extra)) is not None,
             )
         )
     return flows
@@ -199,6 +181,10 @@ def _match(row: Dict[str, Any], candidates: Sequence[LocalFlow]) -> Optional[Loc
         if abs((unit.day - day).days) > DATE_WINDOW:
             continue
         if not _within(amount, unit.amount, AMOUNT_TOL):
+            # 转股腿结转后本地金额=账面成本、上游原始金额=0；同日同向份额一致仍算同一笔。
+            hit = unit.is_conversion_leg and shares is not None and unit.shares is not None
+            if hit and _within(shares, unit.shares, SHARES_TOL):
+                return unit
             continue
         # 两边都有份额才比份额：AI 常只给金额，缺一头时退回纯金额判据。
         # 同额（≤0.01%）时份额放宽到 2%（净值口径差），其余仍 0.5%（判据 4）。

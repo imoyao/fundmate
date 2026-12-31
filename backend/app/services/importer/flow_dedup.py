@@ -31,10 +31,12 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from app.services.conversion.conversion_meta import conversion_meta
 from app.services.importer.mappings import dup_type_key
 
 #: 近似重复的金额容差（相对值）：金额有汇率/费用尾差时仍要认得出同一笔。
@@ -46,8 +48,9 @@ SHARES_PCT = Decimal('0.005')
 _CENTS = Decimal('100')
 _UNITS = Decimal('10000')
 
-#: 本地索引的一个候选：``(金额元, 份额或 None, 流水 id)``。
-Candidate = Tuple[Decimal, Optional[Decimal], int]
+#: 本地索引的一个候选：``(金额元, 份额或 None, 流水 id, 是否转股腿)``。
+#: 转股腿结转后金额被改成账面成本（上游原值为 0），金额判据必然失配；靠份额与日期已能确切认出。
+Candidate = Tuple[Decimal, Optional[Decimal], int, bool]
 Index = Dict[Tuple[str, str, str], List[Candidate]]
 
 
@@ -101,14 +104,18 @@ def near_local_index(db: Session, ledger_id: int) -> Index:
         Transaction.amount,
         Transaction.quantity,
         Transaction.id,
+        Transaction.extra,
     )
-    for symbol, day_value, txn_type, amount, quantity, txn_id in query.filter(Transaction.ledger_id == ledger_id).all():
+    for symbol, day_value, txn_type, amount, quantity, txn_id, extra in query.filter(
+        Transaction.ledger_id == ledger_id
+    ).all():
         key = (str(symbol or ''), str(day_value or '')[:10], dup_type_key(txn_type))
         index.setdefault(key, []).append(
             (
                 Decimal(int(amount or 0)) / _CENTS,
                 (Decimal(int(quantity)) / _UNITS) if quantity else None,
                 txn_id,
+                conversion_meta(SimpleNamespace(extra=extra)) is not None,
             )
         )
     return index
@@ -148,12 +155,24 @@ def _shares_compatible(local_shares: Optional[Decimal], shares: Optional[Decimal
 
 
 def _match_candidate(row: Dict[str, Any], candidates: List[Candidate]) -> Optional[Candidate]:
-    """在候选里找第一条「金额近似 + 份额不冲突」的本地流水。"""
+    """在候选里找第一条「金额近似 + 份额不冲突」的本地流水。
+
+    转股腿例外：确认转股后本地金额被改写为账面成本（上游原值为 0），金额判据必然
+    失配；但同日同标的同方向、份额一致已经足够认得出同一笔（转股腿的份额就是转出
+    张数 / 转入股数），不能因为金额改写过就再导一遍。
+    """
     amount = Decimal(str(row.get('amount') or 0))
     shares = _row_shares(row)
     for candidate in candidates:
-        local_amount, local_shares, _txn_id = candidate
+        local_amount, local_shares, _txn_id, is_conversion_leg = candidate
         if _amount_close(local_amount, amount) and _shares_compatible(local_shares, shares):
+            return candidate
+        if (
+            is_conversion_leg
+            and local_shares is not None
+            and shares is not None
+            and _shares_compatible(local_shares, shares)
+        ):
             return candidate
     return None
 
@@ -223,7 +242,7 @@ def mark_already_recorded(ledger_ids: set, rows: List[Dict[str, Any]]) -> int:
         matched = _match_candidate(row, candidates)
         if matched is None:
             continue
-        local_amount, _local_shares, txn_id = matched
+        local_amount, _local_shares, txn_id, _is_conversion = matched
         candidates.remove(matched)
         amount = Decimal(str(row.get('amount') or 0))
         row['is_duplicate'] = True

@@ -14,6 +14,7 @@
 （用例 2/3/6）、被挡的行说得清是被谁挡的（用例 4）。
 """
 
+import json
 from datetime import date, datetime
 
 from app.domains.ledgers.models import Ledger
@@ -190,6 +191,83 @@ def test_same_day_across_trade_and_confirm_day_is_not_matched(db):
     row = _row(ledger.id, trade_date='2026-01-06')
 
     assert mark_already_recorded({ledger.id}, [row]) == 0
+
+
+def test_conversion_leg_is_matched_by_shares_despite_rewritten_amount(db):
+    """转股腿（extra.conversion）结转后金额是账面成本、上游原值是 0 ⇒ 仍必须判重。
+
+    真库实测：SH113672（130 张）/ SH603327（1591 股）确认转股后再次同步，金额与
+    上游差 100%，金额判据认不出；若不按「转股腿 + 同日同标同向 + 份额一致」兜住，
+    每换一次账户名（指纹随之变化）就会把结转腿再导一遍、并且会在结转日志上再叠一层。
+    """
+    ledger = _ledger(db)
+    extra = json.dumps({'conversion': {'v': 1, 'role': 'out', 'status': 'applied'}})
+    local = _local(
+        db,
+        ledger,
+        txn_type='withdraw',
+        quantity=1300000,
+        amount=1896404,
+        confirm_date=date(2026, 1, 26),
+        extra=extra,
+    )
+    row = _row(
+        ledger.id,
+        op_type='withdraw',
+        trade_date='2026-01-26',
+        confirm_date='2026-01-26',
+        quantity=130.0,
+        amount=0.0,
+        import_hash='sync-conv-withdraw',
+    )
+
+    assert mark_already_recorded({ledger.id}, [row]) == 1
+    assert row['is_duplicate'] is True
+    assert row['duplicate_of'] == local.id
+
+
+def test_non_conversion_withdrawal_with_different_amount_is_still_kept(db):
+    """同形但不是转股腿：金额对不上就是两笔（别把转股腿的豁免放成全局）。"""
+    ledger = _ledger(db)
+    _local(db, ledger, txn_type='withdraw', quantity=1300000, amount=1896404, confirm_date=date(2026, 1, 26))
+    row = _row(
+        ledger.id,
+        op_type='withdraw',
+        trade_date='2026-01-26',
+        confirm_date='2026-01-26',
+        quantity=130.0,
+        amount=0.0,
+        import_hash='sync-plain-withdraw',
+    )
+
+    assert mark_already_recorded({ledger.id}, [row]) == 0
+
+
+def test_conversion_leg_preview_is_near_duplicate_by_shares(db):
+    """预览侧（近重复索引）同样认转股腿，避免预览说「新增」、提交才被拦。"""
+    ledger = _ledger(db)
+    extra = json.dumps({'conversion': {'v': 1, 'role': 'in', 'status': 'applied'}})
+    _local(
+        db,
+        ledger,
+        txn_type='deposit',
+        quantity=15910000,
+        amount=1896251,
+        confirm_date=date(2026, 1, 26),
+        extra=extra,
+    )
+    index = near_local_index(db, ledger.id)
+    row = _row(
+        ledger.id,
+        op_type='deposit',
+        trade_date='2026-01-26',
+        confirm_date='2026-01-26',
+        quantity=1591.0,
+        amount=0.0,
+        import_hash='sync-conv-deposit',
+    )
+
+    assert is_near_duplicate(row, index) is True
 
 
 def test_local_row_with_trade_date_uses_it_before_confirm_date(db):

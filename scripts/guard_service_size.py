@@ -1064,7 +1064,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # （来源白名单 + 条件下发，防空串/未知值被模型校验拒收整条记录）。
     # 2026-12-16 红利税重复导入修复（PR #3697）：落库保留 symbol、判重对无代码流水
     # 按标的名兜底并扩本地取数，实测 271→302 / 46→55 / 19→25（真实逻辑增长，按 --report 回写）。
-    "backend/app/services/importer/near_duplicate.py": {'lines': 302, 'max_func': 55, 'max_cc': 25},
+    # 2026-12-31 转股腿按份额判重（PR #4281）：加 conversion 标记后收口实测 288 / 55 / 25（按 --report 回写）。
+    "backend/app/services/importer/near_duplicate.py": {'lines': 288, 'max_func': 55, 'max_cc': 25},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
