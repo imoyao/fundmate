@@ -15,13 +15,7 @@ TRACE_LIMIT = 200
 
 def session_trace_rows(db, session_id: str, limit: int = TRACE_LIMIT) -> list:
     """按时间正序返回该会话的决策时间轴；空列表表示「该轮之前没有 trace」。"""
-    rows = (
-        db.query(AgentTrace)
-        .filter_by(session_id=session_id)
-        .order_by(AgentTrace.id.asc())
-        .limit(limit)
-        .all()
-    )
+    rows = db.query(AgentTrace).filter_by(session_id=session_id).order_by(AgentTrace.id.asc()).limit(limit).all()
     return [
         {
             'id': r.id,

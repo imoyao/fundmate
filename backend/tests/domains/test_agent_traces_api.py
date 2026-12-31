@@ -50,12 +50,19 @@ def test_traces_returns_own_timeline_in_order(client, db):
     assert payload['message'] == 'ok'
     rows = payload['data']
     assert [r['turn'] for r in rows] == [1, 2]
-    assert [r['tool_name'] for r in rows] == [
-        'get_fund_profile', 'get_fund_performance'
-    ]
+    assert [r['tool_name'] for r in rows] == ['get_fund_profile', 'get_fund_performance']
     assert set(rows[0]) == {
-        'id', 'turn', 'intent', 'tool_name', 'tool_params', 'latency_ms',
-        'tokens', 'status', 'blocked', 'guard_hits', 'created_at'
+        'id',
+        'turn',
+        'intent',
+        'tool_name',
+        'tool_params',
+        'latency_ms',
+        'tokens',
+        'status',
+        'blocked',
+        'guard_hits',
+        'created_at',
     }
     assert rows[0]['tool_params']['token'] == '***'
     assert 'data' not in rows[0], 'trace 不回传工具返回值原文'
