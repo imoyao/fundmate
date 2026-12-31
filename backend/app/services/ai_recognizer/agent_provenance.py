@@ -18,14 +18,30 @@ import re
 from typing import Any, Iterator, Optional
 
 # 只认这些键里的代码：避免把金额、日期、比例误当基金代码
-_CODE_KEYS = frozenset({
-    'code', 'symbol', 'fund_code', 'fundcode', 'fundCode', 'fund_symbol', 'sec_code',
-})
+_CODE_KEYS = frozenset(
+    {
+        'code',
+        'symbol',
+        'fund_code',
+        'fundcode',
+        'fundCode',
+        'fund_symbol',
+        'sec_code',
+    }
+)
 _CODE_RE = re.compile(r'^\d{6}$')
 
-_SENSITIVE_KEYS = frozenset({
-    'password', 'token', 'secret', 'api_key', 'apikey', 'authorization', 'credential',
-})
+_SENSITIVE_KEYS = frozenset(
+    {
+        'password',
+        'token',
+        'secret',
+        'api_key',
+        'apikey',
+        'authorization',
+        'credential',
+    }
+)
 _VALUE_CAP = 60
 _MAX_TOOLS = 8
 _MAX_FUNDS = 6
@@ -81,11 +97,13 @@ def collect_provenance(result: Optional[dict], tool_name: Optional[str] = None) 
         for step in steps[:_MAX_TOOLS]:
             if not isinstance(step, dict):
                 continue
-            calls.append({
-                'name': str(step.get('tool') or tool_name or ''),
-                'params': _redact(step.get('params')),
-                'status': str(step.get('status') or ''),
-            })
+            calls.append(
+                {
+                    'name': str(step.get('tool') or tool_name or ''),
+                    'params': _redact(step.get('params')),
+                    'status': str(step.get('status') or ''),
+                }
+            )
     elif tool_name:
         calls.append({'name': str(tool_name), 'params': {}, 'status': 'result'})
 
