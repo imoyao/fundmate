@@ -72,7 +72,7 @@ def _downgrade_block(rules: List[Dict[str, Any]], tier: Optional[str]) -> Dict[s
         'target_label': TIER_LABELS.get(prev_tier) if prev_tier else None,
         'signals': [_rule_brief(r) for r in rules if r.get('passed') is True],
         'note': (
-            f'下列已满足的判据若翻转为不满足，且满足条数低于 {_TIER_REQUIRED[tier]}，即回到「{TIER_LABELS[prev_tier]}」'
+            f'满足条数低于 {_TIER_REQUIRED[tier]} 条时，档位回到「{TIER_LABELS[prev_tier]}」'
             if prev_tier and tier
             else '当前已是最低跟踪强度；若原缺口数据接入后仍不通过，维持不变'
         ),

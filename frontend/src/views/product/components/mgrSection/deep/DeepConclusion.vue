@@ -59,6 +59,35 @@ const ruleCards = computed<RuleCard[]>(() =>
     };
   })
 );
+
+/** 只在存在证据缺口时报覆盖率；4/4 全可评估时这句话是纯噪音 */
+const hasDataGap = computed(() => {
+  const b = props.block;
+  if (!b) return false;
+  return (
+    (b.available_count ?? 0) < (b.total_count ?? 0) ||
+    (b.coverage_note || "").includes("待数据接入")
+  );
+});
+
+/**
+ * 全满足时标题 + 四个 ✓ 已经把结论说完，不再用 `summary` 复读一遍；
+ * 改成唯一没被展示的判据规则（满足条数下限），不满足/缺数据时才显示最紧约束。
+ */
+const headline = computed(() => {
+  const b = props.block;
+  if (!b) return "";
+  const summary = b.summary || "";
+  if (
+    summary.includes("未满足") ||
+    summary.includes("待数据接入") ||
+    summary.includes("不足")
+  ) {
+    return summary;
+  }
+  const total = b.total_count ?? (b.rules?.length || 0);
+  return `${b.satisfied ?? 0}/${total} 满足 · 低于 3 条降为「观察」`;
+});
 </script>
 
 <template>
@@ -69,9 +98,11 @@ const ruleCards = computed<RuleCard[]>(() =>
   >
     <div class="dcon__head">
       <span class="dcon__label">{{ block.label || "暂不给结论" }}</span>
-      <span class="dcon__coverage">{{ block.coverage_note }}</span>
+      <span v-if="hasDataGap" class="dcon__coverage">
+        {{ block.coverage_note }}
+      </span>
     </div>
-    <p class="dcon__summary">{{ block.summary }}</p>
+    <p class="dcon__summary">{{ headline }}</p>
     <ul class="dcon__rules">
       <li
         v-for="card in ruleCards"
@@ -93,7 +124,6 @@ const ruleCards = computed<RuleCard[]>(() =>
         </div>
       </li>
     </ul>
-    <p class="dcon__note">档位是跟踪强度（值不值得花时间盯），不是买卖建议。</p>
   </section>
 </template>
 
@@ -110,13 +140,14 @@ const ruleCards = computed<RuleCard[]>(() =>
   border-radius: var(--radius-md);
 }
 
-/* 档位只影响左边框轻重（强度阶梯），不用红绿——红绿是涨跌语义专用 */
+/* 档位只影响左边框轻重（强度阶梯）；品牌红与涨跌红同族，
+   给正面档位「值得跟踪」上红边会被读成风险警戒，故一律走中性墨色阶梯 */
 .dcon.tier-watch {
-  border-left-color: var(--brand-700, var(--brand-ink));
+  border-left-color: var(--text-primary);
 }
 
 .dcon.tier-observe {
-  border-left-color: var(--brand-ink);
+  border-left-color: var(--text-tertiary-ink);
 }
 
 .dcon.tier-skip,
@@ -225,12 +256,6 @@ const ruleCards = computed<RuleCard[]>(() =>
 }
 
 .dcon__caption {
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
-}
-
-.dcon__note {
-  margin: var(--space-2) 0 0;
   font-size: var(--text-small);
   color: var(--text-tertiary-ink);
 }

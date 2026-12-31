@@ -97,12 +97,7 @@ const basisTip = computed(() => plainBasisText(props.block?.basis));
         </li>
       </ul>
 
-      <p class="dsay__foot">
-        {{ block.basis
-        }}<template v-if="block.source_note">
-          · {{ block.source_note }}</template
-        >
-      </p>
+      <p class="dsay__foot">{{ block.source_note }}</p>
     </template>
 
     <p v-else class="dsay__hint">{{ block.reason || "暂无说与做对照" }}</p>

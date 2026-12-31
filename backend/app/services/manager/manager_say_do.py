@@ -361,7 +361,7 @@ def build_say_do_block(record: Dict[str, Any], fund_code: str) -> Dict[str, Any]
         'source_note': _SOURCE_NOTE,
         'basis': (
             '引句为季报「报告期内基金投资策略和运作分析」原句（可在原文中定位）；'
-            '标签由上游结构化字段映射（一致 / 不一致 / 隐形持仓），不经模型改写'
+            '标签由上游结构化字段映射（一致 / 有温差 / 信息不足），不经模型改写'
         ),
     }
 

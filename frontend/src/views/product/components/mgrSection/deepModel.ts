@@ -195,7 +195,7 @@ export function ruleMetricText(rule: {
     const pct = /分位\s*(\d+(?:\.\d+)?)%/.exec(obs);
     const pool = /池\s*(\d+)\s*只/.exec(obs);
     return {
-      value: pct ? `P${pct[1]}` : obs || "—",
+      value: pct ? `${pct[1]}%` : obs || "—",
       caption: pool ? `规模分位 · 同类 ${pool[1]} 只` : "同类规模分位"
     };
   }
@@ -571,6 +571,8 @@ export interface TrendGeometry {
   }>;
   /** α 折线分段：遇到缺失点**断开**，不跨缺口连线制造假趋势 */
   alphaSegments: string[];
+  /** α 节点坐标：与折线同源，保证「有数必有点」 */
+  alphaDots: Array<{ x: number; y: number; value: number }>;
   /** α=0 的中线 y 坐标 */
   zeroY: number;
   maxAssets: number;
@@ -597,6 +599,7 @@ export function scaleTrendGeometry(
     return {
       assets: [],
       alphaSegments: [],
+      alphaDots: [],
       zeroY: height / 2,
       maxAssets: 0,
       maxAlphaAbs: 5
@@ -634,6 +637,7 @@ export function scaleTrendGeometry(
   });
 
   const alphaSegments: string[] = [];
+  const alphaDots: TrendGeometry["alphaDots"] = [];
   let current: string[] = [];
   points.forEach((p, i) => {
     const a = p.rolling_alpha_annual;
@@ -644,10 +648,11 @@ export function scaleTrendGeometry(
     }
     const x = pad + i * step;
     const y = zeroY - (a / maxAlphaAbs) * (plotH / 2);
+    alphaDots.push({ x, y, value: a });
     current.push(
       `${current.length === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`
     );
   });
   if (current.length > 1) alphaSegments.push(current.join(" "));
-  return { assets, alphaSegments, zeroY, maxAssets, maxAlphaAbs };
+  return { assets, alphaSegments, alphaDots, zeroY, maxAssets, maxAlphaAbs };
 }

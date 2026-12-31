@@ -31,7 +31,7 @@ const maxCaption = computed(() => {
 const recoverCaption = computed(() => {
   const b = props.block;
   if (!b) return "";
-  if (b.recover_days == null) return "尚未收复前高";
+  if (b.recover_days == null) return "";
   if (b.recovery_date) return `${b.trough_date || "谷值"} → ${b.recovery_date}`;
   return "从谷值回到前高";
 });
@@ -73,12 +73,19 @@ const recoverCaption = computed(() => {
         </div>
       </div>
 
-      <div v-if="block.anchor" class="ddd__anchor">
+      <div
+        v-if="
+          block.anchor &&
+          block.anchor.first_date &&
+          block.anchor.occurrences > 0
+        "
+        class="ddd__anchor"
+      >
         <div class="ddd__anchor-head">
           <span class="ddd__anchor-title">
             {{ anchorThresholdText(block.anchor.threshold) }}
           </span>
-          <span v-if="block.anchor.occurrences <= 1" class="ddd__anchor-tag">
+          <span v-if="block.anchor.occurrences === 1" class="ddd__anchor-tag">
             样本仅 1 次 · 个案而非规律
           </span>
         </div>
