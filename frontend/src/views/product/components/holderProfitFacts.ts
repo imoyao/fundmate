@@ -122,3 +122,60 @@ export function institutionTrendRows(data: FundHolderProfitResult | null) {
         : "0%"
   }));
 }
+
+/**
+ * 首屏 KPI 卡（2026-12-31 用户反馈「这么多文字谁去读」）：把最值得先看的
+ * 六个数字从长标签行里提出来做成指标卡；原行函数保持不变（有单测钉住），
+ * 组件层按 label 剔除与 KPI 重复的行。
+ */
+export interface KpiCard {
+  label: string;
+  value: string;
+  tone?: string;
+  hint?: string;
+}
+
+export function holderKpiCards(data: FundHolderProfitResult | null): KpiCard[] {
+  if (!data) return [];
+  const profit = data.profit_fees;
+  const scale = profit?.scale_decomposition;
+  const cards: KpiCard[] = [
+    {
+      label: "资金加权收益",
+      value: pct(data.weighted_avg_nav_profit_rate, 2, true),
+      tone: tone(data.weighted_avg_nav_profit_rate)
+    },
+    {
+      label: "时间加权收益",
+      value: pct(data.nav_growth_rate, 2, true),
+      tone: tone(data.nav_growth_rate)
+    },
+    {
+      label: "资金加权 − 时间加权",
+      value: pct(data.weighted_minus_time_pp, 2, true),
+      hint: data.weighted_gap_reason || undefined
+    }
+  ];
+  if (scale) {
+    cards.push({
+      label: "净申赎倒轧（亿元）",
+      value: fmt(scale.net_subscription_implied_yi, 2),
+      hint: scale.reason || undefined
+    });
+  }
+  const turnover = profit?.trading_discipline;
+  if (turnover) {
+    cards.push({
+      label: "年化单边换手",
+      value: pct(turnover.annualized_side_turnover_pct),
+      hint: turnover.reason || undefined
+    });
+  }
+  if (profit?.fees) {
+    cards.push({
+      label: "合计运作费率（年化）",
+      value: pct(profit.fees.total_operating_fee_pct)
+    });
+  }
+  return cards;
+}

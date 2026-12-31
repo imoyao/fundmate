@@ -49,8 +49,10 @@ describe("添加自选归组区：空搜索词与统一几何", () => {
 });
 
 describe("产品详情识别卡：复用全局 facts-grid", () => {
-  it("用 .facts-grid 网格，不再自写 label/value 排版", () => {
-    expect(identity).toContain('class="facts-grid product-detail__facts"');
+  it("用 .facts-grid 网格（compact 变体），不再自写 label/value 排版", () => {
+    expect(identity).toContain(
+      'class="facts-grid facts-grid--compact product-detail__facts"'
+    );
     expect(identity).not.toContain(".product-detail__fact-label");
     expect(identity).not.toContain(".product-detail__fact-value");
   });
