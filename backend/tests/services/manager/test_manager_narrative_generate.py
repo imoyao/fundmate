@@ -243,3 +243,25 @@ def test_empty_upstream_response_is_not_qc_failure_and_refunds(wiring, empty):
     assert '质量核对' not in exc.value.message
     assert calls['consume'] == 1 and calls['refund'] == 1
     assert _cache_count(wiring) == 0
+
+
+def test_qc_revision_repairs_once_and_charges_single_quota(wiring):
+    """QC 带理由修订成功即写缓存，配额仍按一次任务计，第二轮确实收到违规理由。"""
+    calls, _, _, market_engine = wiring
+    bad = _payload()
+    bad['thesis']['text'] = '建议加仓，年化 α 99.88%。'
+    bad = json.dumps(bad, ensure_ascii=False)
+    ok = json.dumps(_payload(), ensure_ascii=False)
+    seen = []
+
+    def reply(content, system_prompt):
+        seen.append(content[0]['text'])
+        return bad if len(seen) == 1 else ok
+
+    result = _run(wiring, call=reply)
+    assert result['status'] == 'ok'
+    assert result['cached'] is False
+    assert calls['llm'] == 2
+    assert '违规理由' in seen[1] and '加仓' in seen[1]
+    assert calls['consume'] == 1
+    assert _cache_count(wiring) == 1

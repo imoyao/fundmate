@@ -12,7 +12,8 @@
 - 上下文：task_id（若来自异步任务）、mgr_code、legs、fact_fingerprint、
   prompt_version、model、timestamp、elapsed_s；
 - 现场：模型原文 ``raw``（QC 失败时最关键的证据）、完整 ``qc_violations``
-  （不截断）、``error``、``status``（ok / qc_failed / llm_error）。
+  （不截断）、``error``、``status``（ok / qc_failed / empty_response / llm_error）、
+  ``attempt``（带理由修订轮次，1 = 首轮、2 = 修订轮）。
 
 **边界**：
 - 与 ``logging_config`` 同口径：测试进程默认不落盘（避免污染仓库 + 占保留窗口），
@@ -85,6 +86,7 @@ def dump_generation(
     model: Optional[str] = None,
     task_id: Optional[int] = None,
     elapsed_s: Optional[float] = None,
+    attempt: Optional[int] = None,
 ) -> Optional[Path]:
     """落一份判断层生成诊断；任何异常都降级为 warning，不改变主流程。
 
@@ -100,10 +102,12 @@ def dump_generation(
         stamp = now_shanghai().strftime('%Y%m%d_%H%M%S_%f')
         safe_mgr = ''.join(c for c in (mgr_code or '') if c.isalnum() or c in ('-', '_'))[:40] or 'unknown'
         task_tag = f't{task_id}_' if task_id is not None else ''
-        path = directory / f'{stamp}_{task_tag}{safe_mgr}_{status}.json'
+        attempt_tag = f'a{attempt}_' if attempt is not None else ''
+        path = directory / f'{stamp}_{task_tag}{attempt_tag}{safe_mgr}_{status}.json'
         payload: Dict[str, Any] = {
             'timestamp': now_shanghai().isoformat(),
             'status': status,
+            'attempt': attempt,
             'task_id': task_id,
             'mgr_code': mgr_code,
             'legs': legs,
