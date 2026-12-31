@@ -203,6 +203,8 @@
   "app.services.fund.fund_holdings_detail -> app.services.holding.holding_industry",
   "app.services.fund.fund_holdings_detail -> app.services.manager.manager_holdings",
   "app.services.fund.fund_leaderboard_service -> app.services.product.product_evidence",
+  "app.services.fund.fund_metrics_on_demand -> app.services.common.async_backfill",
+  "app.services.fund.fund_metrics_on_demand -> app.services.sync.jobs.fund_risk_metrics_job",
   "app.services.fund.fund_nav_on_demand -> app.services.common.async_backfill",
   "app.services.fund.fund_nav_resolve -> app.services.adapters.sina_fund_nav",
   "app.services.fund.fund_performance -> app.services.money_fund.money_fund_yield",
