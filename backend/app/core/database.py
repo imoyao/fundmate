@@ -79,6 +79,7 @@ from app.core.migrations_mcp_ledger_sync import (
 )
 from app.core.migrations_mcp_oauth_registry import migrate_mcp_oauth_client_redirect_uris
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
+from app.core.migrations_operations import migrate_transaction_operation_columns
 from app.core.migrations_portfolios import migrate_portfolio_risk_profile
 from app.core.migrations_positions_market import migrate_positions_market_currency
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
@@ -697,9 +698,9 @@ def _migrate_user_schema(user_eng) -> None:
     # uq_txn_import_hash（D136 后续）：create_all 只给新表建索引，存量库必须显式补。
     # fail-closed——有冲突抛错让运维先跑清理脚本，不在启动路径静默删流水。
     ensure_txn_import_hash_index(user_eng)
-    # transactions.covered_position_id（#3089）：孤儿流水「已由某持仓体现」的归置列。
-    # 只加列不回填（哪些行该归置只能由人指认），须先于结构校验。
+    # transactions.covered_position_id（#3089）：孤儿流水「已由某持仓体现」的归置列（只加列不回填）。
     migrate_transaction_covered_position(user_eng)
+    migrate_transaction_operation_columns(user_eng)
     # transactions.symbol_norm 归一身份列 + asset_type 回填（#1662 遗留项）：#1677 只给
     # positions 做了这件事，流水侧被漏掉，导致 `SZ001937` 与 `001937` 各算各的。
     # 与 positions 同因同法，须先于结构校验（模型已加列，库表不同步会拒绝启动）。
@@ -785,12 +786,12 @@ def _migrate_user_schema_split(user_eng) -> None:
     migrate_transaction_plan_id(user_eng)
     # uq_txn_import_hash：与单库模式同口径，双库路径也必须补索引（fail-closed）
     ensure_txn_import_hash_index(user_eng)
+    migrate_transaction_operation_columns(user_eng)
     # transactions.symbol_norm + asset_type 回填（#1662 遗留项）：与单库模式同口径
     migrate_transactions_symbol_norm(user_eng)
     # transactions.symbol 按持仓回填（#2855）：与单库模式同口径，幂等
     migrate_transaction_symbol_from_position(user_eng)
-    # watchlist 三表补模型列（#2469）：与单库模式同口径，双库模式也必须补
-    # （生产 user 域是 Postgres，旧结构会挡住结构校验 → 拒绝启动）
+    # watchlist 三表补模型列（#2469）：双库模式也必须补（生产 user 域是 Postgres，旧结构挡结构校验）
     migrate_watchlist_user_domain_columns(user_eng)
     # 家庭成员档案表 + 账户归属列（#1173）：与单库模式同口径，双库模式也必须建
     migrate_family_members_ownership(user_eng)
@@ -800,8 +801,7 @@ def _migrate_user_schema_split(user_eng) -> None:
     migrate_asset_snapshots_portfolio_scope(user_eng)
     # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表）与单库模式同口径
     migrate_strategy_domain_schema(user_eng)
-    # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
-    # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
+    # 登录标识唯一（#2764）：双库 user 引擎可能是 Supabase PG，索引由本迁移补。
     migrate_users_username_unique_lower(user_eng)
     # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
     migrate_mcp_provider_tool_input_schema(user_eng)
