@@ -56,7 +56,9 @@ describe("提醒中心：接线", () => {
     const primary = read(
       "views/asset/watchlist/components/WatchlistHeadPrimary.vue"
     );
-    expect(primary).toContain('@open-alert-center="emit(\'open-alert-center\')"');
+    expect(primary).toContain(
+      "@open-alert-center=\"emit('open-alert-center')\""
+    );
     const page = read("views/asset/watchlist/index.vue");
     expect(page).toContain("/asset/alert-center");
   });
