@@ -198,3 +198,100 @@ def test_balance_sell_falls_back_to_name_lookup(db):
     )
     assert outcome.is_orphan is False
     assert outcome.position.market_value_override == 50000
+
+
+# ── 回归（2026-12-31 理财通组合导入 500）───────────────────────────────
+
+
+def test_portfolio_import_with_stale_otc_venue_merges_without_error(db):
+    """理财通组合行带 venue='OTC' 重复导入：合并到既有持仓，不触发 500。
+
+    事故形态：解析器整份声明 venue=OTC，组合行（portfolio 是无场所实体）仍带着它；
+    `_find_existing_position` 按 OTC 过滤掉 portfolio 行 ⇒ 查不到既有持仓 ⇒ 新建撞
+    `uq_positions_ledger_symbol_norm` ⇒ 旧代码在 begin_nested 里 db.rollback() 把事务
+    上下文关掉，下一条查询抛 "Can't operate on closed transaction inside context manager"。
+    """
+    ledger = _ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+    rows = [
+        {
+            'symbol': 'LCT-90后浪',
+            'name': '华夏90后浪养老',
+            'type': 'portfolio',
+            'venue': 'OTC',  # 解析器脏值，确认入口必须清掉
+            'op_type': 'buy',
+            'confirm_date': '2026-12-14',
+            'amount': 1000,
+            'ledger_id': ledger.id,
+            'account_name': '理财通',
+            'source': 'licaitong_fund',
+        },
+        {
+            'symbol': 'LCT-90后浪',
+            'name': '华夏90后浪养老',
+            'type': 'portfolio',
+            'venue': 'OTC',
+            'op_type': 'buy',
+            'confirm_date': '2026-12-15',
+            'amount': 500,
+            'ledger_id': ledger.id,
+            'account_name': '理财通',
+            'source': 'licaitong_fund',
+        },
+    ]
+    result = orch.commit_from_preview(rows)
+
+    assert result['errors'] == []
+    assert result['imported'] == 2
+    pos = db.query(Position).filter_by(symbol='LCT-90后浪', family_id=1).one()
+    assert pos.asset_type == 'portfolio'
+    assert pos.valuation_mode == ValuationMode.BALANCE.value
+    assert pos.market_value_override == 150000
+
+
+def test_savepoint_conflict_adopts_without_closing_outer_transaction(db):
+    """_unique 冲突在 begin_nested 内转 upsert：不再 db.rollback() 关掉外层上下文。"""
+    from app.core.venues import NO_VENUE
+    from app.services.position.position_buy_command import BuyIntent, _create_position_row
+
+    ledger = _ledger(db)
+    existing = _balance_position(db, ledger.id, override=100000)
+    existing.symbol = 'LCT-90后浪'
+    existing.source = 'licaitong_fund'
+    db.commit()
+
+    data = {
+        'symbol': 'LCT-90后浪',
+        'name': '华夏90后浪养老',
+        'market': 'CN_A',
+        'type': 'portfolio',
+        'venue': NO_VENUE,
+        'ledger_id': ledger.id,
+        'family_id': 1,
+        'amount': Decimal('300'),
+        'confirm_date': date(2026, 12, 15),
+        'source': 'licaitong_fund',
+    }
+    intent = BuyIntent(
+        symbol='LCT-90后浪',
+        asset_type='portfolio',
+        venue=NO_VENUE,
+        ledger_id=ledger.id,
+        family_id=1,
+        op_type='buy',
+        mode='balance',
+        is_balance=True,
+        nav_pending=False,
+        shares_manual=False,
+        nav_date_extra='',
+        effective_confirm_date=date(2026, 12, 15),
+        qty_units=0,
+        price_units=0,
+        amount_cents=30000,
+        existing=None,  # 强制走新建路径，模拟「查重漏掉」后的唯一约束冲突
+    )
+    with db.begin_nested():
+        pos, _is_new = _create_position_row(db, data, intent)
+        # 修复前：上一行内部 db.rollback() 关掉上下文，此处查询直接 InvalidRequestError
+        assert db.query(Position).filter_by(id=pos.id).one().id == existing.id
+    assert pos.market_value_override == 130000

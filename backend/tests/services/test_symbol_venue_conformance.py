@@ -108,6 +108,19 @@ def test_explicit_venue_beats_asset_type_inference():
     assert resolve_venue('otc', 'stock') == OTC  # 大小写归一
 
 
+@pytest.mark.parametrize('asset_type', ['portfolio', 'bank_wealth', 'manager', 'index'])
+def test_no_venue_asset_types_ignore_explicit_venue(asset_type):
+    """无交易场所实体恒为 NO_VENUE：显式 venue 是上游脏值（2026-12-31 理财通组合导入 500）。
+
+    理财通解析器整份声明 venue='OTC'，组合行改标 portfolio 后该值被原样回传；
+    若采信它，`_find_existing_position` 按 OTC 只认 fund/money_fund → 组合持仓永久
+    查不到 ⇒ 每次导入都尝试新建重复持仓撞唯一约束。
+    """
+    assert resolve_venue(OTC, asset_type) == NO_VENUE
+    assert resolve_venue(EXCHANGE, asset_type) == NO_VENUE
+    assert resolve_venue(None, asset_type) == NO_VENUE
+
+
 def test_missing_venue_falls_back_to_asset_type():
     assert resolve_venue(None, 'fund') == OTC
     assert resolve_venue('', 'etf') == EXCHANGE
