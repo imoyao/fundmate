@@ -44,7 +44,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
-from app.domains.funds.models import BlackhorseCandidate, FundCompany, Manager
+from app.domains.funds.models import BlackhorseCandidate, BlackhorseCandidateRun, FundCompany, Manager
 from app.services.manager.representative_fund import pick_representative_fund
 
 MIN_TENURE_DAYS = 365
@@ -186,14 +186,36 @@ def _score_badges(db: Session, mgr_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     return {mgr_id: badge_by_code[code] for mgr_id, code in code_by_id.items() if code in badge_by_code}
 
 
+def _published_as_of(db: Session) -> Optional[date]:
+    """读侧只认**已完成**快照的最新 as_of（2026-12-31 分批写库后的完成闸门）。
+
+    - 有已完成轮次时取其中最新 as_of——中断的半批（status='running'）不会被当成快照；
+    - 还没有任何 completed 轮次（旧库 / 迁移前快照包 / 首轮跑到一半）时，退回
+      ``MAX(blackhorse_candidates.as_of)``，但**排除正在跑的日期**（那个日期的行是半批）。
+    """
+    complete = (
+        db.query(func.max(BlackhorseCandidateRun.as_of)).filter(BlackhorseCandidateRun.status == 'complete').scalar()
+    )
+    if complete is not None:
+        return complete
+    unfinished = [
+        row[0]
+        for row in db.query(BlackhorseCandidateRun.as_of).filter(BlackhorseCandidateRun.status != 'complete').all()
+    ]
+    query = db.query(func.max(BlackhorseCandidate.as_of))
+    if unfinished:
+        query = query.filter(BlackhorseCandidate.as_of.notin_(unfinished))
+    return query.scalar()
+
+
 def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> Dict[str, Any]:
-    """只读 ``MAX(as_of)`` 那批候选快照；无数据返回「暂无候选」语义，不造 0。
+    """只读最新**已完成**快照那批候选；无数据返回「暂无候选」语义，不造 0。
 
     契约：``{'as_of': str|None, 'stale': bool, 'empty_message': str,
     'candidates': [...]}``。``candidates`` 每项含经理维度 + ``representative`` 子对象，
     字段名与前端 API 类型严格一致。
     """
-    latest = db.query(func.max(BlackhorseCandidate.as_of)).scalar()
+    latest = _published_as_of(db)
     if latest is None:
         return {'as_of': None, 'stale': True, 'empty_message': EMPTY_MESSAGE, 'candidates': []}
 

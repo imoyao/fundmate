@@ -1193,6 +1193,26 @@ class BlackhorseCandidate(Base, PrimaryKeyMixin):
     )
 
 
+class BlackhorseCandidateRun(Base, PrimaryKeyMixin):
+    """黑马候选池每轮预计算运行状态（2026-12-31：分批写库 + 断点续跑 + 完成闸门）。
+
+    为什么要这张表：全市场一轮要跑约半小时，候选逐批提交后**中断会留下半批行**；
+    读侧若直接取 ``MAX(as_of)`` 会把半批榜单当完整排名展示（静默少人）。
+    故用 ``status`` 记本轮到没跑完，读侧只认 ``complete`` 的最新 ``as_of``；
+    同一 ``as_of`` 的 ``running`` 行保留 ``last_mgr_id`` 断点，重启后从游标之后续跑。
+    """
+
+    __tablename__ = 'blackhorse_candidate_runs'
+
+    as_of = Column(Date, nullable=False, unique=True, comment='本轮快照日（抓取日，东八区）')
+    status = Column(String(16), nullable=False, default='running', comment='running / complete')
+    last_mgr_id = Column(Integer, nullable=True, comment='断点：已处理到的最末 managers.id')
+    processed = Column(Integer, nullable=False, default=0, comment='已处理经理数（含无可比任期 / 未过门槛）')
+    candidates = Column(Integer, nullable=False, default=0, comment='已落库候选数')
+    started_at = Column(DateTime, nullable=False, default=now_shanghai)
+    finished_at = Column(DateTime, nullable=True)
+
+
 class ManagerProfileCache(Base, PrimaryKeyMixin):
     """基金经理画像快照（经理详情页按需懒加载，**请求路径只读本表**）。
 
