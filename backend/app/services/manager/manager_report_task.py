@@ -39,7 +39,7 @@ from app.models.manager_report_task import (
     STATUS_READY,
     ManagerReportTask,
 )
-from app.services.ai_recognizer import guards, llm
+from app.services.ai_recognizer import guards, llm, llm_response
 from app.services.manager import (
     manager_decision_card_access,
     manager_deep_analysis,
@@ -59,6 +59,8 @@ RUNNING_TTL_SECONDS = 900
 TIMEOUT_MESSAGE = '报告生成超时未返回（服务可能重启过），请重新发起'
 RUN_ERROR_FALLBACK = '报告生成出现内部错误，请稍后重试'
 QC_ERROR_MESSAGE = 'AI 解释未通过质量核对，请稍后重试；确定性事实层可直接阅读'
+#: 上游空正文与 QC 违规分开：前者是服务可用性故障，后者才是模型输出不合规
+UPSTREAM_EMPTY_MESSAGE = manager_narrative_generate.UPSTREAM_EMPTY_MESSAGE
 
 _FIELDS = (
     'id',
@@ -529,6 +531,13 @@ def _run(task_id: int, call_llm_fn: Optional[Callable] = None) -> None:
             f'violations={exc.violations}'
         )
         _finalize(task_id, status=STATUS_FAILED, error=QC_ERROR_MESSAGE)
+        return
+    except llm_response.EmptyLLMResponseError as exc:
+        logger.warning(
+            f'报告任务上游空正文 task={task_id} mgr={task["mgr_code"]} legs={task["legs"]} '
+            f'prompt_version={task["prompt_version"]} fingerprint={task["fact_fingerprint"]} error={exc}'
+        )
+        _finalize(task_id, status=STATUS_FAILED, error=UPSTREAM_EMPTY_MESSAGE)
         return
     except SBException as exc:
         # 业务性失败（配额耗尽 / 权益校验等）保留原始文案：前端直接展示 error，不能吞成

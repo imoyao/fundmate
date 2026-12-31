@@ -21,9 +21,8 @@ from typing import Callable, List, Optional, Tuple
 
 import requests
 from dotenv import load_dotenv
-from loguru import logger
 
-from app.services.ai_recognizer import llm_backup, llm_providers, llm_retry, retry_policy, usage_stats  # noqa: F401
+from app.services.ai_recognizer import llm_backup, llm_providers, llm_response, llm_retry, retry_policy, usage_stats  # noqa: F401
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
 # 与既有测试都从本模块取它，搬家会让这些引用点散落到两个模块里。
@@ -185,14 +184,10 @@ def _post_with_retry(
         resp.raise_for_status()
         data = resp.json()
         tokens, cached = usage_stats.record(data.get('usage') or {}, usage_sink, charge=spec.charge)
-        text = data['choices'][0]['message']['content']
-        logger.info(
-            '[llm.call] ok attempt={} model={} tokens={} cached={} elapsed={:.2f}s',
-            state['attempt'],
-            model,
-            tokens,
-            cached,
-            time.monotonic() - started,
+        choice = data['choices'][0]
+        text = choice['message']['content']
+        llm_response.log_call_outcome(
+            text, state['attempt'], model, tokens, cached, choice.get('finish_reason'), started
         )
         return text, resp
 

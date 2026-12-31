@@ -19,6 +19,16 @@ MGR_CODE = 'abcdef123456'
 LEGACY_OWNER = 1
 
 
+@pytest.fixture(autouse=True)
+def _clear_llm_rate_limit_buckets():
+    """多用例共用 LEGACY_OWNER，清掉进程内固定窗口限流桶，避免跨用例串扰。"""
+    from app.services.ai_recognizer import guards
+
+    guards._RATE_LIMIT_BUCKETS.clear()
+    yield
+    guards._RATE_LIMIT_BUCKETS.clear()
+
+
 @pytest.fixture
 def fake_facts(monkeypatch):
     bundle = dict(BUNDLE)
@@ -130,10 +140,38 @@ def test_qc_failure_failed_without_cache_or_notification(fake_facts, no_spawn):
     done = manager_report_task.get_task(created['task_id'], LEGACY_OWNER)
     assert done['status'] == STATUS_FAILED
     assert done['result'] is None
+    assert done['error'] == manager_report_task.QC_ERROR_MESSAGE
     with db_f.market_session_factory()() as market_db:
         assert market_db.query(ManagerNarrativeCache).count() == 0
     with db_f.user_session_factory()() as db:
         assert _notifications(db) == []
+
+
+def test_empty_upstream_response_has_distinct_message_and_refunds(fake_facts, no_spawn):
+    """上游空正文与 QC 违规是两类故障：提示分开、配额退回、不缓存不发通知。"""
+    created = manager_report_task.enqueue(
+        user_id=LEGACY_OWNER, family_id=LEGACY_OWNER, mgr_code=MGR_CODE, legs='default'
+    )
+    manager_report_task._run(created['task_id'], call_llm_fn=lambda *args, **kwargs: None)
+    done = manager_report_task.get_task(created['task_id'], LEGACY_OWNER)
+    assert done['status'] == STATUS_FAILED
+    assert done['error'] == manager_report_task.UPSTREAM_EMPTY_MESSAGE
+    assert done['error'] != manager_report_task.QC_ERROR_MESSAGE
+    assert done['error'] != manager_report_task.RUN_ERROR_FALLBACK
+    with db_f.market_session_factory()() as market_db:
+        assert market_db.query(ManagerNarrativeCache).count() == 0
+    with db_f.user_session_factory()() as db:
+        assert _notifications(db) == []
+        row = (
+            db.query(manager_report_task.UserUsage)
+            .filter_by(
+                user_id=LEGACY_OWNER,
+                feature=manager_narrative_generate.NARRATIVE_FEATURE,
+                period_date=manager_report_task.now_shanghai().date(),
+            )
+            .first()
+        )
+        assert row is None or row.count == 0
 
 
 def test_llm_error_refunds_quota_and_marks_failed(fake_facts, no_spawn):
