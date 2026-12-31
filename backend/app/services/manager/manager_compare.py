@@ -182,6 +182,9 @@ def _manager_column(db: Session, manager: Any) -> Dict[str, Any]:
     return {
         'mgr_code': manager.mgr_code,
         'name': manager.name,
+        #: 代表作基金代码（holdings 优先、representative 兜底）——与下方 risk 同一值，
+        #: 也供信封 metrics_pending 判定使用，避免两处各猜一遍。
+        'fund_code': fund_code,
         'company': _company_name(db, manager.company_id),
         'mgr_type': manager.mgr_type,
         'fund_count': _fund_count(db, manager.id),
@@ -355,7 +358,10 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
     known_types = [t for t in type_ids if t is not None]
     same_type = len(known_types) == len(type_ids) and len(set(known_types)) == 1
 
-    from app.services.fund.fund_compare import COMPARE_METRICS
+    from app.services.fund.fund_compare import COMPARE_METRICS, _metrics_pending
+
+    # 代表作风险快照缺失时按需后台回填（#4303，与基金对比同一机制同一信封语义）
+    rep_codes = [col.get('fund_code') for col in columns]
 
     return {
         'managers': columns,
@@ -363,6 +369,8 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
         'same_type': same_type,
         'comparison_basis': 'absolute' if same_type else 'percentile',
         'metric_directions': _metric_directions(COMPARE_METRICS),
+        #: 本次派发了后台回填的代表作基金代码（非空 = 部分指标「准备中」）
+        'metrics_pending': _metrics_pending(db, rep_codes),
         'caveats': list(CAVEATS),
         'source': SOURCE,
         'disclaimer': DISCLAIMER,
