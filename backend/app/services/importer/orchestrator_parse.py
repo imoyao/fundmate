@@ -19,6 +19,7 @@ from loguru import logger
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.markets import market_currency
+from app.core.operation_alias import resolve_operation_code
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only
@@ -153,9 +154,8 @@ class ParsingMixin:
             if not rec.import_hash:
                 rec.import_hash = parser.compute_import_hash(rec) if parser else compute_record_hash(source, rec)
 
-        # 三值自洽校验（金额 ÷ 份额 ⇒ 成交净值），见 importer/value_consistency。
-        # **必须排在算 hash 之后**：指纹含 nav，先改 nav 会让同一份 CSV 重导时
-        # 算出新指纹、被当成新行重复入库，且与库里历史指纹（按源列 2 位净值算）永久失配。
+        # 三值自洽校验（金额 ÷ 份额 ⇒ 成交净值）。**必须排在算 hash 之后**：指纹含 nav，
+        # 先改 nav 会让同一份 CSV 重导算出新指纹、被当成新行重复入库，且与库里历史指纹永久失配。
         reconcile_amount_share_nav(records)
 
         # 转换为前端格式
@@ -174,10 +174,8 @@ class ParsingMixin:
                         txn_type=rec.business_type,
                     ),
                     'type': rec.asset_type,
-                    # venue（#1662）：预览页「场所」列初值，与落库**同一判据**
-                    # （`resolve_venue`）——预览显示什么，落库就是什么。
-                    # 前端此行还可由用户改写（LOF 场内外都能买，代码判不出），
-                    # 改写值经 confirm 原样回传，是这个链路唯一能表达「场内 LOF」的信号。
+                    # venue（#1662）：预览页「场所」列初值，与落库同一判据（resolve_venue）；
+                    # 前端可改写（LOF 场内外都能买）并经 confirm 原样回传，是表达「场内 LOF」的唯一信号。
                     'venue': resolve_venue(rec.venue, rec.asset_type),
                     'display_type': rec.display_type,
                     'op_type': rec.business_type.lower() if not rec.error else '',
@@ -213,10 +211,11 @@ class ParsingMixin:
                     'trade_amount': float(rec.trade_amount),
                     'net_amount': float(rec.net_amount),
                     'notes': rec.raw_op_type or '',
+                    # M29/P2：canonical 操作码（bond_interest / bond_allot / …），前端原样回传
+                    'operation_code': resolve_operation_code(rec.raw_op_type, rec.business_type, rec.asset_type),
                     'source': rec.source,  # 前端回传用
                     'is_calculated': rec.is_calculated,
-                    # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示；
-                    # 与 link_warning 分开：配对税额存疑 ≠ 金额份额对不上，前端分档展示
+                    # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示（与 link_warning 分档展示）
                     'nav_basis': rec.nav_basis,
                     # #3565 溯源：被覆盖前的源列净值（None = 未覆盖），预览行原样回传，
                     # commit 侧经 nav_source 带回 _build_import_data 落 extra
@@ -414,18 +413,15 @@ class ParsingMixin:
             trade_date = trade_date.date()
 
         is_dividend = record.business_type in ('dividend_cash', 'dividend_reinvest', 'dividend')
-        # 金融口径收口（#1375 阶段二）：record 全部金额字段均为 Decimal，
-        # 数据字典全程 Decimal 直传，禁止塌缩到 float 域中转；Money 各入口原生接受 Decimal
+        # 金融口径收口（#1375 阶段二）：record 金额字段均为 Decimal，全程直传不塌缩到 float 域中转
         avg_price = record.amount if is_dividend else (record.nav if record.nav else Decimal('0'))
         qty = record.shares if record.shares else Decimal('0')
         fee_val = record.fee
         net_amount_val = record.net_amount if record.net_amount else record.amount
 
-        # venue（#1662）：写侧决议统一走 `core.venues.resolve_venue`（显式 venue 优先、
-        # 缺失按 asset_type 缺省），不在此手写 `record.venue or venue_of_asset_type(...)`。
-        # WHY：同一句三元曾在持仓导入（`orchestrator_holdings` 已用 resolve_venue）、
-        # 交易导入、AI 反查三处各写一遍且缺省值不同 —— 改口径要满仓找，必漏一处。
-        # 落库前把 symbol 收敛到该场所的唯一形态（场内带前缀 / 场外裸码）。
+        # venue（#1662）：写侧统一走 core.venues.resolve_venue（显式优先、缺失按 asset_type 缺省），
+        # 落库前把 symbol 收敛到该场所唯一形态（场内带前缀 / 场外裸码）。同一句三元曾在
+        # 持仓导入、交易导入、AI 反查三处各写一遍且缺省不同，故收口为一处。
         venue = resolve_venue(record.venue, record.asset_type)
         symbol = record.symbol
         if venue and symbol:
@@ -433,9 +429,8 @@ class ParsingMixin:
         # market/currency 按 symbol 推导（此前写死 CN_A/CNY，HK03690 被记成 A 股口径）
         market, currency = market_currency(symbol)
 
-        # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 被覆盖前的
-        # 源列原值」写进 transactions.extra（零迁移）。只对基金类且有溯源信息的行写，
-        # 不碰既有消费方；写入层（position_buy/sell_command 的 extra 透传）已支持。
+        # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 覆盖前源列原值」写进
+        # transactions.extra（零迁移）。只对基金类且有溯源信息的行写；写入层已支持 extra 透传。
         extra = None
         if record.nav_basis and record.asset_type in ('fund', 'money_fund'):
             extra = json.dumps(
@@ -457,8 +452,7 @@ class ParsingMixin:
             'account_name': record.account_name,
             'quantity': qty,  # 原始份额
             'avg_price': avg_price,  # 原始元
-            # 净值须单列：is_dividend 时 avg_price 已被改写为分红金额（见上方赋值），
-            # 而红利再投资要按净值申购份额，拿不到净值就无法加仓。
+            # 净值须单列：is_dividend 时 avg_price 已改成分红金额，而红利再投资要按净值加仓。
             'nav': record.nav if record.nav else Decimal('0'),  # 原始净值元
             'currency': currency,
             'confirm_date': confirm_date,
@@ -469,30 +463,24 @@ class ParsingMixin:
             'fee_stamp_duty': record.fee_stamp_duty,
             'fee_transfer_fee': record.fee_transfer_fee,
             'fee_other': record.fee_other,
-            # raw_text 承载上游说明（自动抓取的分红/配股会把「10派2元 × 持有1000股」写在这里）：
-            # 自动记账的流水没有人工输入，notes 空着等于用户看不懂这笔钱从哪来（#541）。
+            # raw_text 承载上游说明（自动抓取分红/配股的「10派2元×持有1000股」）；notes 空着用户看不懂钱从哪来（#541）。
             'notes': record.raw_text or '',
             'import_hash': record.import_hash,
             'allocation': 'liquid' if record.asset_type in ('money_fund', 'reverse_repo') else 'longterm',
             'op_type': record.business_type,
+            # 预览回传的 operation_code 优先；缺省时按原始操作名现算（非预览路径兜底）
+            'operation_code': record.operation_code
+            or resolve_operation_code(record.raw_op_type, record.business_type, record.asset_type),
             'link_group_id': record.link_group_id,
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
             # #3565 净值溯源（仅基金类且 nav_basis 非空时非 None）：随数据字典带到写入层
             'extra': extra,
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
-            # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交
-            # 那一刻就执行过了，落库再判一次只会把合法的碎股挡在门外。2026-11-30 真机
-            # 一次撞到三种——场内 LOF 申购 79 份（份额由「金额 ÷ 净值」决定，本就不受
-            # 整手约束）、科创板 590 股（200 起、步长 1）、转托管转入 1591 股（划转无
-            # 申报规则），9 行全被「一手起买」拒收。卖出侧早就这么做（
-            # `position_sell_import` 恒传 True），买入侧一直没跟上；#541 的「配股缴款
-            # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
-            # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
-            # 放弃的只是「是否符合申报单位」。
-            # 来源仅在下发时登记过才带：写入层 `data.get('source')` 不会把 '' 兜成缺省，
-            # 未知值会被 Position/Transaction 来源校验拒收整条记录；缺键 = 旧缺省 manual。
-            # （2026-12-14 ledger 15：303 笔批量导入全被记成 manual，跨来源判重也少一维。）
+            # 导入是回放已成交的历史，不是下单申报：整手/起买单位券商成交时已执行，落库再判
+            # 会挡合法碎股（2026-11-30 真机撞到 LOF 79 份 / 科创板 590 股 / 转托管 1591 股
+            # 9 行全被拒）；数量>0、价格>0 仍由预算校验把关。来源仅登记过的才带（未知值会被
+            # 来源校验拒收整条，缺键 = 旧缺省 manual；见 2026-12-14 ledger 15）。
             **({'source': record.source} if record.source in _KNOWN_SOURCES else {}),
             'skip_lot_check': True,
         }

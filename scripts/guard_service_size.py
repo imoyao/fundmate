@@ -1099,7 +1099,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # position_buy_command._BALANCE_ONLY_ASSET_TYPES，真正把关在写入侧。
     # 2026-12-16 红利税重复导入修复（PR #3697）：628→630，TAX 落库补传 symbol，
     # 让近似判重能按代码找到旧税行；max_func / max_cc 未动。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 630, 'max_func': 71, 'max_cc': 16},
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 627, 'max_func': 71, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
@@ -1127,7 +1127,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 缺码判据统一（导入重复匹配根因修复）：515→517（+2）——is_missing_symbol
     # 判据下沉到新文件 importer/missing_symbols.py（20/3/2，走 NEW_FILE_LIMITS 登记），
     # 本文件只留 1 行 import 与 1 行注释；base.py 原型实现整体撤回（215 不变），不重取基线。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 526, 'max_func': 108, 'max_cc': 28},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 514, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -1666,7 +1666,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
     # 2026-12-31 M29/P1 操作注册表（#4289）：core 层新文件首次登记基线，
     # 实测 {501, 29, 7}；登记只为让「只减不增」立刻生效。
-    "backend/app/core/asset_operations.py": {'lines': 501, 'max_func': 29, 'max_cc': 7},
+    "backend/app/core/asset_operations.py": {'lines': 500, 'max_func': 29, 'max_cc': 7},
+    # M29/P2：导入操作名 → canonical 操作码（别名索引独立模块，源仍是 asset_operations.OPERATIONS）。
+    "backend/app/core/operation_alias.py": {'lines': 59, 'max_func': 27, 'max_cc': 13},
     # 2026-12-17 自选体检登记可选登录前缀（+4 行：元组合拆多行 + 注释）。
     "backend/app/core/auth.py": {'lines': 334, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},
