@@ -997,7 +997,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # `annual_return`（`_LOWER_IS_BETTER` 字典 1 个键），119→120；max_func / max_cc
     # 未变。指标字典必须登记完整才出分位，非放宽阈值。
     "backend/app/services/fund/fund_peer_rank.py": {'lines': 120, 'max_func': 42, 'max_cc': 14},
-    "backend/app/services/fund/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
+    # 2026-12-31 冷基金「准备中」透出（#4313）：触发调用改走统一入口
+    # `fund_detail_pending.perf_backfill_pending`（判定/互斥/负缓存语义下沉新文件，
+    # 走 NEW_FILE_LIMITS），本文件加 2 个 `nav_pending` 返回键 + 触发块换写法，
+    # 按 --report 实测 553→559 / 110→116 / max_cc 不变（21）。非放宽阈值。
+    "backend/app/services/fund/fund_performance.py": {'lines': 559, 'max_func': 116, 'max_cc': 21},
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
     # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
@@ -1006,7 +1010,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
     # 2026-12-26 规模季报兜底：逻辑下沉 `fund_scale_fallback.resolve_scale`（37/12/4），
     # 本文件只留一行调用 + 一个返回键，压注释后按 --report 收紧 173/73/15 → 172/72/14。
-    "backend/app/services/fund/fund_profile.py": {'lines': 171, 'max_func': 72, 'max_cc': 14},
+    # 2026-12-31 冷基金「准备中」透出（#4313）：`nav_pending` 判定下沉
+    # `fund_detail_pending.profile_backfill_pending`（新文件），本文件加 1 行 import +
+    # 1 个返回键 + 1 个 gate 表达式（只读工具路径不出网），实测 171→177 / 72→77 /
+    # 14→15。非放宽阈值。
+    "backend/app/services/fund/fund_profile.py": {'lines': 177, 'max_func': 77, 'max_cc': 15},
     "backend/app/services/fund/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     # 2026-12-26 桥接带入（源 CNB c8bd4a582 基金详情五维诊断雷达）：`peer_percentiles_for`
     # 的 metrics 元组新增 `annual_return`（1 行），359→360；max_func / max_cc 未变。

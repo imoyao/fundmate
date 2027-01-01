@@ -56,8 +56,8 @@ from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.core.time_utils import today_shanghai
 from app.services.fund.fund_benchmark import BENCHMARK_LABELS, load_index_points
 from app.services.fund.fund_benchmark import resolve as resolve_benchmark
+from app.services.fund.fund_detail_pending import perf_backfill_pending
 from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
-from app.services.fund.fund_nav_on_demand import maybe_trigger_nav_backfill
 from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.fund.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
@@ -440,19 +440,24 @@ def _open_fund_performance(db: Session, fund, code: str, today: date) -> Dict[st
         if nav is not None and float(nav) > 0:
             points.append((d, float(nav)))
 
-    # #2120 P0-2：冷集长曲线按需取。本函数对外声明了 1y/2y/3y/5y/since 档位（见
-    # _PERIODS），若本地序列起点晚于**最长档位**起点，说明这些档位根本拿不到数据 ——
-    # 按 fund-nav-retention.md §1「同一只基金、同一接口、不同时间返回不同档位 =
-    # 对外契约不稳定」的口径，此时后台单只回补全历史。
-    # 本请求不等待；缺的档位照旧返回 None，由前端渲染「—」（诚实降级，不编造）。
-    # 放在 `len(points) < _MIN_POINTS` 早退**之前**：完全没有数据才是最该回补的情况。
-    maybe_trigger_nav_backfill(fund_code, points, today - timedelta(days=_LONGEST_PERIOD_DAYS))
+    # 冷集长曲线按需取（#2120 P0-2）：序列起点晚于最长档位起点 ⇒ 后台回补全历史，
+    # 本请求不等待、缺的档位照旧「—」（诚实降级，不编造）；放在早退**之前**：
+    # 完全没数据才是最该回补的情况。
+    # #4313：触发/在途状态透出为 nav_pending（统一入口见 fund_detail_pending）。
+    nav_pending = perf_backfill_pending(
+        db,
+        fund_code,
+        points=points,
+        window_start=today - timedelta(days=_LONGEST_PERIOD_DAYS),
+    )
 
     if len(points) < _MIN_POINTS:
         return {
             'fund_kind': 'fund',
             'applicable': False,
             'basis': 'insufficient',
+            # #4313：True = 净值后台回补在途，前端局部轮询出数后自动展示
+            'nav_pending': nav_pending,
             'intervals': [],
             'max_drawdown': None,
             'max_drawdown_basis': 'insufficient',
@@ -500,6 +505,7 @@ def _open_fund_performance(db: Session, fund, code: str, today: date) -> Dict[st
         'fund_kind': 'fund',
         'applicable': True,
         'basis': 'acc_nav',
+        'nav_pending': nav_pending,  # #4313：窗口盖不住最长档位 ⇒ 后台回补在途
         # acc_nav 是「分红不再投」口径的近似复权序列，非严格分红再投复权净值（fund_metrics §9-11）
         'acc_nav_caveat': '收益按累计净值计算，分红不计入再投资',
         'intervals': intervals,
