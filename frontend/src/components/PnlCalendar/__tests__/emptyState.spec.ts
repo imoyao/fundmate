@@ -5,7 +5,7 @@
  * 而它们一旦写反，界面不报错、只是把「快照任务没跑」说成「你的持仓没有估值」——
  * 正是 #1812 上线首日踩的坑。抽成纯函数后逐条钉住。
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PnlCalendarSeries } from "@/api/summary";
 import {
   EMPTY_CLEARED_SCOPE,
@@ -122,6 +122,16 @@ describe("emptyHintFor", () => {
   // 「已开始」的游标：落在过去，确保 isNotStartedYet 走 false 分支，
   // 三处旧用例断言的是「缺口 / 非缺口」文案，不该被「还没开始」分支截走。
   const startedCursor = new Date(2026, 0, 1);
+
+  // 冻结系统时间在 2026 年中：emptyScopeFor 的「本年 / 2026 年」分界看的是
+  // 运行当天的年份，真实时钟跨年后 2026 的游标会被说成「2026 年」而假红。
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-15T10:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("数据缺口：带上粒度对应的范围与「任务没跑」的归因", () => {
     const text = emptyHintFor(
