@@ -72,7 +72,7 @@ const cards = computed(() => {
       key: rule.key,
       name: rule.label,
       color: !rule.available
-        ? "var(--border-medium)"
+        ? "var(--border-default)"
         : COLORS[index % COLORS.length],
       tag,
       stateClass,
