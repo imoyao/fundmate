@@ -1,15 +1,10 @@
 # -*- coding: utf-8 -*-
 """可转债条款同步任务（#1285 消费侧 / #1393；条款增强见 #1400 / #2575）。
 
-可转债决策核心是「条款博弈」：强赎状态优先于行情。本 job 落**静态条款**：
-- 强赎数据：akshare `bond_cb_redeem_jsl`（含**强赎天计数**，本期即可显示真实 `3/15`）；
-- 基本信息：akshare `bond_zh_cov`（评级 / 到期日，宽松，接口不可用则为空）；
-- **条款增强两列**（#2575）：东财 `RPT_BOND_CB_LIST` 批量报表口（带 `quoteColumns`）——
-  正股 PB / YTM 自算所需条款原文。两项**全部免 cookie**
-  （2026-10-24 实测翻案，原卡面「集思录需登录态」的前提不成立）。
-
-按 `symbol` 覆盖式 upsert（条款变化即整行更新）。**动态**强赎 / 下修计数（自算、
-含取整规则）为后期项，本 job 不做。
+可转债决策核心是「条款博弈」：本 job 落静态条款，三源合并（免 cookie）：
+- 强赎数据 akshare `bond_cb_redeem_jsl`（强赎天计数 3/15）；基本信息 `bond_zh_cov`（评级/到期日）；
+- 条款增强东财 `RPT_BOND_CB_LIST`（带 `quoteColumns`）：正股 PB / YTM 原文 / 转股期与摘牌日期。
+按 `symbol` 覆盖式 upsert；动态强赎/下修计数为后期项。
 #3600：三源 [] = 合法空、异常 = 真失败；逐源捕获记 errors，继续合并其余源。
 """
 
@@ -46,6 +41,11 @@ def _parse_date(value) -> Optional[date]:
         except ValueError:
             continue
     return None
+
+
+def _term_dates(r: dict) -> dict:
+    keys = ('transfer_start_date', 'transfer_end_date', 'cease_date', 'redeem_notice_date', 'delist_date')
+    return {k: _parse_date(r.get(k)) for k in keys}
 
 
 def _bond_symbol(code: str) -> Optional[str]:
@@ -153,9 +153,9 @@ class ConvertibleBondSyncJob(SyncJob):
                     'redeem_clause': r.get('redeem_clause') or None,
                     'rating': r.get('rating') or None,
                     'maturity_date': _parse_date(r.get('maturity_date')),
+                    **_term_dates(r),
                     'issue_size': r.get('issue_size'),
                     'remain_size': r.get('remain_size'),
-                    # ── 条款增强两列（#2575）─────────────────────────────────────
                     'stock_pb': r.get('stock_pb'),
                     'ytm': self._compute_ytm(r, today),
                     'source': r.get('source') or 'akshare',

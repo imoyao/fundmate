@@ -690,7 +690,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 不变。拆出的两个超 20 的函数顺带收敛：`fetch_security_catalog` 21→20（名录行
     # 采集与归一化各成方法）、`_parse_em_industry_payload` 23→19（选期与条目解析分家）。
     "backend/app/services/adapters/akshare_adapter/__init__.py": {'lines': 60, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 204, 'max_func': 87, 'max_cc': 14},
+    "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 202, 'max_func': 74, 'max_cc': 14},
     "backend/app/services/adapters/akshare_adapter/core.py": {'lines': 281, 'max_func': 21, 'max_cc': 7},
     "backend/app/services/adapters/akshare_adapter/corporate_action.py": {
         'lines': 251,
@@ -1783,6 +1783,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-31 M29/P1 流水操作标注五列迁移（#4289）：独立成模块（migrations.py 冻结区
     # 不塞），实测 {33, 13, 3}，远低于新增上限；登记只为让「只减不增」立刻生效。
     "backend/app/core/migrations_operations.py": {'lines': 33, 'max_func': 13, 'max_cc': 3},
+    # M29/P2：convertible_bond_terms 转股期/强赎/摘牌日期列迁移（独立模块，避免堆厚 migrations_operations）。
+    "backend/app/core/migrations_bond_terms.py": {'lines': 33, 'max_func': 13, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。

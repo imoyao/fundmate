@@ -65,6 +65,7 @@ from app.core.migrations import (
     migrate_users_username_unique_lower,
 )
 from app.core.migrations_agent_messages import migrate_agent_session_schema
+from app.core.migrations_bond_terms import migrate_convertible_bond_terms_dates
 from app.core.migrations_ledgers import migrate_ledger_visibility
 from app.core.migrations_manager_identity import migrate_manager_identity_columns
 from app.core.migrations_mcp import (
@@ -611,17 +612,16 @@ def _migrate_market_schema(app_eng) -> None:
     # 且必须早于下面这行结构校验 —— 校验只查「模型有列、库没列」，而本次是
     # 「库多两列 + 缺唯一约束」，漏挂在库上不会报错，表会带着重复行一直跑下去。
     migrate_fund_managers_split_tenures(app_eng)
-    # funds.dominant_style / style_period 列（#2478）：create_all 不替存量表加列，
-    # 同上须先于结构校验；fund_style_exposures 新表由 create_all 建，无需迁移。
+    # funds.dominant_style / style_period 列（#2478）：同上须先于结构校验；exposures 新表由 create_all 建。
     migrate_fund_style_columns(app_eng)
     # funds 晨星星级评级当期值三列（#1440）：create_all 不替存量表加列，
     # 同上须先于结构校验；解析契约与口径实证见 docs/dev/fund-rating-collection.md，
     # job 为 FundRatingSyncJob（orchestrator 第三梯队 + WEEKLY_JOBS）。
     migrate_fund_rating_columns(app_eng)
     # convertible_bond_terms 条款增强两列（#1400 / #2575）：正股 PB / YTM。
-    # create_all 不替存量表加列，同上须先于结构校验；两列都是当期快照值、不回填
-    # （回填等于用今天的数贴到历史行），存量行留 NULL 由下次调度补齐。
+    # create_all 不替存量表加列，同上须先于结构校验；两列是当期快照值不回填，存量行留 NULL。
     migrate_convertible_bond_enhanced_columns(app_eng)
+    migrate_convertible_bond_terms_dates(app_eng)
     # blackhorse_candidates 样本透明度/健康度列：只由季度预计算 job 写入，不回填伪值。
     migrate_blackhorse_health_columns(app_eng)
     # managers.person_id 身份层外键列（#4197）：create_all 只建新表、不给存量表加列，

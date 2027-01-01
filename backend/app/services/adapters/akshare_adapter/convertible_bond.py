@@ -19,6 +19,17 @@ def _fetch_error(source: str, exc: Exception) -> SBException:
     )
 
 
+def _term_dates(row: dict) -> dict:
+    """东财条款行 → 转股期/强赎/摘牌日期原始值（M29/P2）。"""
+    return {
+        'transfer_start_date': row.get('TRANSFER_START_DATE'),
+        'transfer_end_date': row.get('TRANSFER_END_DATE'),
+        'cease_date': row.get('CEASE_DATE'),
+        'redeem_notice_date': row.get('NOTICE_DATE_HS') or row.get('NOTICE_DATE_SH'),
+        'delist_date': row.get('DELIST_DATE'),
+    }
+
+
 class AkshareConvertibleBondMixin:
     """见包 docstring：convertible_bond 域的取数方法。"""
 
@@ -118,32 +129,19 @@ class AkshareConvertibleBondMixin:
     def fetch_convertible_bond_terms(self) -> List[dict]:
         """可转债条款增强数据（东财 ``RPT_BOND_CB_LIST`` 批量报表口，#1400 / #2575）。
 
-        **为什么必须带 `quoteColumns`**：正股 PB（``PBV_RATIO``）在**不带**该参数时
-        是 0/1065 全空列（实测 2026-10-24）——它不是报表自带字段，而是靠
-        ``quoteColumns`` 的「按正股关联取行情」能力带出来的：
+        **必须带 `quoteColumns`**：正股 PB（``PBV_RATIO``）不带该参数时是 0/1065 全空列
+        （实测 2026-10-24），靠 `quoteColumns` 按正股关联带出（f23~01~…~PBV_RATIO /
+        f2~01~…~CONVERT_STOCK_PRICE / f235~10~SECURITY_CODE~TRANSFER_PRICE）；带上后
+        覆盖 1048/1058（99.1%），一次分页拉完全量（3 次请求），远比逐只接口便宜。
+        同时带出 YTM 所需条款原文（INTEREST_RATE_EXPLAIN / REDEEM_CLAUSE / EXPIRE_DATE /
+        BOND_START_DATE / PAY_INTEREST_DAY）与转股期/强赎/摘牌日期（TRANSFER_START_DATE /
+        TRANSFER_END_DATE / CEASE_DATE / NOTICE_DATE_HS|SH / DELIST_DATE）。
 
-            f23~01~CONVERT_STOCK_CODE~PBV_RATIO
-            f2~01~CONVERT_STOCK_CODE~CONVERT_STOCK_PRICE
-            f235~10~SECURITY_CODE~TRANSFER_PRICE
-
-        ``f23`` = 正股市净率，``quoteType=01`` = 按正股关联。带上后实测
-        ``PBV_RATIO`` 覆盖 1048/1058（99.1%），**一次分页拉完全量（3 次请求）**，
-        远比「逐只 ``bond_zh_cov_info``」（500+ 次）便宜。
-
-        同时带出 **YTM 自算所需条款原文**（``INTEREST_RATE_EXPLAIN`` 逐年票息、
-        ``REDEEM_CLAUSE`` 到期赎回条款、``EXPIRE_DATE`` / ``BOND_START_DATE`` /
-        ``PAY_INTEREST_DAY``）。
-
-        ⚠️ **不要把 ``EXECUTE_PRICE_HS/SH`` 当成「下修触发价」**：实测该字段按
-        ``EXECUTE_REASON`` 分组为「历史赎回执行价」（REASON 3/4/1 = 到期赎回价，
-        REASON 5 含强赎线 130），且 ``EXECUTE_START_DATESH`` 是 2009/2010 一类的
-        **历史日期**——它是「当年赎回时用的价格」，不是下修触发价。该报表**没有**
-        下修触发价字段（全文搜「下修」仅 12/1065 条的条款说明里出现），故本期
-        不落「下修触发价」列（见 #2575 的口径更正）。
-
-        ⚠️ **走 `datacenter-web` 域，不走 `push2`**：2026-10-24 本机实测
-        ``push2.eastmoney.com`` 系 6 个 host 全部 ``RemoteDisconnected``（直连与
-        代理均失败），而 ``datacenter-web`` 正常。关键路径不能压在 push2 上。
+        ⚠️ 不要把 EXECUTE_PRICE_HS/SH 当成「下修触发价」：实测它是按 EXECUTE_REASON 分组的
+        历史赎回执行价（REASON 3/4/1=到期赎回价，REASON 5=强赎线 130），EXECUTE_START_DATESH
+        是 2009/2010 一类历史日期；该报表没有下修触发价字段（#2575 口径更正）。
+        ⚠️ 走 ``datacenter-web`` 域，不走 ``push2``：2026-10-24 实测 push2 系 6 个 host
+        全部 RemoteDisconnected，datacenter-web 正常；关键路径不能压在 push2 上。
         """
         url = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
         quote_columns = (
@@ -180,7 +178,6 @@ class AkshareConvertibleBondMixin:
                         {
                             'bond_code': code.zfill(6),
                             'name': str(row.get('SECURITY_NAME_ABBR') or ''),
-                            # 正股 PB：quoteColumns 关联带出，缺列时为 None（不用 0 兜底）
                             'stock_pb': self._num(row.get('PBV_RATIO')),
                             'stock_price': self._num(row.get('CONVERT_STOCK_PRICE')),
                             'transfer_price_em': self._num(row.get('TRANSFER_PRICE')),
@@ -189,6 +186,7 @@ class AkshareConvertibleBondMixin:
                             'redeem_clause': str(row.get('REDEEM_CLAUSE') or ''),
                             'expire_date': row.get('EXPIRE_DATE'),
                             'start_date': row.get('BOND_START_DATE'),
+                            **_term_dates(row),
                             'pay_interest_day': str(row.get('PAY_INTEREST_DAY') or ''),
                             'par_value': self._num(row.get('PAR_VALUE')),
                             'source': 'eastmoney_RPT_BOND_CB_LIST',
