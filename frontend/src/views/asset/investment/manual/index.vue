@@ -37,45 +37,38 @@
         <ManualAccountBar
           v-model:selected-ledger-id="selectedLedgerId"
           :options="tradableLedgers"
-          :can-create="!isSellLike && fundOpType !== 'convert'"
+          :can-create="!isSellLike && opCode !== 'fund_convert'"
           @reload="loadLedgers"
         />
 
         <!-- ===== 模块二：操作类型切换 → ManualOpSwitch ===== -->
         <ManualOpSwitch
           v-if="selectedLedgerId"
-          v-model:stock-op-type="stockOpType"
-          v-model:fund-op-type="fundOpType"
-          :ledger-type="currentLedgerType"
+          v-model:op-code="opCode"
+          :layout="layout"
         />
 
         <!-- ===== 模块三：动态表单 ===== -->
         <ManualEntryEmpty v-if="!selectedLedgerId" />
         <div v-else class="flex flex-col gap-5">
           <ManualSectionTitle :index="3" title="填写" />
-          <!-- 证券买入 -->
+          <!-- 买入（证券买入 / 基金申购·认购 / 定投申购） -->
           <BuyForm
-            v-if="
-              (currentLedgerType === 'stock' && stockOpType === 'buy') ||
-              (isFundLike(currentLedgerType) &&
-                (fundOpType === 'subscribe' || fundOpType === 'drip'))
-            "
+            v-if="formKind === 'buy'"
             ref="buyFormRef"
             :ledgers="ledgers"
             :hide-account-select="true"
             :default-ledger-id="selectedLedgerId"
             show-venue-toggle
-            :plan-picker="fundOpType === 'drip'"
-            :extra="fundOpType === 'drip' ? { reason: 'drip' } : undefined"
+            :plan-picker="opCode === 'fund_drip'"
+            :extra="opCode === 'fund_drip' ? { reason: 'drip' } : undefined"
+            :op-type="buyOpType"
             @submit-success="onSubmitSuccess"
             @accounts-changed="loadLedgers"
           />
-          <!-- 证券卖出 / 基金赎回 -->
+          <!-- 卖出（证券卖出 / 基金赎回） -->
           <SellForm
-            v-else-if="
-              (currentLedgerType === 'stock' && stockOpType === 'sell') ||
-              (isFundLike(currentLedgerType) && fundOpType === 'redeem')
-            "
+            v-else-if="formKind === 'sell'"
             ref="sellFormRef"
             :ledgers="ledgers"
             :hide-account-select="true"
@@ -84,9 +77,9 @@
             @submit-success="onSubmitSuccess"
             @positions-loaded="sellableLedgerIds = $event"
           />
-          <!-- 分红 / 红利再投 / 送股拆分 -->
+          <!-- 分红 / 红利再投 / 送股拆分（同一张表单，按 mode 切子模式） -->
           <DividendForm
-            v-else-if="isDividendLike || isSplit"
+            v-else-if="isDividendForm"
             ref="dividendFormRef"
             :ledgers="ledgers"
             :hide-account-select="true"
@@ -96,7 +89,7 @@
           />
           <!-- 基金转换：三步向导 + 回执页（设计 docs/working-notes/fund-conversion-design-2026-10-17.md §6） -->
           <ConversionForm
-            v-else-if="fundOpType === 'convert'"
+            v-else-if="formKind === 'fund_convert'"
             ref="conversionFormRef"
             :ledgers="ledgers"
             :default-ledger-id="selectedLedgerId"
@@ -105,7 +98,7 @@
             @back="router.back()"
           />
           <BondRedeemForm
-            v-else-if="isRedeemLike"
+            v-else-if="formKind === 'bond_redeem'"
             ref="bondRedeemFormRef"
             :ledgers="ledgers"
             :default-ledger-id="selectedLedgerId"
@@ -113,21 +106,19 @@
           />
           <!-- 可转债转股：债→正股联动，账面价值结转（自带提交按钮，不走全局确认） -->
           <BondConvertForm
-            v-else-if="isBondConvert"
+            v-else-if="formKind === 'bond_convert'"
             ref="bondConvertFormRef"
             :ledgers="ledgers"
             :default-ledger-id="selectedLedgerId"
             @submit-success="onSubmitSuccess"
           />
           <VenueTransferForm
-            v-else-if="
-              currentLedgerType === 'stock' && stockOpType === 'transfer'
-            "
+            v-else-if="formKind === 'transfer'"
             ref="transferFormRef"
             :default-ledger-id="selectedLedgerId"
             :prefill-position-id="transferPrefillPositionId"
             @submit-success="onSubmitSuccess"
-            @go-buy="stockOpType = 'buy'"
+            @go-buy="opCode = 'buy'"
             @go-reconcile="onGoReconcile"
           />
           <div
@@ -136,7 +127,7 @@
             :style="{ color: 'var(--text-tertiary-ink)' }"
           >
             <IconifyIconOffline icon="ep:box" class="text-4xl mb-2" />
-            <p>{{ getFundOpLabel(fundOpType) }} 功能开发中</p>
+            <p>{{ placeholderText }}</p>
           </div>
         </div>
 
@@ -190,6 +181,7 @@ import ManualSavedReceipt from "./manualView/ManualSavedReceipt.vue";
 import ErrorPrefillBanner from "./manualView/ErrorPrefillBanner.vue";
 import ImpactPreviewStrip from "./manualView/ImpactPreviewStrip.vue";
 import { useManualForms } from "./manualView/useManualForms";
+import { useManualOpCatalog } from "./manualView/useManualOpCatalog";
 import { useManualImpactPreview } from "./manualView/useManualImpactPreview";
 import { useManualSubmitActions } from "./manualView/useManualSubmitActions";
 import { useErrorPrefillFlow } from "./manualView/useErrorPrefillFlow";
@@ -201,7 +193,6 @@ import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { useManualOpDerived } from "./manualView/useManualOpDerived";
 import { useManualPageContext } from "./manualView/useManualPageContext";
 import { useManualPageWatchers } from "./manualView/useManualPageWatchers";
-import { getFundOpLabel, isFundLike } from "./manualView/manualEntryModel";
 
 defineOptions({ name: "ManualEntry" });
 
@@ -214,8 +205,6 @@ const { ledgers, loadLedgers } = useQuickEntry({ autoLoad: true });
 
 // ── 本地状态 ──
 const selectedLedgerId = ref<number | null>(null);
-/** 待办卡「先设账户、再设操作类型」，而 watch 下一帧才跑：靠它把意图带到首次初始化里 */
-const prefillOp = ref<"transfer" | "sell" | null>(null);
 const sellableLedgerIds = ref<number[]>([]);
 
 const currentLedgerType = computed(() => {
@@ -223,7 +212,13 @@ const currentLedgerType = computed(() => {
   return ledger?.ledger_type || null;
 });
 
-// 原始值走 useOpTypeSwitch 的返回值（原始 ref + 受守卫的 computed 都在那里）。
+// 操作集来自后端目录（M29/P3）：按当前账户组取、缓存、降级空集；不再维护前端操作数组。
+const {
+  operations,
+  loading: catalogLoading,
+  failed: catalogFailed,
+  layout
+} = useManualOpCatalog({ currentLedgerType });
 
 // 六个表单实例 + 「有没有填到一半的内容」→ useManualForms（#1891）
 const {
@@ -245,16 +240,15 @@ const { confirmDiscard } = useUnsavedChangesGuard(() => isFormDirty.value, {
 });
 
 // ── 切换操作类型也要问一次（#1891 第二步）──
-// 三个表单靠 v-if / v-else-if 互斥渲染，切 opType 会**直接销毁**已填的那个。
+// 表单靠 v-if / v-else-if 互斥渲染，切操作码会**直接销毁**已填的那个。
 // 判定与确认逻辑收在 useOpTypeSwitch（切换动作本身不是路由离开，页面守卫拦不住）。
-const { stockOpType, fundOpType, stockOpTypeRaw, fundOpTypeRaw } =
-  useOpTypeSwitch({
-    isFormDirty: () => isFormDirty.value,
-    confirmDiscard
-  });
+const { opCode, opCodeRaw } = useOpTypeSwitch({
+  isFormDirty: () => isFormDirty.value,
+  confirmDiscard
+});
 
 // ── 套利待办（转托管 / 待卖出）：见 manualView/useTransferTodo ──
-// 卡片点「转场内 / 去卖出」= 切账户 + 切操作类型 + 交出 prefill id，不重选基金。
+// 卡片点「转场内 / 去卖出」= 切账户 + 切操作码 + 交出 prefill id，不重选基金。
 const {
   pendingTransfer,
   readyToSell,
@@ -271,8 +265,7 @@ const {
     selectedLedgerId.value = id;
   },
   setStockOp: op => {
-    prefillOp.value = op;
-    stockOpType.value = op;
+    opCode.value = op;
   }
 });
 
@@ -281,22 +274,24 @@ const ledgerTypes = computed(() =>
   Object.fromEntries(ledgers.value.map(l => [l.id, l.ledger_type]))
 );
 
-// ── 操作派生（六切面）→ useManualOpDerived ──
-// 模板用它们决定渲染哪个表单，脚本用它们决定「确认记账」走哪条通道；
+// ── 操作派生（表单派发 / 卖出类 / 分组 / 提交通道）→ useManualOpDerived ──
+// 模板用它们决定渲染哪张表单，脚本用它们决定「确认记账」走哪条通道；
 // 同一份判定两处各写一遍会漂移（表现是「点了没反应」或提交错通道），故收成一处。
 const {
+  formKind,
   isSellLike,
-  isRedeemLike,
-  isBondConvert,
-  isDividendLike,
-  isSplit,
+  isDividendForm,
   dividendMode,
+  buyOpType,
   opTypeComputed,
-  tradableLedgers
+  tradableLedgers,
+  placeholderText
 } = useManualOpDerived({
   currentLedgerType,
-  stockOpType,
-  fundOpType,
+  opCode,
+  operations,
+  catalogLoading,
+  catalogFailed,
   ledgers,
   sellableLedgerIds
 });
@@ -328,17 +323,15 @@ const {
     bondRedeemFormRef.value
   ],
   selectedLedgerId,
-  fundOpType,
-  stockOpType
+  opCode
 });
 
 /** 页头右上角上下文（哪个账户、在记什么）→ useManualPageContext（腾 400 行门禁体量） */
 const pageContext = useManualPageContext({
   selectedLedgerId,
   ledgers,
-  currentLedgerType,
-  stockOpType,
-  fundOpType
+  operations,
+  opCode
 });
 
 /** 记完一笔的内联回执（替代模态二次确认，见 ManualSavedReceipt） */
@@ -358,11 +351,9 @@ useManualPageWatchers({
   selectedLedgerId,
   ledgers,
   prefillLedgerId: computed(() => errorPrefill.data.value?.ledgerId ?? null),
-  stockOpTypeRaw,
-  fundOpTypeRaw,
-  prefillOp,
-  stockOpType,
-  fundOpType,
+  currentLedgerType,
+  operations,
+  opCodeRaw,
   isSellLike,
   sellableLedgerIds,
   previewPayload,

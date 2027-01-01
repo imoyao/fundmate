@@ -8,6 +8,12 @@ interface PreviewableForm {
 }
 
 /**
+ * 自带提交按钮的操作：转换（向导第 3 步自提交）、转托管、可转债转股。
+ * 它们既不该有全局提交条，也不该有「本次变更」——各自走独立服务 / 估算接口。
+ */
+const SELF_SUBMIT_OPS = new Set(["fund_convert", "transfer", "bond_convert"]);
+
+/**
  * 完整记账页的「本次变更」预览链路。
  *
  * ## 为什么是 computed 而不是让表单广播 change
@@ -28,8 +34,8 @@ export function useManualImpactPreview(deps: {
   /** 取当前挂载的表单实例（顺序即取值优先级） */
   forms: () => Array<PreviewableForm | undefined>;
   selectedLedgerId: Ref<number | null>;
-  fundOpType: Ref<string>;
-  stockOpType: Ref<string>;
+  /** 当前操作码（canonical，来自后端操作目录） */
+  opCode: Ref<string | null>;
 }) {
   const previewPayload = computed<PositionCreate | null>(() => {
     for (const form of deps.forms()) {
@@ -45,17 +51,11 @@ export function useManualImpactPreview(deps: {
     reset: resetPreview
   } = usePositionPreview(previewPayload);
 
-  /**
-   * 能否走全局「确认记账」：转换在步骤条第 3 步自提交、第 4 步是回执页；
-   * 转托管表单自带提交按钮（份额与费用校验在表单内闭环）。这两条既不该有
-   * 全局提交条，也不该有「本次变更」（它们走各自的服务与估算接口）。
-   */
+  /** 能否走全局「确认记账」：自带提交按钮的操作（见 `SELF_SUBMIT_OPS`）不挂全局条 */
   const canSubmitGlobally = computed(
     () =>
       Boolean(deps.selectedLedgerId.value) &&
-      deps.fundOpType.value !== "convert" &&
-      deps.stockOpType.value !== "transfer" &&
-      deps.stockOpType.value !== "bond_convert"
+      !SELF_SUBMIT_OPS.has(deps.opCode.value ?? "")
   );
 
   return {

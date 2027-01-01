@@ -325,13 +325,14 @@ test("#1891：切换操作类型前必须确认（v-if 销毁表单，路由守�
     "守卫必须读到页面级脏状态（否则切换永远不确认）"
   );
 
-  for (const name of ["stockOpType", "fundOpType"]) {
-    const m = t.match(new RegExp(`const ${name} = computed\\(\\{[\\s\\S]*?\\n\\s*\\}\\);`));
-    assert.ok(m, `${name} 应是 computed（setter 才能拦切换），当前是 ref 就会绕过守卫`);
-    // 注意 `set` 与 `(` 之间还有冒号：对象方法写法是 `set: (v) => {}`
-    assert.match(m[0], /set\s*:\s*\(/, `${name} 的 computed 应有 setter`);
-    assert.match(m[0], /switchOpType|confirmDiscard/, `${name} 的 setter 应先确认再写值`);
-  }
+  // M29/P3 起操作码由后端目录驱动、收成单个 `opCode`（原先证券 / 基金两个
+  // `stockOpType` / `fundOpType`）。判据要守的是「它仍是带确认的 computed setter」，
+  // 而不是「必须存在两个 ref」——换数据源不该把守卫一起换掉。
+  const m = t.match(/const opCode = computed<string \| null>\(\{[\s\S]*?\n\s*\}\);/);
+  assert.ok(m, "opCode 应是 computed（setter 才能拦切换），当前是 ref 就会绕过守卫");
+  // 注意 `set` 与 `(` 之间还有冒号：对象方法写法是 `set: (v) => {}`
+  assert.match(m[0], /set\s*:\s*\(/, "opCode 的 computed 应有 setter");
+  assert.match(m[0], /switchOpType|confirmDiscard/, "opCode 的 setter 应先确认再写值");
 
   // 切换在途锁：没有它，连点会弹多个确认框
   assert.match(t, /switching/, "应有切换在途锁，防止连点弹多个确认框");

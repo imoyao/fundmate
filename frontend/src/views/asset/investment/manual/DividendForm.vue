@@ -76,10 +76,10 @@
         </div>
       </el-form-item>
 
-      <!-- 现金分红：分红金额 -->
+      <!-- 现金分红 / 红利税补扣：同一「金额」输入（文案按模式分叉，见 amountField） -->
       <el-form-item
-        v-if="mode === 'dividend'"
-        label="分红金额"
+        v-if="mode === 'dividend' || mode === 'dividend_tax'"
+        :label="amountField.label"
         prop="dividendAmount"
       >
         <el-input-number
@@ -88,10 +88,10 @@
           :controls="false"
           :precision="2"
           :min="0"
-          placeholder="输入分红到账金额"
+          :placeholder="amountField.placeholder"
         />
         <div class="text-xs mt-1" style="color: var(--text-tertiary-ink)">
-          现金分红直接入账，不改变持仓份额
+          {{ amountField.hint }}
         </div>
       </el-form-item>
 
@@ -221,6 +221,23 @@ const accountPositions = computed(() => {
   return positionsByAccount.value[String(currentLedger.value.id)] || [];
 });
 const showIsAfter15 = computed(() => selectedPosition.value?.type === "fund");
+/**
+ * 金额框文案：现金分红与红利税补扣共用 `form.dividendAmount` 一个输入，
+ * 但业务含义相反（入账 vs 扣税），标签 / 占位 / 提示必须分开说清楚。
+ */
+const amountField = computed(() =>
+  props.mode === "dividend_tax"
+    ? {
+        label: "补税金额",
+        placeholder: "输入红利税补扣金额",
+        hint: "红利税补扣只记一笔扣税流水（负值），不改变持仓份额"
+      }
+    : {
+        label: "分红金额",
+        placeholder: "输入分红到账金额",
+        hint: "现金分红直接入账，不改变持仓份额"
+      }
+);
 const computedShares = computed(() => {
   const amt = form.dividendAmount || 0;
   const nav = form.nav || 0;

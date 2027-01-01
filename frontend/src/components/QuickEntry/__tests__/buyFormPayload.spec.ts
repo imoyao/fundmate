@@ -228,6 +228,25 @@ describe("buildBuyPayload 其余字段", () => {
   });
 });
 
+describe("buildBuyPayload 操作码（M29/P3 配股缴款 / 新股中签）", () => {
+  it("默认 op_type 仍是 buy", () => {
+    expect(buildBuyPayload({ ...base, form: mkForm() }).op_type).toBe("buy");
+  });
+
+  it("传入 opType 时记成自身码（后端按买入执行器落库、operation_code 记自身）", () => {
+    const stockBase = {
+      ...base,
+      form: mkForm({ symbol: "SH600519", type: "stock", price: 10 })
+    };
+    expect(
+      buildBuyPayload({ ...stockBase, opType: "stock_rights" }).op_type
+    ).toBe("stock_rights");
+    expect(
+      buildBuyPayload({ ...stockBase, opType: "stock_ipo_allot" }).op_type
+    ).toBe("stock_ipo_allot");
+  });
+});
+
 describe("buildBuyPayload 打新中签（D95：买入价格可手填）", () => {
   it("成交价不同于当日收盘价时，照实提交中签价与中签数量", () => {
     // 新股中签的真实形态：发行价 7.35、中签 500 股、缴款 3675、无手续费。
