@@ -198,6 +198,19 @@ def test_query_operation_rows_zero_qty_filter(db):
     assert [r['symbol'] for r in rows] == ['SH113672']
 
 
+def test_fund_source_aliases_resolve_to_registry_codes():
+    """M29/P4 #4292：天天基金/同花顺 MCP/标准模板的基金别名归口同一注册表。"""
+    from app.core.operation_alias import resolve_operation_code
+
+    assert resolve_operation_code('超级转换-转入', 'sell', 'fund') == 'fund_convert'
+    assert resolve_operation_code('超级转换份额调增', 'buy', 'fund') == 'fund_convert'
+    assert resolve_operation_code('基金转换出', 'sell', 'fund') == 'fund_convert'
+    assert resolve_operation_code('赎回', 'sell', 'fund') == 'fund_redeem'
+    assert resolve_operation_code('申购', 'buy', 'fund') == 'fund_subscribe'
+    assert resolve_operation_code('现价分红', 'dividend_cash', 'fund') == 'dividend_cash'
+    assert resolve_operation_code('分红再投', 'dividend_reinvest', 'fund') == 'dividend_reinvest'
+
+
 def test_asset_operations_endpoint(client):
     resp = client.get('/api/meta/asset-operations/?asset_class=bond')
     assert resp.status_code == 200

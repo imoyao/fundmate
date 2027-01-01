@@ -109,10 +109,9 @@ const OP_FORMS: Record<OpCode, { form: ManualFormKind; kinds: LedgerKind[] }> =
     split: { form: "split", kinds: ["stock", "fund"] },
     bond_redeem: { form: "bond_redeem", kinds: ["stock"] },
     bond_convert: { form: "bond_convert", kinds: ["stock"] },
-    // 后端目录里 transfer 的 ledger_types 含 fund / bank，但 VenueTransferForm 目前只做
-    // 证券侧（场内 ⇄ 场外 LOF 转托管）；基金侧留待 P4 再放开 → 暂只在 stock 渲染，
-    // 不显示按钮（避免点进去出「功能开发中」）。
-    transfer: { form: "transfer", kinds: ["stock"] },
+    // 转托管（M29/P4 #4292）：VenueTransferForm 按持仓 ledger_id 取 fund/etf 持仓，
+    // 场内 ⇄ 场外迁移对证券账户与基金账户同一条链路，两类账户组都放开。
+    transfer: { form: "transfer", kinds: ["stock", "fund"] },
     fund_subscribe: { form: "buy", kinds: ["fund"] },
     fund_drip: { form: "buy", kinds: ["fund"] },
     fund_redeem: { form: "sell", kinds: ["fund"] },
