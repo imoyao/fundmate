@@ -69,6 +69,16 @@ describe("buildBondRedeemPayload：金额口径", () => {
 });
 
 describe("buildBondRedeemPayload：身份与归属", () => {
+  it("兑付子类型默认 maturity，显式传强赎/回售时原样透传", () => {
+    expect(buildBondRedeemPayload(mkInput()).redeem_kind).toBe("maturity");
+    expect(
+      buildBondRedeemPayload(mkInput({ redeemKind: "force_redeem" })).redeem_kind
+    ).toBe("force_redeem");
+    expect(buildBondRedeemPayload(mkInput({ redeemKind: "put" })).redeem_kind).toBe(
+      "put"
+    );
+  });
+
   it("op_type 与 position_id 都指向「对这一行持仓清零」", () => {
     const body = buildBondRedeemPayload(mkInput());
     expect(body.op_type).toBe("bond_redeem");

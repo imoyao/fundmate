@@ -19,8 +19,11 @@ import type { Position, PositionCreate } from "@/api/types";
  */
 
 /** 兑付请求体：`net_amount` 是 `bond_redeem` 专有字段（后端 `PositionCreate` extra=allow） */
+export type BondRedeemKind = "maturity" | "force_redeem" | "put";
+
 export interface BondRedeemBody extends PositionCreate {
   net_amount: number;
+  redeem_kind: BondRedeemKind;
 }
 
 export interface BondRedeemInput {
@@ -34,6 +37,8 @@ export interface BondRedeemInput {
   quantity: number;
   /** 到账净额（元） */
   netAmount: number;
+  /** 兑付子类型；缺省 maturity（到期兑付） */
+  redeemKind?: BondRedeemKind;
   /** 交易日 YYYY-MM-DD */
   tradeDate: string;
   /** 确认日：缺省与交易日同（兑付通常 T+0 到账） */
@@ -54,6 +59,7 @@ export function buildBondRedeemPayload(input: BondRedeemInput): BondRedeemBody {
     account_name: input.ledgerName || position.account_name || "",
     quantity: input.quantity,
     net_amount: input.netAmount,
+    redeem_kind: input.redeemKind ?? "maturity",
     avg_price: 0,
     trade_date: input.tradeDate,
     confirm_date: input.confirmDate || input.tradeDate,
