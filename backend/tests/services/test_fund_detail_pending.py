@@ -62,10 +62,19 @@ def _inject_4308(monkeypatch, fake: _Fake4308) -> None:
     monkeypatch.setitem(sys.modules, 'app.services.fund.fund_metrics_on_demand', fake)
 
 
-# ── perf_backfill_pending：回退路径（dev 上 #4308 天然缺席） ──────────
+def _without_4308(monkeypatch) -> None:
+    """模拟 #4308 未落地：sys.modules 置 None 让 ``import`` 抛 ImportError（走回退路径）。
+
+    #4308 合并进 dev 后不能再靠「模块天然缺席」到达回退路径，必须显式注入。
+    """
+    monkeypatch.setitem(sys.modules, 'app.services.fund.fund_metrics_on_demand', None)
+
+
+# ── perf_backfill_pending：回退路径（注入「#4308 缺席」） ────────────
 
 
 def test_perf_回退路径_透传触发器返回值(monkeypatch):
+    _without_4308(monkeypatch)
     seen = {}
 
     def _fake_trigger(code, points, window_start):
@@ -81,6 +90,7 @@ def test_perf_回退路径_透传触发器返回值(monkeypatch):
 
 
 def test_perf_回退路径_窗口盖住_False(monkeypatch):
+    _without_4308(monkeypatch)
     monkeypatch.setattr(nav_mod, 'maybe_trigger_nav_backfill', lambda *a: False)
     # 序列首点早于窗口起点（盖得住）→ 触发器内部判定不触发 → False
     pts = _series([1.0, 1.01])
@@ -155,6 +165,7 @@ def test_profile_净值在场_False零派发(monkeypatch):
 
 def test_profile_回退路径_无序列可判_恒False(monkeypatch):
     """回退路径下 profile 场景没有序列/窗口，保持诚实「—」、不派发不报准备中。"""
+    _without_4308(monkeypatch)
     called = []
     monkeypatch.setattr(nav_mod, 'maybe_trigger_nav_backfill', lambda *a, **k: called.append(1) or True)
     assert profile_backfill_pending(MagicMock(), '000001', navs_missing=True) is False
