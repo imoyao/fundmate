@@ -1668,7 +1668,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 实测 {501, 29, 7}；登记只为让「只减不增」立刻生效。
     # M29/P3：声明数据（OperationSpec/SPECS）拆到 operation_specs.py，逻辑层只剩校验/查询/标注。
     "backend/app/core/asset_operations.py": {'lines': 108, 'max_func': 29, 'max_cc': 7},
-    "backend/app/core/operation_specs.py": {'lines': 528, 'max_func': 29, 'max_cc': 1},
+    "backend/app/core/operation_specs.py": {'lines': 537, 'max_func': 29, 'max_cc': 1},
     # M29/P1/P3：导入操作名 → canonical 操作码（别名索引独立模块）。
     "backend/app/core/operation_alias.py": {'lines': 59, 'max_func': 27, 'max_cc': 13},
     # M29/P3：按 ledger_type（手动记账页）的注册表视图（前端数据驱动的唯一来源）。

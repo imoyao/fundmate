@@ -145,7 +145,16 @@ SPECS: Tuple[OperationSpec, ...] = (
         ('stock', 'bond', 'fund'),
         inputs=('symbol', 'amount'),
         emits=('dividend_cash',),
-        aliases=('现金分红', '红利入账', '派息', '基金红利拨入', '股息入账', '现金分红至余额宝', '机构分红'),
+        aliases=(
+            '现金分红',
+            '红利入账',
+            '派息',
+            '现价分红',
+            '基金红利拨入',
+            '股息入账',
+            '现金分红至余额宝',
+            '机构分红',
+        ),
     ),
     _op(
         'dividend_reinvest',
@@ -173,7 +182,7 @@ SPECS: Tuple[OperationSpec, ...] = (
         manual=False,
         inputs=('symbol', 'amount'),
         emits=('tax',),
-        aliases=('扣税',),
+        aliases=('扣税', '缴税'),
     ),
     _op(
         'split',
