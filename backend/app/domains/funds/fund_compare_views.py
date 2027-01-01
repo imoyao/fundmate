@@ -44,6 +44,8 @@ def get_fund_compare():
       ``peer_percentiles``（同类分位，样本不足时该指标缺席）、``xirr``；
     - ``same_type`` / ``comparison_basis``：``absolute``（同类，可直比绝对值）
       或 ``percentile``（跨类或类型缺失，只能比同类分位）；
+    - ``metrics_pending``：本次派发了后台回填的基金代码（#4303）——非空表示部分
+      指标「准备中」，前端可局部轮询，空表示没有在补的；
     - ``scope``：本次口径标签；``caveats``：必须同屏展示的口径声明。
 
     ``xirr`` 只有 ``xirr_reason is None && cashflow_count > 0`` 才有值，

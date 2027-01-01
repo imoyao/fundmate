@@ -26,7 +26,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -165,6 +165,20 @@ def _scoped_xirr(
     }
 
 
+def _metrics_pending(db: Session, codes: Iterable[str]) -> List[str]:
+    """快照缺失的基金触发一次后台回填，返回**已派发**的代码（前端据此局部轮询）。
+
+    「缺则现算 + 落快照」是 #4303 的设计转向：主请求只读判定、后台补数；任何异常
+    都不影响对比主流程（照 XIRR / 分位的吞异常降级纪律）。
+    """
+    try:
+        from app.services.fund.fund_metrics_on_demand import ensure_fund_metrics_for
+
+        return ensure_fund_metrics_for(db, codes)
+    except Exception:  # noqa: BLE001 - 按需回填是加分项，不让对比页 500
+        return []
+
+
 def compare_funds(
     db: Session,
     family_id: int,
@@ -214,6 +228,9 @@ def compare_funds(
         #: 每个指标「数值越大是否越好」——前端按它判优劣，不自己抄方向表。
         'metric_directions': metric_directions,
         'funds': funds,
+        #: 本次派发了后台回填的基金代码：非空 = 部分指标「准备中」，前端据此局部轮询；
+        #: 空 = 没有在补的（要么都有快照，要么确实没有）。
+        'metrics_pending': _metrics_pending(db, codes),
         'caveats': list(CAVEATS),
         'xirr_note': XIRR_NOTE,
     }
