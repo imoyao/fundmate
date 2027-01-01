@@ -601,8 +601,7 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
         _silent_ensure_watchlist,
     )
 
-    # #863 口径 A + #1657 修复：写路径货基冗余判定 + 互斥挂回（孤儿流水并入持仓表达，
-    # 使同 (ledger, symbol) 资金只以持仓市值计入总资产，不双计、不漏计）。
+    # #863 口径 A + #1657：写路径货基冗余判定 + 互斥挂回（孤儿流水并入持仓表达，不双计不漏计）；
     # 无论 is_money_fund 判定如何都尝试挂回（幂等），避免判定不一致时漏挂回。
     position.is_money_fund = _resolve_money_fund_flag(intent.symbol, intent.asset_type, data.get('is_money_fund'))
     db.flush()  # 确保新建持仓已落库拿到 id，避免挂回孤儿流水时 position_id 为 None
@@ -641,11 +640,12 @@ def write_buy_transaction(db: Session, data: dict, intent: BuyIntent, position: 
         notes=notes,
         ledger_id=intent.ledger_id,
         import_hash=data.get('import_hash'),
+        operation_code=data.get('operation_code'),  # M29/P3：配股/新股中签等走买入执行器但记自身操作码
         family_id=intent.family_id,
         # #1232 决策 11：流水来源与持仓同源（记一笔默认 manual，交易导入/对账补录按 data.source）
         source=data.get('source') or PositionSource.MANUAL.value,
         plan_id=plan_id,  # #2138：仅 buy 流水会非空（见 position_plan_link）
-        # 净值缺失先记账：pending 标记 + 元数据（nav_date/shares_manual）供 nav_backfill 消费；非 pending 透传 extra
+        # 净值缺失先记账：pending 标记 + 元数据供 nav_backfill 消费；非 pending 透传 extra
         entry_status='pending_nav' if intent.nav_pending else None,
         extra=(
             json.dumps(
