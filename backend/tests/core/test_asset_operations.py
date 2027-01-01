@@ -160,6 +160,44 @@ def test_query_operation_rows_filters_and_parses_evidence(db):
 
 
 # ───────────────────────── 4. 下发接口 ─────────────────────────
+def test_query_operation_rows_zero_qty_filter(db):
+    """M29/P5：--zero-qty 一次列出零张买卖流水（旧种子/可疑遗留）。"""
+    ledger = Ledger(name='零张排查', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+    db.add_all(
+        [
+            Transaction(
+                ledger_id=ledger.id,
+                family_id=1,
+                txn_type='buy',
+                symbol='SH113672',
+                quantity=0,
+                price=0,
+                amount=100,
+                operation_code='buy',
+                operation_origin='import',
+                operation_status='confirmed',
+            ),
+            Transaction(
+                ledger_id=ledger.id,
+                family_id=1,
+                txn_type='buy',
+                symbol='SH600519',
+                quantity=100,
+                price=100,
+                amount=10000,
+                operation_code='buy',
+                operation_origin='import',
+                operation_status='confirmed',
+            ),
+        ]
+    )
+    db.commit()
+    rows = query_operation_rows(db, ledger_id=ledger.id, zero_qty=True)
+    assert [r['symbol'] for r in rows] == ['SH113672']
+
+
 def test_asset_operations_endpoint(client):
     resp = client.get('/api/meta/asset-operations/?asset_class=bond')
     assert resp.status_code == 200
