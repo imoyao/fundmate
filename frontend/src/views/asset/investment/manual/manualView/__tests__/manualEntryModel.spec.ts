@@ -20,8 +20,8 @@ import type { OpCatalogItem } from "../manualEntryModel";
 
 /**
  * 后端操作目录的缩影（真实字段里这里只需要 code / label / group / manual）。
- * 刻意带一项「manual=true 但本页没有表单」的码（`bond_interest`）与一项
- * 「只在基金组成立」的码（`transfer`），钉住过滤口径。
+ * 刻意带一项「manual=true 但本页没有表单」的码（`bond_interest`）与跨组码（`transfer`），
+ * 钉住过滤口径。
  */
 const STOCK_OPS: OpCatalogItem[] = [
   { code: "buy", label: "买入", group: "primary", manual: true },
@@ -157,8 +157,9 @@ describe("formOfOp：操作码 → 表单派发（不是操作列表）", () => 
     expect(formOfOp("bank", "dividend_tax")).toBeNull();
   });
 
-  it("fund 的 transfer 暂不派发（VenueTransferForm 只做证券侧，留待 P4）", () => {
-    expect(formOfOp("fund", "transfer")).toBeNull();
+  it("transfer 在证券与基金账户都派给 VenueTransferForm（M29/P4 放开基金侧）", () => {
+    expect(formOfOp("fund", "transfer")).toBe("transfer");
+    expect(formOfOp("bank", "transfer")).toBe("transfer");
     expect(formOfOp("stock", "transfer")).toBe("transfer");
   });
 
@@ -190,7 +191,7 @@ describe("supportedOpsOf：只留 manual=true 且本页有表单承接的项", (
     ]);
   });
 
-  it("基金侧排除 sell / buy 与 fund 不支持的 transfer", () => {
+  it("基金侧排除 sell / buy（基金用 fund_redeem / fund_subscribe），保留 transfer", () => {
     const codes = supportedOpsOf("fund", FUND_OPS).map(o => o.code);
     expect(codes).toEqual([
       "dividend_cash",
@@ -198,6 +199,7 @@ describe("supportedOpsOf：只留 manual=true 且本页有表单承接的项", (
       "fund_subscribe",
       "fund_redeem",
       "split",
+      "transfer",
       "fund_drip",
       "fund_convert"
     ]);
@@ -241,6 +243,7 @@ describe("opLayoutOf：按后端 group 分主 / 副两组", () => {
     );
     expect(layout.secondary.map(o => o.value)).toEqual([
       "split",
+      "transfer",
       "fund_drip",
       "fund_convert"
     ]);
