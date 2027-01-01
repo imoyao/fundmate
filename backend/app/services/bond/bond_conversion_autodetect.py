@@ -28,6 +28,7 @@ from app.services.bond.bond_operation_annotation import (
 
 RULE_FACE = 'bond_convert.pair_face_v1'
 RULE_SHARES = 'bond_convert.pair_face_v1+shares_v1'
+RULE_WINDOW = 'bond_convert.transfer_window_v1'
 _RATIO = Decimal('100')
 _SHARES_TOL_PCT = Decimal('0.005')
 
@@ -53,7 +54,36 @@ def _load_convert_prices(symbols: Iterable[str]) -> Dict[str, Decimal]:
         return {}
 
 
-def _classify(cand: Dict[str, Any], convert_price: Optional[Decimal]) -> Tuple[str, str, Dict[str, Any]]:
+def _load_transfer_windows(symbols: Iterable[str]) -> Dict[str, Tuple[date, Optional[date]]]:
+    """读转股期起始/最后转股日（market 域条款）；缺数据或不可达返回空（降级不阻断）。"""
+    wanted = sorted({s for s in symbols if s})
+    if not wanted:
+        return {}
+    try:
+        from app.core.database import market_session  # noqa: PLC0415
+        from app.domains.securities.models import ConvertibleBondTerm  # noqa: PLC0415
+
+        with market_session() as mdb:
+            rows = (
+                mdb.query(
+                    ConvertibleBondTerm.symbol,
+                    ConvertibleBondTerm.transfer_start_date,
+                    ConvertibleBondTerm.transfer_end_date,
+                )
+                .filter(ConvertibleBondTerm.symbol.in_(wanted))
+                .all()
+            )
+        return {sym: (start, end) for sym, start, end in rows if start or end}
+    except Exception as exc:  # noqa: BLE001 — 缺条款日期只是降级，不影响面值/股数判据
+        logger.warning(f'[bond_convert] 读取转股期失败，降级为不校验日期窗口：{exc}')
+        return {}
+
+
+def _classify(
+    cand: Dict[str, Any],
+    convert_price: Optional[Decimal],
+    transfer_window: Optional[Tuple[date, Optional[date]]] = None,
+) -> Tuple[str, str, Dict[str, Any]]:
     """返回 (confidence, rule, evidence)；confidence ∈ high/pending。"""
     evidence: Dict[str, Any] = {
         'rule': None,
@@ -66,7 +96,20 @@ def _classify(cand: Dict[str, Any], convert_price: Optional[Decimal]) -> Tuple[s
         'face_diff_cents': cand.get('face_diff_cents'),
         'face_tolerance_cents': cand.get('face_tolerance_cents'),
         'convert_price': float(convert_price) if convert_price else None,
+        'transfer_start_date': transfer_window[0].isoformat() if transfer_window and transfer_window[0] else None,
+        'transfer_end_date': transfer_window[1].isoformat() if transfer_window and transfer_window[1] else None,
     }
+    if transfer_window:
+        day_text = str(cand.get('day') or '')[:10]
+        try:
+            day = date.fromisoformat(day_text)
+        except ValueError:
+            day = None
+        start, end = transfer_window
+        if day is not None and ((start and day < start) or (end and day > end)):
+            evidence['rule'] = RULE_WINDOW
+            evidence['reason'] = '转股日期不在条款转股期内，留待人工核对'
+            return 'pending', RULE_WINDOW, evidence
     if not convert_price:
         evidence['rule'] = RULE_FACE
         evidence['reason'] = '无可转债条款转股价，按面值守恒判为高置信'
@@ -110,6 +153,7 @@ def auto_resolve_bond_conversions(
 
     ignored = ignored_pair_keys(db, family_id)
     prices = _load_convert_prices(c.get('bond_symbol') for c in candidates)
+    windows = _load_transfer_windows(c.get('bond_symbol') for c in candidates)
     applied: list[dict] = []
     pending: list[dict] = []
     skipped = 0
@@ -118,7 +162,8 @@ def auto_resolve_bond_conversions(
         if pair_key in ignored:
             skipped += 1
             continue
-        confidence, rule, evidence = _classify(cand, prices.get(cand.get('bond_symbol') or ''))
+        bond_symbol = cand.get('bond_symbol') or ''
+        confidence, rule, evidence = _classify(cand, prices.get(bond_symbol), windows.get(bond_symbol))
         if confidence == 'high' and apply_high:
             apply_carryover(
                 db,

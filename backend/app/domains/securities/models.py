@@ -110,6 +110,12 @@ class ConvertibleBondTerm(Base, PrimaryKeyMixin, TimestampMixin):
 
     rating = Column(String(10), comment='信用评级，如 AA+')
     maturity_date = Column(Date, comment='到期日')
+    # ── 转股期 / 强赎 / 摘牌日期（M29/P2；东财 RPT_BOND_CB_LIST 批量口，可空）──
+    transfer_start_date = Column(Date, comment='转股期起始日（TRANSFER_START_DATE）')
+    transfer_end_date = Column(Date, comment='最后转股日（TRANSFER_END_DATE）')
+    cease_date = Column(Date, comment='停止交易日（CEASE_DATE）')
+    redeem_notice_date = Column(Date, comment='强赎提示性公告日（NOTICE_DATE_HS/SH）')
+    delist_date = Column(Date, comment='摘牌日（DELIST_DATE）')
     issue_size = Column(SafeNumeric(18, 4), comment='发行规模（亿元）')
     remain_size = Column(SafeNumeric(18, 4), comment='剩余规模（亿元）')
     source = Column(String(20), comment='数据来源')

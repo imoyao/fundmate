@@ -81,6 +81,11 @@ class _FakeAdapter:
                 ),
                 'expire_date': '2027-06-15',
                 'start_date': '2021-06-15',
+                'transfer_start_date': '2021-12-15',
+                'transfer_end_date': '2027-06-15',
+                'cease_date': '2027-06-11',
+                'redeem_notice_date': '2026-05-20',
+                'delist_date': '2027-06-22',
                 'pay_interest_day': '06-15',
                 'par_value': 100.0,
                 'source': 'eastmoney_RPT_BOND_CB_LIST',
@@ -150,6 +155,12 @@ def test_convertible_bond_job_enhanced_columns(db):
     assert r.ytm is not None
     assert float(r.ytm) < 0  # 现价 118.5 > 兑付 108.6 → 到期是负收益
     assert float(r.ytm) > -30  # 不得是 -500% 这类荒谬值
+    # M29/P2：转股期/强赎/摘牌日期落库
+    assert r.transfer_start_date.isoformat() == '2021-12-15'
+    assert r.transfer_end_date.isoformat() == '2027-06-15'
+    assert r.cease_date.isoformat() == '2027-06-11'
+    assert r.redeem_notice_date.isoformat() == '2026-05-20'
+    assert r.delist_date.isoformat() == '2027-06-22'
 
 
 def test_convertible_bond_job_deep_in_money_has_no_ytm(db):

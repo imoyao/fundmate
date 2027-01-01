@@ -2,7 +2,7 @@
 """M29/P2：可转债转股自动识别分级（高置信自动结转 / 转股价不符留 pending_review）。"""
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -169,6 +169,26 @@ def test_ledger_and_day_filters_narrow_scan(db, ledger, monkeypatch):
     assert auto.auto_resolve_bond_conversions(db, _FAMILY, ledger_ids=(99999,))['applied'] == []
     assert auto.auto_resolve_bond_conversions(db, _FAMILY, days={datetime(2026, 1, 27).date()})['applied'] == []
     assert len(auto.auto_resolve_bond_conversions(db, _FAMILY, days={_DAY.date()})['applied']) == 1
+
+
+def test_outside_transfer_window_stays_pending(db, ledger, monkeypatch):
+    _prices(monkeypatch, {'SH113672': Decimal('8.17')})
+    monkeypatch.setattr(
+        auto,
+        '_load_transfer_windows',
+        lambda _symbols: {'SH113672': (date(2025, 12, 1), date(2026, 1, 20))},
+    )
+    bond, stock = _furong(db, ledger.id)  # day 2026-01-26 > 最后转股日 2026-01-20
+
+    res = auto.auto_resolve_bond_conversions(db, _FAMILY)
+
+    assert not res['applied'] and len(res['pending']) == 1
+    db.refresh(bond)
+    assert bond.operation_status == 'pending_review'
+    assert bond.operation_rule == auto.RULE_WINDOW
+    evidence = json.loads(bond.operation_evidence)
+    assert evidence['transfer_end_date'] == '2026-01-20'
+    assert '转股期' in evidence['reason']
 
 
 def test_second_run_is_idempotent(db, ledger, monkeypatch):
