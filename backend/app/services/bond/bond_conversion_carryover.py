@@ -320,10 +320,14 @@ def apply_carryover(
     reason: str | None = None,
     operator: int | None = None,
     source: str = 'manual',
+    operation_rule: str | None = None,
+    operation_evidence: dict | None = None,
 ) -> dict:
     """按 `book_value_carryover` 落库：成组 + 两腿改金额 + 下游已实现重述 + 审计。
 
     调用方负责事务（`get_db` teardown 统一提交）；失败即整体回滚，不留半组。
+    `operation_rule/evidence` 供自动识别路径写入可追溯标注；UI/手动确认默认标
+    origin=auto_detect/reconciliation_ui→confirmed 或 manual→confirmed。
     """
     plan = plan_carryover(db, family_id, bond_txn_id=bond_txn_id, stock_txn_id=stock_txn_id)
     if not plan['applicable']:
@@ -360,6 +364,19 @@ def apply_carryover(
         txn.realized_pnl = row['realized_after_cents']
 
     _restate_position_state(db, stock.position_id)
+
+    from app.services.bond.bond_operation_annotation import stamp_conversion_annotation  # noqa: PLC0415
+
+    is_auto = source == 'auto_detect'
+    stamp_conversion_annotation(
+        db,
+        bond_txn_id,
+        stock_txn_id,
+        status='auto_applied' if is_auto else 'confirmed',
+        origin='auto_detect' if source in ('auto_detect', 'reconciliation_ui') else 'manual',
+        rule=operation_rule,
+        evidence=operation_evidence,
+    )
 
     after = {
         'group_id': group_id,

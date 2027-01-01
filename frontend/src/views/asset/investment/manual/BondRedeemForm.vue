@@ -47,6 +47,15 @@
     </el-form-item>
 
     <template v-if="form.positionId && selectedPosition">
+      <!-- 兑付子类型：三种退出原因口径相同（到账净额+份额注销），落 extra.redeem_kind 区分 -->
+      <el-form-item label="兑付类型" prop="redeemKind">
+        <el-select v-model="form.redeemKind" class="w-full">
+          <el-option label="到期兑付" value="maturity" />
+          <el-option label="强赎兑付" value="force_redeem" />
+          <el-option label="回售兑付" value="put" />
+        </el-select>
+      </el-form-item>
+
       <!-- 兑付数量：默认全部（到期兑付通常就是清仓），可改成部分兑付（回售 / 部分强赎） -->
       <el-form-item label="兑付数量" prop="quantity">
         <div class="w-full">
@@ -146,7 +155,11 @@ import { usePositionSubmit } from "@/composables/usePositionSubmit";
 import { disabledTradeDate } from "@/utils/date";
 import { formatPrice } from "@/utils/pricePrecision";
 import type { Position } from "@/api/types";
-import { buildBondRedeemPayload, impliedUnitPrice } from "./bondRedeemPayload";
+import {
+  buildBondRedeemPayload,
+  impliedUnitPrice,
+  type BondRedeemKind
+} from "./bondRedeemPayload";
 
 /**
  * 债券兑付（到期还本付息 / 强赎 / 回售）的手工入口。
@@ -182,6 +195,7 @@ const emit = defineEmits<{
 
 const defaultForm = () => ({
   positionId: null as number | null,
+  redeemKind: "maturity" as BondRedeemKind,
   quantity: undefined as number | undefined,
   netAmount: undefined as number | undefined,
   trade_date: new Date().toISOString().slice(0, 10),
@@ -290,6 +304,7 @@ function buildPayload() {
     ledgerId: props.defaultLedgerId,
     quantity: form.quantity || 0,
     netAmount: form.netAmount || 0,
+    redeemKind: form.redeemKind,
     tradeDate: form.trade_date,
     notes: form.notes
   });

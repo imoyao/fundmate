@@ -46,6 +46,10 @@ def commit_import_rows(rows: List[Dict], family_id: int) -> Dict:
     """
     with get_db() as db:
         result = ImportOrchestrator(db, family_id).commit_from_preview(rows)
+    # M29/P2：导入落库后按本批账本/日期自动识别可转债转股（高置信结转、否则 pending_review）
+    from app.services.bond import auto_resolve_after_import  # noqa: PLC0415
+
+    auto_resolve_after_import(rows, family_id)
     # 会话在这里已提交并关闭（`get_db` 是上下文管理器），后台线程用新会话
     # 读得到本批流水 —— 这正是「此刻触发才能检出缺口」的前提。
     trigger_catalog_backfill_async()

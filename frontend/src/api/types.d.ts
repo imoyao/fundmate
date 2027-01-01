@@ -238,6 +238,11 @@ export interface PositionCreate {
    * 只传净额、`avg_price` 传 0 时，后端按「净额 ÷ 张数」反算流水单价。
    */
   net_amount?: number;
+  /**
+   * 兑付子类型（`op_type='bond_redeem'` 可选）：maturity=到期兑付 / force_redeem=强赎 / put=回售。
+   * 后端存 `transactions.extra.redeem_kind`，用于区分同一兑付操作下的三种退出原因。
+   */
+  redeem_kind?: "maturity" | "force_redeem" | "put";
 }
 
 /**

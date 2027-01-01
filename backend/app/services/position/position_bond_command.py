@@ -65,6 +65,7 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.positions.state import is_covered_by_anchor, mark_position_cleared
 from app.services.pnl.pnl_service import compute_redeem_realized_cents
+from app.services.position.bond_redeem_meta import redeem_annotation_kwargs, resolve_redeem_kind
 from app.services.position.position_write_support import (
     _fee_breakdown_kwargs,
     _get_asset_type,
@@ -81,12 +82,8 @@ DateLike = Union[date, datetime, str, None]
 class RedeemIntent:
     """一次兑付的**已校验**输入与派生量（段间唯一真相源）。
 
-    刻意带着 ORM 行 `position`：frozen 只冻结字段绑定，不冻结对象本身。同一 Session 的
-    identity map 保证 `apply_redeem_to_position` 与 `write_redeem_transaction` 拿到同一实例，
-    避免「二次查询 → 二次判定 → 两段看到不同状态」。
-
-    刻意**不**带 `position_name` / `account_name`：它们要靠写阶段的自愈回填才能确定
-    （快照缺名称 / 账户时按 ID 反查），提前算出来会让「回填」与「取用」分处两段。
+    带 ORM 行 `position` 保证同一 Session identity map 下两段拿到同一实例；
+    不带 position_name/account_name：它们靠写阶段自愈回填，提前算会让回填与取用分处两段。
     """
 
     position: Position
@@ -106,6 +103,8 @@ class RedeemIntent:
     source: str
     # 费用拆分四列（#2137）：`_fee_breakdown_kwargs` 已做完四键齐全校验与元 → 分换算。
     fee_breakdown: dict = field(default_factory=dict)
+    #: 兑付子类型：maturity / force_redeem / put；None = 未指定（旧导入）
+    redeem_kind: Optional[str] = None
 
 
 def resolve_redeem_intent(db: Session, data: dict) -> RedeemIntent:
@@ -124,6 +123,7 @@ def resolve_redeem_intent(db: Session, data: dict) -> RedeemIntent:
     qty_units = Money.shares_to_min_unit(qty_shares)
     if qty_units <= 0:
         raise ValueError('兑付数量必须大于 0')
+    redeem_kind = resolve_redeem_kind(data.get('redeem_kind'))
 
     # 金额三级回退：net_amount（交割单发生金额）→ amount（手动记账实收）→ 价格 × 数量
     raw_amount = data.get('net_amount')
@@ -135,16 +135,14 @@ def resolve_redeem_intent(db: Session, data: dict) -> RedeemIntent:
     else:
         amount_cents = Money.yuan_to_cents(abs(raw_amount))
 
-    # 均价缺失（兑付行常常只给发生金额、不给成交均价）：按到账额 ÷ 份数反算，
-    # 让「金额 / 单价 / 数量」三者自洽，前端在金额列旁展开时才不会显示 0 单价。
+    # 均价缺失（只给发生金额）：按到账额 ÷ 份数反算，让金额/单价/数量自洽
     if price_units <= 0 and qty_units > 0:
         per_share_yuan = Money.cents_to_yuan(amount_cents) / Money.min_unit_to_shares(qty_units)
         price_units = Money.yuan_to_price_units(per_share_yuan)
 
     fee_cents = Money.yuan_to_cents(data.get('fee') or 0)
 
-    # 锚点判定与卖出同口径：若这笔记兑付已含在快照里（归属日 <= 锚点日），快照份额已
-    # 反映它，不再扣减。归属日由判定函数统一取（确认日缺失降级交易日，与派生侧同源）。
+    # 锚点判定与卖出同口径：已含在快照里（归属日 <= 锚点日）则不再扣减
     covered_by_anchor = is_covered_by_anchor(position, data.get('confirm_date'), data.get('trade_date'))
     if not covered_by_anchor and position.quantity < qty_units:
         raise ValueError(
@@ -176,6 +174,7 @@ def resolve_redeem_intent(db: Session, data: dict) -> RedeemIntent:
         import_hash=data.get('import_hash'),
         source=data.get('source') or PositionSource.MANUAL.value,
         fee_breakdown=_fee_breakdown_kwargs(data),
+        redeem_kind=redeem_kind,
     )
 
 
@@ -245,6 +244,7 @@ def write_redeem_transaction(db: Session, intent: RedeemIntent) -> None:
         family_id=intent.family_id,
         # #1232 决策 11：流水来源透传（记一笔默认 manual）
         source=intent.source,
+        **redeem_annotation_kwargs(intent.redeem_kind),
     )
     db.flush()
     # 兑付即退出持仓，与卖出 / 清仓后同样对齐自选状态（静默，失败不影响主链路）
