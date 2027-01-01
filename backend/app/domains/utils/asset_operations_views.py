@@ -4,12 +4,16 @@
 from apiflask import APIBlueprint
 from flask import jsonify, request
 
-from app.core.asset_operations import build_payload
+from app.core.operation_catalog import build_catalog_payload
 
 bp = APIBlueprint('meta', __name__, url_prefix='/api/meta')
 
 
 @bp.get('/asset-operations/')
 def get_asset_operations():
-    """按 asset_class 可选过滤，供前端数据驱动与调试；数据组装在 asset_operations。"""
-    return jsonify({'data': build_payload(asset_class=request.args.get('asset_class') or None), 'message': 'ok'})
+    """按 asset_class / ledger_type 可选过滤（M29/P1+P3）；数据组装在 operation_catalog。"""
+    payload = build_catalog_payload(
+        asset_class=request.args.get('asset_class') or None,
+        ledger_type=request.args.get('ledger_type') or None,
+    )
+    return jsonify({'data': payload, 'message': 'ok'})

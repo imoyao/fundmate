@@ -1365,6 +1365,13 @@ jobs:
       - name: Skill 包准入守卫（阻断）
         run: python scripts/guard_skill_packages.py
 
+      # 导入操作名别名归口注册表（M29/P5，源 #4291/#4293）：各平台映射表里的中文别名必须
+      # 是 operation_specs 某 OperationSpec.aliases 之一；同别名跨操作时 asset_classes 不得重叠
+      # （否则 resolve_operation_code 无法按 asset_type 消歧）。不新增 job——并入本 job。
+      # 回归网：scripts/tests/test_guard_operation_aliases.py（含缺别名 / 类别重叠变异探针）。
+      - name: 资产操作别名归口守卫（阻断）
+        run: python scripts/guard_operation_aliases.py
+
       - name: 跑 scripts/ 下的 Python 守卫/桥接脚本单测
         run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
 

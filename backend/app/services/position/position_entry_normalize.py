@@ -25,7 +25,20 @@ from loguru import logger
 #: `bond_redeem`（#2832）＝债券到期兑付 / 强赎：扣份额，但金额口径是「到账净额」，
 #: 不能用「价格 × 数量」。
 KNOWN_OP_TYPES = frozenset(
-    {'buy', 'deposit', 'sell', 'withdraw', 'dividend', 'dividend_reinvest', 'split', 'bond_redeem'}
+    {
+        'buy',
+        'deposit',
+        'sell',
+        'withdraw',
+        'dividend',
+        'dividend_reinvest',
+        'split',
+        'bond_redeem',
+        # M29/P3：手动记账新增操作（配股缴款 / 新股中签缴款 / 红利税补扣）
+        'stock_rights',
+        'stock_ipo_allot',
+        'dividend_tax',
+    }
 )
 
 

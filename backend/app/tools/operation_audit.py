@@ -5,6 +5,7 @@
 
     python -m app.tools.operation_audit --ledger 12 --origin auto_detect --status auto_applied
     python -m app.tools.operation_audit --code bond_convert --json
+    python -m app.tools.operation_audit --zero-qty --ledger 12      # 零张/可疑流水
     python -m app.tools.operation_audit --explain bond_convert
 """
 
@@ -26,6 +27,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--status', help='操作状态（auto_applied/confirmed/pending_review/rejected/reversed）')
     parser.add_argument('--rule', help='识别判据 id')
     parser.add_argument('--code', help='canonical 操作码')
+    parser.add_argument('--zero-qty', action='store_true', help='只看数量为 0 的买卖流水（零张/可疑遗留）')
     parser.add_argument('--limit', type=int, default=100)
     parser.add_argument('--json', action='store_true', help='输出 JSON（默认每行一条简表）')
     parser.add_argument('--explain', metavar='CODE', help='打印该操作的声明（注册表），不查库')
@@ -65,6 +67,7 @@ def main(argv=None) -> int:
             status=args.status,
             rule=args.rule,
             code=args.code,
+            zero_qty=args.zero_qty,
             limit=args.limit,
         )
     _print_rows(rows, args.json)

@@ -1388,7 +1388,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist/watchlist_auto_join.py`
     # （走 NEW_FILE_LIMITS），本文件净减 2 行 → 652→650。基线下调是收紧，不是放宽。
     # 2026-12-30 services 模块层收束：import 拆行后净减函数内空行，max_func 61→60 收紧。
-    "backend/app/services/position/position_service.py": {'lines': 650, 'max_func': 60, 'max_cc': 13},
+    "backend/app/services/position/position_service.py": {'lines': 647, 'max_func': 60, 'max_cc': 13},
     "backend/app/services/position/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
     # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
     # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
@@ -1666,9 +1666,13 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
     # 2026-12-31 M29/P1 操作注册表（#4289）：core 层新文件首次登记基线，
     # 实测 {501, 29, 7}；登记只为让「只减不增」立刻生效。
-    "backend/app/core/asset_operations.py": {'lines': 500, 'max_func': 29, 'max_cc': 7},
-    # M29/P2：导入操作名 → canonical 操作码（别名索引独立模块，源仍是 asset_operations.OPERATIONS）。
+    # M29/P3：声明数据（OperationSpec/SPECS）拆到 operation_specs.py，逻辑层只剩校验/查询/标注。
+    "backend/app/core/asset_operations.py": {'lines': 108, 'max_func': 29, 'max_cc': 7},
+    "backend/app/core/operation_specs.py": {'lines': 537, 'max_func': 29, 'max_cc': 1},
+    # M29/P1/P3：导入操作名 → canonical 操作码（别名索引独立模块）。
     "backend/app/core/operation_alias.py": {'lines': 59, 'max_func': 27, 'max_cc': 13},
+    # M29/P3：按 ledger_type（手动记账页）的注册表视图（前端数据驱动的唯一来源）。
+    "backend/app/core/operation_catalog.py": {'lines': 60, 'max_func': 17, 'max_cc': 6},
     # 2026-12-17 自选体检登记可选登录前缀（+4 行：元组合拆多行 + 注释）。
     "backend/app/core/auth.py": {'lines': 334, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},

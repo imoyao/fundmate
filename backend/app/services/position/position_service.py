@@ -522,19 +522,11 @@ class PositionService:
 
     @staticmethod
     def process_dividend_reinvest(db: Session, data: dict) -> Optional[Position]:
-        """
-        处理红利再投资：分红到账（现金流入）＋ 按当日净值申购份额（份额增加）。
+        """处理红利再投资：分红到账（现金流入，dividend_cash）＋ 按当日净值申购份额（buy）。
 
-        WHY 拆成两笔流水，而不是记一笔 `dividend_reinvest`：
-        1. 语义真实——先分红入账、再用这笔钱按净值申购，本就是两件事；
-        2. XIRR 自洽——`services/performance/xirr_engine.py` 按类型分流现金流方向：
-           dividend_cash 记流入、buy/dividend_reinvest 记流出。两笔金额相等、一进一出，
-           净额为 0，与「红利再投资不产生实际现金进出」相符；若只记一笔流出，
-           会虚增投入、低估年化。（流水的 amount 字段恒为正，方向由 txn_type 决定，此处不取负）
-        3. 两笔以 link_group_id 配对，便于前端折叠展示为一条「红利再投资」。
-
-        去重：分红流水沿用原始 import_hash（重导时命中即跳过整条记录，见 orchestrator.commit），
-        申购流水用派生 hash `{原 hash}#reinvest`，避开 uq_txn_import_hash 唯一约束。
+        两笔流水为 XIRR 自洽（`services/performance/xirr_engine.py` 按类型分流方向：dividend_cash
+        记流入、buy 记流出，金额相等一进一出净额为 0）并以 link_group_id 配对供前端折叠。
+        去重：分红沿用原始 import_hash；申购用派生 hash `{原 hash}#reinvest` 避开唯一约束。
         """
         position_id = data.get('position_id')
         if not position_id:
@@ -551,8 +543,6 @@ class PositionService:
     def process_orphan_sell_or_withdraw(db: Session, data: dict) -> Optional[Position]:
         """孤儿流水路径：实现见 :mod:`app.services.position.position_sell_import`（#3004 下沉）。"""
         return process_sell_or_withdraw_import(db, data).position
-
-    # ── 债券兑付（#2832）──
 
     # ── 债券兑付（#2832）──
 
@@ -645,6 +635,13 @@ class PositionService:
             return PositionService.process_dividend_reinvest(db, data)
         if op_type == 'split':
             return PositionService.process_orphan_split(db, data)
+        if op_type == 'dividend_tax':
+            from app.services.position.position_manual_extra import process_manual_tax  # noqa: PLC0415
+
+            return process_manual_tax(db, data)
+        if op_type in ('stock_rights', 'stock_ipo_allot'):
+            data['operation_code'] = data.get('operation_code') or op_type
+            return PositionService.process_buy_or_deposit(db, data, force_create_position=True)
         if op_type in ('buy', 'deposit'):
             return PositionService.process_buy_or_deposit(db, data, force_create_position=True)
         raise ValueError(f'不支持的操作类型: {op_type}')

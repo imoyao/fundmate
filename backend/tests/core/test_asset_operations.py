@@ -160,6 +160,44 @@ def test_query_operation_rows_filters_and_parses_evidence(db):
 
 
 # ───────────────────────── 4. 下发接口 ─────────────────────────
+def test_query_operation_rows_zero_qty_filter(db):
+    """M29/P5：--zero-qty 一次列出零张买卖流水（旧种子/可疑遗留）。"""
+    ledger = Ledger(name='零张排查', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+    db.add_all(
+        [
+            Transaction(
+                ledger_id=ledger.id,
+                family_id=1,
+                txn_type='buy',
+                symbol='SH113672',
+                quantity=0,
+                price=0,
+                amount=100,
+                operation_code='buy',
+                operation_origin='import',
+                operation_status='confirmed',
+            ),
+            Transaction(
+                ledger_id=ledger.id,
+                family_id=1,
+                txn_type='buy',
+                symbol='SH600519',
+                quantity=100,
+                price=100,
+                amount=10000,
+                operation_code='buy',
+                operation_origin='import',
+                operation_status='confirmed',
+            ),
+        ]
+    )
+    db.commit()
+    rows = query_operation_rows(db, ledger_id=ledger.id, zero_qty=True)
+    assert [r['symbol'] for r in rows] == ['SH113672']
+
+
 def test_asset_operations_endpoint(client):
     resp = client.get('/api/meta/asset-operations/?asset_class=bond')
     assert resp.status_code == 200
@@ -171,3 +209,28 @@ def test_asset_operations_endpoint(client):
     assert 'fund_convert' not in codes
     assert get_operation('bond_redeem').label == '债券兑付（到期/强赎/回售）'
     assert build_payload()['asset_classes'] == list(ASSET_CLASSES)
+
+
+def test_asset_operations_endpoint_by_ledger_type(client):
+    """M29/P3：按 ledger_type 下发手动记账页操作集（前端不再硬编码）。"""
+    stock = client.get('/api/meta/asset-operations/?ledger_type=stock').get_json()['data']
+    stock_codes = {op['code'] for op in stock['operations']}
+    assert {'buy', 'sell', 'dividend_cash', 'dividend_tax', 'split', 'transfer'} <= stock_codes
+    assert {'bond_redeem', 'bond_convert', 'stock_rights', 'stock_ipo_allot'} <= stock_codes
+    assert 'fund_subscribe' not in stock_codes and 'fund_convert' not in stock_codes
+    assert all(op['ledger_types'] for op in stock['operations'])
+
+    fund = client.get('/api/meta/asset-operations/?ledger_type=fund').get_json()['data']
+    fund_codes = {op['code'] for op in fund['operations']}
+    assert {'fund_subscribe', 'fund_redeem', 'fund_drip', 'fund_convert', 'dividend_reinvest'} <= fund_codes
+    assert 'buy' not in fund_codes and 'sell' not in fund_codes and 'bond_convert' not in fund_codes
+
+
+def test_new_category_aliases_resolve():
+    from app.core.operation_alias import resolve_operation_code
+
+    assert resolve_operation_code('通用回购逆回', 'buy', 'reverse_repo') == 'reverse_repo'
+    assert resolve_operation_code('资管计划实时', 'buy', 'portfolio') == 'portfolio_buy'
+    assert resolve_operation_code('资管T0取现拨', 'sell', 'portfolio') == 'portfolio_sell'
+    assert resolve_operation_code('活期宝即充即用', 'buy', 'money_fund') == 'money_fund_buy'
+    assert resolve_operation_code('收益发放', 'deposit', 'money_fund') == 'money_fund_income'

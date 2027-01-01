@@ -56,9 +56,13 @@ def query_operation_rows(
     status: Optional[str] = None,
     rule: Optional[str] = None,
     code: Optional[str] = None,
+    zero_qty: bool = False,
     limit: int = 100,
 ) -> List[Dict[str, Any]]:
-    """列出带操作标注的流水（默认只看有标注的行；无任何标注的存量行不混进来）。"""
+    """列出带操作标注的流水（默认只看有标注的行；无任何标注的存量行不混进来）。
+
+    ``zero_qty=True`` 只看「数量为 0 的买卖流水」（旧零张种子 / 可疑遗留排查，M29/P5）。
+    """
     query = db.query(Transaction).filter(
         or_(
             Transaction.operation_code.isnot(None),
@@ -76,6 +80,8 @@ def query_operation_rows(
         query = query.filter(Transaction.operation_rule == rule)
     if code:
         query = query.filter(Transaction.operation_code == code)
+    if zero_qty:
+        query = query.filter(Transaction.quantity == 0, Transaction.txn_type.in_(('buy', 'sell')))
     safe_limit = max(1, min(int(limit or 100), MAX_LIMIT))
     return [_serialize(txn) for txn in query.order_by(Transaction.id.desc()).limit(safe_limit).all()]
 
