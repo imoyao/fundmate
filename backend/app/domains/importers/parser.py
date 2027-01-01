@@ -23,12 +23,14 @@ from app.core.constants import (
     DEFAULT_TYPE_CASH,
     DEFAULT_TYPE_STOCK,
     OP_TYPE_LABEL,
-    THS_OP_TYPE_MAP,
 )
 from app.core.decorators import deprecated
 from app.core.symbol_utils import get_normalizer
 from app.domains.importers.templates import STANDARD_TEMPLATE, ImportTemplate
 from app.domains.transactions.models import Transaction
+
+# M29/P3：死表 THS_OP_TYPE_MAP 已删除；本已淘汰解析器统一读活表（避免两份中文映射并存）
+from app.services.importer.mappings import THS_OP_MAP as THS_OP_TYPE_MAP
 
 
 @deprecated('请使用 app/services/importer/ 下的新解析器')

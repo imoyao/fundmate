@@ -830,6 +830,16 @@ jobs:
         run: node --test scripts/tests/guard_ts_any.test.js
         working-directory: ${{ github.workspace }}
 
+      # 完整记账页操作集必须由后端注册表目录驱动（M29/P3 #4291）：硬编码操作数组 /
+      # 标签表回潮即红。回归网含变异探针（scripts/tests/guard_manual_operation_catalog.test.js）。
+      - name: 守卫:完整记账操作集走注册表
+        run: node ../scripts/guard_manual_operation_catalog.mjs
+
+      - name: 完整记账操作集守卫回归网
+        if: ${{ always() }}
+        run: node --test scripts/tests/guard_manual_operation_catalog.test.js
+        working-directory: ${{ github.workspace }}
+
       # 净资产单一出口守卫（#119 / #2883）：资产全景页左卡曾在页面层写
       # 「总资产 − 总负债」，绕过 /api/summary/ 的 net_assets_cny 直出。两条路径当前数值
       # 相同，但口径一变就会三处分叉且无契约测试能发现。本守卫把 #119 从散文规范钉成 CI 判据。
