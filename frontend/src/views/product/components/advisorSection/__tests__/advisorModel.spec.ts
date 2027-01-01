@@ -6,6 +6,7 @@ import {
   buildRiskMetrics,
   fmtPct,
   heldPctText,
+  riskLevelText,
   riseFallClass,
   strategyText
 } from "../advisorModel";
@@ -82,6 +83,31 @@ describe("strategyText：摘优先于详情", () => {
   it("都没有返回空串（模板按 falsy 跳过整段）", () => {
     expect(strategyText(profile())).toBe("");
     expect(strategyText(null)).toBe("");
+  });
+});
+
+describe("riskLevelText：数字风险等级折成五档中文", () => {
+  it("天天基金下发的 1~5 数字码折成中文档位（避免界面出现孤零零的「4」）", () => {
+    expect(riskLevelText("1")).toBe("低风险");
+    expect(riskLevelText("2")).toBe("中低风险");
+    expect(riskLevelText("3")).toBe("中风险");
+    expect(riskLevelText("4")).toBe("中高风险");
+    expect(riskLevelText("5")).toBe("高风险");
+  });
+
+  it("已是中文的（且慢 / 中欧）原样返回", () => {
+    expect(riskLevelText("中高风险")).toBe("中高风险");
+  });
+
+  it("未知值原样返回（不吞掉新码），空值返回空串", () => {
+    expect(riskLevelText("R6")).toBe("R6");
+    expect(riskLevelText(null)).toBe("");
+    expect(riskLevelText(undefined)).toBe("");
+    expect(riskLevelText("  ")).toBe("");
+  });
+
+  it("带空白也能命中（先 trim 再查表）", () => {
+    expect(riskLevelText(" 4 ")).toBe("中高风险");
   });
 });
 
