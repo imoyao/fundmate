@@ -10,6 +10,7 @@
       v-for="card in cards"
       :key="card.key"
       class="rjc__card"
+      :class="card.stateClass"
       :data-a="card.key"
     >
       <div class="rjc__hd">
@@ -64,11 +65,17 @@ const cards = computed(() => {
     const dim = dims.get(rule.key);
     const passed = Boolean(rule.available && rule.passed);
     const tag = !rule.available ? "缺数据" : passed ? "满足" : "未满足";
+    // 「数据缺席」与「实测未满足」视觉分层（2027-01-01 审计）：全红顶边把
+    // 缺数据卡渲染得像负面判据；缺数据卡顶边与圆点转中性灰，满足/未满足不变。
+    const stateClass = !rule.available ? "is-na" : passed ? "is-ow" : "is-uw";
     return {
       key: rule.key,
       name: rule.label,
-      color: COLORS[index % COLORS.length],
+      color: !rule.available
+        ? "var(--border-default)"
+        : COLORS[index % COLORS.length],
       tag,
+      stateClass,
       tagClass: !rule.available ? "is-na" : passed ? "is-ow" : "is-uw",
       obsClass: !rule.available ? "is-na" : passed ? "is-pass" : "is-miss",
       observed: rule.observed || rule.reason || "—",
@@ -98,6 +105,16 @@ const cards = computed(() => {
   border: 1px solid var(--border-light);
   border-top: 3px solid var(--brand-600);
   border-radius: var(--radius-xs);
+}
+
+/* 顶边色跟随判据状态：满足=品牌、未满足=信息蓝、缺数据=中性灰（is-na）。
+   tag/obs 的 is-* 语义与这里共用同一组类名，规则见 computed stateClass。 */
+.rjc__card.is-uw {
+  border-top-color: var(--color-info);
+}
+
+.rjc__card.is-na {
+  border-top-color: var(--border-light);
 }
 
 .rjc__hd {
