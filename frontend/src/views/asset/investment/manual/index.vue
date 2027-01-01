@@ -3,8 +3,6 @@
     class="manual-entry-page min-h-full"
     :style="{ backgroundColor: 'var(--bg-page)' }"
   >
-    <!-- 页头与卡片同列：2026-12-08 收口到全站统一宽度（--layout-content-width /
-         --space-standard），此前 768px 定宽让页头比其它页左移半个屏。 -->
     <div class="manual-shell flex flex-col">
       <!-- 顶部导航与标题（右上角带当前上下文）→ ManualPageHeader -->
       <ManualPageHeader :context="pageContext" @back="router.back()" />
@@ -25,7 +23,6 @@
           @clear="errorPrefill.clear()"
         />
 
-        <!-- 模块零：套利待办（默认折叠，点标题栏展开——常驻展开会顶掉半屏表单） -->
         <TransferTodoCard
           :pending="pendingTransfer"
           :ready="readyToSell"
@@ -107,7 +104,6 @@
             @positions-loaded="sellableLedgerIds = $event"
             @back="router.back()"
           />
-          <!-- 债券兑付：到账净额口径（含利息与代扣税），与卖出的「价格 × 数量」不同 -->
           <BondRedeemForm
             v-else-if="isRedeemLike"
             ref="bondRedeemFormRef"
@@ -115,8 +111,14 @@
             :default-ledger-id="selectedLedgerId"
             @submit-success="onSubmitSuccess"
           />
-          <!-- 转托管：同一本账内场外 ⇄ 场内迁移份额（转托管设计 §4；自带提交按钮，
-             与转换同理不走全局「确认记账」） -->
+          <!-- 可转债转股：债→正股联动，账面价值结转（自带提交按钮，不走全局确认） -->
+          <BondConvertForm
+            v-else-if="isBondConvert"
+            ref="bondConvertFormRef"
+            :ledgers="ledgers"
+            :default-ledger-id="selectedLedgerId"
+            @submit-success="onSubmitSuccess"
+          />
           <VenueTransferForm
             v-else-if="
               currentLedgerType === 'stock' && stockOpType === 'transfer'
@@ -128,7 +130,6 @@
             @go-buy="stockOpType = 'buy'"
             @go-reconcile="onGoReconcile"
           />
-          <!-- 未实现功能占位（当前仅防御性兜底：股票/基金操作均已分支覆盖） -->
           <div
             v-else
             class="py-8 text-center"
@@ -139,10 +140,7 @@
           </div>
         </div>
 
-        <!-- ===== 模块三点五：本次变更（后端预演的只读结果）=====
-           放在表单与提交条之间：它解释的是「按下确认会发生什么」。
-           值全部来自 `POST /api/positions/preview/`（真跑一遍写路径再回滚），
-           前端不另算——两套算法分叉时，用户看到 A、落库是 B。 -->
+        <!-- 本次变更：后端预演（POST /api/positions/preview/）的只读结果 -->
         <ImpactPreviewStrip
           v-if="canSubmitGlobally"
           :preview="impactPreview"
@@ -156,8 +154,7 @@
           @dismiss="justSaved = false"
         />
 
-        <!-- ===== 模块四：底部操作区 → ManualActionBar =====
-           转换与转托管都自带提交（向导第 3 步 / 表单内按钮），全局「确认记账」整条隐藏。 -->
+        <!-- 底部操作区：转换/转托管/兑付/转股自带提交时隐藏全局确认 -->
         <ManualActionBar
           v-if="canSubmitGlobally"
           :submitting="submitting"
@@ -176,6 +173,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import BuyForm from "@/components/QuickEntry/BuyForm.vue";
 import SellForm from "@/components/QuickEntry/SellForm.vue";
 import DividendForm from "./DividendForm.vue";
+import BondConvertForm from "./BondConvertForm.vue";
 import BondRedeemForm from "./BondRedeemForm.vue";
 import ConversionForm from "./ConversionForm.vue";
 import VenueTransferForm from "./VenueTransferForm.vue";
@@ -233,6 +231,7 @@ const {
   sellFormRef,
   dividendFormRef,
   bondRedeemFormRef,
+  bondConvertFormRef,
   conversionFormRef,
   transferFormRef,
   isDirty: isFormDirty
@@ -288,6 +287,7 @@ const ledgerTypes = computed(() =>
 const {
   isSellLike,
   isRedeemLike,
+  isBondConvert,
   isDividendLike,
   isSplit,
   dividendMode,

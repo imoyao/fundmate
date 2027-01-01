@@ -17,7 +17,13 @@
  * 且必须看得见到账净额才能核对。记一笔是两字段快速录入，装不下这条口径，故不进记一笔。
  */
 export type StockOpType =
-  "buy" | "sell" | "dividend" | "split" | "transfer" | "bond_redeem";
+  | "buy"
+  | "sell"
+  | "dividend"
+  | "split"
+  | "transfer"
+  | "bond_redeem"
+  | "bond_convert";
 
 /** 基金 / 银行（类现金）账户可用的操作 */
 export type FundOpType =
@@ -102,6 +108,14 @@ export function isRedeemLikeOf(
   return ledgerType === "stock" && stockOpType === "bond_redeem";
 }
 
+/** 可转债转股：与兑付一样只走证券账户、自带提交按钮（不归入全局确认） */
+export function isBondConvertOf(
+  ledgerType: LedgerType,
+  stockOpType: StockOpType
+): boolean {
+  return ledgerType === "stock" && stockOpType === "bond_convert";
+}
+
 /**
  * 「确认记账」实际走哪条提交通道。
  * 分红类（含拆分）归 dividend，卖出 / 赎回归 sell，兑付归 bond_redeem，
@@ -146,7 +160,8 @@ const STOCK_OP_ORDER: StockOpType[] = [
   "dividend",
   "split",
   "transfer",
-  "bond_redeem"
+  "bond_redeem",
+  "bond_convert"
 ];
 const FUND_OP_ORDER: FundOpType[] = [
   "subscribe",
@@ -163,7 +178,8 @@ const STOCK_OP_LABELS: Record<StockOpType, string> = {
   dividend: "现金分红",
   split: "送股拆分",
   transfer: "转托管",
-  bond_redeem: "债券兑付"
+  bond_redeem: "债券兑付",
+  bond_convert: "可转债转股"
 };
 
 const FUND_OP_LABELS: Record<FundOpType, string> = {
@@ -222,7 +238,8 @@ export function opLabelOf(
   // 免得占位文案与新加的操作类型脱节（曾经两处各写一份，加了兑付后漏了一处）。
   const map: Record<string, string> = {
     ...FUND_OP_LABELS,
-    bond_redeem: STOCK_OP_LABELS.bond_redeem
+    bond_redeem: STOCK_OP_LABELS.bond_redeem,
+    bond_convert: STOCK_OP_LABELS.bond_convert
   };
   return map[type] || type;
 }

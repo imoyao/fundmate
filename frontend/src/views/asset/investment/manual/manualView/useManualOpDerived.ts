@@ -2,6 +2,7 @@ import { computed, type Ref } from "vue";
 import type { LedgerListItem } from "@/api/ledger";
 import {
   dividendModeOf,
+  isBondConvertOf,
   isDividendLikeOf,
   isRedeemLikeOf,
   isSellLikeOf,
@@ -46,6 +47,11 @@ export function useManualOpDerived(deps: {
   /** 债券兑付：只走证券账户，且**不**归入卖出类（不查撮合区间、不列可卖账户） */
   const isRedeemLike = computed(() =>
     isRedeemLikeOf(currentLedgerType.value, stockOpType.value)
+  );
+
+  /** 可转债转股：只走证券账户，自带提交按钮（与兑付同为准入形态） */
+  const isBondConvert = computed(() =>
+    isBondConvertOf(currentLedgerType.value, stockOpType.value)
   );
 
   const isDividendLike = computed(() =>
@@ -93,6 +99,7 @@ export function useManualOpDerived(deps: {
   return {
     isSellLike,
     isRedeemLike,
+    isBondConvert,
     isDividendLike,
     isSplit,
     dividendMode,

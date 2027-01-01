@@ -420,6 +420,27 @@ export function submitVenueTransfer(
   );
 }
 
+/** 手动可转债转股载荷（M29/P2）：债持仓 + 张数（转股价/正股可由条款带出后覆盖） */
+export interface BondConvertPayload {
+  position_id: number;
+  quantity: number;
+  trade_date: string;
+  confirm_date?: string;
+  target_symbol?: string;
+  target_name?: string;
+  convert_price?: number;
+}
+
+/** 手动可转债转股提交（债腿 withdraw + 股腿 deposit，账面价值结转） */
+export function submitBondConvert(data: BondConvertPayload) {
+  return http.request<
+    ApiResponse<{ id: number; symbol: string; name: string; quantity: number }>
+  >("post", `${BASE_URL}bond-convert/`, {
+    data,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
 // ── 待转托管 / 待卖出（派生，不落库；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md）──
 
 /** 场外份额可转场内的一条待办（派生结果，不对应任何表） */
