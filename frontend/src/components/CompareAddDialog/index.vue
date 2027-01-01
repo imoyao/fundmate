@@ -22,6 +22,7 @@ import {
   KIND_SEARCH_HINT,
   addLimitHint,
   canStartCompare,
+  candidateMetaText,
   dialogTitle,
   filterCompareCandidates,
   searchPlaceholder,
@@ -174,9 +175,13 @@ function startCompare() {
           >
             <span class="compare-add__row-main">
               <span class="compare-add__row-name">{{ item.name }}</span>
-              <span class="compare-add__row-meta">
-                {{ item.symbol
-                }}<template v-if="item.company"> · {{ item.company }}</template>
+              <!-- 次要行文案走 candidateMetaText：经理只显所属公司（不露裸哈希），
+                   无公司则整行不渲染；其余品类维持「编码 · 公司」原样。 -->
+              <span
+                v-if="candidateMetaText(item, kind)"
+                class="compare-add__row-meta"
+              >
+                {{ candidateMetaText(item, kind) }}
               </span>
             </span>
             <span class="compare-add__row-state">

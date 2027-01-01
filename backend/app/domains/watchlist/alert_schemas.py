@@ -177,7 +177,11 @@ class AlertEventTargetUpdate(BaseModel):
     ——「跟的是经理本人」正是事件提醒的目标场景，它不需要报价。
     """
 
-    symbol: str = Field(..., min_length=1, description='标准化代码（经理为 MGR_<mgr_code>）')
+    symbol: str = Field(
+        ...,
+        min_length=1,
+        description='标准化代码（经理为 MGR_<mgr_code>）',  # mgr-prefix-allow: 字段说明文本，非前缀判据
+    )
     market: str = Field('', description='市场命名空间（无市场实体给空串）')
     venue: str = Field('', description='EXCHANGE(场内) / OTC(场外)（无实体给空串）')
     asset_type: Optional[str] = Field(None, description='资产类型（小写；服务层归一）')

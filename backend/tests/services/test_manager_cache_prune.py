@@ -216,14 +216,47 @@ def test_hot_set_covers_watchlist_and_held_funds(db):
             current=True,
         )
     )
-    db.add(WatchlistItem(symbol='MGR_' + COLD_MGR.upper(), name='自选经理'))
-    db.add(WatchlistItem(symbol='100001', name='自选基金'))
+    db.add(WatchlistItem(symbol='MGR_' + COLD_MGR.upper(), name='自选经理', asset_type='manager'))
+    db.add(WatchlistItem(symbol='100001', name='自选基金', asset_type='fund'))
     db.add(Position(symbol='100001', symbol_norm='OTC:100001', name='持仓基金'))
     db.commit()
 
     hot = svc.hot_manager_codes(db)
     assert HOT_MGR in hot, '持仓基金的在任经理必须进保留集'
     assert COLD_MGR in hot, '自选里的经理必须进保留集'
+
+
+def test_watchlist_manager_keyed_by_asset_type_not_symbol_prefix(db):
+    """自选经理的判据是 `asset_type='manager'`：symbol 是裸码（无 `MGR_` 前缀）也要读出裸小写码。
+
+    这是本次改动的关键收益——热集**不依赖 symbol 前缀写法**。若按前缀筛，将来把自选里的
+    经理 symbol 迁成裸码时会「读空热集」⇒ 自动 prune 把仍在用的经理深度分析缓存当冷集删掉。
+    变异探针：把查询改回 `WHERE symbol LIKE 'MGR%'`（或按前缀过滤）→ 本用例转红。
+    """
+    db.add(WatchlistItem(symbol=HOT_MGR.upper(), name='裸码自选经理', asset_type='manager'))
+    db.commit()
+
+    assert svc.read_watchlist_manager_codes(db) == {HOT_MGR}
+
+
+def test_watchlist_manager_ignores_non_manager_rows_even_with_prefix(db):
+    """`asset_type` 是权威判据：非经理行即使 symbol 带前缀也不得算进经理热集。
+
+    取舍见 `read_watchlist_manager_codes` docstring：不为「asset_type 为空但 symbol 带前缀」
+    的历史行保留前缀兜底——那等于把本次要收口的前缀判据原样搬回来。
+    """
+    db.add(WatchlistItem(symbol='MGR_' + HOT_MGR, name='带前缀但非经理', asset_type='fund'))
+    db.add(WatchlistItem(symbol='100001', name='自选基金', asset_type='fund'))
+    db.commit()
+
+    assert svc.read_watchlist_manager_codes(db) == set()
+
+
+def test_watchlist_manager_codes_raises_when_table_missing(db, monkeypatch):
+    """拿不到 watchlist 表时抛 `HotSetUnavailable`，不得退化成空热集（空热集 ⇒ 误删）。"""
+    monkeypatch.setattr(svc, '_has_table', lambda _db, _table: False)
+    with pytest.raises(svc.HotSetUnavailable):
+        svc.read_watchlist_manager_codes(db)
 
 
 def test_missing_source_table_raises_instead_of_empty_hot_set(db, monkeypatch):

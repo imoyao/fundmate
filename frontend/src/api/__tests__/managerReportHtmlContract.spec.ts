@@ -18,6 +18,8 @@ describe("单文件 HTML 导出接线", () => {
     );
     expect(report).toContain("ManagerReportExportBar");
     expect(report).toContain('v-if="report"');
+    // 报告页把经理姓名传给导出栏（下载文件名靠姓名 + 日期派生，不用内部编码）
+    expect(report).toContain(':mgr-name="report.name"');
     expect(bar).toContain('trigger="click"');
     expect(bar).toContain("el-dropdown-menu");
     expect(bar).toContain("HTML 单文件");
@@ -27,14 +29,16 @@ describe("单文件 HTML 导出接线", () => {
     expect(bar).toMatch(/@media print[\s\S]*?display:\s*none/);
   });
 
-  it("导出经 blob 取回并交给浏览器下载 / 打印", () => {
+  it("导出经 blob 取回并交给浏览器下载 / 打印；文件名不含内部编码", () => {
     const composable = read(
       "../../views/manager/composables/useManagerReportExport.ts"
     );
     expect(composable).toContain("fetchManagerReportHtml({");
-    expect(composable).toContain(
-      "a.download = `manager-report-${mgrCode}.html`"
-    );
+    // 下载名由纯函数 managerReportFileName（姓名 + 日期）派生，
+    // 不再把 mgrCode（可能是 MGR_<hash> 派生码）写进文件名。
+    expect(composable).toContain("a.download = managerReportFileName(");
+    expect(composable).not.toContain("manager-report-${mgrCode}");
+    expect(composable).not.toContain("`manager-report-");
     expect(composable).toContain('window.open(`${url}#autoprint`, "_blank")');
   });
 

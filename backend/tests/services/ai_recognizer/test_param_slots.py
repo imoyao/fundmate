@@ -38,7 +38,9 @@ def test_canonical_forms():
     assert ps.is_canonical(ps.KIND_INDEX, '931151.CSI')
     assert ps.is_canonical(ps.KIND_ADVISOR, 'ZH032680')
     assert ps.is_canonical(ps.KIND_MANAGER, 'MGR_12345')
+    assert ps.is_canonical(ps.KIND_MANAGER, 'mgr_12345')
     assert ps.is_canonical(ps.KIND_MANAGER, '470da3d12666')
+    assert not ps.is_canonical(ps.KIND_MANAGER, '张坤')
 
 
 def test_canonical_value_does_not_touch_note():

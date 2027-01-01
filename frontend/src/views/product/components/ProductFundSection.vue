@@ -6,7 +6,7 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { FundProfileResult } from "@/api/products";
 import { fetchFundProfile } from "./productProfileCache";
-import { productRoute } from "@/utils/productIdentity";
+import { managerSymbol, productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
 import FundTradeTimeline from "./FundTradeTimeline.vue";
 import ProductAlertButton from "./ProductAlertButton.vue";
@@ -188,7 +188,7 @@ watch(() => props.symbol, load, { immediate: true });
                 :to="
                   productRoute({
                     assetType: 'manager',
-                    symbol: `MGR_${m.mgr_code}`
+                    symbol: managerSymbol(m.mgr_code)
                   })
                 "
                 >{{ m.name }}</RouterLink

@@ -52,6 +52,7 @@
         <ManagerReportExportBar
           v-if="report"
           :mgr-code="report.mgr_code"
+          :mgr-name="report.name"
           @toggle-archive="archiveOpen = !archiveOpen"
         />
         <ManagerIdentityDecisionDialog />

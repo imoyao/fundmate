@@ -526,6 +526,20 @@ jobs:
       - name: 场外 OF 前缀只在唯一剥离入口（阻断）
         run: python scripts/guard_of_prefix.py
 
+      # 经理 `MGR_` 命名空间前缀字面量只允许出现在唯一归一处（4 个豁免文件：
+      # core/constants.py、services/common/manager_symbol.py、services/manager/manager_code.py、
+      # frontend/src/utils/productIdentity.ts）。与上面 `OF.` 前缀同族：决定**不加存储层清理**，
+      # 而是把「判断 / 剥除这个前缀」收口到唯一实现，禁止字面量在多处手写——散落 N 份就是
+      # 「有时有时没有」的机制成因（某处改口径、别处没跟上，症状只在某个入口出现）。
+      # 判据：生产代码（backend/app + frontend/src，排除测试）的**代码**里出现 `MGR_` / `MGR%`
+      # 即红，注释 / docstring 放行；行内 `mgr-prefix-allow` 豁免（仅限讲机制 / 反例）。
+      # 豁免名单文件缺失、缺 backend/app 或 frontend/src ⇒ 退 2（结论不可信，不得当通过）。
+      # 判据边界见脚本 docstring；回归网 scripts/tests/guard_mgr_prefix.test.js（15 条，
+      # 含变异探针与失败态探针），由本 job 顶部的 `node --test "scripts/tests/*.test.js"` 统一收。
+      # 同属「前缀字面量扩散」一类，并入本 job 而不新增 job（不新增就不必动 gate.needs）。
+      - name: 经理 MGR_ 前缀字面量只在唯一归一处（阻断）
+        run: python scripts/guard_mgr_prefix.py
+
       # 密钥引用位置守卫（源 CNB #148，2026-10-12，两个形态都踩过）：
       # git-sync 凭据必须挂**插件任务级 `imports`**（与 image 平级），
       # ① 挂流水线级 imports ⇒ 死在 Prepare（`declares allow_images … plugin tasks`）；

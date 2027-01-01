@@ -60,6 +60,8 @@ from loguru import logger
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
+from app.services.manager.manager_code import bare_manager_code
+
 # ── 容量与阈值（取值理由见模块 docstring 与各处注释）──
 
 #: LRU 保留的**非热集经理**数。真库实测：热集 377+14≈380 位已覆盖「用户自己的持仓结构」，
@@ -86,8 +88,6 @@ DELETE_CHUNK = 200
 MIN_PRUNE_INTERVAL_SECONDS = 3600
 
 _TRUTHY_OFF = {'0', 'false', 'no', 'off'}
-#: 自选里的经理 symbol 前缀（`MGR_<12位哈希>`，见 `watchlist.models` 的 symbol 注释）
-_MGR_PREFIX = 'MGR_'
 #: 「6 位纯数字」= 场外基金代码；场内 `SH600519` / `00700.HK` 不算（同 `hot_codes` 口径）
 _SIX_DIGITS = re.compile(r'^[0-9]{6}$')
 #: 热集来源表：**只要自选与持仓**。刻意不含 `transactions`——流水是历史行为，
@@ -127,14 +127,31 @@ def _has_table(db: Session, table: str) -> bool:
 
 
 def read_watchlist_manager_codes(user_db: Session) -> Set[str]:
-    """自选里的经理（`watchlist.symbol = MGR_<code>`）→ 裸小写码。"""
-    rows = user_db.execute(text("SELECT symbol FROM watchlist WHERE symbol LIKE 'MGR%'")).fetchall()
+    """自选里的经理（`watchlist.asset_type = 'manager'`）→ 裸小写 `mgr_code`。
+
+    **判据是 `asset_type`，不是 symbol 前缀**（原实现 `symbol LIKE 'MGR%'` + 手写剥前缀）。
+    理由：前缀只是 symbol 的**写法**，不是身份判据——一旦自选里的经理 symbol 迁成裸码，
+    按前缀筛会**读空热集** ⇒ 自动 prune 把仍在用的经理深度分析缓存当冷集删掉（最贵的那
+    批：有位档位经理重算 22.9s，见模块 docstring 的真库实测）。
+    本地真库实测（2027-01-01）：`watchlist` 的经理行 **18/18** `asset_type='manager'`。
+
+    剥前缀 / 转小写走同包 `bare_manager_code`（经理码唯一归一入口，兼容带前缀 / 裸码 /
+    大小写混存），本函数不再出现 `MGR_` 字面量。
+
+    取舍（**不**兜底「`asset_type` 为空、symbol 却带前缀」的历史行）：`asset_type` 自
+    #1286 起由写入侧统一规范化落库（`core/asset_types`），空值只可能是手造数据；为它补
+    一条 `OR symbol LIKE` 等于把前缀判据原样搬回来——那正是本次要消灭的东西。表 / 列缺失
+    等结构异常一律抛 `HotSetUnavailable`：调用方据此 fail-open（不删），而不是按空热集误删。
+    """
+    if not _has_table(user_db, 'watchlist'):
+        raise HotSetUnavailable('热集来源表缺失: watchlist')
+    try:
+        rows = user_db.execute(text("SELECT symbol FROM watchlist WHERE lower(asset_type) = 'manager'")).fetchall()
+    except Exception as e:  # noqa: BLE001 - 列缺失等结构异常同样按「拿不到热集」处理
+        raise HotSetUnavailable(f'watchlist 经理行不可读: {e}') from e
     codes: Set[str] = set()
     for (symbol,) in rows:
-        value = (symbol or '').strip()
-        if not value.upper().startswith(_MGR_PREFIX):
-            continue
-        code = value[len(_MGR_PREFIX) :].strip().lower()
+        code = bare_manager_code(symbol)
         if code:
             codes.add(code)
     return codes

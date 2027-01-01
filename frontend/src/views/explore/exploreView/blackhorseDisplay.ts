@@ -3,7 +3,7 @@
  * 可单独跑单测；composable 与面板都从这里取同一份格式与语义色。
  */
 
-import { productRoute } from "@/utils/productIdentity";
+import { managerSymbol, productRoute } from "@/utils/productIdentity";
 
 /** 小数 → 带符号百分比；null / 非有限值一律「—」，不拿 0 冒充业绩。 */
 export function formatAnnualized(value: number | null | undefined): string {
@@ -46,7 +46,7 @@ export function fundRoute(code: string | null | undefined): string {
 export function managerRoute(code: string | null | undefined): string {
   const bare = (code ?? "").trim();
   return bare
-    ? productRoute({ assetType: "manager", symbol: `MGR_${bare}` })
+    ? productRoute({ assetType: "manager", symbol: managerSymbol(bare) })
     : "";
 }
 

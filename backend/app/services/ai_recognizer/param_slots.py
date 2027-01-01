@@ -31,6 +31,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
+from app.services.common.api import is_manager_symbol
+
 #: 槽位种类。`opaque` = 上游内部编号（本地无从推断），`text` 见 FREE_TEXT_PARAMS。
 KIND_FUND = 'fund'
 KIND_MANAGER = 'manager'
@@ -213,8 +215,11 @@ _CANONICAL = {
     KIND_ADVISOR: re.compile(r'^[A-Za-z]{1,3}\d{4,8}$'),
     KIND_INDEX: re.compile(r'^\d{6}(\.(SH|SZ|CSI|CNI|BJ))?$', re.IGNORECASE),
     KIND_STOCK: re.compile(r'^(\d{6}(\.(SH|SZ|BJ))?|[A-Z]{1,5})$', re.IGNORECASE),
-    KIND_MANAGER: re.compile(r'^(MGR_\w+|[0-9a-f]{8,}|\d{4,})$', re.IGNORECASE),
 }
+
+#: 经理裸码 / 简码形态（不带命名空间前缀那一支）。带前缀的判定走 ``is_manager_symbol``
+#: ——前缀字面量与判断只在唯一归一处（`services/common/manager_symbol.py`），这里不再抄一份。
+_MANAGER_BARE_RE = re.compile(r'^([0-9a-f]{8,}|\d{4,})$', re.IGNORECASE)
 
 #: 候选上限（回给模型的列表不能比原问题还长）
 MAX_CANDIDATES = 5
@@ -247,9 +252,13 @@ def slot_kind(param: str) -> Optional[str]:
 
 def is_canonical(kind: str, value: str) -> bool:
     """值是否已是该种类的规范形态（规范形态一律不动，省一次查询）。"""
-    pattern = _CANONICAL.get(kind)
     text = str(value or '').strip()
-    if pattern is None or not text:
+    if not text:
+        return False
+    if kind == KIND_MANAGER:
+        return is_manager_symbol(text) or bool(_MANAGER_BARE_RE.fullmatch(text))
+    pattern = _CANONICAL.get(kind)
+    if pattern is None:
         return False
     return bool(pattern.fullmatch(text))
 

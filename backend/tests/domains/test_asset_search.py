@@ -174,6 +174,18 @@ class TestSearchAssets:
         assert hit['market'] == ''
         assert hit['extra']['company'] == '易方达基金'
 
+    def test_manager_hit_by_prefixed_code(self, client, db):
+        """粘贴带 MGR_ 前缀的码（watchlist.symbol 形态）也要命中，输出 code 仍为 `MGR_<mgr_code>`。
+
+        前缀的剥除走 `common.manager_symbol`（#4060 单一实现），本处只钉契约不钉实现。
+        """
+        _seed(db)
+        for q in ('MGR_abc123def456', 'MGR_ABC123DEF456'):
+            resp = client.get('/api/search/assets/', query_string={'q': q})
+            hit = next(i for i in resp.get_json()['data'] if i['asset_type'] == 'manager')
+            assert hit['code'] == 'MGR_abc123def456'
+            assert hit['name'] == '张坤'
+
     def test_single_source_failure_does_not_block(self, client, db, monkeypatch):
         """单源抛错不阻断其他品种（Partial failure 容忍）。"""
         _seed(db)

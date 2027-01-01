@@ -71,6 +71,22 @@ def test_behavior_dimension_activates_after_watchlist_data(db):
     assert rows[star.mgr_code]['behavior_score'] == 0.0
 
 
+def test_behavior_counts_bare_code_manager_symbol(db):
+    """自选经理 symbol 为裸码（无 `MGR_` 前缀）时，行为维度照样生效。
+
+    判据是 `asset_type='manager'` 而非 symbol 前缀——否则将来迁裸码后行为维度会静默归零
+    （权重悄悄退回冷启动的 60/40，没有任何报错）。变异探针：把过滤改回
+    `WatchlistItem.symbol.like('MGR_%')` → 本用例的 behavior_score 变成 0.0，转红。
+    """
+    star, newcomer = _seed_managers(db)
+    db.add(WatchlistItem(symbol=newcomer.mgr_code, asset_type='manager'))
+    db.commit()
+    rows = {r['mgr_code']: r for r in manager_report_hotset.compute_hotset(db)}
+    assert rows[newcomer.mgr_code]['behavior_score'] == 1.0
+    assert rows[newcomer.mgr_code]['reasons_json']['behavior_hits'] == 1
+    assert rows[star.mgr_code]['behavior_score'] == 0.0
+
+
 def test_pregenerate_respects_cap_skips_cache_and_charges_no_user_quota(db, monkeypatch):
     star, _ = _seed_managers(db)
     manager_report_hotset.compute_hotset(db)

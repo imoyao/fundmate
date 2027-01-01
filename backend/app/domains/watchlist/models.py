@@ -19,7 +19,7 @@ class WatchlistItem(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     symbol = Column(
         String(50),
         nullable=False,
-        comment='标准化代码（场内 SH600519 形态/场外基金 6 位码；经理 MGR_ 前缀/组合平台原生码，#1286）',
+        comment='标准化代码（场内 SH600519 形态/场外基金 6 位码；经理 MGR_ 前缀/组合平台原生码，#1286）',  # mgr-prefix-allow: 库注释文本，非前缀判据
     )
     name = Column(
         String(100),
@@ -306,7 +306,12 @@ class WatchlistEventSubscription(Base, PrimaryKeyMixin, TimestampMixin, FamilySc
 
     __tablename__ = 'watchlist_event_subscriptions'
 
-    symbol = Column(String(50), nullable=False, default='', comment='业务键：标准化代码（经理为 MGR_<mgr_code>）')
+    symbol = Column(
+        String(50),
+        nullable=False,
+        default='',
+        comment='业务键：标准化代码（经理为 MGR_<mgr_code>）',  # mgr-prefix-allow: 库注释文本，非前缀判据
+    )
     market = Column(String(10), nullable=False, default='', comment='业务键：市场命名空间')
     venue = Column(String(10), nullable=False, default='', comment='业务键：EXCHANGE / OTC')
     asset_type = Column(

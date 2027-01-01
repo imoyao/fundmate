@@ -2,6 +2,11 @@
 // 后端确定性渲染，零外链；这里只负责带鉴权头取 Blob 并交给浏览器下载 / 打印。
 import { ref } from "vue";
 import { fetchManagerReportHtml } from "@/api/products";
+// 下载文件名（不含内部编码）的纯函数口径独立成模块，便于单测与复用：
+// 详见 managerReportFileName.ts。
+import { managerReportFileName } from "./managerReportFileName";
+
+export { managerReportFileName };
 
 export function useManagerReportExport() {
   const exporting = ref(false);
@@ -26,13 +31,13 @@ export function useManagerReportExport() {
     }
   }
 
-  async function downloadHtml(mgrCode: string, legs?: string) {
+  async function downloadHtml(mgrCode: string, legs?: string, name?: string) {
     const blob = await fetchBlob(mgrCode, legs);
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `manager-report-${mgrCode}.html`;
+    a.download = managerReportFileName(name);
     document.body.appendChild(a);
     a.click();
     a.remove();
