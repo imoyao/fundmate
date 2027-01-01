@@ -397,6 +397,21 @@ def _source_view(
     return _pending_view(base)
 
 
+def ensure_background_fetch(bind: Any, mgr_code: str, provider: str) -> bool:
+    """给按需消费方（如经理对比 #4304）复用的懒加载闸门。
+
+    Returns:
+        True = 已在取数（本请求派发，或已有人在飞）；False = 近期失败过，
+        ``FAILURE_TTL`` 内不重试（避免每个请求都重打上游）。
+    """
+    key = (mgr_code, provider)
+    if _recent_failure(key) is not None:
+        return False
+    if _claim(key):
+        _start_background(bind, mgr_code, provider, None)
+    return True
+
+
 def build_manager_score(
     db: Any,
     mgr_code: str,
@@ -438,4 +453,4 @@ def build_manager_score(
     return {'mgr_code': manager.mgr_code, 'name': manager.name, 'sources': items}
 
 
-__all__ = ['PROVIDERS', 'build_manager_score']
+__all__ = ['PROVIDERS', 'build_manager_score', 'ensure_background_fetch']
