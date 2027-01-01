@@ -168,20 +168,31 @@ def _rows_for_stint(stint: Mapping[str, Any], history: Sequence[Mapping[str, Any
 
 
 def _load_navs(db: Session, codes: Sequence[str]) -> Dict[str, List[Tuple[date, Optional[float]]]]:
-    from app.domains.funds.models import DailyWorth  # noqa: PLC0415
+    """历任基金的完整累计净值序列 `{code: [(date, acc_nav), ...]}`（升序）。
+
+    走裸 SQL + `expanding` IN：一次可取几十只基金 × 全历史（实测 3.7 万行），
+    而 ORM 路径每行都要过 `TolerantDate` 类型装饰器（37k 次 coerce + 行包装，
+    实测 ~1.4 秒）。裸 SQL 在 Python 侧解析 ISO 日期，同数据量约 0.1 秒；
+    口径不变（acc_nav 原值、缺失 None、按日期升序、按 code 分组）。
+    """
+    from sqlalchemy import bindparam, text  # noqa: PLC0415
 
     if not codes:
         return {}
-    rows = (
-        db.query(DailyWorth.fund_code, DailyWorth.date, DailyWorth.acc_nav)
-        .filter(DailyWorth.fund_code.in_(list(codes)))
-        .order_by(DailyWorth.date.asc())
-        .all()
-    )
+    stmt = text(
+        'SELECT fund_code, daily_worth.date AS nav_date, acc_nav FROM daily_worth '
+        'WHERE fund_code IN :codes ORDER BY daily_worth.date ASC'
+    ).bindparams(bindparam('codes', expanding=True))
     out: Dict[str, List[Tuple[date, Optional[float]]]] = {}
-    for code, day, nav in rows:
-        if day is not None:
-            out.setdefault(code, []).append((day, float(nav) if nav is not None else None))
+    for code, day, nav in db.execute(stmt, {'codes': list(codes)}):
+        if day is None:
+            continue
+        if isinstance(day, str):
+            try:
+                day = date.fromisoformat(day[:10])
+            except ValueError:
+                continue
+        out.setdefault(code, []).append((day, float(nav) if nav is not None else None))
     return out
 
 

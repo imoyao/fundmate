@@ -398,9 +398,13 @@ def build_manager_compare(db: Session, raw_codes: Any) -> Dict[str, Any]:
     from app.domains.funds.models import Manager
 
     codes = normalize_codes(raw_codes)
+    # 一次 IN 查齐再按入参顺序回填（旧实现逐个 query → N 条 SQL；错误信息仍逐码给出）
+    by_code = {
+        (m.mgr_code or '').lower(): m for m in db.query(Manager).filter(func.lower(Manager.mgr_code).in_(codes)).all()
+    }
     managers: List[Any] = []
     for code in codes:
-        manager = db.query(Manager).filter(func.lower(Manager.mgr_code) == code).first()
+        manager = by_code.get(code)
         if manager is None:
             raise LookupError(f'基金经理不存在：{code}')
         managers.append(manager)

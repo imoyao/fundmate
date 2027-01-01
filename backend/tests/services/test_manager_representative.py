@@ -136,3 +136,74 @@ class TestBlackhorseShareSameJudgement:
         """同一批候选里，榜与详情页挑中的是同一只（否则界面上两个代表作打架）。"""
         rows = [_row('000001', 0.15, 900), _row('000002', 0.19, 1200)]
         assert pick_representative_fund(rows)['fund_code'] == select_representative(rows)['fund_code']
+
+
+class TestBatchRepresentative:
+    """批量取数（一条 CTE 算年化 + 一次 IN 取候选）与逐位调用同口径。"""
+
+    def test_batch_matches_single_and_uses_one_annualized_query(self, db):
+        from datetime import date
+
+        from sqlalchemy import event
+
+        from app.domains.funds.models import DailyWorth, Fund, FundManager, Manager, ManagerTenure
+        from app.services.manager.manager_representative import (
+            batch_manager_representatives,
+            build_manager_representative,
+        )
+
+        base = date(2026, 10, 9)
+        mgr_a = Manager(mgr_code='mgr_batch_0001', name='甲')
+        mgr_b = Manager(mgr_code='mgr_batch_0002', name='乙')
+        db.add_all([mgr_a, mgr_b])
+        db.flush()
+        fund_1 = Fund(fund_code='900001', name='基金一')
+        fund_2 = Fund(fund_code='900002', name='基金二')
+        db.add_all([fund_1, fund_2])
+        db.flush()
+        db.add_all(
+            [
+                FundManager(fund_id=fund_1.id, mgr_id=mgr_a.id, is_classic=False),
+                FundManager(fund_id=fund_2.id, mgr_id=mgr_a.id, is_classic=False),
+                FundManager(fund_id=fund_2.id, mgr_id=mgr_b.id, is_classic=False),
+            ]
+        )
+        db.add_all(
+            [
+                ManagerTenure(fund_id=fund_1.id, mgr_id=mgr_a.id, start_date=date(2024, 1, 1), current=True),
+                ManagerTenure(fund_id=fund_2.id, mgr_id=mgr_a.id, start_date=date(2024, 6, 1), current=True),
+                ManagerTenure(fund_id=fund_2.id, mgr_id=mgr_b.id, start_date=date(2024, 6, 1), current=True),
+            ]
+        )
+        # 基金一任期内涨幅 50%（年化更高），基金二 20% → 甲的代表作应是基金一
+        for code, rows_ in (
+            ('900001', [(date(2024, 1, 2), 1.0), (base, 1.5)]),
+            ('900002', [(date(2024, 6, 3), 1.0), (base, 1.2)]),
+        ):
+            for d, nav in rows_:
+                db.add(DailyWorth(fund_code=code, date=d, unit_nav=nav, acc_nav=nav))
+        db.commit()
+
+        single_a = build_manager_representative(db, mgr_a.id, as_of=base)
+        single_b = build_manager_representative(db, mgr_b.id, as_of=base)
+        assert single_a is not None and single_a['fund_code'] == '900001'
+        assert single_b is not None and single_b['fund_code'] == '900002'
+
+        statements = []
+
+        def _capture(_conn, _cursor, statement, *_args, **_kw):
+            statements.append(statement)
+
+        engine = db.get_bind()
+        event.listen(engine, 'before_cursor_execute', _capture)
+        try:
+            batch = batch_manager_representatives(db, [mgr_a.id, mgr_b.id], as_of=base)
+        finally:
+            event.remove(engine, 'before_cursor_execute', _capture)
+
+        assert batch == {mgr_a.id: single_a, mgr_b.id: single_b}
+        # 年化批量：2 位经理共 3 条候选只发 1 条 CTE（逐位实现是 2 × 3 = 6 条点查）
+        annual_queries = [s for s in statements if 'WITH c(fund_code, start_d, stop_d)' in s]
+        assert len(annual_queries) == 1
+        # 候选取数也不随经理数线性增长：一次 IN 取全量（旧实现逐位 = 2 组查询）
+        assert not any('fund_managers.mgr_id = ' in s for s in statements)

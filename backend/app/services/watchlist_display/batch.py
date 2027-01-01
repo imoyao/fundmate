@@ -366,15 +366,22 @@ class BatchContext:
                     self._group_names[gid] = gname
 
     def _prefetch_advisors(self):
-        # 5. AdvisorPortfolio + AdvisorHolding
+        # 5. AdvisorPortfolio + AdvisorHolding（持仓占比一次 IN 取齐，按组合分组，不逐只查）
         advisors = self.db.query(AdvisorPortfolio).filter(AdvisorPortfolio.code.in_(self.symbols)).all()
+        if not advisors:
+            return
         for adv in advisors:
             self._advisor[adv.code] = adv
-            ratios = [
-                float(r[0])
-                for r in self.db.query(AdvisorHolding.after_ratio).filter_by(portfolio_id=adv.id).all()
-                if r[0] is not None
-            ]
+        ratios_by_portfolio: dict[int, list[float]] = {}
+        for portfolio_id, ratio in (
+            self.db.query(AdvisorHolding.portfolio_id, AdvisorHolding.after_ratio)
+            .filter(AdvisorHolding.portfolio_id.in_([adv.id for adv in advisors]))
+            .all()
+        ):
+            if ratio is not None:
+                ratios_by_portfolio.setdefault(portfolio_id, []).append(float(ratio))
+        for adv in advisors:
+            ratios = ratios_by_portfolio.get(adv.id)
             if ratios:
                 self._advisor_ratios[adv.code] = ratios
 

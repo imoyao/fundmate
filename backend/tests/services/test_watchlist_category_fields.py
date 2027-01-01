@@ -325,6 +325,29 @@ def test_compute_fund_return_fields_insufficient():
     assert compute_fund_return_fields(rows) == {}
 
 
+def test_compute_fund_return_fields_anchor_to_last_nav():
+    """数据陈旧时窗口锚定序列末点：不再按 today 切窗后退化首点导致整屏同值。"""
+    rows = [
+        DailyWorth(fund_code='X', date=date(2025, 1, 1), acc_nav=1.0),
+        DailyWorth(fund_code='X', date=date(2025, 11, 1), acc_nav=1.2),
+        DailyWorth(fund_code='X', date=date(2025, 12, 1), acc_nav=1.32),
+    ]
+    out = compute_fund_return_fields(rows)
+    assert out['fund_return_1m'] == 10.0  # 锚 2025-12-01 回看 30 天 → 2025-11-01 的 1.2
+    assert out['fund_return_1y'] == 32.0
+    assert out['fund_return_ytd'] == 32.0
+
+
+def test_interval_return_start_after_last_point_is_none():
+    """窗口起点晚于末点 ⇒ None，不退化到首点（与 fund_performance 同修）。"""
+    from app.services.watchlist_display.category_fields import _interval_return
+
+    points = [(date(2025, 1, 1), 1.0), (date(2025, 12, 1), 1.32)]
+    assert _interval_return(points, date(2026, 1, 1)) is None
+    # 起点早于首点 → 取首点（首点 ≥ 起点）
+    assert _interval_return(points, date(2024, 12, 1)) == 32.0
+
+
 def test_manager_style_labels_and_tenure_return_missing_stay_empty(db):
     """无重仓披露 / 任期覆盖不足一年时，风格标签为空列表、任期年化为 None（不编数）。"""
     _seed(db)

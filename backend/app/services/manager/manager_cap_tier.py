@@ -357,12 +357,19 @@ def build_fund_cap_tier(
     db: Session,
     fund_code: str,
     report_date=None,
+    *,
+    membership: Optional[Mapping[str, str]] = None,
+    universe: Optional[set] = None,
 ) -> Optional[CapTierResult]:
     """取某只基金某一报告期的持仓并判定市值档。
 
     `report_date` 缺省取该基金最新报告期。**前十大口径（`top10`）也能判**，但覆盖率
     天然只有前十大——`basis` 会带上口径标记，调用方必须原样展示，否则「只披露 10 只」
     会被读成「只买了 10 只」。
+
+    `membership` / `universe` 可由调用方预先构建并复用（批量判档时**必须**传）：
+    两者是全库共用的只读参照表，逐只重建会让批量判档退化成「基金数 × 两张全表读」
+    （实测 337 只 × 2 ≈ 674 次全表扫描、33 秒）。缺省仍各自现建，保持单只调用简单。
     """
     query = db.query(FundHolding).filter(FundHolding.fund_code == fund_code)
     if report_date is None:
@@ -379,8 +386,10 @@ def build_fund_cap_tier(
     if not rows:
         return None
 
-    membership = build_index_membership(db)
-    universe = build_a_share_universe(db)
+    if membership is None:
+        membership = build_index_membership(db)
+    if universe is None:
+        universe = build_a_share_universe(db)
     return classify_cap_tier(
         [(r.stock_code, r.ratio) for r in rows],
         membership,
