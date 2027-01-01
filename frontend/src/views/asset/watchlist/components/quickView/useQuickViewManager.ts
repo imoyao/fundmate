@@ -4,6 +4,7 @@ import {
   type ManagerProfileResult
 } from "@/api/products/manager";
 import { unwrap } from "./quickViewModel";
+import { bareManagerCode } from "@/utils/productIdentity";
 
 /**
  * 基金经理速览的「代表作 / 年化」按需取数（#1864）。
@@ -26,7 +27,7 @@ export function useQuickViewManager(opts: {
   let token = 0;
   async function load(symbol: string) {
     const my = ++token;
-    const bare = symbol.replace(/^MGR_/i, "");
+    const bare = bareManagerCode(symbol);
     if (!bare) return;
     loading.value = true;
     try {

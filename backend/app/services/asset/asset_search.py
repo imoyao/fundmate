@@ -10,8 +10,7 @@
 - 基金源是唯一带外部兜底（akshare）的源：兜底准入受 #2218 条件跳过约束——
   其它本地源已有命中即不打外部（见 _search_funds / _other_local_providers_hit）。
 - 统一信封 {code, name, asset_type, market, venue, extra}：
-  - code 即 watchlist.symbol 的取值（经理 MGR_ 前缀、组合平台原生码）；
-  - market/venue 为 '' 表示无市场实体（经理/组合，SQLite UNIQUE 空串约定）；
+  - code 即 watchlist.symbol 的取值（经理 MGR_ 前缀、组合平台原生码）；market/venue 为 '' 表示无市场实体（经理/组合，SQLite UNIQUE 空串约定）；
   - extra 为品种差异化展示字段（#1285 消费），可选。
 """
 
@@ -21,8 +20,10 @@ from loguru import logger
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.services.bank.bank_wealth_catalog import search_catalog_provider
 from app.services.bank.bank_wealth_search import search_bank_wealth
+from app.services.common.api import is_manager_symbol, manager_symbol
 from app.services.importer.name_alias import search_alias_provider
 from app.services.index.index_search import search_indices as _search_indices
 
@@ -58,9 +59,8 @@ def _search_securities(db: Session, q: str) -> List[Dict]:
 def _search_funds(db: Session, q: str) -> List[Dict]:
     """场外基金（funds 表，FundService 内含 akshare 外部兜底）。
 
-    外部兜底带准入判定（#2218）：只有「本地 funds 零命中 **且** 其它本地源也全空」
-    （= 真正的基金名检索）才打 3MB/14s 的 akshare fund_name_em；用户搜的是股票 /
-    指数 / 组合 / 经理时，其它本地源必先命中，直接跳过外部源。
+    外部兜底带准入判定（#2218）：只有「本地 funds 零命中 **且** 其它本地源也全空」才打
+    3MB/14s 的 akshare fund_name_em；用户搜的是股票 / 指数 / 组合 / 经理时其它本地源必先命中，直接跳过外部源。
     """
     from app.services.fund.fund_service import FundService
 
@@ -111,12 +111,12 @@ def _search_advisor_portfolios(db: Session, q: str) -> List[Dict]:
 
 
 def _search_managers(db: Session, q: str) -> List[Dict]:
-    """基金经理（managers 表）。code 带 MGR_ 前缀（#1286 命名空间约定，防与数字码空间碰撞）。"""
+    """基金经理（managers 表）。code 带 MGR_ 前缀（#1286 约定；判 / 剥 / 拼走 common.manager_symbol）。"""
     from app.domains.funds.models import FundCompany, Manager
 
-    # 支持按 MGR_ 前缀码搜索（#1491 评审）：先剥前缀再匹配 mgr_code，与其它 Provider
-    # 同时匹配 code/name 的行为一致；否则用户粘贴 'MGR_xxx' 永远搜不到。
-    mgr_code_q = q[4:] if q.upper().startswith('MGR_') else q
+    # 支持按带前缀码搜索（#1491 评审）：先剥前缀再匹配 mgr_code（剥除走 is_manager_symbol /
+    # manager_symbol，不手写 MGR_ 字面量），否则用户粘贴 'MGR_xxx' 永远搜不到。
+    mgr_code_q = manager_symbol(q)[len(MANAGER_SYMBOL_PREFIX) :] if is_manager_symbol(q) else q
     rows = (
         db.query(Manager)
         .filter(or_(Manager.mgr_code.ilike(f'%{mgr_code_q}%'), Manager.name.ilike(f'%{q}%')))
@@ -130,7 +130,7 @@ def _search_managers(db: Session, q: str) -> List[Dict]:
         company_map = {c.id: c.name for c in db.query(FundCompany).filter(FundCompany.id.in_(company_ids)).all()}
     return [
         {
-            'code': f'MGR_{m.mgr_code}',
+            'code': manager_symbol(m.mgr_code),
             'name': m.name,
             'asset_type': 'manager',
             'market': '',

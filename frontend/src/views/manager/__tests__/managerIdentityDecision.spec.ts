@@ -146,6 +146,20 @@ describe("裁决入口接线", () => {
     expect(dialog).toContain("submit('reject', group)");
   });
 
+  it("弹窗正文不展示内部 mgr_code：候选按「候选 N」+ 公司 / 任职 / 官方 ID 区分", () => {
+    // 正文不渲染 mgrCode 插值；`:key="m.mgrCode"` 只作 v-for 内部标识（非展示用途），允许保留
+    expect(dialog).not.toMatch(/\{\{\s*m\.mgrCode\s*\}\}/);
+    expect(dialog).not.toContain("mgr_codes.join");
+    // 二次确认文案按「姓名 + 候选数量」表述，不列内部编码
+    expect(dialog).toContain("位同名候选为同一自然人");
+    expect(dialog).toContain("位同名候选为不同自然人");
+    // 候选行按序号 + 已有事实字段（公司 / 任职起始 / 官方 ID）展示
+    expect(dialog).toContain("候选 {{ i + 1 }}");
+    expect(dialog).toContain("m.companyName");
+    expect(dialog).toContain("m.appointmentDate");
+    expect(dialog).toContain("m.emManagerId");
+  });
+
   it("挂进经理报告页页头 action，且不新增导航路由", () => {
     expect(report).toContain("<ManagerIdentityDecisionDialog />");
     expect(report).toContain("#action");

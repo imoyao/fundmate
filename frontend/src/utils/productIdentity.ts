@@ -104,6 +104,33 @@ export function pathToAssetType(segment: string): DetailAssetType | null {
  * 详情页拿到 symbol 后由后端 `resolve` 判定身份（设计 §3.3），消歧同理。
  */
 /**
+ * 是否经理命名空间 symbol（`MGR_<...>`，大小写不敏感、前缀后须有内容）。
+ *
+ * 经理 symbol 是**内部派生码**（命名空间前缀 + 哈希），对用户无意义 ——
+ * 前端正文一律不展示经理编码，靠「名称 + 所属公司」识别（项目口径）。
+ * 本函数是「某个 symbol 是不是经理码」的**唯一判据**，收口在本文件：
+ * 除本文件外，前端生产代码不得再出现 `MGR_` 字面量（静态守卫）。
+ */
+export function isManagerSymbol(symbol: string | null | undefined): boolean {
+  const trimmed = (symbol || "").trim();
+  return /^MGR_/i.test(trimmed) && trimmed.length > 4;
+}
+
+/**
+ * `MGR_xxx` → 裸 `mgr_code`（不区分大小写剥 4 位前缀并小写）；空返回空串。
+ *
+ * 兼容三种输入：`MGR_ABC` / 裸大写 `ABC` / 裸小写 `abc`。
+ * 口径与后端 `services/manager/manager_code.bare_manager_code` 一致。
+ */
+export function bareManagerCode(
+  symbolOrCode: string | null | undefined
+): string {
+  const text = (symbolOrCode || "").trim();
+  const bare = /^MGR_/i.test(text) ? text.slice(4) : text;
+  return bare.toLowerCase();
+}
+
+/**
  * 经理码归一为 `MGR_<小写哈希>`（#4060）。
  *
  * 保留 `MGR_` 命名空间前缀（#1286 符号契约），仅把哈希码部分转小写；
@@ -112,9 +139,8 @@ export function pathToAssetType(segment: string): DetailAssetType | null {
  * 本函数只作用于**新生成**的 URL，不改库内原值。
  */
 export function managerSymbol(mgrCode: string): string {
-  const trimmed = (mgrCode || "").trim();
-  const bare = /^MGR_/i.test(trimmed) ? trimmed.slice(4) : trimmed;
-  return bare ? `MGR_${bare.toLowerCase()}` : "";
+  const bare = bareManagerCode(mgrCode);
+  return bare ? `MGR_${bare}` : "";
 }
 
 export function productRoute(ref: ProductRef): string {

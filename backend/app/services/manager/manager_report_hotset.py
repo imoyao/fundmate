@@ -81,9 +81,16 @@ def _completeness_inputs(db) -> Dict[str, float]:
 
 
 def _behavior_inputs(db) -> Dict[str, int]:
-    """自选池中的经理频次（站内行为代理；冷启动可为空）。"""
+    """自选池中的经理频次（站内行为代理；冷启动可为空）。
+
+    按 `asset_type='manager'` 判经理、`bare_manager_code` 剥前缀归一——**不按 symbol 的
+    `MGR_` 前缀筛**：前缀只是 symbol 写法，一旦自选里的经理 symbol 迁成裸码，前缀判据会让
+    行为维度**永远为 0**（且不报错：权重悄悄退回冷启动的 60/40，看板上看不出异常）。
+    口径与 `manager_fund_scope.watchlist_manager_codes` / `manager_cache_prune` 一致。
+    """
     counts: Dict[str, int] = {}
-    for (symbol,) in db.query(WatchlistItem.symbol).filter(WatchlistItem.symbol.like('MGR_%')).all():
+    rows = db.query(WatchlistItem.symbol).filter(func.lower(WatchlistItem.asset_type) == 'manager').all()
+    for (symbol,) in rows:
         code = bare_manager_code(symbol)
         if code:
             counts[code] = counts.get(code, 0) + 1

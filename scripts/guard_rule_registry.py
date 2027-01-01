@@ -384,6 +384,22 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '只判字面量前缀判断与字符串拼接；「把裸码加上前缀再存」的动态写法判不出，'
         '由 `core/venues.py` 的 venue 归一与审计脚本兜。豁免文件名单本身也被守卫（不存在即红）',
     },
+    'scripts/guard_mgr_prefix.py': {
+        'rule': '经理 symbol 的 `MGR_` 命名空间前缀字面量只允许出现在唯一归一处（4 个豁免文件）',
+        # 与 `OF.` 前缀同族：不加存储层清理，把前缀判断收口到唯一实现、禁止字面量扩散。
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_mgr_prefix.test.js',
+        'covered': (
+            '只拦字面量扩散（`MGR_` / `MGR%` 子串），不判断各处聚合 / 比较逻辑是否等价'
+            '（那由 backend / 前端测试覆盖）。不覆盖测试文件（`backend/tests`、前端 '
+            '`__tests__` / `*.spec.*` / `*.test.*`）、提交信息、文档与 PR 正文。'
+            'Python 侧只认字符串常量 / f-string，标识符名里的 `MGR_` 与 `MGR` 裸写不判；'
+            '前端是剥离注释后的文本级判据（含标识符 / 模板串 / 正则），注释剥离用正则，'
+            '字符串内含 `//` / `/*` 会少报。动态拼出的前缀（`"MGR" + "_"`）判不出。'
+            '豁免名单文件在真实仓库必须存在（缺失退 2）；`--root` 临时脚手架不校验，'
+            '除非显式 `--check-allowlist`'
+        ),
+    },
     'scripts/guard_inline_formula_copy.py': {
         'rule': '页面上不许常驻「公式式解释文字」（A = B + C 这类），只留数字与标签 + 问号悬停',
         'runner': 'ci',

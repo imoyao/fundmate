@@ -227,6 +227,7 @@ CREATE TABLE cleared_cycles (
 
 - 唯一键 `(symbol, market, venue)` 天然覆盖新品种，无需为引用改表加列。
 - 详情回查走应用层两步法：**先按 `asset_type` 判定品种，再用 symbol 去 market 域对应实体表回查**（`manager` → `managers`（剥 `MGR_` 前缀）、`portfolio` → `advisor_portfolios`（平台原生码）、`index` → `index_catalog`、`fund` → `funds` 等）。symbol 前缀（如 `MGR_`）只作同品种内的辅助判据，**不能单独当路由依据**——非 `MGR_` 前缀还可能是基金/股票/指数，一律按前缀兜到 `advisor_portfolios` 会错查；platform 等属性留在实体表，不在自选侧冗余。
+- **`MGR_` 是内部标识，不展示给用户**（D213）：前端 UI 正文一律不展示经理编码（含裸哈希），经理靠「名称 + 所属公司」识别；地址栏 / 路由可以带 `MGR_<mgr_code>`（或裸码）——那是链接契约，不是展示位。前缀字面量只允许出现在唯一归一处（后端 `core/constants.py` / `services/common/manager_symbol.py` / `services/manager/manager_code.py`，前端 `utils/productIdentity.ts`），判据 `scripts/guard_mgr_prefix.py`。读侧判经理看 `asset_type='manager'` 而非 symbol 前缀。
 - 组合域编码规则、同步链路与回填 SOP 见 `docs/dev/fund-portfolio.md`（组合域权威文档）。
 - 前端全局搜索唯一入口 `useAssetSearch`，经后端聚合端点 `GET /api/search/assets/` 返回统一信封（含经理/组合），页面组件禁止直调搜索 API。
 

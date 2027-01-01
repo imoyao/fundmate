@@ -29,10 +29,13 @@ async function submit(
   action: "confirm" | "reject",
   group: IdentityCandidateGroup
 ) {
+  // 文案按「姓名 + 候选数量」表述，**不列内部 mgr_code**（那是剥掉 MGR_ 前缀的
+  // 裸哈希，用户看不懂；候选区分靠下方列表的序号 + 公司 / 任职 / 官方 ID）。
+  const count = group.mgr_codes.length || evidenceViewOf(group).managers.length;
   const hint =
     action === "confirm"
-      ? `确认「${group.name}」的 ${group.mgr_codes.join(" / ")} 为同一自然人？将合并其职业生涯，审计留痕且不可撤销。`
-      : `否决「${group.name}」的 ${group.mgr_codes.join(" / ")} 为不同自然人？将保持独立身份，审计留痕且不可撤销。`;
+      ? `确认「${group.name}」的 ${count} 位同名候选为同一自然人？将合并其职业生涯，审计留痕且不可撤销。`
+      : `否决「${group.name}」的 ${count} 位同名候选为不同自然人？将保持独立身份，审计留痕且不可撤销。`;
   const choice = await ElMessageBox.confirm(hint, "同名身份裁决", {
     confirmButtonText: action === "confirm" ? "确认同一人" : "否决为不同人",
     cancelButtonText: "返回",
@@ -83,9 +86,12 @@ async function submit(
           >
         </header>
 
+        <!-- 候选按顺序标「候选 N」（不展示 mgr_code —— 它是内部标识，对用户
+             没有意义）；靠公司 / 任职起始 / 官方 ID 这些已有事实区分候选人。
+             `:key="m.mgrCode"` 只作内部 v-for 标识，不上屏。 -->
         <ul class="mid-card__managers">
-          <li v-for="m in evidenceViewOf(group).managers" :key="m.mgrCode">
-            <b>{{ m.mgrCode }}</b>
+          <li v-for="(m, i) in evidenceViewOf(group).managers" :key="m.mgrCode">
+            <b>候选 {{ i + 1 }}</b>
             <span>{{ m.companyName || "公司未知" }}</span>
             <span v-if="m.appointmentDate">任职 {{ m.appointmentDate }}</span>
             <span>{{

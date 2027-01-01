@@ -12,6 +12,11 @@ import {
   COMPARE_MIN,
   type CompareKind
 } from "@/composables/compareKinds";
+// 经理码剥前缀的唯一实现收口在 @/utils/productIdentity（前端生产代码不得再写
+// `MGR_` 字面量）；这里只做转出，保持本模块既有导出名与签名，调用方零改动。
+import { bareManagerCode } from "@/utils/productIdentity";
+
+export { bareManagerCode };
 
 /** 搜索源最小形状（`useAssetSearch` 的结果项结构兼容此接口） */
 export interface CompareSearchSource {
@@ -27,14 +32,6 @@ export interface CompareSearchCandidate {
   symbol: string;
   name: string;
   company: string;
-}
-
-/** `MGR_xxx` → 裸 `mgr_code`（不区分大小写剥 4 位并小写）；空串返回空串 */
-export function bareManagerCode(raw: string | null | undefined): string {
-  const text = (raw || "").trim();
-  if (!text) return "";
-  const stripped = text.toUpperCase().startsWith("MGR_") ? text.slice(4) : text;
-  return stripped.toLowerCase();
 }
 
 /** 搜索结果项 → 入篮 symbol（经理剥 `MGR_`；其余原样，仅去首尾空白） */
@@ -75,6 +72,23 @@ export function filterCompareCandidates(
     out.push(candidate);
   }
   return out;
+}
+
+/**
+ * 候选次要行文案（展示用，空串 = 该行不渲染）。
+ *
+ * 经理品类**只显所属公司**：入篮 symbol 已经被剥成裸 `mgr_code`（12 位哈希），
+ * 那是内部标识、对用户没有意义，展示出来就是一串乱码（任务要求：经理靠
+ * 「名称 + 所属公司」识别）。其余品类维持「编码 · 公司（有则拼）」原样。
+ *
+ * 注意 `symbol` 仍作为 key / 入篮标识使用，**不改**；本函数只管上屏文案。
+ */
+export function candidateMetaText(
+  item: Pick<CompareSearchCandidate, "symbol" | "company">,
+  kind: CompareKind
+): string {
+  if (kind === "manager") return item.company;
+  return item.company ? `${item.symbol} · ${item.company}` : item.symbol;
 }
 
 /** 达上限提示（与 CompareToggle 同一套文案口径） */

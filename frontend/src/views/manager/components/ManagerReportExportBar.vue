@@ -28,7 +28,7 @@
 import { useManagerReportExport } from "../composables/useManagerReportExport";
 
 defineOptions({ name: "ManagerReportExportBar" });
-const props = defineProps<{ mgrCode: string }>();
+const props = defineProps<{ mgrCode: string; mgrName?: string }>();
 const emit = defineEmits<{ (e: "toggle-archive"): void }>();
 
 const { exporting, exportError, downloadHtml, printPdf } =
@@ -36,8 +36,10 @@ const { exporting, exportError, downloadHtml, printPdf } =
 
 function onCommand(command: string) {
   if (exporting.value) return;
-  if (command === "html") void downloadHtml(props.mgrCode);
-  else if (command === "pdf") void printPdf(props.mgrCode);
+  // 下载文件名用经理姓名 + 日期派生（见 managerReportFileName），不把内部编码写进文件名
+  if (command === "html") {
+    void downloadHtml(props.mgrCode, undefined, props.mgrName);
+  } else if (command === "pdf") void printPdf(props.mgrCode);
 }
 </script>
 

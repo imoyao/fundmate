@@ -7,6 +7,7 @@ import { pricePrecision } from "@/utils/pricePrecision";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import { marketBadgeOf } from "@/utils/marketBadge";
+import { shouldShowAssetCode } from "@/utils/assetDisplay";
 import { IconifyIconOffline } from "@/components/ReIcon";
 
 /**
@@ -133,6 +134,7 @@ function handleItemClick(item: HomeSummaryItem) {
                 :name="item.display_name || item.symbol"
                 :symbol="item.symbol"
                 :type-label="item.type_label"
+                :show-code="shouldShowAssetCode(item)"
                 :badge="
                   marketBadgeOf({
                     symbol: item.symbol,

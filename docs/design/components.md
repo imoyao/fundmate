@@ -542,6 +542,8 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
   - `getAdvisorPlatformLabel(platform)` — `QIEMAN` / `DANJUAN` / `QIANGUNGUN` / `TIANTIAN` / `YINGMI` → 且慢 / 蛋卷基金 / 中欧财富 / 天天基金 / 盈米（未知值原样兜底）
   - **禁止各处再复制一份平台中文映射**（#1171 枚举一致性教训）。
 - 既有落地：自选表格产品列 `views/asset/watchlist/columnRenderers.tsx`（`showCode: !isCompositeAsset`）与 `components/ProductDisplay`（`showCode` prop）。
+- **组件层兜底**（D213）：`components/ProductDisplay` 另用 `isManagerSymbol(symbol)` 判经理码，即使宿主漏传 `show-code`（默认 `true`）也不渲染代码段与复制按钮；新增渲染 `ProductDisplay` 的宿主仍应传 `shouldShowAssetCode(...)`（唯一判据 `src/utils/assetDisplay.ts`）。经理码判据 / 归一 / 路由构造唯一实现在 `src/utils/productIdentity.ts`（守卫 `scripts/guard_mgr_prefix.py`：生产代码除该文件与后端 3 个归一处外不得出现 `MGR_` 字面量）。
+- 同一口径覆盖：对比选择弹窗候选次要行（经理只显公司，不显裸哈希）、导出文件名（`<姓名>-基金经理研究报告-<YYYYMMDD>.html`，不含内部编码）、同名身份裁决弹窗（候选标「候选 N」+ 公司 / 任职 / 官方 ID，不上屏 `mgr_code`）。**地址栏路由可含 `MGR_` / 裸 `mgr_code`**——那是内部标识与链接契约，不是展示位。
 
 ### 添加自选弹窗 · 搜索结果项（`components/QuickEntry/AddToWatchlistModal.vue`）
 

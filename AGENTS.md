@@ -385,6 +385,7 @@ job 名与 stage 名都要写（后者是查询锚点）。
 
 ### 前端约束
 
+- **经理编码 `MGR_` 前端正文一律不展示**（D213）：经理靠「名称 + 所属公司」识别（`ProductDisplay` 组件层兜底隐藏经理码；导出文件名 / 身份裁决弹窗 / 对比候选同口径）；**地址栏路由可含 `MGR_` / 裸 `mgr_code`**（内部标识与链接契约，不是展示位）。`MGR_` 前缀字面量只允许出现在唯一归一处（后端 `core/constants.py` / `services/common/manager_symbol.py` / `services/manager/manager_code.py`，前端 `utils/productIdentity.ts`），判据 `scripts/guard_mgr_prefix.py`（并入 `ci.yml` 的 `scripts_test`，阻断）。
 - **禁止 `any` / `Record<string, any>`** 作为 API 入参/响应类型。
 - **列表增删改成功后**必须主动清空列表缓存。
 - 禁止 Emoji，涨红跌绿必须使用语义变量。

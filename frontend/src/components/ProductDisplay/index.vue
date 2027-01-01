@@ -50,10 +50,11 @@
              空串即不渲染。放元信息行首位（不占名称行），与代码 / 类型同一弱化小字语言 -->
         <span v-if="badge" class="product-badge">{{ badge }}</span>
         <!-- 代码为空时不渲染无意义的 "#"，与显示值保持一致；
-             showCode=false 时整段不渲染（投顾/经理类组合的 ZHxxxx 编码对用户
-             无意义，用户 2026-09-09 拍板隐藏，识别信息由 subMeta 分层行承担） -->
+             codeVisible=false 时整段不渲染（投顾/经理类组合的 ZHxxxx 编码对用户
+             无意义，用户 2026-09-09 拍板隐藏，识别信息由 subMeta 分层行承担）。
+             经理内部编码（MGR_<hash>）即使宿主漏传 show-code 也由组件层兜底隐藏。 -->
         <span
-          v-if="showCode"
+          v-if="codeVisible"
           class="product-code-compact"
           :title="symbol || '--'"
         >
@@ -61,7 +62,7 @@
         </span>
         <!-- 复制编码：通用能力，紧凑模式内跟在代码后；空编码不渲染。
              #meta 插槽的内容（标签 / 入口）在 flex 中收缩，复制按钮固定占位不被挤掉。 -->
-        <CopyCodeButton v-if="showCode" :value="symbol" />
+        <CopyCodeButton v-if="codeVisible" :value="symbol" />
         <span v-if="typeLabel" class="product-type-compact">
           {{ typeLabel }}
         </span>
@@ -76,8 +77,10 @@
       </div>
       <div class="product-code-row">
         <span v-if="badge" class="product-badge">{{ badge }}</span>
-        <span v-if="showCode" class="product-code"># {{ symbol || "--" }}</span>
-        <CopyCodeButton v-if="showCode" :value="symbol" />
+        <span v-if="codeVisible" class="product-code"
+          ># {{ symbol || "--" }}</span
+        >
+        <CopyCodeButton v-if="codeVisible" :value="symbol" />
         <span v-if="typeLabel" class="type-tag-inline">
           {{ typeLabel }}
         </span>
@@ -87,9 +90,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import CopyCodeButton from "@/components/CopyCodeButton/index.vue";
+import { isManagerSymbol } from "@/utils/productIdentity";
 
-defineProps({
+const props = defineProps({
   /** 持仓名称，如 "金地集团" */
   name: { type: String, default: "" },
   /** 资产代码，如 "SH600383" */
@@ -121,6 +126,18 @@ defineProps({
    */
   badge: { type: String, default: "" }
 });
+
+/**
+ * 代码段 / 复制按钮是否上屏（组件层兜底）。
+ *
+ * 即使宿主忘了传 `show-code`（默认 true），也**不得**把经理内部编码
+ * （`MGR_<hash>`，命名空间前缀 + 哈希，对用户无意义）渲染出来——
+ * 判据走 `@/utils/productIdentity` 的 `isManagerSymbol`（唯一实现）。
+ * 股票 / 基金 / 投顾代码行为不变（投顾组合仍由宿主传 show-code 隐藏）。
+ */
+const codeVisible = computed(
+  () => props.showCode && !isManagerSymbol(props.symbol)
+);
 </script>
 
 <style scoped>

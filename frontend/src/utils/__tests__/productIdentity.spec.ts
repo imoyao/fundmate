@@ -8,6 +8,8 @@
 // 这组用例把这个结论钉住——将来谁想加回来，先看这里为什么要删。
 import { describe, expect, it } from "vitest";
 import {
+  bareManagerCode,
+  isManagerSymbol,
   managerSymbol,
   parseProductRef,
   productRoute
@@ -77,6 +79,41 @@ describe("productRoute", () => {
     // 其他品类大小写不变（不误伤 SH/SZ 市场前缀）
     expect(productRoute({ assetType: "stock", symbol: "SH601899" })).toBe(
       "/stock/SH601899"
+    );
+  });
+});
+
+describe("isManagerSymbol / bareManagerCode（经理码判据与剥前缀的唯一实现）", () => {
+  it("isManagerSymbol：大小写不敏感的 MGR_ 前缀且后有内容", () => {
+    expect(isManagerSymbol("MGR_98ce0328fff1")).toBe(true);
+    expect(isManagerSymbol("mgr_98CE0328FFF1")).toBe(true);
+    expect(isManagerSymbol("  MGR_abc  ")).toBe(true);
+    // 前缀后没有内容不算经理码（空哈希没有意义）
+    expect(isManagerSymbol("MGR_")).toBe(false);
+    expect(isManagerSymbol("MGR_   ")).toBe(false);
+    // 普通代码不误判
+    expect(isManagerSymbol("SH600519")).toBe(false);
+    expect(isManagerSymbol("004369")).toBe(false);
+    expect(isManagerSymbol("ZH123456")).toBe(false);
+    expect(isManagerSymbol("")).toBe(false);
+    expect(isManagerSymbol(null)).toBe(false);
+    expect(isManagerSymbol(undefined)).toBe(false);
+  });
+
+  it("bareManagerCode：MGR_xxx / 裸大写 / 裸小写都归一到裸小写码", () => {
+    expect(bareManagerCode("MGR_98CE0328FFF1")).toBe("98ce0328fff1");
+    expect(bareManagerCode("mgr_98ce0328fff1")).toBe("98ce0328fff1");
+    expect(bareManagerCode("98CE0328FFF1")).toBe("98ce0328fff1");
+    expect(bareManagerCode("  98ce0328fff1  ")).toBe("98ce0328fff1");
+    expect(bareManagerCode("")).toBe("");
+    expect(bareManagerCode("   ")).toBe("");
+    expect(bareManagerCode(null)).toBe("");
+    expect(bareManagerCode(undefined)).toBe("");
+  });
+
+  it("managerSymbol 与 bareManagerCode 互逆（同一口径的不同方向）", () => {
+    expect(managerSymbol(bareManagerCode("MGR_98CE0328FFF1"))).toBe(
+      "MGR_98ce0328fff1"
     );
   });
 });
