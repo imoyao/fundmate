@@ -54,7 +54,8 @@ export function useManualImpactPreview(deps: {
     () =>
       Boolean(deps.selectedLedgerId.value) &&
       deps.fundOpType.value !== "convert" &&
-      deps.stockOpType.value !== "transfer"
+      deps.stockOpType.value !== "transfer" &&
+      deps.stockOpType.value !== "bond_convert"
   );
 
   return {

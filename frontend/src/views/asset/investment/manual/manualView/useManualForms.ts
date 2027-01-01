@@ -2,6 +2,7 @@ import { computed, ref } from "vue";
 import type BuyForm from "@/components/QuickEntry/BuyForm.vue";
 import type SellForm from "@/components/QuickEntry/SellForm.vue";
 import type DividendForm from "@/views/asset/investment/manual/DividendForm.vue";
+import type BondConvertForm from "@/views/asset/investment/manual/BondConvertForm.vue";
 import type BondRedeemForm from "@/views/asset/investment/manual/BondRedeemForm.vue";
 import type ConversionForm from "@/views/asset/investment/manual/ConversionForm.vue";
 import type VenueTransferForm from "@/views/asset/investment/manual/VenueTransferForm.vue";
@@ -30,6 +31,7 @@ export function useManualForms() {
   const sellFormRef = ref<InstanceType<typeof SellForm>>();
   const dividendFormRef = ref<InstanceType<typeof DividendForm>>();
   const bondRedeemFormRef = ref<InstanceType<typeof BondRedeemForm>>();
+  const bondConvertFormRef = ref<InstanceType<typeof BondConvertForm>>();
   const conversionFormRef = ref<InstanceType<typeof ConversionForm>>();
   const transferFormRef = ref<InstanceType<typeof VenueTransferForm>>();
 
@@ -39,6 +41,7 @@ export function useManualForms() {
       sellFormRef.value?.isDirty === true ||
       dividendFormRef.value?.isDirty === true ||
       bondRedeemFormRef.value?.isDirty === true ||
+      bondConvertFormRef.value?.isDirty === true ||
       conversionFormRef.value?.isDirty === true ||
       transferFormRef.value?.isDirty === true
   );
@@ -48,6 +51,7 @@ export function useManualForms() {
     sellFormRef,
     dividendFormRef,
     bondRedeemFormRef,
+    bondConvertFormRef,
     conversionFormRef,
     transferFormRef,
     isDirty

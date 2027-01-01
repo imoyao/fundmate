@@ -64,6 +64,7 @@ from app.domains.notification.views import notification_bp  # noqa: E402
 from app.domains.ocr.views import ocr_bp  # noqa: E402
 from app.domains.performance.views import bp as performance_bp  # noqa: E402
 from app.domains.portfolios.views import portfolios_bp  # noqa: E402
+from app.domains.positions.bond_convert_views import bp as bond_convert_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
 from app.domains.positions.settle_views import bp as positions_settle_bp  # noqa: E402
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
@@ -199,6 +200,7 @@ def create_app() -> APIFlask:
     # 注册蓝图
     app.register_blueprint(health_bp)
     app.register_blueprint(positions_bp)
+    app.register_blueprint(bond_convert_bp)
     # #3127「按流水重算份额」：单独蓝图，避免把手动重算入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_recompute_bp)
     app.register_blueprint(positions_settle_bp)

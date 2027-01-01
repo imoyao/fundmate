@@ -181,7 +181,8 @@ describe("opLayoutOf：常用 / 偶发两组", () => {
     expect(layout.secondary.map(o => o.value)).toEqual([
       "split",
       "transfer",
-      "bond_redeem"
+      "bond_redeem",
+      "bond_convert"
     ]);
   });
 
@@ -203,7 +204,7 @@ describe("opLayoutOf：常用 / 偶发两组", () => {
     const layout = opLayoutOf("stock")!;
     const all = [...layout.primary, ...layout.secondary].map(o => o.value);
     expect(new Set(all).size).toBe(all.length);
-    expect(all).toHaveLength(6);
+    expect(all).toHaveLength(7);
   });
 
   it("非证券非基金（如房产）返回 null，整块不渲染", () => {
