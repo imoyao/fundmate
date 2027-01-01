@@ -4,7 +4,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { AdvisorProfileResult } from "@/api/products";
-import { DASH } from "./advisorModel";
+import { DASH, riskLevelText } from "./advisorModel";
 
 /**
  * 投顾组合 · 组合档案与来源（重设计 §06）。
@@ -46,7 +46,7 @@ const rows = computed<ArchiveRow[]>(() => {
     { label: "平台", value: props.platformLabel || p.platform || DASH },
     { label: "机构", value: p.org_name || DASH },
     { label: "主理人", value: p.host || DASH },
-    { label: "风险等级", value: p.risk_level || DASH },
+    { label: "风险等级", value: riskLevelText(p.risk_level) || DASH },
     { label: "产品类型", value: p.product_type || DASH },
     { label: "成立日期", value: p.estab_date || DASH }
   ];

@@ -85,6 +85,26 @@ export function strategyText(
   return p?.strategy_summary || p?.strategy_desc || "";
 }
 
+/**
+ * 风险等级五档：部分平台（天天基金）下发的是数字码，原样渲染成「4」读不出含义，
+ * 又不能凭空丢掉这项事实——折成五档中文，与且慢 / 中欧等平台的中文口径一致。
+ * 档位序与后端 akshare 适配器的 risk_mapping 同序（1 最低 → 5 最高）。
+ */
+const RISK_LEVEL_LABELS: Record<string, string> = {
+  "1": "低风险",
+  "2": "中低风险",
+  "3": "中风险",
+  "4": "中高风险",
+  "5": "高风险"
+};
+
+/** 风险等级文案：数字码折成中文档位，未知值原样返回（不吞掉新码），空值返回空串 */
+export function riskLevelText(raw: string | null | undefined): string {
+  const text = (raw ?? "").trim();
+  if (!text) return "";
+  return RISK_LEVEL_LABELS[text] ?? text;
+}
+
 /** 收益文案：正数显式带「+」（负号自己带），缺失降级「—」 */
 export function fmtPct(value: number | null): string {
   if (value == null) return DASH;
