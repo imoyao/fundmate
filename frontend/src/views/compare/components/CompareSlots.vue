@@ -3,11 +3,18 @@
   末尾为「+ 添加标的」按钮（点击打开页内搜索弹层，不再跳自选）。
 
   槽位只做展示与移除：添加 / 搜索由 CompareAddDialog 负责，避免两处各写一套搜索。
-  经理品类后端不下发内部 mgr_code，故 meta 只显示公司（type_label）。
+  经理品类后端不下发内部 mgr_code（code 恒为 null），type_label 承载基金公司：
+  此时公司并入姓名同一行（.compare-slot__type，400 字重）作同名消歧，不再另起一行；
+  有 code 的品类（基金 / 指数）代码必须完整可读，仍占第二行（.compare-slot__meta）。
 -->
 <template>
   <div class="compare-slots">
-    <div v-for="(col, i) in columns" :key="col.key" class="compare-slot">
+    <div
+      v-for="(col, i) in columns"
+      :key="col.key"
+      class="compare-slot"
+      :class="{ 'compare-slot--inline': !col.code }"
+    >
       <div class="compare-slot__top">
         <i
           class="compare-slot__dot"
@@ -16,6 +23,13 @@
         />
         <span class="compare-slot__name" :title="col.name">
           {{ col.name }}
+        </span>
+        <span
+          v-if="!col.code && col.type_label"
+          class="compare-slot__type"
+          :title="col.type_label"
+        >
+          · {{ col.type_label }}
         </span>
         <button
           type="button"
@@ -26,8 +40,8 @@
           <IconifyIconOffline icon="ep:close" />
         </button>
       </div>
-      <div class="compare-slot__meta">
-        <span v-if="col.code">{{ col.code }}</span>
+      <div v-if="col.code" class="compare-slot__meta">
+        <span>{{ col.code }}</span>
         <span v-if="col.type_label">· {{ col.type_label }}</span>
       </div>
     </div>
@@ -102,6 +116,25 @@ function dotToken(index: number) {
   font-size: var(--text-label);
   font-weight: 500;
   color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* 经理品类（无 code）：姓名先保住，挤压时由同行公司先缩 */
+.compare-slot--inline .compare-slot__name {
+  flex: 0 0 auto;
+  max-width: 65%;
+}
+
+/* 同行公司附注：500 姓名 / 400 公司 是字体子集（400/500/600/700）内唯一可用的层级差，
+   字色 --text-tertiary-ink 在 --bg-subtle 上 4.83:1（AA 余量仅 0.33），不可再降色或叠 opacity */
+.compare-slot__type {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--text-tertiary-ink);
   white-space: nowrap;
 }
 

@@ -30,6 +30,7 @@ const useWatchlistTable = read(
 const columnRenderers = read("../../asset/watchlist/columnRenderers.tsx");
 const tocMenu = read("../../../components/PageTocMenu/index.vue");
 const pageNav = read("../../../composables/usePageNav.ts");
+const compareSlots = read("../components/CompareSlots.vue");
 
 describe("对比页接线（#1969 §10）", () => {
   it("添加标的走页内搜索弹层，不再跳自选页", () => {
@@ -133,6 +134,21 @@ describe("对比页接线（#1969 §10）", () => {
     expect(blockCard).toContain("同类分位");
     expect(comparePage).toContain("按同类分位比较");
     expect(compareCell).toContain("实际 {{ reference }}");
+  });
+
+  it("经理槽位单行「姓名 · 公司」，公司 400 字重弱化；有 code 的品类仍两行", () => {
+    expect(compareSlots).toContain("compare-slot__type");
+    expect(compareSlots).toContain('v-if="!col.code && col.type_label"');
+    expect(compareSlots).toMatch(
+      /v-if="col\.code"\s+class="compare-slot__meta"/
+    );
+    expect(compareSlots).toMatch(
+      /\.compare-slot__type\s*\{[^}]*font-weight:\s*400/
+    );
+    expect(compareSlots).toContain(".compare-slot--inline .compare-slot__name");
+    expect(compareSlots).toMatch(
+      /\.compare-slot__name\s*\{[^}]*font-weight:\s*500/
+    );
   });
 
   it("持仓股票与现任经理走新标签页内链（个股路由收口 stockDetailRoute）", () => {

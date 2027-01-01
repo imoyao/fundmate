@@ -282,6 +282,15 @@ def test_manager_compare_assembles_four_blocks(market, monkeypatch):
     assert vol['direction'] == 'lower'
 
 
+def test_manager_company_missing_is_none(market, monkeypatch):
+    """公司缺失时 type_label 下发 None，不兜底「基金经理」（与页标题同义，槽位会渲染成废话）。"""
+    data = _fake_manager_compare(market, ['aaa111', 'bbb222'])
+    data['managers'][0]['company'] = None
+    monkeypatch.setattr(mc, 'build_manager_compare', lambda *a, **k: data)
+    out = pc.build_compare(market, 'manager', 'aaa111,bbb222')
+    assert [c['type_label'] for c in out['columns']] == [None, '嘉实基金']
+
+
 def test_all_range_is_kept_as_all(market):
     """前端「全部」档传 ``ALL``：原样下发，不再偷偷映射成 5Y（否则名不副实）。"""
     _seed_fund('110016', '窗口甲')
