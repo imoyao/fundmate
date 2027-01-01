@@ -79,8 +79,14 @@ def _bucket_transactions(db: Session, family_id: int) -> dict[tuple[int, date], 
     return buckets
 
 
-def scan_candidates(db: Session, family_id: int) -> list[dict]:
-    """全部适用候选（不扣忽略），按日期倒序。
+def scan_candidates(
+    db: Session,
+    family_id: int,
+    *,
+    ledger_id: int | None = None,
+    days: set[date] | None = None,
+) -> list[dict]:
+    """适用候选（不扣忽略），按日期倒序；可按账本/归属日集合收窄（导入后自动识别用）。
 
     每条 = `plan_carryover` 的返回值 + `pair_key` / `ledger_id` / 两腿展示名。
     `applicable=False` 的配对**不出现在结果里**：它们要么不是转股（面值不守恒），
@@ -89,14 +95,18 @@ def scan_candidates(db: Session, family_id: int) -> list[dict]:
     buckets = _bucket_transactions(db, family_id)
     candidates: list[dict] = []
     txn_by_id: dict[int, Transaction] = {}
-    for (ledger_id, _day), sides in sorted(buckets.items(), key=lambda kv: kv[0][1], reverse=True):
+    for (bucket_ledger_id, _day), sides in sorted(buckets.items(), key=lambda kv: kv[0][1], reverse=True):
+        if ledger_id is not None and bucket_ledger_id != ledger_id:
+            continue
+        if days is not None and _day not in days:
+            continue
         outs, ins = sides['out'], sides['in']
         if not outs or not ins:
             continue
         if len(outs) * len(ins) > MAX_PAIRS_PER_BUCKET:
             logger.info(
                 '转股候选扫描跳过桶 ledger={} day={}：{} 条 withdraw x {} 条 deposit 超出配对上界',
-                ledger_id,
+                bucket_ledger_id,
                 _day,
                 len(outs),
                 len(ins),
@@ -108,7 +118,7 @@ def scan_candidates(db: Session, family_id: int) -> list[dict]:
                 if not plan['applicable']:
                     continue
                 plan['pair_key'] = pair_key(bond.id, stock.id)
-                plan['ledger_id'] = ledger_id
+                plan['ledger_id'] = bucket_ledger_id
                 candidates.append(plan)
                 txn_by_id[bond.id] = bond
                 txn_by_id[stock.id] = stock
@@ -228,6 +238,17 @@ def ignore_pair(
     )
     db.add(row)
     db.flush()
+    from app.services.bond.bond_operation_annotation import stamp_conversion_annotation  # noqa: PLC0415
+
+    stamp_conversion_annotation(
+        db,
+        bond_txn_id,
+        stock_txn_id,
+        status='rejected',
+        origin='auto_detect',
+        rule='bond_convert.ignored',
+        evidence={'reason': reason} if reason else None,
+    )
     return {'id': row.id, 'pair_key': row.pair_key, 'created': True}
 
 
