@@ -63,7 +63,18 @@ def emit_many(db: Session, family_id: int, candidates: Sequence[dict[str, Any]])
             Notification.dedup_key.in_(keys),
         )
     }
-    fresh = [c for c in sendable if c['dedup_key'] not in existing]
+    # 批内去重：同一批 candidates 里可能有两条一模一样的 dedup_key（例如同一 symbol
+    # 命中两个身份不同的标的），只按 DB 已有键过滤会把它们一起插入 → flush 撞
+    # `uq_notification_family_dedup`。幂等语义是「同键只留一条」，批内同样适用，
+    # 保留先出现的那条（调用方通常把带展示名的目标排在前面）。
+    fresh: list[dict[str, Any]] = []
+    seen = set(existing)
+    for candidate in sendable:
+        key = candidate['dedup_key']
+        if key in seen:
+            continue
+        seen.add(key)
+        fresh.append(candidate)
     if not fresh:
         return 0
     db.add_all([Notification(family_id=family_id, **item) for item in fresh])

@@ -42,6 +42,12 @@ def test_emit_many_idempotent(db):
     assert ns.total_count(db, 1) == 1
 
 
+def test_emit_many_dedupes_within_batch(db):
+    """同批里重复 dedup_key 只插入一条（只按 DB 已有键过滤会撞唯一约束）。"""
+    assert ns.emit_many(db, 1, [_candidate(), _candidate()]) == 1
+    assert ns.total_count(db, 1) == 1
+
+
 def test_emit_many_empty_returns_zero(db):
     assert ns.emit_many(db, 1, []) == 0
     assert ns.total_count(db, 1) == 0
