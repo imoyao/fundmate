@@ -639,7 +639,7 @@ class PositionService:
             from app.services.position.position_manual_extra import process_manual_tax  # noqa: PLC0415
 
             return process_manual_tax(db, data)
-        if op_type in ('stock_rights', 'stock_ipo_allot', 'bond_allot'):
+        if op_type in ('stock_rights', 'stock_ipo_allot'):
             data['operation_code'] = data.get('operation_code') or op_type
             return PositionService.process_buy_or_deposit(db, data, force_create_position=True)
         if op_type in ('buy', 'deposit'):

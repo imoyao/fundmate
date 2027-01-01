@@ -80,4 +80,8 @@ def test_known_op_types_covers_every_manual_entry_branch():
         'dividend_reinvest',
         'split',
         'bond_redeem',
+        # M29/P3：完整记账页新增操作（配股缴款 / 新股中签缴款 / 红利税补扣）
+        'stock_rights',
+        'stock_ipo_allot',
+        'dividend_tax',
     }
