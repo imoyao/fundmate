@@ -1,46 +1,46 @@
 <script setup lang="ts">
 /**
- * 模块二：操作类型切换（#980 拆分）。
+ * 模块二：操作类型切换（#980 拆分；M29 起操作集由后端目录驱动）。
  *
  * 语义 = 表单取值（`role="radiogroup"`），按 design.md 归「D13 果冻胶囊」：
  * 每项一颗独立胶囊（透明底 + 1px 描边），选中态 brand-100 底 / brand-400 描边 /
  * brand-700 字 + 弹性回弹。**不是** iOS 那种「软底轨道 + 白色滑块」的分段控制器——
  * 那套语言归 SegmentedControl（Tab 语义，切换的是「看什么」），两者不可互替。
  *
+ * 选项文案 / 分组全部来自 `layout`（页面由 `useManualOpCatalog` 组装：后端操作目录
+ * 过滤 `manual=true` 后按 `group` 分主副组），本组件不持有任何操作清单。
+ *
  * 基金组有 6 项，故用 wrap 平铺而不是等分 flex-1：等分到 6 列时
  * 「红利再投 / 送股拆分」会被压成两行字。
  *
- * 两个 v-model 走 `defineModel` 而不是「收值 + emit」：父页那一侧是**带 setter 的
+ * v-model 走 `defineModel` 而不是「收值 + emit」：父页那一侧是**带 setter 的
  * computed**（切换前要先问一次「放弃已填内容吗」，见 #1891），defineModel 的
  * 赋值会原样落到 setter 上；若改成 emit + 父页手写监听，就得把这段守卫复制一遍。
  */
-import { computed } from "vue";
-import { opLayoutOf } from "./manualEntryModel";
-import type { FundOpType, StockOpType } from "./manualEntryModel";
+import type { OpLayout } from "./manualEntryModel";
 import ManualSectionTitle from "./ManualSectionTitle.vue";
 
-const props = defineProps<{
-  /** 账户 ledger_type，决定渲染证券组还是基金组；null 时整块不渲染 */
-  ledgerType: string | null;
+defineProps<{
+  /** 主组 / 副组（`opLayoutOf` 产出）；null 时整块只留标题、不渲染选项 */
+  layout: OpLayout | null;
 }>();
 
-const stockOpType = defineModel<StockOpType>("stockOpType", { required: true });
-const fundOpType = defineModel<FundOpType>("fundOpType", { required: true });
+const opCode = defineModel<string | null>("opCode", { required: true });
 
-/** 主组 / 副组的分组与文案都来自 `manualEntryModel`（判据可单测，模板只渲染） */
-const layout = computed(() => opLayoutOf(props.ledgerType));
+function onPick(value: string | number | boolean | undefined) {
+  if (typeof value === "string") opCode.value = value;
+}
 </script>
 
 <template>
-  <!-- 外层 div 的存在条件由父页决定（选了账户才渲染）；ledgerType 为空时
-       layout 为 null，留一个空 div——与原结构逐字一致。 -->
   <div class="op-switch-block">
     <ManualSectionTitle :index="2" title="操作类型" />
     <el-radio-group
-      v-if="ledgerType === 'stock' && layout"
-      v-model="stockOpType"
+      v-if="layout"
+      :model-value="opCode ?? undefined"
       class="op-switch"
       aria-label="操作类型"
+      @update:model-value="onPick"
     >
       <el-radio-button
         v-for="op in layout.primary"
@@ -50,30 +50,6 @@ const layout = computed(() => opLayoutOf(props.ledgerType));
       >
       <!-- 组间分隔只做排布，不改尺寸、不改颜色：用明度区分会让副组读成「禁用」，
            用户点一下没反应就会以为坏了；这条线只说明「右边这几项用得少」。 -->
-      <span
-        v-if="layout.secondary.length"
-        class="op-divider"
-        aria-hidden="true"
-      />
-      <el-radio-button
-        v-for="op in layout.secondary"
-        :key="op.value"
-        :label="op.value"
-        >{{ op.label }}</el-radio-button
-      >
-    </el-radio-group>
-    <el-radio-group
-      v-else-if="layout"
-      v-model="fundOpType"
-      class="op-switch"
-      aria-label="操作类型"
-    >
-      <el-radio-button
-        v-for="op in layout.primary"
-        :key="op.value"
-        :label="op.value"
-        >{{ op.label }}</el-radio-button
-      >
       <span
         v-if="layout.secondary.length"
         class="op-divider"

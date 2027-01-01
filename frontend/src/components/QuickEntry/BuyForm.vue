@@ -36,9 +36,7 @@
     <!-- 交易日期与下单时间 -->
     <el-form-item :label="TRADE_FIELD_LABELS.tradeDate" prop="trade_date">
       <div class="flex items-center gap-3 w-full">
-        <!-- 日期框外层必须自带弹性：DatePicker 是 inheritAttrs:false，写它身上的
-             class（曾用 `:class="showIsAfter15 ? 'flex-1' : 'w-full'"`）根本落不到
-             DOM 上；宽度只能靠内联 width:100% + 外层的 flex-1/min-w-0 给。 -->
+        <!-- 日期框外层必须自带弹性：DatePicker 是 inheritAttrs:false，写它身上的 class（曾用 `:class="showIsAfter15 ? 'flex-1' : 'w-full'"`）根本落不到 DOM 上；宽度只能靠内联 width:100% + 外层的 flex-1/min-w-0 给。 -->
         <div class="min-w-0 flex-1">
           <el-date-picker
             v-model="form.trade_date"
@@ -167,6 +165,7 @@ import { useBuySubmit } from "./composables/useBuySubmit";
 import { useBuyVenue } from "./composables/useBuyVenue";
 import { useDefaultLedgerSync } from "./composables/useDefaultLedgerSync";
 import { buyQuantityMeta } from "./buyQuantityMeta";
+import type { BuyOpType } from "./buyFormPayload";
 import {
   balanceKindOf,
   createBuyFormDefaults,
@@ -179,11 +178,11 @@ const props = defineProps<{
   ledgersError?: boolean; // 账户列表加载失败（#3857）：透传账户字段，区分失败与空
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
-  /** 是否显示「交易场所」切换（转托管设计 §4，场内 LOF 溢价套利，默认关闭）；
-   *  详见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。 */
+  /** 是否显示「交易场所」切换（转托管设计 §4，场内 LOF 溢价套利，默认关闭）；详见 `investment/manual/index.vue` 的 `show-venue-toggle` */
   showVenueToggle?: boolean;
   /** 定投通道（manual 页 drip）：允许关联定投计划（#2138） */
   planPicker?: boolean;
+  opType?: BuyOpType; // 落库操作码：配股缴款 / 新股中签复用本表单但记自身码（M29/P3，见 BuyOpType）
   /** 透传流水 extra 的语义标记（如定投 reason='drip'） */
   extra?: Record<string, unknown>;
 }>();
@@ -323,6 +322,7 @@ const { rules, handleSubmit, buildPreviewPayload } = useBuySubmit({
   confirmDate,
   actualNavDate,
   feeMode,
+  getOpType: () => props.opType ?? "buy",
   extra: props.extra,
   onSuccess: () => emit("submit-success")
 });

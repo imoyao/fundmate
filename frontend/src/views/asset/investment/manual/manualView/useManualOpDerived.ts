@@ -1,25 +1,24 @@
 import { computed, type Ref } from "vue";
 import type { LedgerListItem } from "@/api/ledger";
 import {
+  buyOpTypeOf,
   dividendModeOf,
-  isBondConvertOf,
-  isDividendLikeOf,
-  isRedeemLikeOf,
+  formOfOp,
   isSellLikeOf,
-  isSplitOf,
+  opLabelOf,
   submitOpTypeOf,
-  type FundOpType,
-  type StockOpType,
+  type ManualFormKind,
+  type OpCatalogItem,
   type SubmitOpType
 } from "./manualEntryModel";
 
 /**
- * 完整记账页的**操作派生层**（从 `index.vue` 搬出）。
+ * 完整记账页的**操作派生层**（从 `index.vue` 搬出；M29 起输入从「两个硬编码操作码」
+ * 换成「后端目录 + 单个 canonical 操作码」）。
  *
- * 页面原本自己持有一组「当前是不是某类操作」的 computed：`isSellLike` /
- * `isDividendLike` / `isSplit` / `dividendMode` / `opTypeComputed` / `tradableLedgers`。
- * 它们全由同三个输入（账户类型 + 两个操作类型）决定，属于「同一份判定的六个切面」，
- * 摊在页面里会让模板分支与提交通道两处各读一遍、各自漂移。
+ * 页面模板与提交通道读的都是这一份判定（`formKind` / `isSellLike` / `dividendMode` /
+ * `opTypeComputed` / `tradableLedgers`）——两处各写一遍会漂移，表现是「点了没反应」
+ * 或提交错通道。
  *
  * 搬出的直接原因：加「债券兑付」时 `index.vue` 从 394 行涨到 415 行，
  * 撞上 `check_vue_size` 的 400 行阈值（只减不增）。按门禁提示「把涨出来的部分拆出去」，
@@ -27,58 +26,49 @@ import {
  */
 export function useManualOpDerived(deps: {
   currentLedgerType: Ref<string | null>;
-  stockOpType: Ref<StockOpType>;
-  fundOpType: Ref<FundOpType>;
+  opCode: Ref<string | null>;
+  operations: Ref<readonly OpCatalogItem[]>;
+  catalogLoading: Ref<boolean>;
+  catalogFailed: Ref<boolean>;
   ledgers: Ref<LedgerListItem[]>;
   sellableLedgerIds: Ref<number[]>;
 }) {
   const {
     currentLedgerType,
-    stockOpType,
-    fundOpType,
+    opCode,
+    operations,
+    catalogLoading,
+    catalogFailed,
     ledgers,
     sellableLedgerIds
   } = deps;
 
+  /** 当前操作由哪张表单承接（模板据此渲染；null = 无实现 / 无可用操作） */
+  const formKind = computed<ManualFormKind | null>(() =>
+    formOfOp(currentLedgerType.value, opCode.value)
+  );
+
   const isSellLike = computed(() =>
-    isSellLikeOf(currentLedgerType.value, stockOpType.value, fundOpType.value)
+    isSellLikeOf(currentLedgerType.value, opCode.value)
   );
 
-  /** 债券兑付：只走证券账户，且**不**归入卖出类（不查撮合区间、不列可卖账户） */
-  const isRedeemLike = computed(() =>
-    isRedeemLikeOf(currentLedgerType.value, stockOpType.value)
+  /** DividendForm 承接的操作（现金分红 / 红利再投 / 送股拆分 / 红利税补扣共用一张表单） */
+  const isDividendForm = computed(
+    () =>
+      formKind.value === "dividend" ||
+      formKind.value === "split" ||
+      formKind.value === "dividend_reinvest"
   );
 
-  /** 可转债转股：只走证券账户，自带提交按钮（与兑付同为准入形态） */
-  const isBondConvert = computed(() =>
-    isBondConvertOf(currentLedgerType.value, stockOpType.value)
-  );
+  /** DividendForm 的子模式：按操作码分流（split / dividend_reinvest / dividend_tax / dividend） */
+  const dividendMode = computed(() => dividendModeOf(opCode.value));
 
-  const isDividendLike = computed(() =>
-    isDividendLikeOf(
-      currentLedgerType.value,
-      stockOpType.value,
-      fundOpType.value
-    )
-  );
-
-  const isSplit = computed(() =>
-    isSplitOf(currentLedgerType.value, stockOpType.value, fundOpType.value)
-  );
-
-  /** DividendForm 的子模式：split 优先，其次按证券/基金分流 */
-  const dividendMode = computed(() =>
-    dividendModeOf(isSplit.value, currentLedgerType.value, stockOpType.value)
-  );
+  /** BuyForm 实际提交的 op_type（配股缴款 / 新股中签记自身码，其余 buy） */
+  const buyOpType = computed(() => buyOpTypeOf(opCode.value));
 
   /** 「确认记账」实际走哪条提交通道（buy / sell / dividend / bond_redeem） */
   const opTypeComputed = computed<SubmitOpType>(() =>
-    submitOpTypeOf(
-      isDividendLike.value,
-      isSplit.value,
-      stockOpType.value,
-      fundOpType.value
-    )
+    submitOpTypeOf(currentLedgerType.value, opCode.value)
   );
 
   /**
@@ -90,20 +80,31 @@ export function useManualOpDerived(deps: {
    */
   const tradableLedgers = computed(() => {
     const list = ledgers.value.filter(l => l.ledger_type !== "property");
-    if (isSellLike.value || fundOpType.value === "convert") {
+    if (isSellLike.value || opCode.value === "fund_convert") {
       return list.filter(l => sellableLedgerIds.value.includes(l.id));
     }
     return list;
   });
 
+  /**
+   * 表单区的占位文案：目录加载中 / 拉取失败 / 没选中操作 / 选了但本页还没实现。
+   * 写在一处，免得模板里再叠三元。
+   */
+  const placeholderText = computed(() => {
+    if (catalogLoading.value) return "操作类型加载中…";
+    if (catalogFailed.value) return "操作类型加载失败，请切换账户或刷新重试";
+    if (!opCode.value) return "暂无可用的操作类型";
+    return `${opLabelOf(operations.value, opCode.value)} 功能开发中`;
+  });
+
   return {
+    formKind,
     isSellLike,
-    isRedeemLike,
-    isBondConvert,
-    isDividendLike,
-    isSplit,
+    isDividendForm,
     dividendMode,
+    buyOpType,
     opTypeComputed,
-    tradableLedgers
+    tradableLedgers,
+    placeholderText
   };
 }

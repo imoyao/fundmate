@@ -1,17 +1,18 @@
 import type { Position, PositionCreate } from "@/api/types";
 
 /**
- * 分红 / 红利再投 / 送股拆分的载荷组装（纯函数，可单测）。
+ * 分红 / 红利再投 / 送股拆分 / 红利税补扣的载荷组装（纯函数，可单测）。
  *
  * 抽成纯函数的理由同 `bondRedeemPayload` / `sellFormPayload`：表单组件只管
- * 校验与取值，三种模式的字段分叉由这里钉住，回归网直接测这个函数。
+ * 校验与取值，各模式的字段分叉由这里钉住，回归网直接测这个函数。
  *
  * 「本次变更」预览与落库**共用** `buildDividendBody`：两者若各算一套，分叉时
  * 用户看到 A、记进去是 B，比没有预览更糟。
  */
 
-/** 三种分红类模式（与后端 `op_type` 同名） */
-export type DividendMode = "dividend" | "dividend_reinvest" | "split";
+/** 分红类模式（与后端 `op_type` 同名）；`dividend_tax`（红利税补扣）复用本表单的「选持仓 + 金额」形态 */
+export type DividendMode =
+  "dividend" | "dividend_reinvest" | "split" | "dividend_tax";
 
 /** 分红表单里随载荷发出去的字段（后端 `PositionCreate` 未声明的走 extra=allow） */
 export interface DividendSubmitBody {
@@ -32,6 +33,8 @@ export interface DividendSubmitBody {
   isAfter15?: boolean;
   quantity?: number;
   dividend_amount?: number;
+  /** 红利税补扣金额（正数，后端落负值扣税流水，不改持仓份额） */
+  amount?: number;
   nav?: number;
 }
 
@@ -109,6 +112,10 @@ export function buildDividendBody(
 
   if (mode === "split") {
     body.quantity = form.splitQuantity || 0;
+  } else if (mode === "dividend_tax") {
+    // 补税不是入账：只带正数税额，后端落一笔负值扣税流水（quantity=0，持仓不变）。
+    // 字段名用 `amount`（后端 `process_manual_tax` 首选读它，`dividend_amount` 只是兼容别处）。
+    body.amount = form.dividendAmount || 0;
   } else if (mode === "dividend") {
     body.dividend_amount = form.dividendAmount || 0;
   } else {

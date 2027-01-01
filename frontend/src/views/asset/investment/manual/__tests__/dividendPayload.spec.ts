@@ -90,6 +90,22 @@ describe("buildDividendBody：三种模式的字段分叉", () => {
     expect(body?.dividend_amount).toBeUndefined();
   });
 
+  it("红利税补扣：只带正数 amount（后端落负值扣税流水），不带 quantity / nav", () => {
+    const body = buildDividendBody(
+      mkInput({
+        mode: "dividend_tax",
+        position: mkPosition({ type: "stock" }),
+        form: mkForm({ dividendAmount: 25 })
+      })
+    );
+    expect(body?.op_type).toBe("dividend_tax");
+    expect(body?.position_id).toBe(700);
+    expect(body?.amount).toBe(25);
+    expect(body?.quantity).toBeUndefined();
+    expect(body?.nav).toBeUndefined();
+    expect(body?.dividend_amount).toBeUndefined();
+  });
+
   it("缺持仓或缺交易日 → null（半成品不发出去）", () => {
     expect(buildDividendBody(mkInput({ position: null }))).toBeNull();
     expect(
@@ -121,6 +137,7 @@ describe("buildDividendBody：三种模式的字段分叉", () => {
 describe("buildDividendPreviewPayload：本模式必填项没填就不发请求", () => {
   it.each<[DividendMode, Partial<DividendFormModel>]>([
     ["dividend", { dividendAmount: undefined }],
+    ["dividend_tax", { dividendAmount: undefined }],
     ["dividend_reinvest", { dividendAmount: 320, nav: undefined }],
     ["split", { splitQuantity: undefined }]
   ])("%s 模式缺字段时返回 null", (mode, formOver) => {

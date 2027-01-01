@@ -8,7 +8,7 @@ import {
   type useSecurityPriceRange
 } from "@/composables/useSecurityPrice";
 import { buildBuyPayload } from "../buyFormPayload";
-import type { BuyPositionPayload } from "../buyFormPayload";
+import type { BuyOpType, BuyPositionPayload } from "../buyFormPayload";
 import type { BuyQuantityMeta } from "../buyQuantityMeta";
 import {
   buildBuySnapshot,
@@ -88,11 +88,22 @@ export function useBuySubmit(deps: {
   confirmDate: Ref<string>;
   actualNavDate: Ref<string>;
   feeMode: Ref<FeeMode>;
+  /** 当前提交的操作码（默认 buy）；配股缴款 / 新股中签复用本表单但记自身码 */
+  getOpType?: () => BuyOpType;
   /** 透传流水 extra 的语义标记（如定投 reason='drip'） */
   extra?: Record<string, unknown>;
   onSuccess: () => void;
 }) {
   const { form } = deps;
+  const opType = () => deps.getOpType?.() ?? "buy";
+  /**
+   * 是否做当日撮合区间校验（#948）。区间是「买入/卖出撮合价」的口径：
+   * 配股缴款 / 新股中签的价是发行价（通常低于上市后区间，中签甚至在上市前无区间），
+   * 拿区间去拦会把这两种正当操作卡死，故只对 buy 生效（与后端
+   * `PRICE_RANGE_OP_TYPES` 同口径）。
+   */
+  const priceRangeChecked = () =>
+    deps.selectedSecurityOption.value?.type === "stock" && opType() === "buy";
 
   const rules: FormRules = {
     ledger_id: [{ required: true, message: "请选择账户", trigger: "change" }],
@@ -156,7 +167,7 @@ export function useBuySubmit(deps: {
       {
         validator: createStockPriceValidator(
           () => deps.stockPriceRange.value,
-          () => deps.selectedSecurityOption.value?.type === "stock"
+          priceRangeChecked
         ),
         trigger: ["blur", "change"]
       }
@@ -194,7 +205,7 @@ export function useBuySubmit(deps: {
     const priceErr = checkPriceInRange(
       form.price ?? 0,
       deps.stockPriceRange.value,
-      deps.selectedSecurityOption.value?.type === "stock"
+      priceRangeChecked()
     );
     if (priceErr) {
       ElMessage.error(priceErr);
@@ -210,6 +221,7 @@ export function useBuySubmit(deps: {
       navPending,
       navDate: deps.actualNavDate.value ?? "",
       feeMode: deps.feeMode.value,
+      opType: opType(),
       extra: deps.extra
     });
 
@@ -252,6 +264,7 @@ export function useBuySubmit(deps: {
       navPending,
       navDate: deps.actualNavDate.value ?? "",
       feeMode: deps.feeMode.value,
+      opType: opType(),
       extra: deps.extra
     });
   }

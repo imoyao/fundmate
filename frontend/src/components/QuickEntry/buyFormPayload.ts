@@ -1,6 +1,13 @@
 import type { PositionCreate } from "@/api/types";
 import type { FeeMode } from "./composables/useBuyFee";
 
+/**
+ * 买入表单提交的 `op_type`：默认买入；`stock_rights`（配股缴款）/`stock_ipo_allot`
+ * （新股中签缴款）**复用买入执行器**，但落库要记成自己的操作码（后端 `BUY_ALIAS_OPS`）。
+ * 字段口径与买入完全一致（symbol/quantity/avg_price/trade_date/ledger_id…）。
+ */
+export type BuyOpType = "buy" | "stock_rights" | "stock_ipo_allot";
+
 /** 买入提交载荷：PositionCreate + 三个一直随 body 发送、但未在后端模型声明的兼容字段 */
 export interface BuyPositionPayload extends PositionCreate {
   /** 买入金额（元）：后端按 amount 与 fee 反推份额，历史字段 */
@@ -53,6 +60,8 @@ export function buildBuyPayload(input: {
   /** 净值链路的实际净值日（useFundTradeDate.actualNavDate） */
   navDate: string;
   feeMode: FeeMode;
+  /** 落库操作码（默认 buy；配股缴款 / 新股中签记自身码，见 BuyOpType） */
+  opType?: BuyOpType;
   /** 透传进流水 extra 的语义标记（如定投 reason='drip'） */
   extra?: Record<string, unknown>;
 }): BuyPositionPayload {
@@ -82,7 +91,7 @@ export function buildBuyPayload(input: {
   return {
     symbol: form.symbol,
     name: form.name,
-    op_type: "buy",
+    op_type: input.opType ?? "buy",
     // 银行理财无市场归属（core/venues 的 NO_VENUE），空串要原样传：
     // 回退成 CN_A 会让它看起来像一只 A 股。portfolio 仍按既有行为回退 CN_A——
     // 那是 #2740 已上线的写入形态，本 PR 不为「顺手的对称」改它。
