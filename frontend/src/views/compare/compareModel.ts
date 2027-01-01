@@ -183,3 +183,32 @@ export function blockHint(block: CompareBlock): string {
   if (!block.rows?.length && !block.cells?.length) return "暂无可对比数据";
   return "";
 }
+
+/* ── 「准备中」双态空态（#4305）：区分「后台正在补」与「确实没有」 ────────── */
+
+/** 骨架屏展示时长：超过后缺数格降级为提示语，轮询继续（不死骨架） */
+export const PREPARING_TIMEOUT_MS = 8000;
+/** 局部轮询节奏与上限：只重拉对比接口替换 result，不整页刷新 */
+export const PENDING_POLL_INTERVAL_MS = 4000;
+export const PENDING_POLL_MAX = 6;
+
+/** pending 列 key → 列下标（values 与 columns 严格同序，缺数格按列对齐） */
+export function pendingColumnIndices(
+  columns: { key: string }[],
+  pendingKeys: string[]
+): number[] {
+  if (!pendingKeys.length) return [];
+  const pending = new Set(pendingKeys);
+  return columns
+    .map((col, i) => (pending.has(col.key) ? i : -1))
+    .filter(i => i >= 0);
+}
+
+/** 缺数格判据：列在 pending 中且值为 null。非 pending 列的 null =「确实没有」，照常显「—」 */
+export function isPendingCell(
+  columnIndex: number,
+  value: number | string | null | undefined,
+  pendingIndices: number[]
+): boolean {
+  return value == null && pendingIndices.includes(columnIndex);
+}

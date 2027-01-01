@@ -86,6 +86,10 @@ def assemble_manager(
     caveats.append(REPRESENTATIVE_PROXY_CAVEAT)
     if range_key == 'ALL':
         caveats.append('「全部」以代表作可用历史展示；缺失段不代表经理任职业绩的起点')
+    # 经理列 key 回填映射（mgr_code → 入参 token）：pending 下发用列 key，前端才能对上格
+    token_by_mgr = {m['mgr_code']: token_by_code.get(bare_manager_code(m['mgr_code']), m['mgr_code']) for m in managers}
+    pending_keys = [token_by_mgr[c] for c in (data.get('score_pending') or []) if c in token_by_mgr]
+    pending_keys += [token_by_mgr[c] for c in (data.get('metrics_pending') or []) if c in token_by_mgr]
     return {
         'basis': data['comparison_basis'],
         'columns': columns,
@@ -94,7 +98,23 @@ def assemble_manager(
         'caveats': caveats,
         'sources': ['managers', 'fund_managers', 'fund_holdings', 'fund_risk_metrics', 'daily_worth'],
         'as_of': None,
+        # 本轮派发后台回填的列 key（#4305：评分懒加载在 #4310、代表作指标在 #4308）
+        'pending_keys': pending_keys,
     }
+
+
+def _manager_score_cell(score: Optional[Dict[str, Any]]) -> Optional[str]:
+    """华泰综合评分事实文本：百分位 + 同类排名（#4304/#4305）。缺值/异常一律 None 显「—」。"""
+    if not isinstance(score, dict) or score.get('percent') is None:
+        return None
+    try:
+        pct = float(score['percent'])
+    except (TypeError, ValueError):
+        return None
+    rank, peer = score.get('rank'), score.get('peer_count')
+    if isinstance(rank, int) and isinstance(peer, int) and peer > 0:
+        return f'同类前 {100 - pct:.0f}%（{rank}/{peer}）'
+    return f'同类 {pct:.1f} 分位'
 
 
 def _manager_identity_block(managers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -128,6 +148,8 @@ def _manager_identity_block(managers: Sequence[Dict[str, Any]]) -> Dict[str, Any
             [(m.get('best_return_display') or {}).get('text') for m in managers],
         ),
         representative_row,
+        # 华泰综合评分（上游同类百分位记录，非自算；缺快照显「—」，懒加载后台补 #4304）
+        _facts_row('htbr_score', '华泰综合评分', [_manager_score_cell(m.get('htbr_score')) for m in managers]),
     ]
     return _block('identity', '身份与代表作', 'table', rows=rows)
 

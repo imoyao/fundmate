@@ -397,6 +397,19 @@ def _assemble_fund(
     portfolio_id: Optional[int],
     range_key: str,
 ) -> Dict[str, Any]:
+    # 冷基金按需回填接线（#4305，回填服务本体在 #4308）：缺风险快照的标的丢后台补，
+    # 本次照常返回已有数据（首屏不等上游）；pending 列 key 随信封下发，
+    # 前端据此对缺数格做骨架屏 + 局部轮询。回填服务未落地时出口为 None → 无 pending。
+    pending_keys: List[str] = []
+    from app.services.fund import ensure_fund_metrics_for  # noqa: PLC0415 — R9 公共出口
+
+    if ensure_fund_metrics_for is not None:
+        try:
+            pending_codes = set(ensure_fund_metrics_for(db, list(symbols)) or [])
+            pending_keys = [raw for raw in symbols if (raw or '').strip() in pending_codes]
+        except Exception:  # noqa: BLE001 — 按需回填是加分项，判定失败不影响主流程
+            pass
+
     columns = _fund_columns(db, symbols)
     perfs = [_fund_perf(db, code) for code in symbols]
     snapshots = _fund_snapshots(db, symbols)
@@ -437,6 +450,8 @@ def _assemble_fund(
         'caveats': caveats,
         'sources': ['daily_worth', 'fund_risk_metrics', 'fund_holdings', 'fee_ratios', 'funds'],
         'as_of': _fund_as_of(perfs),
+        # 本轮派发后台回填的列 key（#4305）：出数后随下次响应消失；无 pending 时为空表
+        'pending_keys': pending_keys,
     }
 
 
