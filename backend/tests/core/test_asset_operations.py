@@ -171,3 +171,28 @@ def test_asset_operations_endpoint(client):
     assert 'fund_convert' not in codes
     assert get_operation('bond_redeem').label == '债券兑付（到期/强赎/回售）'
     assert build_payload()['asset_classes'] == list(ASSET_CLASSES)
+
+
+def test_asset_operations_endpoint_by_ledger_type(client):
+    """M29/P3：按 ledger_type 下发手动记账页操作集（前端不再硬编码）。"""
+    stock = client.get('/api/meta/asset-operations/?ledger_type=stock').get_json()['data']
+    stock_codes = {op['code'] for op in stock['operations']}
+    assert {'buy', 'sell', 'dividend_cash', 'dividend_tax', 'split', 'transfer'} <= stock_codes
+    assert {'bond_redeem', 'bond_convert', 'stock_rights', 'stock_ipo_allot'} <= stock_codes
+    assert 'fund_subscribe' not in stock_codes and 'fund_convert' not in stock_codes
+    assert all(op['ledger_types'] for op in stock['operations'])
+
+    fund = client.get('/api/meta/asset-operations/?ledger_type=fund').get_json()['data']
+    fund_codes = {op['code'] for op in fund['operations']}
+    assert {'fund_subscribe', 'fund_redeem', 'fund_drip', 'fund_convert', 'dividend_reinvest'} <= fund_codes
+    assert 'buy' not in fund_codes and 'sell' not in fund_codes and 'bond_convert' not in fund_codes
+
+
+def test_new_category_aliases_resolve():
+    from app.core.operation_alias import resolve_operation_code
+
+    assert resolve_operation_code('通用回购逆回', 'buy', 'reverse_repo') == 'reverse_repo'
+    assert resolve_operation_code('资管计划实时', 'buy', 'portfolio') == 'portfolio_buy'
+    assert resolve_operation_code('资管T0取现拨', 'sell', 'portfolio') == 'portfolio_sell'
+    assert resolve_operation_code('活期宝即充即用', 'buy', 'money_fund') == 'money_fund_buy'
+    assert resolve_operation_code('收益发放', 'deposit', 'money_fund') == 'money_fund_income'
