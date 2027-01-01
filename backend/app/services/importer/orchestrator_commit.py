@@ -27,6 +27,7 @@ from app.services.common.import_records import StandardTransactionRecord, comput
 from app.services.importer.mappings import BusinessType
 from app.services.importer.name_alias import record_import_aliases
 from app.services.importer.near_duplicate import drop_confirmed_duplicates
+from app.services.importer.operation_code_annotate import annotate_imported_operation
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
 from app.services.position.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
@@ -185,17 +186,11 @@ class CommitMixin:
         return created, skipped
 
     def _preview_row_to_record(self, row: dict) -> StandardTransactionRecord:
-        """预览行 → ``StandardTransactionRecord``（预览页是唯一能表达「场内 LOF」的信号源）。
+        """预览行 → ``StandardTransactionRecord``（逐字段透传纪律，改前先读注释）。
 
-        透传纪律（逐字段都有事故背景，改前先读注释）：
-
-        - ``venue``（#1662）**原样透传**，决议只在 ``_build_import_data`` 一处；
-          丢掉它，场内买入的 160222 会被当场外落成裸码；
-        - ``business_type`` 缺失留空 → 后续跳过，**不默认 buy**（022365 事故）；
-        - 金额/份额/净值可能为 ``None``（前端缺字段），统一 ``or 0`` 兜底再转 Decimal，
-          否则 ``Decimal(str(None))`` 直接抛异常（B5 修复）；
-        - ``net_amount``（B2）与费用拆分四列（#2137）原样回传，现金/扣税/兑付分支按净额入账；
-        - ``link_group_id``（#2836）必须带回来，否则利息行与税行落库时各自成孤儿。
+        venue（#1662）原样透传（决议只在 _build_import_data）；business_type 缺失留空→跳过、
+        不默认 buy（022365）；金额/份额/净值 None 统一 or 0 兜底（B5）；net_amount 与费用拆分
+        四列原样回传（#2137）；link_group_id 必须带回（#2836），否则利息行/税行各自成孤儿。
         """
         record = StandardTransactionRecord(
             trade_date=as_day(row.get('trade_date')),
@@ -208,6 +203,7 @@ class CommitMixin:
             symbol=row['symbol'],
             name=row.get('name', ''),
             business_type=row.get('op_type') or '',  # 缺方向留空→跳过，不默认 buy（022365 事故）
+            operation_code=row.get('operation_code', ''),  # M29/P2 canonical 操作码（预览页算好回传）
             amount=Decimal(str(row.get('amount') or 0)),
             account_name=row.get('account_name', ''),
             shares=Decimal(str(row.get('quantity') or 0)) if row.get('quantity') else None,
@@ -382,6 +378,7 @@ class CommitMixin:
                 imported += 1
                 if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
                     kept_duplicates += 1
+                annotate_imported_operation(self.db, record, self.family_id)  # M29/P2 回写操作码
             if outcome.orphan:
                 orphan_count += 1
 

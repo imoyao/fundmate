@@ -126,6 +126,9 @@ class StandardTransactionRecord:
     venue: str = ''  # 交易场所（EXCHANGE/OTC，见 core/venues；#1662）。空串=解析器未能判定
     error: str = ''  # 解析失败时存放错误信息
     raw_op_type: str = ''  # 新增：原始中文操作类型，用于关联交易配对
+    # M29/P2：canonical 操作码（原始操作名 + 资产类型经 asset_operations.resolve 得出），
+    # 落库后由 importer/operation_code_annotate 回写到 transactions.operation_code。
+    operation_code: str = ''
     is_calculated: bool = False  # 份额和净值是否为系统自动推算
     # 净值是怎么来的（见 importer/value_consistency）：'' = 源列原值，
     # 'implied' = 由「金额 ÷ 份额」反推并覆盖（源列精度不足时提精度）。

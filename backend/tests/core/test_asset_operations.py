@@ -41,11 +41,20 @@ def test_every_business_type_code_is_declared():
 
 
 def test_aliases_do_not_conflict_across_operations():
+    """同一别名可被多个操作共用，但候选资产类别必须互斥（由 asset_type 消歧）。
+
+    例：同花顺「配售缴款」「新股入账」对股票是配股/新股中签（stock_rights /
+    stock_ipo_allot）、对可转债是中签入账（bond_allot）——资产类别不重叠，可安全共用。
+    """
     seen = {}
     for spec in list_operations():
         for alias in spec.aliases:
-            assert alias not in seen, f'别名「{alias}」同时映射到 {seen.get(alias)} 与 {spec.code}'
-            seen[alias] = spec.code
+            for prev in seen.get(alias, []):
+                overlap = set(prev.asset_classes) & set(spec.asset_classes)
+                assert not overlap, (
+                    f'别名「{alias}」在资产类别 {sorted(overlap)} 上同时映射到 {prev.code} 与 {spec.code}'
+                )
+            seen.setdefault(alias, []).append(spec)
 
 
 def test_filter_by_asset_class():

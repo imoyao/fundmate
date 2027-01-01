@@ -129,7 +129,6 @@ _SPECS: Tuple[OperationSpec, ...] = (
         manual=False,
         inputs=('symbol', 'amount'),
         emits=('dividend',),
-        aliases=('红利入账',),
     ),
     _op(
         'dividend_cash',
@@ -137,7 +136,7 @@ _SPECS: Tuple[OperationSpec, ...] = (
         ('stock', 'bond', 'fund'),
         inputs=('symbol', 'amount'),
         emits=('dividend_cash',),
-        aliases=('现金分红', '派息', '基金红利拨入'),
+        aliases=('现金分红', '红利入账', '派息', '基金红利拨入'),
     ),
     _op(
         'dividend_reinvest',
@@ -202,7 +201,7 @@ _SPECS: Tuple[OperationSpec, ...] = (
         inputs=('symbol', 'quantity'),
         derives=('amount = quantity * 100（面值）',),
         emits=('buy',),
-        aliases=('入账',),
+        aliases=('入账', '新股入账', '配售缴款'),
         detect=('bond_allot.opname_v1',),
     ),
     _op(
@@ -217,11 +216,11 @@ _SPECS: Tuple[OperationSpec, ...] = (
         ),
         emits=('withdraw（债腿，extra.conversion.role=out）', 'deposit（股腿，extra.conversion.role=in）'),
         effects='book_value_carryover（转换日不确认损益）',
-        aliases=('转股入账', '债券转股回售'),
+        aliases=('转股入账',),
         detect=(
             'bond_convert.pair_face_v1：同日同账本 withdraw/零价 sell + deposit',
-            'bond_convert.shares_v1：stock_qty≈bond_qty×100/convert_price',
-            'bond_convert.window_v1：日期落在转股期/最后转股日前（缺数据降级）',
+            'bond_convert.pair_face_v1+shares_v1：stock_qty≈bond_qty×100/convert_price',
+            'bond_convert.transfer_window_v1：日期落在转股期内（缺数据降级）',
         ),
         invariants=('面值守恒；两腿同组；高置信才自动入账，否则 pending_review',),
     ),
@@ -244,7 +243,7 @@ _SPECS: Tuple[OperationSpec, ...] = (
         derives=('price = net_amount / quantity（缺价时反算）',),
         emits=('bond_redeem（extra.redeem_kind ∈ maturity|force_redeem|put）',),
         effects='到账净额口径；份额注销，已实现按净额减成本',
-        aliases=('债券兑付',),
+        aliases=('债券兑付', '债券转股回售'),
         detect=(
             'bond_redeem.share_cash_pair_v1：零价份额腿 + 同日现金腿',
             'bond_redeem.kind_from_terms_v1：强赎公告/到期日/回售期（缺数据降级）',
