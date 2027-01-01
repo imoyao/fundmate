@@ -1683,7 +1683,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/config.py": {'lines': 20, 'max_func': 0, 'max_cc': 0},
     # 2026-12-21 境外指数命名空间（#3851）：MARKET_LABELS 补 JP/UK/DE/FR 四个市场标签，
     # 333→338。纯数据，无逻辑。
-    "backend/app/core/constants.py": {'lines': 338, 'max_func': 0, 'max_cc': 0},
+    "backend/app/core/constants.py": {'lines': 284, 'max_func': 0, 'max_cc': 0},
     "backend/app/core/data_sources.py": {'lines': 73, 'max_func': 10, 'max_cc': 3},
     # 2026-12-11 #3581：Date 列写入口全局守卫（TolerantDate + coerce_date），
     # 新文件按实测量登记进基线，防 #2873 类上帝模块复发。

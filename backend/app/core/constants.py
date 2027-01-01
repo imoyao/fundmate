@@ -115,60 +115,6 @@ K_LIABILITY = '总负债'
 # 标签与 ASSET_CATEGORY_LABELS 单一来源保持一致；liability 由 summary 单独处理，不进大类分布。
 CATEGORY_META = {k: (v, None) for k, v in ASSET_CATEGORY_LABELS.items() if k != 'liability'}
 
-# ⚠️ DEPRECATED / 已死的映射表（#2854）：**不是导入链路的真相源**。
-# 真正被 ths_stock.py 消费的是 app/services/importer/mappings.py::THS_OP_MAP。
-# 本表只被 domains/importers/parser.py 的 TransactionParser（全仓零实例化）引用；
-# dividend_tax_service.is_tax_import_note 原先也读它，现已改读活表。
-# 两表曾实测漂移（红利入账 / 基金红利拨入 / 利息归本 / 债券兑息：活表 dividend_cash、
-# 本表 dividend），#2844 修「两个分红码并存」时踩的就是这个分叉。
-# 判据：tests/services/importer/test_ths_op_map_consistency.py 锁定共同键不漂移。
-# ❌ 不要在这里新增操作名——加了不会影响导入行为，只会让下一个人继续改错表。
-# 同花顺操作类型 → 内部 op_type 映射
-THS_OP_TYPE_MAP = {
-    # ── 买入类 ──
-    '证券买入': 'buy',  # 股票买入
-    '基金申购拨出': 'buy',  # 场外基金申购（资金拨出）
-    '上证LOF申购': 'buy',  # LOF基金申购
-    '开放基金申购': 'buy',  # 开放式基金申购
-    '通用回购逆回': 'buy',  # 逆回购买入（T日操作）
-    '资管计划实时': 'buy',  # 资管产品申购
-    '新股入账': 'buy',  # 新股中签缴款确认
-    '配售缴款': 'buy',  # 配股缴款确认
-    '股份转入': 'deposit',  # 股份转入账户（非交易，但产生持仓）
-    # ── 卖出类 ──
-    '证券卖出': 'sell',  # 股票卖出
-    '基金赎回拨入': 'sell',  # 场外基金赎回（资金拨入）
-    '资管T0取现拨': 'sell',  # 资管产品赎回
-    '债券转股回售': 'sell',  # 可转债回售给发行人
-    '股份转出': 'withdraw',  # 股份转出账户（持仓减少）
-    # ── 分红/收益类 ──
-    '基金红利拨入': 'dividend',  # 基金现金分红
-    '债券兑息': 'dividend',  # 债券付息
-    '红利入账': 'dividend',  # 股票现金分红
-    '利息归本': 'dividend',  # 银行存款/理财利息入账
-    '配股退款退息': 'dividend',  # 配股退款或利息退还
-    '转股零款': 'dividend',  # 转股后零头退款
-    # ── 债券兑付（一次性还本付息）──
-    '债券兑付': 'bond_redeem',
-    # ── 扣税/支出类 ──
-    '股息红利差异': 'tax',
-    '股息红利差异扣税': 'tax',
-    '债券兑息兑付': 'tax',
-    # ── 拆分/转换类 ──
-    '转股入账': 'split',
-    # ── 需用户手动处理 ──
-    '证券蓝补': 'other',  # 券商补录历史数据，数据可能不完整
-    # ── 资金划转（解析器内部特殊处理，不在映射表中使用）──
-    '银行转证券': None,
-    '证券转银行': None,
-    'OTC资金划出': None,
-    'OTC资金划入': None,
-    'OTC现金宝交': None,
-    'OTC资管转让': None,
-    # ── 非交易记录（过滤）──
-    '指定交易': None,
-    '指定登记': None,
-}
 # 新增other类型的标签
 OP_TYPE_LABEL = {
     'buy': '买入',
