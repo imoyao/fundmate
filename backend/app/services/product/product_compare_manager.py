@@ -65,8 +65,9 @@ def assemble_manager(
             'name': m['name'],
             # 内部 mgr_code 不作为可见代码下发（§10.4：页面上不出现内部 ID）；
             # 展示代码位留给公司（type_label），移除仍按 key 命中。
+            # 公司缺失给 None（不兜底「基金经理」：与页标题同义，槽位会渲染成废话）
             'code': None,
-            'type_label': m.get('company') or '基金经理',
+            'type_label': m.get('company') or None,
             'representative_name': (m.get('representative') or {}).get('fund_name'),
             'badges': [],
             'asset_type': 'manager',
@@ -274,7 +275,7 @@ def build_manager_trend(
             'key': token_by_code.get(m['mgr_code'], m['mgr_code']),
             'name': m['name'],
             'code': None,
-            'type_label': m.get('company') or '基金经理',
+            'type_label': m.get('company') or None,
             'representative_name': (m.get('representative') or {}).get('fund_name'),
             'badges': [],
             'asset_type': 'manager',
