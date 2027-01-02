@@ -217,6 +217,7 @@ def build_fund_return_caliber(fact: Dict[str, Any]) -> Dict[str, Any]:
 def build_holding_layers(db: Session, fund_code: Optional[str], profit_fees: Dict[str, Any]) -> Dict[str, Any]:
     """维度⑨：持仓分层与交易纪律（估值单调性与卖出兑现盈亏率无源显式留空）。"""
     discipline = (profit_fees or {}).get('trading_discipline') or {}
+    total_cost = (profit_fees or {}).get('annualized_total_cost') or {}
     base: Dict[str, Any] = {
         'coverage': 'unavailable',
         'available': False,
@@ -228,9 +229,12 @@ def build_holding_layers(db: Session, fund_code: Optional[str], profit_fees: Dic
         'weighted_pb': discipline.get('weighted_pb'),
         'sell_realized_pnl_rate': discipline.get('sell_realized_pnl_rate'),
         'annualized_side_turnover_pct': discipline.get('annualized_side_turnover_pct'),
+        'annualized_total_cost_pct': (profit_fees or {}).get('annualized_total_cost_pct'),
+        'annualized_total_cost_reason': total_cost.get('reason'),
         'valuation_monotonicity': None,
         'reason': '本地无前十大持仓明细',
         'unavailable_reason': discipline.get('unavailable_reason'),
+        'field_reasons': discipline.get('field_reasons'),
     }
     if not fund_code:
         return base

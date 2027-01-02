@@ -131,6 +131,7 @@ def render_holding_layers(fact: Dict[str, Any]) -> str:
         ['买卖与期末持仓加权 PB', _e(block.get('weighted_pb') or '—')],
         ['卖出兑现盈亏率', _pct(block.get('sell_realized_pnl_rate'), 2)],
         ['年化单边换手', _pct(block.get('annualized_side_turnover_pct'), 2)],
+        ['年化总成本率', _pct(block.get('annualized_total_cost_pct'), 4)],
         ['买卖估值单调性', _e(block.get('valuation_monotonicity') or '—')],
     ]
     fragments = block.get('fragments') or []
@@ -141,11 +142,12 @@ def render_holding_layers(fact: Dict[str, Any]) -> str:
         if fragments
         else '<p class="cap">最新披露无占净值比低于阈值的疑似碎股。</p>'
     )
-    body = (
-        _kv_table(['项目', '数值'], rows)
-        + frag_note
-        + ('<p class="cap">' + _e(block.get('unavailable_reason')) + '</p>' if block.get('unavailable_reason') else '')
-    )
+    notes = [frag_note]
+    if block.get('unavailable_reason'):
+        notes.append('<p class="cap">' + _e(block.get('unavailable_reason')) + '</p>')
+    if block.get('annualized_total_cost_reason'):
+        notes.append('<p class="cap">' + _e(block.get('annualized_total_cost_reason')) + '</p>')
+    body = _kv_table(['项目', '数值'], rows) + ''.join(notes)
     return _panel(
         '⑪ 持仓分层与交易纪律', block, '有效持仓与疑似打新碎股按披露占比区分；估值与兑现盈亏率无源留空。', source, body
     )

@@ -97,6 +97,9 @@
       <p v-if="layers.unavailable_reason" class="rev__miss">
         {{ layers.unavailable_reason }}
       </p>
+      <p v-if="layers.annualized_total_cost_reason" class="rev__miss">
+        {{ layers.annualized_total_cost_reason }}
+      </p>
     </template>
     <template v-else>
       <p class="rev__mini">最新报告期无持仓明细，保持空白。</p>
@@ -144,6 +147,7 @@ const layerRows = computed(() => {
     { label: "买卖与期末持仓加权 PB", value: l.weighted_pb ?? "—" },
     { label: "卖出兑现盈亏率", value: pct(l.sell_realized_pnl_rate) },
     { label: "年化单边换手", value: pct(l.annualized_side_turnover_pct) },
+    { label: "年化总成本率", value: pct(l.annualized_total_cost_pct, 4) },
     { label: "买卖估值单调性", value: l.valuation_monotonicity || "—" }
   ];
 });
