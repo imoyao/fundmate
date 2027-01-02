@@ -5,7 +5,9 @@ import {
   COMPARE_RANGES,
   formatCompareValue,
   heatStyle,
+  isPendingCell,
   mergeTrendCaveat,
+  pendingColumnIndices,
   valueText,
   valueUnit,
   verdictOf
@@ -130,5 +132,30 @@ describe("compareModel（#1969）", () => {
       "「—」表示缺数",
       "「全部」以代表作可用历史展示"
     ]);
+  });
+});
+
+describe("compareModel · 「准备中」pending 判据（#4305）", () => {
+  const columns = [{ key: "A" }, { key: "B" }, { key: "C" }];
+
+  it("pendingColumnIndices：按列 key 映射下标，未知 key 忽略，空输入零下标", () => {
+    expect(pendingColumnIndices(columns, ["C", "A"])).toEqual([0, 2]);
+    expect(pendingColumnIndices(columns, ["B"])).toEqual([1]);
+    // key 不在列里（旧响应 / 换品类后残留）→ 不产出任何下标
+    expect(pendingColumnIndices(columns, ["NOT_IN_COLUMNS"])).toEqual([]);
+    expect(pendingColumnIndices(columns, [])).toEqual([]);
+    expect(pendingColumnIndices([], ["A"])).toEqual([]);
+  });
+
+  it("isPendingCell：pending 列 + null 才算准备中；非 pending 列 null 是「确实没有」", () => {
+    expect(isPendingCell(1, null, [1])).toBe(true);
+    expect(isPendingCell(1, undefined, [1])).toBe(true);
+    // 非 pending 列的 null 不算 pending（照常显「—」）
+    expect(isPendingCell(0, null, [1])).toBe(false);
+    expect(isPendingCell(1, null, [])).toBe(false);
+    // pending 列已有值（或 0 / 空串）不算 pending
+    expect(isPendingCell(1, 12.34, [1])).toBe(false);
+    expect(isPendingCell(1, 0, [1])).toBe(false);
+    expect(isPendingCell(1, "", [1])).toBe(false);
   });
 });
