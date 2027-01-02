@@ -32,6 +32,18 @@ def test_interval_return_window_clamps_to_first_ge_start():
     assert _interval_return(pts, D0 + timedelta(days=2)) == 25.0
 
 
+def test_interval_return_start_after_last_point_is_none():
+    """窗口起点晚于序列末点 ⇒ None，**不退化到首点**。
+
+    退化会把整段序列的涨幅冒充成该窗口收益：数据陈旧时近1周…近2年全复读同一个数
+    （2027-01 线上形态）。起点早于首点仍取首点（tests 上一条覆盖的是 ≥ 首点场景）。
+    """
+    pts = _series([1.0, 1.2])  # 末点 D0+1
+    assert _interval_return(pts, D0 + timedelta(days=30)) is None
+    # 起点早于首点：取首点，不是 None（窗口比已披露历史更长）
+    assert _interval_return(pts, D0 - timedelta(days=30)) == 20.0
+
+
 def test_interval_return_too_few():
     assert _interval_return([(D0, 1.0)], D0) is None
 
@@ -166,7 +178,7 @@ def test_build_open_fund(monkeypatch):
     assert result['applicable'] is True
     assert result['basis'] == 'acc_nav'
     assert len(result['intervals']) == 10
-    # 4 年历史覆盖所有窗口（近5年 起点晚于首点 → 退化为首点）→ 区间值均非空
+    # 4 年历史：近5年窗口起点（today-5年）早于序列首点 → 取首点（成立以来近似），非 None
     assert all(iv['value'] is not None for iv in result['intervals'])
     # 含回撤 → 最大回撤为负且非 None，口径 fixed_3y
     assert result['max_drawdown'] is not None
@@ -192,6 +204,29 @@ def test_build_open_fund_stale_series_no_volatility(monkeypatch):
     assert result['volatility_1y'] is None
     assert result['max_drawdown'] is None
     assert result['max_drawdown_basis'] == 'insufficient'
+
+
+def test_build_open_fund_stale_series_intervals_anchor_to_last_nav(monkeypatch):
+    """数据陈旧时区间窗口锚定**序列末点（最新净值日）**，不按 today 切窗后退化首点。
+
+    修复前：today=2026-10-09、末点 2025-12-01 ⇒ 近1周…近2年窗口起点全部晚于末点，
+    `next(..., 0)` 退化为首点 ⇒ 每个窗口都返回整段序列涨幅（同值复读）。
+    修复后：窗口相对末点回看——1m 起点 2025-11-01（1.2）→ 10.0，1y 起点落在序列首点（1.0）→ 32.0。
+    """
+    today = date(2026, 10, 9)
+    monkeypatch.setattr('app.services.fund.fund_performance.today_shanghai', lambda: today)
+    rows = [
+        _DailyWorth(date(2025, 1, 1), 1.0),
+        _DailyWorth(date(2025, 11, 1), 1.2),
+        _DailyWorth(date(2025, 12, 1), 1.32),
+    ]
+    result = build_fund_performance(_fake_db(_Fund('股票型'), daily_rows=rows), '110020')
+    by_key = {iv['key']: iv['value'] for iv in result['intervals']}
+    assert by_key['1m'] == 10.0  # 锚在末点：2025-12-01 回看 30 天 → 2025-11-01 净值 1.2
+    assert by_key['1w'] == 0.0  # 回看 7 天 → 首个 ≥ 起点的是末点自身
+    assert by_key['1y'] == 32.0  # 回看 1 年 → 序列首点 1.0
+    # 不再出现「所有窗口同一个数」的复读形态
+    assert len({v for v in by_key.values() if v is not None}) > 1
 
 
 # ── #167：风险指标块（本轮回撤 / 夏普族），快照优先 + 现算回退 ────────────────

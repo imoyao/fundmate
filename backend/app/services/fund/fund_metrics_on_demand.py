@@ -83,7 +83,14 @@ def _is_valid_code(code: str) -> bool:
 
 
 def _has_snapshot(db: Any, code: str) -> bool:
-    """已有当前口径的 acc_nav 快照 → 快路径，零外部请求。"""
+    """已有当前口径快照 → 快路径，零外部请求。
+
+    **不按 `basis` 过滤**：`distorted`（净值跳变剔除）/`insufficient` 同样是该基金
+    「已算过」的终态快照（job 照写、详情页照读并带 caveat）。若只认 `acc_nav`，
+    跳变基金会被当缺失 ⇒ 每次请求都重新派发全历史抓取 + 重算 + 落库：既永远
+    「准备中」（`pending_keys` 不收口，前端骨架无限轮询），又在 SQLite 上反复与
+    请求线程争写锁（2027-01 实测 compare 首屏从 1.5s 被拖到 8s）。
+    """
     from app.domains.funds.models import FundRiskMetrics  # noqa: PLC0415
     from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION  # noqa: PLC0415
 
@@ -92,7 +99,6 @@ def _has_snapshot(db: Any, code: str) -> bool:
         .filter(
             FundRiskMetrics.fund_code == code,
             FundRiskMetrics.caliber_version == CALIBER_VERSION,
-            FundRiskMetrics.basis == 'acc_nav',
         )
         .first()
     )

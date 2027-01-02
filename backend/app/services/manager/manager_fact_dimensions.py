@@ -203,7 +203,14 @@ def _matrix_mark(db: Session, mgr_code: str) -> Optional[str]:
     ]
     if not codes:
         return None
-    dates = [_date_mark(db, FundScaleHistory, code) or '' for code in codes]
+    # 在管基金的规模最新报告日：一次 GROUP BY 取齐（旧实现逐只 `_date_mark`，N 条 SQL）
+    scale_dates = dict(
+        db.query(FundScaleHistory.fund_code, func.max(FundScaleHistory.report_date))
+        .filter(FundScaleHistory.fund_code.in_(codes))
+        .group_by(FundScaleHistory.fund_code)
+        .all()
+    )
+    dates = [_iso(scale_dates.get(code)) or '' for code in codes]
     holder = (
         db.query(func.max(FundHolderStructure.report_date)).filter(FundHolderStructure.fund_code.in_(codes)).scalar()
     )

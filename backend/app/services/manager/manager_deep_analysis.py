@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
@@ -185,18 +186,19 @@ def _pick_subject(db: Session, mgr_id: int, fund_codes: Sequence[str], since: da
     candidate = select_representative_candidate(db, mgr_id)
     if candidate and candidate.get('fund_code') in fund_codes:
         return candidate['fund_code']
+    # 退化分支：一次 GROUP BY 取齐窗口内净值点数（旧实现逐只 count，N 条 SQL）
+    from app.domains.funds.models import DailyWorth  # noqa: PLC0415
+
+    q = db.query(DailyWorth.fund_code, func.count(DailyWorth.id)).filter(
+        DailyWorth.fund_code.in_(list(fund_codes)), DailyWorth.date >= since
+    )
+    counts = dict(q.group_by(DailyWorth.fund_code).all())
     best: Optional[Tuple[int, str]] = None
     for code in fund_codes:
-        count = _nav_count(db, code, since)
+        count = counts.get(code) or 0
         if count and (best is None or count > best[0]):
             best = (count, code)
     return best[1] if best else None
-
-
-def _nav_count(db: Session, fund_code: str, since: date) -> int:
-    from app.domains.funds.models import DailyWorth  # noqa: PLC0415 - 局部导入避免顶部堆砌
-
-    return db.query(DailyWorth.id).filter(DailyWorth.fund_code == fund_code, DailyWorth.date >= since).count()
 
 
 def _load_nav_points(db: Session, fund_code: str, since: date) -> List[Tuple[date, Any]]:

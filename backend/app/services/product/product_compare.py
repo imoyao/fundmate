@@ -28,7 +28,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -113,18 +113,30 @@ def caption(kind: str) -> str:
 
 
 def _fund_columns(db: Session, symbols: Sequence[str]) -> List[Dict[str, Any]]:
-    """每一列 = 一只基金；``fund_type_id`` 随列带出（``basis`` 判定的权威来源）。"""
-    from app.domains.funds.models import Fund
+    """每一列 = 一只基金；``fund_type_id`` 随列带出（``basis`` 判定的权威来源）。
 
+    一次 IN + join FundType 取齐全部列（旧实现逐只查 Fund + lazy load 类型，
+    4 只 = 8 条 SQL，且持仓块又重复查一遍 Fund 取股票仓位）。
+    """
+    from app.domains.funds.models import Fund, FundType
+
+    codes = [(raw or '').strip() for raw in symbols]
+    by_code = {
+        fund.fund_code: (fund, type_name)
+        for fund, type_name in (
+            db.query(Fund, FundType.name)
+            .outerjoin(FundType, Fund.fund_type_id == FundType.id)
+            .filter(Fund.fund_code.in_(codes))
+            .all()
+        )
+    }
     columns: List[Dict[str, Any]] = []
-    for raw in symbols:
-        code = (raw or '').strip()
-        fund = db.query(Fund).filter(Fund.fund_code == code).first()
-        if fund is None:
+    for raw, code in zip(symbols, codes):
+        entry = by_code.get(code)
+        if entry is None:
             raise LookupError(f'基金不存在：{code}')
-        fund_type = getattr(fund, 'fund_type', None)
+        fund, type_label = entry
         badges: List[str] = []
-        type_label = getattr(fund_type, 'name', None)
         if type_label:
             badges.append(type_label)
         if fund.morningstar_rating:
@@ -140,6 +152,8 @@ def _fund_columns(db: Session, symbols: Sequence[str]) -> List[Dict[str, Any]]:
                 'badges': badges,
                 'asset_type': 'fund',
                 'fund_type_id': getattr(fund, 'fund_type_id', None),
+                # 顺带带出股票仓位，供持仓块复用（避免再逐只查一次 Fund）
+                'equity_position': getattr(fund, 'equity_position', None),
             }
         )
     return columns
@@ -248,7 +262,11 @@ def _fund_benchmark_block(perfs: Sequence[Optional[Dict[str, Any]]], *, judge: b
     return _block('benchmark', '相对业绩基准', 'table', rows=rows, benchmark_names=names)
 
 
-def _fund_holdings_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
+def _fund_holdings_block(
+    db: Session,
+    symbols: Sequence[str],
+    equity_positions: Optional[Mapping[str, Optional[float]]] = None,
+) -> Dict[str, Any]:
     from app.services.fund.fund_holdings_detail import build_fund_holdings_detail
 
     details = [_fund_safe(build_fund_holdings_detail, db, code, holding_top_n=10) for code in symbols]
@@ -258,7 +276,10 @@ def _fund_holdings_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
     for item in details:
         top_rows.append(((item or {}).get('holdings') or {}).get('rows') or [])
     for code, rows in zip(symbols, top_rows):
-        positions.append(_num(_fund_equity_position(db, code)))
+        if equity_positions is not None:
+            positions.append(_num(equity_positions.get(code)))
+        else:
+            positions.append(_num(_fund_equity_position(db, code)))
         ratios = [_num(r.get('ratio')) for r in rows[:10]]
         ratios = [r for r in ratios if r is not None]
         top10.append(round(sum(ratios), 2) if ratios else None)
@@ -428,7 +449,7 @@ def _assemble_fund(
             lambda: _fund_returns_block(perfs, judge=judge),
             lambda: _fund_risk_block(snapshots, basis, symbols=symbols, percentiles=percentiles),
             lambda: _fund_benchmark_block(perfs, judge=judge),
-            lambda: _fund_holdings_block(db, symbols),
+            lambda: _fund_holdings_block(db, symbols, {col['code']: col.get('equity_position') for col in columns}),
             lambda: _fund_fee_block(db, symbols, judge=judge),
             lambda: _fund_profile_block(db, symbols),
             lambda: _fund_holdings_xirr(db, symbols, family_id, ledger_id, portfolio_id),

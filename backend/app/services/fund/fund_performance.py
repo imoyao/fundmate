@@ -57,6 +57,8 @@ from app.core.time_utils import today_shanghai
 from app.services.fund.fund_benchmark import BENCHMARK_LABELS, load_index_points
 from app.services.fund.fund_benchmark import resolve as resolve_benchmark
 from app.services.fund.fund_detail_pending import perf_backfill_pending
+from app.services.fund.fund_interval_returns import build_interval_rows
+from app.services.fund.fund_interval_returns import interval_return as _interval_return  # noqa: F401 - 兼容原导入点
 from app.services.fund.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.fund.fund_risk_metrics import (
@@ -174,21 +176,6 @@ def _money_fund_performance(db: Session, fund_code: str) -> Dict[str, Any]:
         'samples': _money_fund_samples(db, fund_code, as_of) if as_of else 0,
         'caliber_note': CALIBER_NOTE,
     }
-
-
-def _interval_return(points: List[Tuple[date, float]], start_date: date) -> Optional[float]:
-    """区间收益率（%）。起点取 ≥ start_date 的首个点，终点取序列末点（最新净值）。
-
-    start_date 早于全部数据点时退化为首点（避免 None）；任一点净值缺失 / ≤0 返回 None。
-    """
-    if len(points) < _MIN_POINTS:
-        return None
-    start_idx = next((i for i, (d, _) in enumerate(points) if d >= start_date), 0)
-    nav_start = points[start_idx][1]
-    nav_end = points[-1][1]
-    if nav_start is None or nav_end is None or nav_start <= 0:
-        return None
-    return round((nav_end / nav_start - 1) * 100, 2)
 
 
 def _annualized_volatility(points: List[Tuple[date, float]], since: date) -> Optional[float]:
@@ -470,16 +457,8 @@ def _open_fund_performance(db: Session, fund, code: str, today: date) -> Dict[st
             'shape_gain2': None,
         }
 
-    # 区间收益切面
-    intervals = []
-    for key, label, days in _PERIODS:
-        if key == 'ytd':
-            start = date(today.year, 1, 1)
-        elif key == 'since':
-            start = points[0][0]
-        else:
-            start = today - timedelta(days=days)
-        intervals.append({'key': key, 'label': label, 'value': _interval_return(points, start)})
+    # 区间收益切面（口径与越界处置见 fund_interval_returns）
+    intervals = build_interval_rows(points, _PERIODS, _MIN_POINTS)
 
     # 最大回撤：近 3 年固定窗口（与自选域一致）
     dd_since = today - timedelta(days=_DRAWDOWN_WINDOW_DAYS)

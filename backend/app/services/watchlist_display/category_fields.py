@@ -43,7 +43,7 @@ from app.domains.funds.models import (
 from app.domains.stocks.models import StockValuation
 from app.services.fund.fund_metrics import load_nav_points
 from app.services.manager.manager_code import bare_manager_code
-from app.services.manager.manager_representative import build_manager_representative
+from app.services.manager.manager_representative import batch_manager_representatives
 from app.services.stock.stock_valuation_service import _to_wind_code
 
 #: 基金区间收益窗口（自然日）：与 ``fund_performance._PERIODS`` 的 1m / 1y / 3y 对齐
@@ -271,13 +271,16 @@ def _prefetch_manager_fields(db, symbols: list[str]) -> dict[str, dict]:
     for row in scores:
         scores_by_code.setdefault((row.mgr_code or '').lower(), {})[row.provider] = row
 
-    # 先按 manager 收集代表作 fund_code，再一次性批量算风格标签（#4024）
+    # 先按 manager 收集代表作 fund_code，再一次性批量算风格标签（#4024）。
+    # 代表作本身也一次批量取（旧实现逐位 `build_manager_representative` → 每位经理一套
+    # 候选 + 年化点查，8 位经理 173 条 SQL / 3.1 秒）；挑选判据不变。
+    reps_by_mgr = batch_manager_representatives(db, [m.id for m in by_code.values()])
     rep_by_sym: dict[str, dict] = {}
     for sym in mgr_symbols:
         mgr = by_code.get(bare_manager_code(sym))
         if mgr is None:
             continue
-        rep_by_sym[sym] = build_manager_representative(db, mgr.id) or {}
+        rep_by_sym[sym] = reps_by_mgr.get(mgr.id) or {}
     style_map = _prefetch_manager_style_labels(
         db, [rep.get('fund_code') for rep in rep_by_sym.values() if rep.get('fund_code')]
     )
@@ -472,10 +475,17 @@ def prefetch_category_fields(db, symbols: list[str]) -> dict[str, dict]:
 
 
 def _interval_return(points: list[tuple[date, float]], start_date: date) -> Optional[float]:
-    """区间收益率（%）：起点取 ≥ start_date 的首个有效点，终点取序列末点。"""
+    """区间收益率（%）：起点取 ≥ start_date 的首个有效点，终点取序列末点。
+
+    **起点落在末点之后时返回 None，不退化到首点**（与 `fund_performance._interval_return`
+    同修，2027-01）：数据陈旧时窗口起点晚于最新净值，退化取首点会把整段序列涨幅
+    当成该窗口收益，多个窗口复读同一个数字。
+    """
     if len(points) < 2:
         return None
-    start_idx = next((i for i, (d, _) in enumerate(points) if d >= start_date), 0)
+    start_idx = next((i for i, (d, _) in enumerate(points) if d >= start_date), None)
+    if start_idx is None:
+        return None
     nav_start = points[start_idx][1]
     nav_end = points[-1][1]
     if nav_start is None or nav_end is None or nav_start <= 0:
@@ -499,15 +509,19 @@ def _annualized_return(points: list[tuple[date, float]], since: date) -> Optiona
     return round(value * 100, 2)
 
 
-def compute_fund_return_fields(rows: list, today: Optional[date] = None) -> dict[str, Optional[float]]:
+def compute_fund_return_fields(rows: list) -> dict[str, Optional[float]]:
     """由近 3 年 ``daily_worth`` 行（需含 date/acc_nav/unit_nav）计算区间与年化收益。
 
     与 ``fund_performance._interval_return`` 同口径（累计净值优先、缺失回退单位净值）。
+
+    窗口**锚定序列末点（最新净值日）**而非 wall-clock 今天：数据陈旧时拿今天做基准，
+    每个窗口的起点都会落在末点之后（→ 全 None）；锚在末点，窗口之间仍可互相比较，
+    且与 `fund_risk_metrics._shape_gain_ready` 的 `as_of` 截断语义一致。
     """
     points = [(d, float(nav)) for d, nav in load_nav_points(rows) if nav is not None and float(nav) > 0]
     if len(points) < 2:
         return {}
-    base = today or today_shanghai()
+    base = points[-1][0]
     return {
         'fund_return_1m': _interval_return(points, base - timedelta(days=_RETURN_WINDOW_1M)),
         'fund_return_1y': _interval_return(points, base - timedelta(days=_RETURN_WINDOW_1Y)),

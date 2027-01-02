@@ -158,6 +158,36 @@ def test_负缓存_不重复打外部源(db, monkeypatch):
     assert mod.ensure_fund_metrics(db, CODE_A) is False
 
 
+def test_跳变剔除快照同样视为已算过_不再反复派发(db, monkeypatch):
+    """`basis='distorted'`（净值跳变剔除）是终态快照，不能当「缺快照」反复回填。
+
+    修复前 `_has_snapshot` 只认 `acc_nav`：跳变基金每次请求都派发一次全历史抓取 +
+    重算 + 落库，`metrics_pending` 永不收口且与请求线程争写锁。job 对这类基金照写
+    一行 `distorted`（详情页也照读并带 caveat），故快路径必须认它为「已有快照」。
+    """
+    from app.domains.funds.models import FundRiskMetrics
+
+    called = []
+    monkeypatch.setattr(async_backfill, '_dispatch_backfill', lambda *a: (called.append(a), True)[1])
+    db.add(
+        FundRiskMetrics(
+            fund_code=CODE_A,
+            as_of=now_shanghai().date(),
+            fund_type_id=7,
+            sharpe=None,
+            annual_return=None,
+            sample_points=100,
+            basis='distorted',
+            window_label='近3年',
+            caliber_version=CALIBER_VERSION,
+        )
+    )
+    db.commit()
+    assert mod._has_snapshot(db, CODE_A) is True
+    assert mod.ensure_fund_metrics(db, CODE_A) is False
+    assert called == []
+
+
 def test_开关关闭_零派发(db, monkeypatch):
     called = []
     monkeypatch.setattr(async_backfill, '_dispatch_backfill', lambda *a: called.append(a))

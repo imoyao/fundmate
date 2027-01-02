@@ -17,11 +17,12 @@
 
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from app.domains.funds.models import FundScaleHistory
+from app.domains.funds.models import FundHolding, FundScaleHistory
 
 #: 规模分位判据的阈值（同市值档池中的分位上限）
 SIZE_PERCENTILE_LIMIT = 80.0
@@ -159,15 +160,29 @@ def scale_percentile(pool_assets: Sequence[float], self_assets: Optional[float])
 def pool_assets_for_tier(db: Session, tier: Optional[str], as_of: Optional[date] = None) -> List[float]:
     """取「同市值档池」的规模列表。
 
-    ⚠️ 市值档要靠持仓披露判定（`manager_cap_tier.build_fund_cap_tier`，逐只查表，
-    成本随时间线性增长），故这里**只取近一年内有规模数据的基金**，且调用方需自行
-    控制频次（结论层在分析缓存里，不会每次打开页面都重算）。
+    市值档要靠持仓披露判定（`manager_cap_tier.classify_cap_tier`，纯函数）。旧实现逐只
+    调 `build_fund_cap_tier`，而它在每只内部重建 `build_index_membership` +
+    `build_a_share_universe`（两张全库参照表）——池成本退化成「基金数 × 2 次全表读」，
+    实测 337 只 ≈ 674 次全表扫描、33 秒（逐只查 1500+ 条 SQL）。现改为：
+
+    1. 参照表（成分 / A 股名录）**整池只建一次**；
+    2. 最新报告期持仓：一次 `GROUP BY fund_code, max(report_date)` + 一次 IN 取行，
+       内存里按「每只自己的最新报告期」筛选（与 `build_fund_cap_tier` 缺省 report_date 同口径）；
+    3. 最新规模：一次 IN 查询按 (fund_code, report_date desc) 排序取每只首行
+       （与 `load_scale_history(limit=1)` + `latest_net_assets` 同口径）；
+    4. 逐只调纯函数 `classify_cap_tier` 判档。
+
+    只取近一年内有规模数据的基金（`as_of` 起 400 天）。
 
     `tier` 为 `None` 时返回空列表：档位没判出来就不该混进任何一个池。
     """
     if not tier:
         return []
-    from app.services.manager.manager_cap_tier import build_fund_cap_tier  # noqa: PLC0415
+    from app.services.manager.manager_cap_tier import (  # noqa: PLC0415
+        build_a_share_universe,
+        build_index_membership,
+        classify_cap_tier,
+    )
 
     cutoff = as_of or (date.today() - timedelta(days=400))
     codes = [
@@ -177,16 +192,88 @@ def pool_assets_for_tier(db: Session, tier: Optional[str], as_of: Optional[date]
         .distinct()
         .all()
     ]
+    if not codes:
+        return []
+
+    membership = build_index_membership(db)
+    universe = build_a_share_universe(db)
+
+    # 每只基金的最新报告期持仓。**必须用 max 子查询回表**，不能「取 min(最新报告期) 当
+    # 下界再内存过滤」——后者行数随库增长（实测 397 只 × 一年以上报告期 = 69k 行 /
+    # 65k 行被丢弃，光 TypeDecorator 行处理就吃掉 1.6s），回表后只剩 3.7k 行。
+    # `report_date` 可空（旧数据 / 测试夹具）：NULL 组单独取，与 `build_fund_cap_tier`
+    # 的「最新一期」口径一致。
+    latest_holding_sub = (
+        db.query(
+            FundHolding.fund_code.label('fund_code'),
+            func.max(FundHolding.report_date).label('max_report_date'),
+        )
+        .filter(FundHolding.fund_code.in_(codes))
+        .group_by(FundHolding.fund_code)
+        .subquery()
+    )
+    holdings_by_code: Dict[str, List[Tuple[str, Optional[float]]]] = {}
+    for code, stock_code, ratio in (
+        db.query(FundHolding.fund_code, FundHolding.stock_code, FundHolding.ratio)
+        .join(
+            latest_holding_sub,
+            and_(
+                FundHolding.fund_code == latest_holding_sub.c.fund_code,
+                FundHolding.report_date == latest_holding_sub.c.max_report_date,
+            ),
+        )
+        .all()
+    ):
+        holdings_by_code.setdefault(code, []).append((stock_code, ratio))
+    undated_rows = (
+        db.query(FundHolding.fund_code, FundHolding.stock_code, FundHolding.ratio)
+        .filter(FundHolding.fund_code.in_(codes), FundHolding.report_date.is_(None))
+        .all()
+    )
+    for code, stock_code, ratio in undated_rows:
+        # 有日期行的基金以「max(report_date)」那一期为最新期，无日期旧行不参与（同单只实现）
+        if code in holdings_by_code:
+            continue
+        holdings_by_code.setdefault(code, []).append((stock_code, ratio))
+
+    # 每只基金最新一期的净资产（按报告期降序首行；首行 net_assets 为 NULL 即视为缺失，
+    # 与 `load_scale_history(limit=1)` + `latest_net_assets` 的行为一致）。同样只回表
+    # 最新一期，不把整段规模历史读进内存（15.6k 行 → 397 行）。
+    latest_scale_sub = (
+        db.query(
+            FundScaleHistory.fund_code.label('fund_code'),
+            func.max(FundScaleHistory.report_date).label('max_report_date'),
+        )
+        .filter(FundScaleHistory.fund_code.in_(codes))
+        .group_by(FundScaleHistory.fund_code)
+        .subquery()
+    )
+    latest_assets: Dict[str, Optional[float]] = {}
+    for code, assets in (
+        db.query(FundScaleHistory.fund_code, FundScaleHistory.net_assets)
+        .join(
+            latest_scale_sub,
+            and_(
+                FundScaleHistory.fund_code == latest_scale_sub.c.fund_code,
+                FundScaleHistory.report_date == latest_scale_sub.c.max_report_date,
+            ),
+        )
+        .all()
+    ):
+        latest_assets[code] = float(assets) if assets is not None else None
+
     assets: List[float] = []
     for code in codes:
+        holdings = holdings_by_code.get(code)
+        if not holdings:
+            continue
         try:
-            result = build_fund_cap_tier(db, code)
+            result = classify_cap_tier(holdings, membership, universe)
         except Exception:  # noqa: BLE001 - 单只判档失败不该拖垮池子统计
             continue
         if result is None or result.tier != tier:
             continue
-        points = load_scale_history(db, code, limit=1)
-        value = latest_net_assets(points)
+        value = latest_assets.get(code)
         if value and value > 0:
             assets.append(value)
     return assets

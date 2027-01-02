@@ -95,6 +95,78 @@ class TestScalePercentile:
         assert '自身规模' in result.reason
 
 
+class TestPoolAssetsForTier:
+    """同市值档池：批量判档必须与逐只 `build_fund_cap_tier` 同口径。"""
+
+    def test_batch_pool_matches_per_fund_judgement(self, db):
+        from app.domains.funds.models import FundHolding, FundScaleHistory
+        from app.domains.indices.models import IndexConstituent
+        from app.domains.securities.models import Security
+        from app.services.manager.manager_cap_tier import (
+            TIER_LARGE,
+            TIER_MICRO,
+            build_fund_cap_tier,
+        )
+        from app.services.manager.manager_scale import (
+            latest_net_assets,
+            load_scale_history,
+            pool_assets_for_tier,
+        )
+
+        large_stocks = [f'{600000 + i}' for i in range(13)]  # 13 × 5% = 65% 沪深300 → 大盘
+        for code in large_stocks:
+            db.add(Security(symbol=f'SH{code}', name=f'股{code}', market='SH', type='stock'))
+            db.add(IndexConstituent(index_code='000300', symbol=f'SH{code}'))
+        # 小微盘标的：在册但不在任何成分表（3800 名之后）
+        micro_stocks = [f'{601000 + i}' for i in range(13)]
+        for code in micro_stocks:
+            db.add(Security(symbol=f'SH{code}', name=f'微盘{code}', market='SH', type='stock'))
+
+        cases = (
+            ('900001', date(2026, 6, 30), 100.0, large_stocks),
+            ('900002', date(2026, 9, 30), 300.0, large_stocks),
+            ('900003', date(2026, 9, 30), 999.0, micro_stocks),
+        )
+        for fund_code, report_date, assets, stocks in cases:
+            db.add(
+                FundScaleHistory(
+                    fund_code=fund_code,
+                    report_date=report_date,
+                    net_assets=assets,
+                    total_shares=assets,
+                    source='test',
+                )
+            )
+            for i, stock_code in enumerate(stocks):
+                db.add(
+                    FundHolding(
+                        fund_code=fund_code,
+                        report_period='2026Q2',
+                        report_date=report_date,
+                        holding_basis='top10',
+                        stock_code=stock_code,
+                        ratio=5.0,
+                        rank=i + 1,
+                        source='test',
+                    )
+                )
+        db.commit()
+
+        cutoff = date(2026, 1, 1)
+        pool = sorted(pool_assets_for_tier(db, TIER_LARGE, as_of=cutoff))
+        assert pool == [100.0, 300.0]
+
+        # 逐只单算作为基准：同档 + 最新一期净资产（验证批量路径未走样）
+        expected = []
+        for fund_code, *_ in cases:
+            result = build_fund_cap_tier(db, fund_code)
+            if result is not None and result.tier == TIER_LARGE:
+                expected.append(latest_net_assets(load_scale_history(db, fund_code, limit=1)))
+        assert pool == sorted(expected)
+        assert pool_assets_for_tier(db, TIER_MICRO, as_of=cutoff) == [999.0]
+        assert pool_assets_for_tier(db, None, as_of=cutoff) == []
+
+
 class TestF10Parse:
     _HTML = (
         "var gmbd_apidata={ content:\"<table class='w782 comm gmbd'><thead><tr>"

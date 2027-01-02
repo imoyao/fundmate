@@ -1001,7 +1001,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `fund_detail_pending.perf_backfill_pending`（判定/互斥/负缓存语义下沉新文件，
     # 走 NEW_FILE_LIMITS），本文件加 2 个 `nav_pending` 返回键 + 触发块换写法，
     # 按 --report 实测 553→559 / 110→116 / max_cc 不变（21）。非放宽阈值。
-    "backend/app/services/fund/fund_performance.py": {'lines': 559, 'max_func': 116, 'max_cc': 21},
+    "backend/app/services/fund/fund_performance.py": {'lines': 538, 'max_func': 108, 'max_cc': 21},
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
     # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
