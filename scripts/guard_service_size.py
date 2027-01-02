@@ -1260,7 +1260,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/money_fund/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
     "backend/app/services/notification/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
-    "backend/app/services/notification/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
+    # 2027-01-02 批内去重抽到 notification_batch.dedupe_fresh，max_cc 8→6（收紧）。
+    "backend/app/services/notification/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 6},
+    "backend/app/services/notification/notification_batch.py": {'lines': 24, 'max_func': 11, 'max_cc': 3},
     # #2875 缺账本孤儿流水服务（只读暴露 / 显式回填 / 可撤销）。新增文件实测
     # {465, 48, 9}，远低于新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效，
     # 而不是靠上限留 800 行的余量给未来堆职责。
@@ -1767,6 +1769,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/migrations_watchlist_alert.py": {'lines': 346, 'max_func': 52, 'max_cc': 18},
     "backend/app/core/migrations_asset_metadata.py": {'lines': 173, 'max_func': 51, 'max_cc': 11},
     "backend/app/core/migrations_watchlist.py": {'lines': 536, 'max_func': 73, 'max_cc': 15},
+    # 2027-01-02 身份表 market 契约化迁移（独立成模块：migrations_watchlist 冻结在 536 行）。
+    "backend/app/core/migrations_identity_market.py": {'lines': 96, 'max_func': 35, 'max_cc': 13},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让

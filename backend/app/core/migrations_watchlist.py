@@ -35,9 +35,9 @@ from app.core.migrations import (
     _table_exists,
 )
 
-# watchlist_alerts 业务键迁移（#3854）与元数据复制（#3855）都在新模块；此处重导出
-# `migrate_watchlist_alert_indexes`，`database._migrate_user_watchlist_keys` 调用点零改动。
+# watchlist_alerts 业务键迁移（#3854）与元数据复制（#3855）都在新模块；此处重导出 `migrate_watchlist_alert_indexes`。
 from app.core.migrations_asset_metadata import migrate_asset_metadata_copy
+from app.core.migrations_identity_market import migrate_identity_market_to_contract
 from app.core.migrations_watchlist_alert import (
     migrate_watchlist_alert_business_key,
     migrate_watchlist_alert_indexes,
@@ -229,7 +229,6 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
     迁移工具负责」）。但生产 user 域恰恰是 Postgres，而那套「迁移工具」在本仓并不存在
     （Supabase 侧是手工建表）——**这就是漂移一直没人补上的原因**。
     本迁移是**第一条管 PG 侧**的，故不能沿用「非 SQLite 就跳过」的写法。
-
     ## 做法
 
     - **只加列**：不改既有列、不删数据、不回填业务数据；
@@ -247,6 +246,7 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
             _add_watchlist_group_columns(engine, inspector),
             _ensure_watchlist_item_tags_id(engine, inspector),
             # 提醒规则业务键（#3854）与存量元数据复制（#3855）：实现都在各自新模块，须先于结构校验
+            migrate_identity_market_to_contract(engine),
             migrate_watchlist_alert_business_key(engine),
             migrate_asset_metadata_copy(engine),
         )

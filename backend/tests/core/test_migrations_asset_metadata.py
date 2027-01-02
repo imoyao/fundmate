@@ -65,8 +65,8 @@ def test_copy_watchlist_metadata_to_business_key(tmp_path):
     assert len(rows) == 1, '没有元数据的自选行不得产生空元数据行'
     row = rows[0]
     assert row.symbol == 'SH600519'
-    # 身份归一：存量空 market 由 symbol 推出来（否则与持仓侧是两个键）
-    assert row.market == 'SH'
+    # 身份归一：存量空 market 由 symbol 推出并收编为契约市场（否则与持仓侧是两个键）
+    assert row.market == 'CN_A'
     assert row.venue == 'EXCHANGE'
     assert row.asset_type == 'stock'
     assert row.favorite in (1, True)
@@ -92,7 +92,7 @@ def test_copy_fills_blank_fields_without_overwriting(tmp_path):
         conn.execute(
             text(
                 'INSERT INTO asset_metadata (family_id, symbol, market, venue, asset_type, notes, add_reason) '
-                "VALUES (1, 'SH600519', 'SH', 'EXCHANGE', 'stock', '新表上写的笔记', NULL)"
+                "VALUES (1, 'SH600519', 'CN_A', 'EXCHANGE', 'stock', '新表上写的笔记', NULL)"
             )
         )
         conn.commit()

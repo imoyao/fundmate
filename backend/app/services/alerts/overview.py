@@ -30,13 +30,14 @@ from typing import Any, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
+from app.core.markets import to_contract_market
 from app.domains.funds.models import Fund, FundType, FundVariety
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
-from app.services.alerts.business_key import canonical_identity, identity_string, rule_identity
+from app.services.alerts.business_key import canonical_identity, identity_string, item_identity, rule_identity
 from app.services.alerts.targets import collect_targets, load_holding_costs
 from app.services.common.display_names import NameIndex
 from app.services.watchlist.watchlist_service import bare_code_of
@@ -101,11 +102,16 @@ def _infer_identity(db: Session, family_id: int, symbol: str, market: str, venue
     先看本家庭已配的规则（用户在这里配过，品类一定对），再看自选行；都没有就返回 None
     ——此时按「未知品类」处理（报价层 `has_quote('')` 为真，取不到就退化为「暂无行情」）。
     """
+    wanted_market = to_contract_market(market)
     for row in (
         db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id, WatchlistAlert.symbol == symbol).all()
     ):
         candidate = rule_identity(row)
-        if candidate[3] and (not market or candidate[1] == market) and (not venue or candidate[2] == venue):
+        if (
+            candidate[3]
+            and (not wanted_market or candidate[1] == wanted_market)
+            and (not venue or candidate[2] == venue)
+        ):
             return candidate
     item = (
         db.query(WatchlistItem)
@@ -159,16 +165,16 @@ def single_target_overview(
     holding = load_holding_costs(db, family_id).get(identity[0])
     latest = quote.latest if quote else None
     return_pct = rules.holding_return_pct(latest, holding['cost_price']) if holding else None
-    item = (
+    candidates = (
         db.query(WatchlistItem)
         .filter(
             WatchlistItem.family_id == family_id,
             WatchlistItem.symbol == identity[0],
-            WatchlistItem.market == identity[1],
             WatchlistItem.venue == identity[2],
         )
-        .first()
+        .all()
     )
+    item = next((row for row in candidates if item_identity(row) == identity), None)
     name = NameIndex.for_symbols(db, [identity[0]]).name_of(identity[0], identity[3], item.name if item else None)
     return {
         'item': {

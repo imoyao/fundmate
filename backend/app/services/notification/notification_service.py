@@ -13,9 +13,8 @@
    调度器。真正的定时任务要等站外推送（#508）才需要，那时消息必须在用户
    离线时也能产出。
 
-3. **分级与节流**：level=P0/P1/P2 决定展示位置（首页横栏 / 消息盒）。
-   dedup_key 含日期，故「同标的同规则一天至多一条」由唯一约束保证，
-   落实需求文档 §9.3 的节流铁律（宁可漏报，不可滥报）。
+3. **分级与节流**：level=P0/P1/P2 决定展示位置（首页横栏 / 消息盒）；dedup_key 含日期，
+   故「同标的同规则一天至多一条」由唯一约束保证，落实需求文档 §9.3 的节流铁律（宁可漏报，不可滥报）。
 
 4. **合规**：title/body 由调用方产出，本层不做措辞加工，但约定全链路
    只陈述「某条规则被触发了」这一客观事实，禁止「建议买入 / 建议卖出」。
@@ -31,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core import message_specs
 from app.domains.notification.models import Notification
+from app.services.notification.notification_batch import dedupe_fresh
 from app.services.notification.notification_presenter import validate_candidates
 
 # 单页返回上限：防止前端传超大 limit 拖垮请求（AGENTS.md「请求路径禁止全表扫描」）。
@@ -63,7 +63,7 @@ def emit_many(db: Session, family_id: int, candidates: Sequence[dict[str, Any]])
             Notification.dedup_key.in_(keys),
         )
     }
-    fresh = [c for c in sendable if c['dedup_key'] not in existing]
+    fresh = dedupe_fresh(sendable, existing)
     if not fresh:
         return 0
     db.add_all([Notification(family_id=family_id, **item) for item in fresh])
