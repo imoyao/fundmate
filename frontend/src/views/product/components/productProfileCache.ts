@@ -16,7 +16,7 @@ import {
  *
  * ## 为什么需要（#1734）
  *
- * 首屏加了「第一数字」锚点（`heroSection/ProductHeroQuote.vue`）：基金页要
+ * 首屏概览卡（`ProductIdentityCard.vue`）要
  * `fund-profile`、股票/ETF 页要 `stock-profile`、指数页要 `index-returns`。
  * 而下方区块（基金资料 / 股票行情 / 阶段性收益）**本来就要取同一份**——
  * 各自取数就是同一次浏览对同一端点发两次请求（同 advisorProfileCache 的由来）。

@@ -42,7 +42,7 @@ import { fetchAdvisorProfile } from "./advisorProfileCache";
  * - 右栏：净值锚点（最新净值 / 日涨跌 / 净值日），栏间竖线走全局 `.soft-col-divider`
  *   （lg 以上才画线 + 24px 内边距，窄屏两栏纵向堆叠、不画孤线）。
  *
- * 净值放右侧是为了与其它品类识别卡里的「第一数字」锚点（`ProductHeroQuote`）同位——
+ * 净值放右侧是为了与其它品类识别卡里的「第一数字」锚点（`ProductIdentityCard` 概览卡）同位——
  * 同一套页面语言，换品类不用重新找数字。
  *
  * ## 口径

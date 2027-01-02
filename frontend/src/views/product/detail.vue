@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import ErrorState from "@/components/ErrorState/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import RealtimeEstimateToggle from "@/components/RealtimeEstimateToggle/index.vue";
-import { assetTypeLabel, useEnumLabels } from "@/composables/useEnumLabels";
 import { useRealtimeQuotes } from "@/composables/useRealtimeQuotes";
 import { resolveProduct, type ProductResolveResult } from "@/api/products";
 import { errorStatusOf } from "@/utils/errorMessage";
@@ -18,6 +17,7 @@ import CompareToggle from "@/components/CompareToggle/index.vue";
 import { COMPARE_KINDS, type CompareKind } from "@/composables/compareBasket";
 import ProductAlertButton from "./components/ProductAlertButton.vue";
 import ProductAskButton from "./components/ProductAskButton.vue";
+import ProductHeaderSubtitle from "./components/ProductHeaderSubtitle.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
 import { recordRecentProduct } from "./components/recentProducts";
@@ -51,17 +51,6 @@ const {
   goTo: goToNavSection
 } = useProductPageNav(product, pageMain);
 
-// 市场 / 场所标签已随识别卡移入 ProductIdentityCard（那里自行 ensure）；
-// asset_type 标签（页头副标题）用模块级导入的那份（ composable 也返回同一个函数）。
-const { ensure: ensureEnums } = useEnumLabels();
-
-onMounted(() => {
-  // 市场 / 场所的中文标签来自后端 /api/utils/enums（**无前端镜像**，不像 asset_type
-  // 那样有同步回退），必须等拉取完成；marketLabel/venueLabel 读 enums ref，
-  // 拉到的瞬间模板自动重渲染。
-  void ensureEnums();
-});
-
 /** 路径段 → 产品引用；品类段不在一期白名单内时为 null（交 404 态） */
 const productRef = computed(() => parseProductRef(router.currentRoute.value));
 
@@ -69,9 +58,6 @@ const productRef = computed(() => parseProductRef(router.currentRoute.value));
 const rawSymbol = computed(() => router.currentRoute.value.params.symbol ?? "");
 
 const headerTitle = computed(() => product.value?.display_name || "产品详情");
-const headerSubtitle = computed(() =>
-  product.value ? assetTypeLabel(product.value.asset_type) : ""
-);
 
 /** 产品品类 → 对比篮子品类；不在第一期三品类内的标的（如股票）不渲染对比入口 */
 const compareKind = computed<CompareKind | null>(() => {
@@ -151,11 +137,12 @@ watch(productRef, loadProduct, { immediate: true });
 
 <template>
   <div class="product-detail" :style="{ backgroundColor: 'var(--bg-page)' }">
-    <PageHeaderBar
-      :title="headerTitle"
-      :subtitle="headerSubtitle"
-      scroll-on-overflow
-    >
+    <PageHeaderBar :title="headerTitle" scroll-on-overflow>
+      <!-- 副标题收进「身份块」：代码 + 复制 · 类型标签 · 已持有（2027-01 首屏重构）。
+           市场 / 场所标签由概览卡自行 ensure（useEnumLabels），这里不再关心。 -->
+      <template v-if="product" #subtitle>
+        <ProductHeaderSubtitle :product="product" />
+      </template>
       <template #action>
         <!-- 「问这个」（2026-12-25 移到页头右上角）：指向页头标题这个标的本身，
              不再贴在经理卡的「基金公司」旁被误读成问公司；所有品类统一入口，

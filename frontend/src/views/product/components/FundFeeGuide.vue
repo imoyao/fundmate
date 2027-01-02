@@ -1,35 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
-import type { FeeRateText } from "./fundFeeFormat";
 
 /**
- * 「费率怎么读」折叠区（#1015）。
+ * 「费率怎么读」折叠区（#1015；2027-01 随费率卡改为两张分档表同步重写）。
  *
- * ## 为什么要有它
- *
- * 基金资料区只放得下两个数：`1.50%（不足 7 天）`、`0.15%（不限金额）`。这两个数
- * 恰好是最容易被误读的形态：
- *
- * - 赎回费首档是**短期惩罚档**，读者常以为是「长期持有每年都要付 1.5%」；
- * - 申购费格子里只有最低一档，读者不会知道金额越大越便宜；
- * - 管理费 / 托管费 / 销售服务费**不在表里**（按日从净值计提），于是「没有申购
- *   费」被读成「零成本」。
- *
- * 这些是**知识**不是**数据**：没有任何后端字段能承载，也不必入库或缓存，
- * 所以是纯静态文案 + 一句从 `fee_rates.redeem` 推出来的阶梯明细。
- *
- * ## 交互
- *
- * 默认收起（首屏信息已经够多），`button + aria-expanded` 与转换页「费用明细」
- * 折叠同构。文案取自纯函数（`fundFeeFormat.ts`），组件不自己算区间。
+ * 分档明细已经直接成表放在上方（申购按金额 / 赎回按期限），这里只留「知识」：
+ * 一次性收取 vs 按日计提、赎回费首档是短期惩罚档、没有申赎费不等于零成本。
+ * 纯静态文案，不承载任何数据字段；默认收起，`button + aria-expanded` 与转换页
+ * 「费用明细」折叠同构。
  */
-
-defineProps<{
-  /** 赎回费阶梯：空数组时只给文字解释，不渲染明细表 */
-  tiers: FeeRateText[];
-}>();
-
 const open = ref(false);
 </script>
 
@@ -52,24 +32,8 @@ const open = ref(false);
     <div v-show="open" id="fund-fee-guide" class="fee-guide__body">
       <p class="fee-guide__item">
         申购费与赎回费都是<strong>买卖时一次性收取</strong>的百分比，不在持有期间每天
-        扣。两者都分档：申购费按<strong>买入金额</strong>分档，赎回费按<strong>持有天数</strong>分档，金额越大、持有越久费率越低——格子里给的只是<strong>最低一档</strong>。
+        扣。两者都分档：申购费按<strong>买入金额</strong>分档，赎回费按<strong>持有天数</strong>分档，金额越大、持有越久费率越低——上方两张表已列出全部档位。
       </p>
-
-      <div v-if="tiers.length" class="fee-guide__ladder">
-        <p class="fee-guide__item fee-guide__ladder-title">
-          本基金赎回费阶梯（按持有天数）
-        </p>
-        <dl class="fee-guide__ladder-grid">
-          <div
-            v-for="tier in tiers"
-            :key="tier.condition"
-            class="fee-guide__ladder-row"
-          >
-            <dt>{{ tier.condition }}</dt>
-            <dd>{{ tier.rate }}</dd>
-          </div>
-        </dl>
-      </div>
 
       <p class="fee-guide__item">
         赎回费的<strong>首档多为短期惩罚档</strong>（常见「不足 7
@@ -145,37 +109,6 @@ const open = ref(false);
 
 .fee-guide__item strong {
   font-weight: 600;
-  color: var(--text-primary);
-}
-
-.fee-guide__ladder {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.fee-guide__ladder-title {
-  color: var(--text-tertiary-ink);
-}
-
-.fee-guide__ladder-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-}
-
-.fee-guide__ladder-row {
-  display: flex;
-  gap: var(--space-3);
-  justify-content: space-between;
-  font-size: var(--text-label);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.fee-guide__ladder-row dd {
-  margin: 0;
   color: var(--text-primary);
 }
 </style>

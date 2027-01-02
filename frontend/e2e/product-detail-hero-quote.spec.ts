@@ -3,15 +3,19 @@ import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
 /**
- * 首屏「第一数字」锚点回归网（#1734 · 设计 §5 识别卡含最新价/净值 + 涨跌）。
+ * 首屏「第一数字」锚点回归网（#1734 · 设计 §5 概览卡含最新价/净值 + 涨跌）。
  *
  * 钉三条不变式：
- * 1. **首屏有锚点**：基金 / 股票 / ETF / 指数 的识别卡里出现主数字（hero 24）
+ * 1. **首屏有锚点**：基金 / 股票 / ETF / 指数 的概览卡指标带里出现主数字（hero 24）
  *    + 日涨跌 + 数据日期——此前价格埋在下方资料卡的 14px 里；
- * 2. **全页只出现一处**：下方区块（基金资料 / 股票行情）不再复述「最新收盘 /
+ * 2. **全页只出现一处**：下方区块（费率与费用 / 股票行情）不再复述「最新收盘 /
  *    单位净值 / 净值日期」，同一数字只出现一次（「指标唯一归属」口径）；
  * 3. **区间口径不丢**：股票行情卡的「区间涨跌 / 区间最高 / 区间最低 / 区间窗口」
  *    照旧渲染——去掉的是当日价格，不是整块行情。
+ *
+ * 2027-01 首屏重构：旧 `.product-detail__hero` / `.hero-quote__*`（ProductHeroQuote）
+ * 已并入概览卡 `ProductIdentityCard`（`.product-detail__overview`），指标列带
+ * `data-metric` 键（unit_nav / day_change / close / window_change …）。
  *
  * 接口全部 page.route 打桩，不依赖后端（docs/dev/frontend-e2e.md §7）。
  */
@@ -170,7 +174,7 @@ async function stubStockPage(page: Page) {
 test.describe("首屏「第一数字」锚点（#1734）", () => {
   test.setTimeout(180_000);
 
-  test("基金页：识别卡 hero 给净值 + 日涨跌 + 净值日期，全页只出现一次", async ({
+  test("基金页：概览卡指标带给净值 + 日涨跌 + 净值日期，全页只出现一次", async ({
     context,
     baseURL,
     page
@@ -179,17 +183,23 @@ test.describe("首屏「第一数字」锚点（#1734）", () => {
     await stubFundPage(page);
     await page.goto(`/#/fund/${FUND_SYMBOL}`);
 
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero).toBeVisible({ timeout: 60_000 });
-    // hero 24 主数字 + 涨跌（RiseFallText，strong 档）+ 数据日期
-    await expect(hero.locator(".hero-quote__value")).toHaveText("0.8234");
-    await expect(hero.locator(".hero-quote__value")).toHaveClass(/is-rise/);
-    await expect(hero.locator(".hero-quote__delta")).toContainText("+0.40%");
-    await expect(hero.locator(".hero-quote__date")).toHaveText(
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible({ timeout: 60_000 });
+    // hero 24 主数字 + 日涨跌（RiseFallText，strong 档）+ 净值日期
+    const nav = overview.locator('[data-metric="unit_nav"]');
+    await expect(nav.locator(".metric__value--hero")).toHaveText("0.8234");
+    // 主数字保持中性墨色：涨跌色只给日涨跌（颜色语义不混线）
+    await expect(nav.locator(".metric__value--hero")).not.toHaveClass(
+      /is-(rise|fall)/
+    );
+    await expect(nav.locator(".metric__note")).toHaveText(
       "净值日期 2026-10-09"
     );
+    const day = overview.locator('[data-metric="day_change"]');
+    await expect(day.locator(".metric__value")).toContainText("+0.40%");
+    await expect(day.locator(".rise-fall-text")).toHaveClass(/is-rise/);
 
-    // 下方「基金资料」不再复述净值 / 净值日期（全页只出现一处）
+    // 下方「费率与费用」不再复述净值 / 净值日期（全页只出现一处）
     const bodyText = await page.locator("body").innerText();
     expect(bodyText.split("0.8234").length - 1).toBe(1);
     expect(bodyText.split("2026-10-09").length - 1).toBe(1);
@@ -198,7 +208,7 @@ test.describe("首屏「第一数字」锚点（#1734）", () => {
     await expect(fundSection).not.toContainText("净值日期");
   });
 
-  test("股票页：hero 给最新收盘 + 当日涨跌（额 & 幅），行情卡只留区间口径", async ({
+  test("股票页：概览卡给最新收盘 + 当日涨跌（额 & 幅），行情卡只留区间口径", async ({
     context,
     baseURL,
     page
@@ -207,16 +217,28 @@ test.describe("首屏「第一数字」锚点（#1734）", () => {
     await stubStockPage(page);
     await page.goto(`/#/stock/${STOCK_SYMBOL}`);
 
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero).toBeVisible({ timeout: 60_000 });
-    await expect(hero.locator(".hero-quote__label")).toHaveText("最新收盘");
-    await expect(hero.locator(".hero-quote__value")).toHaveText("5.13");
-    await expect(hero.locator(".hero-quote__value")).toHaveClass(/is-rise/);
-    await expect(hero.locator(".hero-quote__delta")).toContainText("+1.79%");
-    await expect(hero.locator(".hero-quote__amount")).toHaveText("+0.09");
-    await expect(hero.locator(".hero-quote__date")).toHaveText(
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible({ timeout: 60_000 });
+    const close = overview.locator('[data-metric="close"]');
+    await expect(close.locator(".metric__label")).toHaveText("最新收盘");
+    await expect(close.locator(".metric__value--hero")).toHaveText("5.13");
+    await expect(close.locator(".metric__note")).toHaveText(
       "行情日期 2026-12-18"
     );
+    const day = overview.locator('[data-metric="day_change"]');
+    await expect(day.locator(".rise-fall-text")).toContainText("+1.79%");
+    await expect(day.locator(".rise-fall-text")).toHaveClass(/is-rise/);
+    await expect(day.locator(".metric__note")).toHaveText("+0.09");
+    // 区间口径同时上了首屏指标带（最高 / 最低 / 区间涨跌）
+    await expect(
+      overview.locator('[data-metric="window_change"] .rise-fall-text')
+    ).toContainText("+4.06%");
+    await expect(
+      overview.locator('[data-metric="window_high"] .metric__value')
+    ).toHaveText("5.30");
+    await expect(
+      overview.locator('[data-metric="window_low"] .metric__value')
+    ).toHaveText("4.60");
 
     // 行情卡不再有「最新收盘 / 当日涨跌 / 行情日期」——它们已在首屏
     const stockSection = page.locator(".stock-section");

@@ -4,7 +4,7 @@
  * 口径只有一份：后端在 `fund-profile` / `fund-performance` 响应里下发 `nav_pending`
  * （真触发/在途 = true），前端只展示、不本地猜测。判据钉住三件事：
  * 1. 信封契约字段在 API 类型里（`nav_pending?: boolean`）；
- * 2. 业绩卡与 hero 的「准备中」双态（骨架 → 超时文案）走 `useSectionPending`，
+ * 2. 业绩卡与首屏概览卡指标带的「准备中」双态（骨架 → 超时文案）走 `useSectionPending`，
  *    且静默重拉走 `fetch*Fresh`（绕过页内缓存）；
  * 3. 旧后端无字段 → pending 恒 false → 渲染回到原「暂无」空态（零请求空转）。
  */
@@ -17,7 +17,10 @@ const read = (rel: string) =>
 
 const apiType = read("../../../../api/products/fund.ts");
 const perfSection = read("../ProductPerformanceSection.vue");
-const heroQuote = read("../heroSection/ProductHeroQuote.vue");
+// 2027-01 首屏重构：净值锚点从旧 `ProductHeroQuote.vue` 迁进概览卡——
+// 取数（含 #4313 轮询）收口在 `useProductOverview`，骨架渲染在指标带。
+const overview = read("../../composables/useProductOverview.ts");
+const metricBand = read("../overviewSection/OverviewMetricBand.vue");
 const cache = read("../productProfileCache.ts");
 const composable = read("../../composables/useSectionPending.ts");
 
@@ -37,14 +40,14 @@ describe("详情页「准备中」接线（#4313）", () => {
     expect(perfSection).toMatch(/v-else-if="navPending"/);
   });
 
-  it("hero：冷基金首访骨架占位 + 超时文案；非 pending 整块不渲染（原行为）", () => {
-    expect(heroQuote).toMatch(/useSectionPending/);
-    expect(heroQuote).toMatch(/fetchFundProfileFresh/);
-    expect(heroQuote).toMatch(/nav_pending/);
-    expect(heroQuote).toMatch(/hero-quote__skeleton/);
-    expect(heroQuote).toContain("净值数据准备中，稍后自动出现…");
-    // 非 pending 且 quote 为 null → 整块不渲染（#1734 原口径，不被本卡破坏）
-    expect(heroQuote).toMatch(/v-else-if="pending"/);
+  it("概览卡指标带：冷基金首访骨架占位 + 超时文案；非 pending 不渲染骨架", () => {
+    expect(overview).toMatch(/useSectionPending/);
+    expect(overview).toMatch(/fetchFundProfileFresh/);
+    expect(overview).toMatch(/nav_pending/);
+    expect(metricBand).toMatch(/metric__skeleton/);
+    expect(metricBand).toContain("净值数据准备中，稍后自动出现…");
+    // 非 pending 且无指标 → 指标带整块不渲染（#1734 原口径，不被本卡破坏）
+    expect(metricBand).toMatch(/v-else-if="pending"/);
   });
 
   it("缓存：refresh 绕过缓存且写回结果（轮询用，fetch 契约不变）", () => {

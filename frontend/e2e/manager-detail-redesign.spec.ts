@@ -401,8 +401,12 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await expect(page).toHaveURL(new RegExp(`/#/fund/${FUND_CODE}`));
 
     // 反向：基金详情页经理名 → 经理页
+    // 2027-01 首屏重构：经理链接从「基金资料」事实格移入概览卡事实网格（.ov-fact__link）
     await page.goto(`/#/fund/${FUND_CODE}`);
-    await page.locator(".fund-section__manager-link").first().click();
+    await page
+      .locator(".product-detail__overview .ov-fact__link")
+      .first()
+      .click();
     // mgr_code 是库内裸码（小写），经理页 URL 用 MGR_ 前缀；路由大小写不敏感，
     // 断言按大小写归一，避免把「非功能性大小写差异」写成假红。
     await expect(page).toHaveURL(new RegExp(`/#/manager/${MGR_SYMBOL}`, "i"));

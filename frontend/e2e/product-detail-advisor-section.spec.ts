@@ -487,11 +487,8 @@ test.describe("§01 概览", () => {
     const card = page.locator(".advisor-overview");
     await expect(card).toBeVisible();
 
-    // 识别卡整卡不渲染：组合类不展示代码（设计 §2.6）也没有市场 / 场所，
-    // 身份事实为空 ⇒ 不成卡。反向验证：把 `hasIdentityFacts` 退回旧的
-    // 「有任何一项就成卡」→ 这里会多出一张横贯整行、只写「自选 / 已关注」的
-    // 横幅（用户 2026-11-26 实测报的就是它：不可取消、无 tag、无意义）。
-    await expect(page.locator(".product-detail__hero")).toHaveCount(0);
+    // 概览卡整卡不渲染：组合类不在 OVERVIEW_ASSET_TYPES（不展示代码，也没有首屏指标）
+    await expect(page.locator(".product-detail__overview")).toHaveCount(0);
 
     // 身份一行读完「谁在管、什么风险」；主理人缺失则整项跳过。
     // 不含成立日期——它是档案属性（§06 有），概览不重复。

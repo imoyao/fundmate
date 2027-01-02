@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  purchaseFeeLadder,
   purchaseFeeText,
   redeemFeeLadder,
   redeemFeeText,
@@ -75,6 +76,39 @@ describe("purchaseFeeText", () => {
       condition: "500 万以上",
       tiered: false
     });
+  });
+});
+
+describe("purchaseFeeLadder", () => {
+  it("按金额下限升序展开全部档位，固定金额档读作「N 元/笔」", () => {
+    const rows: PurchaseTier[] = [
+      { start_quota: 5000000, end_quota: null, rate: 0, fee_amount: 1000 },
+      { start_quota: 1000000, end_quota: 5000000, rate: 0.01 },
+      { start_quota: 0, end_quota: 1000000, rate: 0.015 }
+    ];
+    expect(
+      purchaseFeeLadder(rows).map(t => `${t.condition} ${t.rate}`)
+    ).toEqual([
+      "100 万以下 1.50%",
+      "100 万–500 万 1.00%",
+      "500 万以上 1000 元/笔"
+    ]);
+  });
+
+  it("首档与 purchaseFeeText 同值同条件（表首行 = 摘要口径，不会两说）", () => {
+    const rows: PurchaseTier[] = [
+      { start_quota: 1000000, end_quota: null, rate: 0.0012 },
+      { start_quota: 0, end_quota: 1000000, rate: 0.015 }
+    ];
+    const [first] = purchaseFeeLadder(rows);
+    const head = purchaseFeeText(rows);
+    expect(first.rate).toBe(head?.rate);
+    expect(first.condition).toBe(head?.condition);
+  });
+
+  it("空阶梯返回空数组（费率卡据此不渲染表）", () => {
+    expect(purchaseFeeLadder(null)).toEqual([]);
+    expect(purchaseFeeLadder([])).toEqual([]);
   });
 });
 
