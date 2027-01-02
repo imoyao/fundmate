@@ -116,6 +116,20 @@ function purchaseAmountText(tier: PurchaseTier): string {
   return formatPercent(tier.rate);
 }
 
+/** 申购费阶梯明细（按金额下限升序）：费率卡直接成表展示，首行即首档 */
+export function purchaseFeeLadder(
+  rows: PurchaseTier[] | null | undefined
+): FeeRateText[] {
+  if (!rows || !rows.length) return [];
+  return [...rows]
+    .sort((a, b) => (a.start_quota ?? 0) - (b.start_quota ?? 0))
+    .map(row => ({
+      rate: purchaseAmountText(row),
+      condition: quotaText(row),
+      tiered: rows.length > 1
+    }));
+}
+
 /** 赎回费率文案：取持有天数下限最小的一档（持有越久费率越低） */
 export function redeemFeeText(
   rows: RedeemTier[] | null | undefined

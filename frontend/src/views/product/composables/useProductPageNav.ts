@@ -19,8 +19,11 @@ const NAV_LABELS: Record<string, string> = {
   "nav-transactions": "交易记录",
   // 历次清仓轮次：清仓后仍可回溯，与「交易记录」并排
   "nav-cleared": "清仓轮次",
-  "nav-fund": "基金资料",
+  "nav-fund": "费率与费用",
   "nav-performance": "业绩与风险",
+  // 持有人与利润（P6-3 #4196）：区块真实渲染却没登记标签 ⇒ 目录少一项（与锚点数对不上）。
+  // 标签与 SectionHeader 标题「持有人与利润」逐字一致。
+  "nav-holder-profit": "持有人与利润",
   // 基金诊断（#1968）：五维雷达 + 一句话结论，标题与 SectionHeader 逐字一致
   "nav-diagnosis": "基金诊断",
   // 基金对比预判候选（#1968）：标题与 SectionHeader 逐字一致

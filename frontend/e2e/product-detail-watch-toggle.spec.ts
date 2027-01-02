@@ -126,7 +126,10 @@ async function stubProductApis(
     const path = new URL(request.url()).pathname;
 
     if (method === "GET") {
-      itemQueries += 1;
+      // 只计自选控件自己那条按标的查的请求（`?symbol=...&per_page=1`）。
+      // 详情页「基金对比」候选区会用 `asset_types=fund` 默认拉一次自选列表
+      // （分类默认 watchlist），那与本控件的「未关注不白查 item」无关，不混算。
+      if (new URL(request.url()).searchParams.has("symbol")) itemQueries += 1;
       await route.fulfill({
         status: 200,
         json: { data: items, total: items.length, message: "ok" }

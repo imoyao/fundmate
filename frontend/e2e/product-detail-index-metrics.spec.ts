@@ -126,6 +126,9 @@ async function stubIndexApis(
         data: {
           index_code: SYMBOL,
           as_of: "2026-09-30",
+          // 后端 build_index_weights 会回传数据源（csindex/cni）；脚注据此标注来源。
+          // 桩漏掉这个字段会落到「指数官网」兜底文案，不是前端该兜的锅。
+          source: "csindex",
           frequency: "monthly",
           constituent_count: 50,
           total_weight: 100,
@@ -187,9 +190,14 @@ test.describe("详情页指数信息增强（#2278）", () => {
     await expect(facts.getByText("指数名称")).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(NAME);
     // 首屏第一数字锚点（#1734）：指数最新点位 + 当日涨跌（同一端点，不新增请求）
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero.locator(".hero-quote__value")).toHaveText("4231.56");
-    await expect(hero.locator(".hero-quote__delta")).toContainText("-0.83%");
+    // 2027-01 首屏重构：锚点从旧识别卡 hero 并入概览卡指标带（data-metric 键）
+    const overview = page.locator(".product-detail__overview");
+    await expect(
+      overview.locator('[data-metric="close"] .metric__value--hero')
+    ).toHaveText("4231.56");
+    const day = overview.locator('[data-metric="day_change"]');
+    await expect(day.locator(".rise-fall-text")).toContainText("-0.83%");
+    await expect(day.locator(".rise-fall-text")).toHaveClass(/is-fall/);
     await expect(facts.getByText("发布日期")).toBeVisible();
     await expect(facts.getByText("2019-04-22")).toBeVisible();
     await expect(facts.getByText("样本数")).toBeVisible();

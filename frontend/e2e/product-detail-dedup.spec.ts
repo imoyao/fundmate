@@ -7,9 +7,12 @@ import { fundProfileFixture } from "./fixtures/productDetail";
  * 产品详情页去重回归网（用户反馈：同一个产品名在一页里出现 4 次）。
  *
  * 钉两条不变式：
- * 1. 识别信息（名称 + 品类）只由页头承担，识别卡（`.product-detail__hero`）不再复述；
+ * 1. 识别信息（名称 + 品类）只由页头承担，概览卡（`.product-detail__overview`）不再复述；
  * 2. 持仓区块按账户分行，行标签是渠道名，不再逐行抄产品名，表头整块只出一次——
  *    因此整页产品名恰好只出现 1 次。
+ *
+ * 2027-01 首屏重构：代码 / 已持有从旧识别卡移到页头副标题（`.pd-sub`），
+ * 旧 `.product-detail__hero` 改成概览卡 `.product-detail__overview`。
  *
  * 接口全部用 `page.route` 打桩，不依赖后端（docs/dev/frontend-e2e.md §7）。
  */
@@ -258,21 +261,34 @@ test.describe("产品详情页去重（页头承担识别信息）", () => {
       timeout: 60_000
     });
     // 修复前：识别卡里还有一个 h2 名称 + 类型徽章，与页头一字不差地重复
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero).toBeVisible();
-    expect(await countVisibleIn(hero, NAME)).toBe(0);
-    expect(await countVisibleIn(hero, "基金")).toBe(0);
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible();
+    expect(await countVisibleIn(overview, NAME)).toBe(0);
+    // 概览卡不再有孤立的品类徽章「基金」（「基金类型 / 基金经理 / 基金公司」是
+    // 事实标签，不算复述品类——故按精确文本判）
+    await expect(overview.getByText("基金", { exact: true })).toHaveCount(0);
+    // 品类只由页头副标题的类型标签承担（基金取档案 fund_type，非写死品类词）
+    await expect(page.locator(".pd-sub__type")).toHaveText("指数型-股票", {
+      timeout: 60_000
+    });
   });
 
-  test("识别卡仍展示代码等事实项（去重不等于删信息）", async ({ page }) => {
+  test("身份事实归页头副标题：代码 / 已持有在 .pd-sub，概览卡不复述", async ({
+    page
+  }) => {
     await page.goto(`/#/fund/${SYMBOL}`);
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero).toBeVisible({ timeout: 60_000 });
-    await expect(hero.getByText(SYMBOL)).toBeVisible();
-    await expect(hero.getByText("已持有")).toBeVisible();
+    const subtitle = page.locator(".pd-sub");
+    await expect(subtitle).toBeVisible({ timeout: 60_000 });
+    await expect(subtitle.locator(".pd-sub__code-v")).toHaveText(SYMBOL);
+    await expect(subtitle.locator(".pd-sub__hold")).toHaveText("已持有");
+    // 去重不等于删信息：旧卡里的「代码 / 已持有」只是搬到页头，卡里不再复述
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible();
+    expect(await countVisibleIn(overview, SYMBOL)).toBe(0);
+    expect(await countVisibleIn(overview, "已持有")).toBe(0);
     // 「已关注」2026-11-26 从卡里移到页头控件（那里能取消自选、能看分组标签）：
     // 这是**移动**不是删除——卡里不再复述，页头必须看得见。
-    expect(await countVisibleIn(hero, "已关注")).toBe(0);
+    expect(await countVisibleIn(subtitle, "已关注")).toBe(0);
     await expect(page.locator(".watch-toggle__btn")).toContainText("已关注");
   });
 
@@ -316,7 +332,7 @@ test.describe("产品详情页去重（页头承担识别信息）", () => {
  *
  * 反向验证：把 detail.vue 的 import 行删掉，本用例必须红。
  */
-test.describe("基金资料区块确实挂载（#2029）", () => {
+test.describe("费率与费用区块确实挂载（#2029）", () => {
   test.setTimeout(180_000);
 
   test.beforeEach(async ({ context, baseURL, page }) => {
@@ -324,25 +340,32 @@ test.describe("基金资料区块确实挂载（#2029）", () => {
     await stubProductApis(page);
   });
 
-  test("基金详情页渲染基金资料区块并带出资料字段", async ({ page }) => {
+  test("基金详情页渲染费率与费用区块，档案事实在概览卡", async ({ page }) => {
     await page.goto(`/#/fund/${SYMBOL}`);
     const section = page.locator(".fund-section");
     await expect(section).toBeVisible({ timeout: 60_000 });
 
-    // 区块标题 + 资料字段（打桩里有值，故不该出现降级文案）
+    // 区块标题（2027-01 起由「基金资料」瘦身为「费率与费用」）+ 资料字段不再在本卡
     await expect(
-      section.getByRole("heading", { name: "基金资料" })
+      section.getByRole("heading", { name: "费率与费用" })
     ).toBeVisible();
-    // #1734：单位净值上移到首屏识别卡 hero 锚点，全页只出现一处——
-    // 本卡不再复述净值，改为断言它出现在 hero 里、且本卡不再出现。
+    // #1734：单位净值上移到首屏锚点，全页只出现一处——本卡不复述净值
     await expect(section).not.toContainText("0.8234");
-    const hero = page.locator(".product-detail__hero");
-    await expect(hero.locator(".hero-quote__value")).toHaveText("0.8234");
-    await expect(section.getByText("永赢基金管理有限公司")).toBeVisible();
-    await expect(section.getByText("指数型-股票")).toBeVisible();
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible({ timeout: 60_000 });
+    await expect(
+      overview.locator('[data-metric="unit_nav"] .metric__value--hero')
+    ).toHaveText("0.8234");
+    // 基金公司 / 基金类型上移到概览卡（附注行 + 事实网格）
+    await expect(overview.locator(".ov-meta")).toContainText(
+      "永赢基金管理有限公司"
+    );
+    await expect(
+      overview.locator('[data-fact="fund_type"] .ov-fact__value')
+    ).toHaveText("指数型-股票");
 
     // 降级文案不应出现——有值的数据被打桩喂到了
-    await expect(section).not.toContainText("暂无可展示的基金资料");
+    await expect(section).not.toContainText("暂无可展示的费率数据");
   });
 
   test("区块脚注标注数据来源而非表名", async ({ page }) => {
@@ -480,7 +503,12 @@ test.describe("行业配置与持仓明细区块确实挂载（#2029 卡 C）", 
 
     // 短表格不该出现展开按钮——「展开全部 2 只」这种按钮是纯噪声。
     // PREVIEW_SIZE 若被改成 0 / 1，这里会转红。
-    await expect(section.getByRole("button")).toHaveCount(0);
+    // 只钉「渐进披露按钮」本身：每行 ProductDisplay 自带「复制编码」按钮（#1864），
+    // 按整块 button 计数会让这条断言被无关按钮带红（不是它要防的回归）。
+    await expect(section.locator(".holding-section__more")).toHaveCount(0);
+    await expect(section.getByRole("button", { name: /展开全部/ })).toHaveCount(
+      0
+    );
   });
 });
 

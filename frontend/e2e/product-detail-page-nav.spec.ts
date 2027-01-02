@@ -305,8 +305,12 @@ test.describe("详情页页内导航（#1968）", () => {
       "我的持仓",
       "走势",
       "交易记录",
-      "基金资料",
+      // 2027-01 首屏重构：原「基金资料」瘦身为「费率与费用」（档案事实已上移概览卡）
+      "费率与费用",
       "业绩与风险",
+      // 持有人与利润（P6-3 #4196，nav-holder-profit）：合入时漏登 NAV_LABELS，
+      // 锚点真实存在却缺目录项 ⇒ 条目数 16 ≠ 锚点数 17，本 PR 一并补齐
+      "持有人与利润",
       // 基金诊断（#1968）：五维雷达卡紧跟业绩与风险
       "基金诊断",
       // 基金对比预判（#1968）：候选分类 + 加入对比
@@ -324,6 +328,9 @@ test.describe("详情页页内导航（#1968）", () => {
       // 之前 `useProductPageNav` 的 NAV_LABELS 漏了它 ⇒ 目录项数 12 ≠ 锚点数 13。
       "市场背景",
       "关联标的",
+      // 页内解读（#1356，nav-narrative）：区块合入 dev 时漏更新本断言（同上方
+      // 相似基金 / 投资风格 的既有漂移），本 PR 改导航标签时一并补齐
+      "页内解读",
       "更多数据"
     ]);
 
@@ -586,8 +593,9 @@ test.describe("详情页页内导航（#1968）", () => {
     const table = page.locator("#transaction-detail-table");
     await expect(table).toBeVisible({ timeout: 60_000 });
 
-    // compact 列集（顺序即契约）：无产品列/手续费/操作列；
-    // 详情页另经 #extra-columns 注入重放两列（当时成本/收益贡献，#2171 P2）
+    // compact 列集（顺序即契约）：无产品列/手续费；
+    // 详情页另经 #extra-columns 注入重放两列（当时成本/收益贡献，#2171 P2）；
+    // 表尾是行操作列（编辑 / 删除，TransactionTableWithActions 的默认出口，2026-12-24 收敛）
     await expect(table.locator(".el-table__header th")).toHaveText([
       "交易日期",
       "类型",
@@ -596,7 +604,8 @@ test.describe("详情页页内导航（#1968）", () => {
       "金额",
       "账户",
       "当时成本",
-      "收益贡献"
+      "收益贡献",
+      "操作"
     ]);
 
     // 行数与桩一致（证明桩接上；没接上会走 404 错误态，表格根本不渲染）
@@ -617,34 +626,32 @@ test.describe("详情页页内导航（#1968）", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("基金资料：完整响应下经理/费率/晨星真渲染（#2958）", async ({
+  test("费率与费用 + 概览卡：完整响应下经理/费率/晨星真渲染（#2958）", async ({
     page
   }) => {
     // #2958：本文件 12 个用例此前共用一份只有 8 个字段的 fund-profile 桩，基金资料
     // 区块全程是「—」——经理、费率、晨星三条渲染分支在 e2e 里从未见过真实数据。
+    //
+    // 2027-01 首屏重构：档案事实（类型 / 经理 / 规模 / 成立 / 晨星 / 仓位 / 公司 / 基准）
+    // 上移到概览卡 `.product-detail__overview`；申赎费率是两张**分档表**（按金额 / 按期限），
+    // 落在 `#nav-fund`「费率与费用」卡——全页费率的唯一出处。
     const pageErrors: string[] = [];
     page.on("pageerror", e => pageErrors.push(e.message));
 
     await page.goto(`/#/fund/${SYMBOL}`);
-    const fund = page.locator("#nav-fund");
-    await expect(fund).toBeVisible({ timeout: 60_000 });
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible({ timeout: 60_000 });
 
-    // 先证明桩接上了：区块渲染出真实内容，而非「暂无可展示」空态（取数失败时
-    // 下面所有 toContainText 都会假绿）。#1734 起首屏净值上移到识别卡 hero 锚点，
-    // 本卡不再有 .fund-section__nav——判据改为「事实格在 + 有真实值」。
-    await expect(fund.locator(".facts-grid__cell").first()).toBeVisible();
-
-    const cell = (label: string) =>
-      fund.locator(".facts-grid__cell", { hasText: label });
+    const fact = (key: string) => overview.locator(`[data-fact="${key}"]`);
 
     // 基金经理：两只都真渲染，且是**可点进经理详情**的链接（2026-12-17 双向联动）。
     // 「代表作」徽标已随同一改动移除（fund_managers.is_classic 真实数据零标记，
-    // 显示它会是假绿）——这里不再断言 `.fund-section__badge`，改钉链接本身：
-    // 两名经理 → 两条链接，href 指到经理页（MGR_ 命名空间，源 #1286）。
-    const managerCell = cell("基金经理");
-    await expect(managerCell).toContainText("测试经理");
-    await expect(managerCell).toContainText("协同经理");
-    const managerLinks = managerCell.locator(".fund-section__manager-link");
+    // 显示它会是假绿）——这里钉链接本身：两名经理 → 两条链接，href 指到经理页
+    // （MGR_ 命名空间，源 #1286）。
+    const managers = fact("managers");
+    await expect(managers).toContainText("测试经理");
+    await expect(managers).toContainText("协同经理");
+    const managerLinks = managers.locator(".ov-fact__link");
     await expect(managerLinks).toHaveCount(2);
     await expect(managerLinks.first()).toHaveText("测试经理");
     await expect(managerLinks.first()).toHaveAttribute(
@@ -652,41 +659,61 @@ test.describe("详情页页内导航（#1968）", () => {
       /\/manager\/MGR_/
     );
     // 代表作徽标不该再出现（同一处去重口径，回归时红）
-    await expect(managerCell.locator(".fund-section__badge")).toHaveCount(0);
+    await expect(managers.locator(".fund-section__badge")).toHaveCount(0);
 
-    // 与经理无关的字段一并证明「整份响应到了」：规模 / 成立日期 / 业绩基准
-    await expect(cell("规模")).toContainText("12.34 亿元");
+    // 与经理无关的事实一并证明「整份响应到了」
+    await expect(fact("fund_type")).toContainText("指数型-股票");
+    await expect(fact("scale")).toContainText("12.34 亿");
     // 股票仓位（源 GitHub imoyao/fundmate#3700）：报告期必须跟值一起渲染，
     // 只有百分比会被读成「当下持仓」，而它是季报快照
-    await expect(cell("股票仓位")).toContainText("76.43%（2026Q2）");
-    await expect(cell("成立日期")).toContainText("2022-03-15");
-    await expect(fund).toContainText("中证北证50");
-
+    await expect(fact("equity_position")).toContainText("76.43%（2026Q2）");
+    await expect(fact("create_time")).toContainText("2022-03-15");
     // 晨星（#1440）：口径在纯函数里有单测，但「组件有没有把算好的值渲染进 DOM」
     // 这一环在 e2e 里此前是零覆盖
-    await expect(cell("晨星评级")).toContainText("4 星（3年期）");
-    await expect(cell("晨星评级")).toContainText("较上期 升1星");
+    await expect(fact("morningstar_rating")).toContainText("4 星（3年期）");
+    await expect(fact("morningstar_rating")).toContainText("较上期 升1星");
+    // 附注行：基金公司 / 业绩基准
+    const meta = overview.locator(".ov-meta");
+    await expect(meta).toContainText("永赢基金管理有限公司");
+    await expect(meta).toContainText("中证北证50");
 
-    // 费率：申购取最低档（含条件与「分档递减」标记），赎回取首档惩罚档
-    await expect(cell("申购费率")).toContainText("1.20%");
-    await expect(cell("申购费率")).toContainText("100 万以下");
-    await expect(cell("赎回费率")).toContainText("1.50%");
-    await expect(cell("赎回费率")).toContainText("不足 7 天");
+    // 费率与费用：两张分档表（申购按单笔金额 / 赎回按持有期限），首档整行加粗
+    const fee = page.locator("#nav-fund");
+    await expect(fee).toBeVisible({ timeout: 60_000 });
+    await expect(
+      fee.getByRole("heading", { name: "费率与费用" })
+    ).toBeVisible();
+    const purchase = fee.locator('table[aria-label="申购费率分档表"]');
+    await expect(purchase.locator("tbody tr")).toHaveCount(2);
+    await expect(purchase.locator("tbody tr").first()).toHaveClass(/is-first/);
+    await expect(purchase.locator("tbody tr").first()).toContainText(
+      "100 万以下"
+    );
+    await expect(purchase.locator("tbody tr").first()).toContainText("1.20%");
+    await expect(purchase).toContainText("100 万以上");
+    await expect(purchase).toContainText("0.08%");
+    const redeem = fee.locator('table[aria-label="赎回费率分档表"]');
+    await expect(redeem.locator("tbody tr")).toHaveCount(2);
+    await expect(redeem.locator("tbody tr").first()).toHaveClass(/is-first/);
+    await expect(redeem.locator("tbody tr").first()).toContainText("不足 7 天");
+    await expect(redeem.locator("tbody tr").first()).toContainText("1.50%");
+    await expect(redeem).toContainText("满 7 天");
+    await expect(redeem).toContainText("0.00%");
 
     expect(pageErrors).toEqual([]);
   });
 
-  test("基金经理字段缺失：降级为「—」，不抛错不消失（#2191）", async ({
+  test("基金经理字段缺失：该格不产出（不摆「—」），其余事实与费率照常（#2191）", async ({
     page
   }) => {
     // 本用例是 e2e 中**唯一**允许 fund-profile 缺字段的地方（#2958）：其余用例一律
-    // 走 fundProfileFixture() 的完整 23 字段。缺字段语义只在这里显式构造，否则
+    // 走 fundProfileFixture() 的完整字段。缺字段语义只在这里显式构造，否则
     // 「降级路径真的生效」与「基线本来就没这个字段、一路陪跑」在 DOM 上不可分辨。
     //
-    // #2191：模板曾裸取 profile.managers.length，缺该字段时渲染抛 TypeError。Vue 把
-    // 渲染错误吞进子组件（父级透传的 #nav-fund 锚点可能还在），整块基金资料渲染成
-    // 空、页面无可见报错——本用例钉两条：
-    // ① 基金经理行降级为「—」；② 加载全程零 pageerror。
+    // #2191：模板曾裸取 profile.managers.length，缺该字段时渲染抛 TypeError。
+    // 2027-01 首屏重构后展现口径变为「缺失不补位」——事实格不产出（不再摆「—」），
+    // 但绝不能把整卡打空或抛错。本用例钉两条：
+    // ① 缺 managers 时该格不渲染、其余事实与费率照常；② 加载全程零 pageerror。
     const pageErrors: string[] = [];
     page.on("pageerror", e => pageErrors.push(e.message));
 
@@ -706,21 +733,21 @@ test.describe("详情页页内导航（#1968）", () => {
       timeout: 60_000
     });
 
-    // 先证明桩接上了、且缺的**只是 managers**：与它无关的字段必须照常有值。
-    const fund = page.locator("#nav-fund");
-    await expect(fund).toBeVisible();
-    await expect(fund.locator(".facts-grid__cell").first()).toBeVisible();
+    // 先证明桩接上了、且缺的**只是 managers**：与它无关的事实必须照常有值。
+    const overview = page.locator(".product-detail__overview");
+    await expect(overview).toBeVisible();
+    await expect(overview.locator(".ov-meta")).toContainText(
+      "永赢基金管理有限公司"
+    );
+    await expect(overview.locator('[data-fact="scale"]')).toContainText(
+      "12.34 亿"
+    );
+    // 缺失的那一格不产出（不摆一排「—」占位）
+    await expect(overview.locator('[data-fact="managers"]')).toHaveCount(0);
+    // 费率区块照常渲染（缺 managers 不影响其余取数）
     await expect(
-      fund.locator(".facts-grid__cell", { hasText: "基金公司" })
-    ).toContainText("永赢基金管理有限公司");
-    await expect(
-      fund.locator(".facts-grid__cell", { hasText: "规模" })
-    ).toContainText("12.34 亿元");
-
-    // 缺失的那一格降级为「—」（`ProductFundSection.vue` 的 `v-else {{ DASH }}`）
-    await expect(
-      fund.locator(".facts-grid__cell", { hasText: "基金经理" })
-    ).toContainText("—");
+      page.locator('#nav-fund table[aria-label="申购费率分档表"]')
+    ).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
@@ -846,7 +873,7 @@ test.describe("详情页页内导航（#1968）", () => {
     await expect(page.locator(".trend-section__hint")).toBeVisible();
 
     // 点走势卡下方的区块：按旧布局算的目标在数据到位后必然过期
-    await goTo(page, "基金资料", true);
+    await goTo(page, "费率与费用", true);
 
     // 数据到位：卡片长高（v-chart 300px），布局突变发生
     await expect(page.locator(".trend-section__chart")).toBeVisible({
@@ -857,7 +884,7 @@ test.describe("详情页页内导航（#1968）", () => {
     await waitScrollSettle(page);
 
     expect(Math.abs(await lineResidual(page, "nav-fund"))).toBeLessThan(8);
-    await expect(activeLabel(page)).toHaveText("基金资料");
+    await expect(activeLabel(page)).toHaveText("费率与费用");
   });
 
   test("触底：点最后一项，当前项与滚动都到位（maxScroll 截断兜底）", async ({
