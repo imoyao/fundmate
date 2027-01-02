@@ -650,6 +650,32 @@ export interface FundCompareData {
   caveats: string[];
   /** XIRR 是个人持有收益，单列一行，不混进脚注 */
   xirr_note: string;
+  /** 本次派发后台回填的基金代码（#4303/#4331）：非空 = 这些整只基金列「准备中」；旧后端无此字段 */
+  metrics_pending?: string[];
+}
+
+/**
+ * 「准备中」列下标（#4331）：后端 pending 粒度是**整只基金**，没有 columns 数组，
+ * 只能按 `funds[i].fund_code` 与 `metrics_pending` 匹配出待准备列（0 / 1）。
+ */
+export function pendingFundIndices(
+  funds: { fund_code: string }[],
+  pendingCodes: string[]
+): number[] {
+  if (!pendingCodes.length) return [];
+  const pending = new Set(pendingCodes);
+  return funds
+    .map((fund, index) => (pending.has(fund.fund_code) ? index : -1))
+    .filter(index => index >= 0);
+}
+
+/** 缺数格判据：列在 pending 中且原始值为 null。非 pending 列的 null =「确实没有」，照常显「—」 */
+export function isPendingFundCell(
+  fundIndex: number,
+  value: number | null | undefined,
+  pendingIndices: number[]
+): boolean {
+  return value == null && pendingIndices.includes(fundIndex);
 }
 
 /** 指标行顺序与后端 `COMPARE_METRICS` 一致；`percent` 决定绝对值是否带 % */

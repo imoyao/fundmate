@@ -242,6 +242,48 @@
   border-radius: var(--radius-sm);
 }
 
+/* 「准备中」提示条（#4331）：紧跟重复投入金额，与下方口径条留出间距 */
+.fund-compare__pending {
+  margin: 12px 0 0;
+}
+
+/* 「准备中」缺数格（#4331）：pending 整列基金的 null 先骨架后文案，非 pending 的 null 照常「—」 */
+.fund-compare__cell-pending {
+  display: inline-block;
+  width: 44px;
+  height: 14px;
+  vertical-align: middle;
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
+  animation: fund-compare-cell-pulse 1.2s ease-in-out infinite;
+}
+
+.fund-compare__cell-pending.is-timed-out {
+  width: auto;
+  height: auto;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+  background: none;
+  animation: none;
+}
+
+@keyframes fund-compare-cell-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fund-compare__cell-pending {
+    animation: none;
+  }
+}
+
 .fund-compare__footnote {
   margin-top: 14px;
 }
