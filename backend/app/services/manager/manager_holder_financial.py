@@ -15,6 +15,9 @@ P0 落地时本地库没有定期报告数据，两块恒为 `unavailable` / `nu
 - `fees`：`fee_ratios` 的年化**费率快照**（%），不是本期实际支出；
 - `actual_fees`：`fund_profit_statement` 的**本期实际计提金额**（元）；
 - `trading_fee_ratio`：本期交易费用 ÷ 同报告期末净资产（%），缺分母时保持 `null` + `reason`；
+- `annualized_total_cost_pct`：本期费用合计（利润表「二、费用」，含管理人报酬 / 托管费 / 销售服务费 /
+  交易费用 / 利息支出 / 其他费用）÷ 同报告期末净资产 × 年化系数（半年报 ×2、年报 ×1）
+  （#4215）；分子 / 分母缺失或报告期非半年报 / 年报时保持 `null` + `reason`；
 - `manager_holding_ratio`：定期报告仅按**万份区间**披露基金经理自持，不给精确占比，
   显式 `null` + `reason`，区间原文见 `manager_holding`，**不以员工持有冒充经理自持**；
 - `weighted_avg_nav_profit_rate`（本期加权平均净值利润率，基金层面资金加权近似口径）
@@ -39,6 +42,18 @@ _MANAGER_HOLDING_DASH_REASON = '定期报告 §8.4 基金经理自持区间披�
 _TRADING_FEE_REASON = '交易费用占净资产比需要同报告期规模数据，分母缺失或交易费用未披露'
 _PERIODIC_REASON = '本地无半年报/年报正文扩展指标（持有人户数、经理自持区间、盈利投资者占比、加权利润率等未采集）'
 _PB_REASON = '买入/卖出/清仓/期末持仓加权 PB 与卖出兑现盈亏率需个股级历史估值与买入成本，本地仅有成交总额'
+_PB_WEIGHTED_REASON = (
+    '买入 / 卖出 / 清仓 / 期末持仓加权 PB 需个股级历史估值与逐笔买入成本，公开定期报告仅有成交总额与十大持仓快照'
+)
+_PB_REALIZED_REASON = '卖出兑现盈亏率需逐笔卖出成本，公开定期报告仅披露成交总额，未披露逐笔成本'
+_TOTAL_COST_BASIS = (
+    '年化总成本率 = 本期费用合计（利润表「二、费用」，含管理人报酬 / 托管费 / 销售服务费 / '
+    '交易费用 / 利息支出 / 其他费用）÷ 同报告期末净资产 × 年化系数（半年报 ×2、年报 ×1）'
+)
+_TOTAL_COST_NO_STATEMENT = '本地无定期报告利润表，年化总成本不给值'
+_TOTAL_COST_NO_EXPENSE = '利润表费用合计缺失，年化总成本不给值'
+_TOTAL_COST_NO_ASSETS = '同报告期期末净资产缺失或非正，年化总成本率不给值'
+_TOTAL_COST_FREQ = '报告期非半年报 / 年报，无法年化，年化总成本率不给值'
 
 
 def _model(name: str):
@@ -236,6 +251,43 @@ def _net_assets_yi(db: Session, fund_code: str, report_date: date) -> Optional[f
     return None if value is None else float(value)
 
 
+def _annualized_total_cost(db: Session, row) -> Dict[str, Any]:
+    """年化总成本率：本期费用合计 ÷ 同报告期末净资产 × 年化系数（#4215）。"""
+    if row is None:
+        return {
+            'period': None,
+            'total_expense_yuan': None,
+            'net_assets_yi': None,
+            'annualization_factor': None,
+            'annualized_total_cost_pct': None,
+            'basis': _TOTAL_COST_BASIS,
+            'reason': _TOTAL_COST_NO_STATEMENT,
+        }
+    period = row.report_date
+    expenses = _num(row.total_expenses)
+    assets = _net_assets_yi(db, row.fund_code, period)
+    factor = 2.0 if period.month == 6 else (1.0 if period.month == 12 else None)
+    pct = None
+    reason = None
+    if factor is None:
+        reason = _TOTAL_COST_FREQ
+    elif expenses is None:
+        reason = _TOTAL_COST_NO_EXPENSE
+    elif assets is None or assets <= 0:
+        reason = _TOTAL_COST_NO_ASSETS
+    else:
+        pct = round(expenses / (assets * 1e8) * 100.0 * factor, 4)
+    return {
+        'period': period.isoformat(),
+        'total_expense_yuan': expenses,
+        'net_assets_yi': assets,
+        'annualization_factor': factor,
+        'annualized_total_cost_pct': pct,
+        'basis': _TOTAL_COST_BASIS,
+        'reason': reason,
+    }
+
+
 def _scale_decomposition(db: Session, fund_code: str, statement_row, periodic_row) -> Optional[Dict[str, Any]]:
     """期初净资产 → 本期利润 → 净申赎倒轧 → 期末净资产，附份额申赎明细。"""
     if statement_row is None and periodic_row is None:
@@ -289,6 +341,10 @@ def _trading_discipline(db: Session, periodic_row) -> Optional[Dict[str, Any]]:
         'basis': '成交总额来自定期报告 §7.3；年化单边换手 = min(买入成本, 卖出收入) ÷ (期末净资产 × 报告期年数)',
         'reason': None if turnover is not None else '同报告期期末净资产或买入/卖出成交总额缺失，年化单边换手不给值',
         'unavailable_reason': _PB_REASON,
+        'field_reasons': {
+            'weighted_pb': _PB_WEIGHTED_REASON,
+            'sell_realized_pnl_rate': _PB_REALIZED_REASON,
+        },
     }
 
 
@@ -307,6 +363,8 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
         'actual_fees': None,
         'reason': None,
         'basis': '利润与费用金额为定期报告口径（元）；fees 为年化费率快照，actual_fees 为本期实际计提，二者不混用',
+        'annualized_total_cost_pct': None,
+        'annualized_total_cost': None,
         'weighted_avg_nav_profit_rate': None,
         'nav_growth_rate': None,
         'return_caliber_note': '本期加权平均净值利润率为基金层面持有人资金加权近似口径；份额净值增长率为时间加权口径，二者分列不混用；用户账户 XIRR 另属账户口径',
@@ -330,6 +388,7 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
             for key in ('weighted_avg_nav_profit_rate', 'nav_growth_rate', 'stock_buy_cost', 'stock_sell_income')
         )
         coverage = 'partial' if (fees['available'] or periodic_ok) else 'unavailable'
+        total_cost = _annualized_total_cost(db, None)
         return {
             **base,
             'coverage': coverage,
@@ -337,6 +396,8 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
             'fees': fees,
             'reason': _STATEMENT_REASON if coverage == 'unavailable' else None,
             'statement_reason': _STATEMENT_REASON,
+            'annualized_total_cost_pct': total_cost['annualized_total_cost_pct'],
+            'annualized_total_cost': total_cost,
             'weighted_avg_nav_profit_rate': _num(aligned_periodic and aligned_periodic.weighted_avg_nav_profit_rate),
             'nav_growth_rate': _num(aligned_periodic and aligned_periodic.nav_growth_rate),
             'scale_decomposition': _scale_decomposition(db, fund_code, None, aligned_periodic),
@@ -349,6 +410,7 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
         }
 
     trading_ratio = _trading_fee_ratio(db, row)
+    total_cost = _annualized_total_cost(db, row)
     actual = {
         'period': row.report_date.isoformat(),
         'unit': 'CNY',
@@ -370,6 +432,8 @@ def build_profit_fees(db: Session, fund_code: Optional[str]) -> Dict[str, Any]:
         'fees': fees,
         'actual_fees': actual,
         'reason': _TRADING_FEE_REASON if trading_ratio is None else None,
+        'annualized_total_cost_pct': total_cost['annualized_total_cost_pct'],
+        'annualized_total_cost': total_cost,
         'weighted_avg_nav_profit_rate': _num(aligned_periodic and aligned_periodic.weighted_avg_nav_profit_rate),
         'nav_growth_rate': _num(aligned_periodic and aligned_periodic.nav_growth_rate),
         'scale_decomposition': _scale_decomposition(db, fund_code, row, aligned_periodic),

@@ -47,7 +47,8 @@ from app.services.manager.manager_scale_capacity import build_scale_capacity
 #: v4（#4195）：新增产品矩阵 / 基金层面收益口径 / 言行判定 / 持仓分层四块。
 #: v5（#4197 PR-2）：新增职业生涯时间轴 / 跨公司稳定性 / 三档窗口三块。
 #: v6（2026-12-30）：新增超额形态诊断块与持有人资金加权/净值增长差额。
-FACT_CALIBER_VERSION = 'v6'
+#: v7（#4215）：profit_fees 新增年化总成本率（费用合计 ÷ 期末净资产 × 年化系数），交易纪律补逐字段原因码。
+FACT_CALIBER_VERSION = 'v7'
 
 #: 事实包新增的顶层块名（顺序即文档表顺序）
 FACT_DIMENSION_KEYS = (

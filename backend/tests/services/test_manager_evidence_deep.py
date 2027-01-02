@@ -308,7 +308,13 @@ class TestHoldingLayersAndFingerprint:
                 'sell_realized_pnl_rate': None,
                 'annualized_side_turnover_pct': 120.0,
                 'unavailable_reason': '需个股级历史估值与买入成本',
-            }
+                'field_reasons': {
+                    'weighted_pb': '需个股级历史估值与逐笔买入成本',
+                    'sell_realized_pnl_rate': '需逐笔卖出成本',
+                },
+            },
+            'annualized_total_cost_pct': 1.9976,
+            'annualized_total_cost': {'reason': None},
         }
         block = build_holding_layers(db, FUND, profit)
         assert block['coverage'] == 'available'
@@ -319,6 +325,9 @@ class TestHoldingLayersAndFingerprint:
         assert block['weighted_pb'] is None
         assert block['sell_realized_pnl_rate'] is None
         assert block['annualized_side_turnover_pct'] == 120.0
+        assert block['annualized_total_cost_pct'] == 1.9976
+        assert block['annualized_total_cost_reason'] is None
+        assert block['field_reasons']['sell_realized_pnl_rate'] == '需逐笔卖出成本'
         assert block['valuation_monotonicity'] is None
         assert '个股级历史估值' in block['unavailable_reason']
 
@@ -336,7 +345,7 @@ class TestHoldingLayersAndFingerprint:
         }
         blocks = build_evidence_deep(db, mgr.mgr_code, mgr.id, fact)
         assert set(blocks) == {'product_matrix', 'fund_return_caliber', 'say_do_verdicts', 'holding_layers'}
-        assert FACT_CALIBER_VERSION == 'v6'
+        assert FACT_CALIBER_VERSION == 'v7'
         for key in blocks:
             assert key in FACT_DIMENSION_KEYS
             assert blocks[key]['coverage'] in ('available', 'partial', 'unavailable')

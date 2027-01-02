@@ -216,6 +216,21 @@ export interface EvidenceProfitExtras {
     weighted_pb?: number | null;
     sell_realized_pnl_rate?: number | null;
     unavailable_reason?: string | null;
+    field_reasons?: {
+      weighted_pb?: string | null;
+      sell_realized_pnl_rate?: string | null;
+    } | null;
+  } | null;
+  /** #4215：年化总成本率（本期费用合计 ÷ 同报告期末净资产 × 年化系数） */
+  annualized_total_cost_pct?: number | null;
+  annualized_total_cost?: {
+    period?: string | null;
+    total_expense_yuan?: number | null;
+    net_assets_yi?: number | null;
+    annualization_factor?: number | null;
+    annualized_total_cost_pct?: number | null;
+    basis?: string | null;
+    reason?: string | null;
   } | null;
 }
 
@@ -301,9 +316,16 @@ export interface EvidenceHoldingLayers {
   weighted_pb?: number | null;
   sell_realized_pnl_rate?: number | null;
   annualized_side_turnover_pct?: number | null;
+  /** #4215：年化总成本率（本期费用合计 ÷ 同报告期末净资产 × 年化系数） */
+  annualized_total_cost_pct?: number | null;
+  annualized_total_cost_reason?: string | null;
   valuation_monotonicity?: string | null;
   reason?: string | null;
   unavailable_reason?: string | null;
+  field_reasons?: {
+    weighted_pb?: string | null;
+    sell_realized_pnl_rate?: string | null;
+  } | null;
 }
 
 /** 超额形态诊断：月度超额集中度、波动、超额回撤与上下行捕获（纯本地日收益派生） */

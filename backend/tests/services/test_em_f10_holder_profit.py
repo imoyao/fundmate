@@ -125,6 +125,19 @@ class TestStoreAndBuild:
         profit = build_profit_fees(db, FUND)
         assert profit['coverage'] == 'unavailable'
         assert profit['period_profit'] is None and profit['actual_fees'] is None
+        assert profit['annualized_total_cost_pct'] is None
+        assert '利润表' in profit['annualized_total_cost']['reason']
+
+    def test_annualized_total_cost_missing_scale_stays_null_with_reason(self, db):
+        """分母（同报告期规模）缺失时不估算，显式 null + reason。"""
+        save_profit_statement(db, FUND, parse_profit_statement(LRFPB_RESPONSE))
+        profit = build_profit_fees(db, FUND)
+        assert profit['annualized_total_cost_pct'] is None
+        cost = profit['annualized_total_cost']
+        assert cost['total_expense_yuan'] == 66762873.82
+        assert cost['net_assets_yi'] is None
+        assert cost['annualization_factor'] == 2.0
+        assert '净资产' in cost['reason']
 
     def test_available_source_fills_contract_and_separates_fee_snapshot(self, db):
         db.add(Fund(fund_code=FUND, name='测试基金'))
@@ -162,6 +175,14 @@ class TestStoreAndBuild:
         assert profit['fees']['management_fee_pct'] != profit['actual_fees']['management_fee']
         assert profit['trading_fee_ratio'] is not None
         assert '不混用' in profit['basis']
+        # #4215：年化总成本率 = 本期费用合计 ÷ 同报告期末净资产 × 半年报系数 2
+        cost = profit['annualized_total_cost']
+        assert cost['period'] == '2026-06-30'
+        assert cost['total_expense_yuan'] == 66762873.82
+        assert cost['net_assets_yi'] == 66.84
+        assert cost['annualization_factor'] == 2.0
+        assert cost['reason'] is None
+        assert profit['annualized_total_cost_pct'] == round(66762873.82 / (66.84 * 1e8) * 100.0 * 2.0, 4)
 
         marks = dims.collect_fact_marks(db, 'MGR_X', FUND)
         assert marks[f'holders:{FUND}'] == '2026-06-30'
