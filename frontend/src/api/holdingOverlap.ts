@@ -287,6 +287,8 @@ export interface FundCompareData {
   caveats: string[];
   /** XIRR 是个人持有收益，单列一行 */
   xirr_note: string;
+  /** 本次派发后台回填的基金代码（#4303/#4331）：非空 = 这些整只基金列「准备中」；旧后端无此字段 */
+  metrics_pending?: string[];
 }
 
 /**

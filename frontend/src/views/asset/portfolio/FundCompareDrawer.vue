@@ -53,6 +53,16 @@
       </div>
 
       <template v-else-if="data">
+        <!-- 准备中提示（#4331）：缺快照基金已派发后台回填，出数后自动展示 -->
+        <SoftBanner
+          v-if="pendingIndices.length"
+          variant="info"
+          icon="ep:loading"
+          class="fund-compare__pending"
+        >
+          部分标的的指标正在后台准备，出数后自动展示
+        </SoftBanner>
+
         <p class="fund-compare__basis" :class="basisTone">
           {{
             data.comparison_basis === "absolute"
@@ -87,8 +97,18 @@
               <span
                 class="fund-compare__value fund-compare__value--a"
                 :class="verdictClass(row.key, 'a')"
-                >{{ cellValue(0, row) }}</span
               >
+                <!-- 「准备中」缺数格（#4331）：pending 列的 null 先骨架、超时降级文案；
+                     非 pending 列的 null 仍走下方「—」 -->
+                <span
+                  v-if="cellPending(0, row.key)"
+                  class="fund-compare__cell-pending"
+                  :class="{ 'is-timed-out': preparingTimedOut }"
+                  :aria-label="preparingTimedOut ? '数据准备中' : '骨架屏'"
+                  >{{ preparingTimedOut ? "准备中" : "" }}</span
+                >
+                <template v-else>{{ cellValue(0, row) }}</template>
+              </span>
               <span class="fund-compare__bar-side fund-compare__bar-side--a">
                 <span
                   class="fund-compare__bar"
@@ -107,8 +127,16 @@
               <span
                 class="fund-compare__value fund-compare__value--b"
                 :class="verdictClass(row.key, 'b')"
-                >{{ cellValue(1, row) }}</span
               >
+                <span
+                  v-if="cellPending(1, row.key)"
+                  class="fund-compare__cell-pending"
+                  :class="{ 'is-timed-out': preparingTimedOut }"
+                  :aria-label="preparingTimedOut ? '数据准备中' : '骨架屏'"
+                  >{{ preparingTimedOut ? "准备中" : "" }}</span
+                >
+                <template v-else>{{ cellValue(1, row) }}</template>
+              </span>
               <span v-if="verdictLabel(row.key)" class="fund-compare__verdict">
                 {{ verdictLabel(row.key) }}
               </span>
@@ -151,16 +179,19 @@
 </template>
 
 <script setup lang="ts">
-import { watch, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import SoftBanner from "@/components/SoftBanner/index.vue";
 import { getFundCompare } from "@/api/holdingOverlap";
 import {
   formatAmountCents,
   formatCompareXirr,
+  pendingFundIndices,
   type FundCompareData,
   type OverlapPair
 } from "./holdingOverlapModel";
 import { useFundCompareDuel } from "./useFundCompareDuel";
+import { useFundComparePending } from "./composables/useFundComparePending";
 
 defineOptions({ name: "FundCompareDrawer" });
 
@@ -180,17 +211,55 @@ const loading = ref(false);
 const error = ref(false);
 
 const router = useRouter();
+
+function buildParams() {
+  const params: {
+    fund_code_a: string;
+    fund_code_b: string;
+    ledger_id?: number;
+    portfolio_id?: number;
+  } = {
+    fund_code_a: props.pair.fund_code_a,
+    fund_code_b: props.pair.fund_code_b
+  };
+  if (props.ledgerId != null) params.ledger_id = props.ledgerId;
+  if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
+  return params;
+}
+
+/**
+ * 「准备中」局部轮询（#4331）：每 4s 静默重拉并原位替换 data（不闪 loading、
+ * 不打整页刷新）；轮询失败保持现状（不动 data、不进 error 态），返回 null 收工。
+ */
+const pending = useFundComparePending(async () => {
+  try {
+    const res = await getFundCompare(buildParams());
+    data.value = res.data;
+    return res.data.metrics_pending ?? [];
+  } catch (e) {
+    console.error("[fund-compare] 轮询刷新失败", e);
+    return null;
+  }
+});
+
+/** 待准备列下标（后端 pending 粒度是整只基金，按 fund_code 匹配出 0 / 1） */
+const pendingIndices = computed(() =>
+  pendingFundIndices(data.value?.funds ?? [], pending.pendingCodes.value)
+);
+const preparingTimedOut = computed(() => pending.preparingTimedOut.value);
+
 const {
   METRIC_GROUPS,
   basisTone,
   caveatList,
+  cellPending,
   cellValue,
   direction,
   verdictClass,
   verdictLabel,
   barWidth,
   barClass
-} = useFundCompareDuel(data);
+} = useFundCompareDuel(data, pendingIndices);
 
 const close = () => emit("update:modelValue", false);
 
@@ -210,20 +279,11 @@ const load = async () => {
   loading.value = true;
   error.value = false;
   data.value = null;
+  pending.stop();
   try {
-    const params: {
-      fund_code_a: string;
-      fund_code_b: string;
-      ledger_id?: number;
-      portfolio_id?: number;
-    } = {
-      fund_code_a: props.pair.fund_code_a,
-      fund_code_b: props.pair.fund_code_b
-    };
-    if (props.ledgerId != null) params.ledger_id = props.ledgerId;
-    if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
-    const res = await getFundCompare(params);
+    const res = await getFundCompare(buildParams());
     data.value = res.data;
+    pending.sync(res.data.metrics_pending);
   } catch (e) {
     console.error("[fund-compare] 对比数据加载失败", e);
     error.value = true;
@@ -241,8 +301,17 @@ watch(
   () => props.modelValue,
   open => {
     if (open) void load();
+    else pending.stop();
   },
   { immediate: true }
+);
+/** 换基金对 / 换作用域：按新参数重取并重置待准备态 */
+watch(
+  () => [props.pair.fund_code_a, props.pair.fund_code_b],
+  () => {
+    if (props.modelValue) void load();
+    else pending.stop();
+  }
 );
 watch(
   () => [props.ledgerId, props.portfolioId],

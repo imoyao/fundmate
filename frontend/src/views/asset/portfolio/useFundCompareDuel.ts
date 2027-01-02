@@ -16,6 +16,7 @@ import {
   describeDirection,
   formatCompareMetric,
   formatComparePercentile,
+  isPendingFundCell,
   judgeMetric,
   type FundCompareData
 } from "./holdingOverlapModel";
@@ -63,7 +64,13 @@ export const METRIC_GROUPS: MetricGroup[] = [
   }
 ];
 
-export function useFundCompareDuel(data: Ref<FundCompareData | null>) {
+export function useFundCompareDuel(
+  data: Ref<FundCompareData | null>,
+  /** 「准备中」列下标（#4331）：待准备整列基金的缺数格走骨架，不参与优劣判定 */
+  pendingIndices?: Ref<number[]>
+) {
+  const pendingColumns = computed(() => pendingIndices?.value ?? []);
+
   const basisTone = computed(() =>
     data.value?.comparison_basis === "percentile"
       ? "fund-compare__basis--percentile"
@@ -85,8 +92,21 @@ export function useFundCompareDuel(data: Ref<FundCompareData | null>) {
     return formatCompareMetric(fund.risk?.metrics[row.key], row.percent);
   };
 
+  /**
+   * 待准备列缺数格判据（#4331）：列在 pending 中且原始值为 null。
+   * 非 pending 列的 null 是「确实没有」，照常走「—」。
+   */
+  const cellPending = (index: number, key: string): boolean =>
+    isPendingFundCell(
+      index,
+      comparableValue(data.value, index, key),
+      pendingColumns.value
+    );
+
   const verdictOf = (key: string) => {
     if (!data.value) return "unavailable";
+    // 待准备列还在回填中：不判优劣（缺数格保持 muted），避免拿空值当结论
+    if (cellPending(0, key) || cellPending(1, key)) return "unavailable";
     return judgeMetric(
       comparableValue(data.value, 0, key),
       comparableValue(data.value, 1, key),
@@ -144,6 +164,7 @@ export function useFundCompareDuel(data: Ref<FundCompareData | null>) {
     METRIC_GROUPS,
     basisTone,
     caveatList,
+    cellPending,
     cellValue,
     direction,
     verdictClass,
