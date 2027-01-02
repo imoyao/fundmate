@@ -189,8 +189,8 @@ def test_holding_row_reads_metadata_without_watchlist_item(db):
     rows = list_holding_items(db, 1)
     row = next(item for item in rows if item['symbol'] == 'SH600519')
     assert row['id'] is None, '没有自选行时 id 仍为空（前端据此不再禁用编辑，改用 metadata_key）'
-    assert row['metadata_key'] == 'SH600519|SH|EXCHANGE|stock', 'key 用归一后的身份，前端 PUT 才不会写到另一个键上'
-    assert row['metadata_identity']['market'] == 'SH'
+    assert row['metadata_key'] == 'SH600519|CN_A|EXCHANGE|stock', 'key 用归一后的身份，前端 PUT 才不会写到另一个键上'
+    assert row['metadata_identity']['market'] == 'CN_A'
     assert row['notes'] == '持仓笔记'
     assert row['favorite'] is True
 

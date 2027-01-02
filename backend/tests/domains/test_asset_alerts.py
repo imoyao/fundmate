@@ -76,7 +76,7 @@ def test_single_target_detail_for_product_detail(client, db):
     data = resp.get_json()['data']
     assert data['item']['symbol'] == 'SH600519'
     assert data['item']['id'] is None, '不在自选里时 id 为空——前端仍可据此建规则'
-    assert data['item']['key'] == 'SH600519|SH|EXCHANGE|stock'
+    assert data['item']['key'] == 'SH600519|CN_A|EXCHANGE|stock'
     assert data['rules'] == []
     assert data['has_quote'] is True
     assert data['quote']['latest'] is not None
@@ -193,7 +193,7 @@ def test_legacy_item_endpoint_resolves_business_key(client, db):
     created = resp.get_json()['data']
     assert (created['symbol'], created['market'], created['venue'], created['asset_type']) == (
         'SH600519',
-        'SH',
+        'CN_A',
         'EXCHANGE',
         'stock',
     )

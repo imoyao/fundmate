@@ -100,6 +100,46 @@ def test_job_emits_notification_and_is_idempotent(db):
     assert db.query(WatchlistAlert).one().is_active is False
 
 
+def test_watchlist_and_rule_market_dimension_are_one_target(db):
+    """自选行 market 存交易所命名空间（SZ），规则行存契约市场（CN_A）：同一只标的必须合并成一个目标。
+
+    回归：两者被当成两个身份时，家庭默认/规则会对同一 symbol 各产出一条相同 dedup_key 的候选，
+    `emit_many` flush 撞 `uq_notification_family_dedup`。
+    """
+    _ensure_family(db, 1)
+    db.add(
+        WatchlistItem(
+            symbol='SZ159316',
+            name='创新药ETF',
+            family_id=1,
+            asset_type='etf',
+            venue='EXCHANGE',
+            market='SZ',
+        )
+    )
+    db.add(
+        WatchlistAlert(
+            item_id=None,
+            family_id=1,
+            symbol='SZ159316',
+            market='CN_A',
+            venue='EXCHANGE',
+            asset_type='etf',
+            alert_type='DRAWDOWN',
+            threshold_value=10.0,
+            is_active=True,
+        )
+    )
+    db.flush()
+    _seed_prices(db, symbol='SZ159316', closes=(('2026-12-29', 100.0), ('2026-12-30', 80.0)))
+    db.commit()
+
+    result = WatchlistAlertJob(db).run()
+    assert result['status'] == 'success'
+    assert result['stats']['alerts_created'] == 1
+    assert db.query(Notification).count() == 1
+
+
 def test_one_family_failure_does_not_rollback_others(db, monkeypatch):
     """第 2 家扫描抛异常 ⇒ 家庭 1、3 的通知仍在（逐家庭独立事务）。"""
     for fid in (1, 2, 3):

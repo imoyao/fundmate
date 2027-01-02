@@ -87,7 +87,13 @@ def test_backfill_business_key_and_idempotent(tmp_path):
         ddl = conn.execute(
             text("SELECT sql FROM sqlite_master WHERE type='table' AND name='watchlist_alerts'")
         ).scalar()
-    assert tuple(row) == (3, 'SH600519', 'SH', 'EXCHANGE', 'stock'), '回填必须取自 watchlist 且 asset_type 归一为小写'
+    assert tuple(row) == (
+        3,
+        'SH600519',
+        'CN_A',
+        'EXCHANGE',
+        'stock',
+    ), '回填取自 watchlist 且 asset_type 归一为小写、market 归一为契约市场'
     assert 'REFERENCES watchlist' not in ddl, '外键必须删掉（否则删自选仍级联删规则）'
 
     # 删自选行：规则必须还在（本卡的核心判据）

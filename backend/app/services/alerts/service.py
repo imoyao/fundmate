@@ -67,19 +67,18 @@ def _owned_alert(db: Session, family_id: int, alert_id: int) -> Optional[Watchli
     return db.query(WatchlistAlert).filter(WatchlistAlert.id == alert_id, WatchlistAlert.family_id == family_id).first()
 
 
-def _watchlist_item_id_for(db: Session, family_id: int, symbol: str, market: str, venue: str) -> Optional[int]:
-    """过渡期双写：找同家庭的对应自选行（四种键都对齐才算同一只标的）。"""
-    row = (
-        db.query(WatchlistItem.id)
-        .filter(
-            WatchlistItem.family_id == family_id,
-            WatchlistItem.symbol == symbol,
-            WatchlistItem.market == market,
-            WatchlistItem.venue == venue,
-        )
-        .first()
-    )
-    return int(row[0]) if row else None
+def _watchlist_item_id_for(
+    db: Session, family_id: int, symbol: str, market: str, venue: str, asset_type: str
+) -> Optional[int]:
+    """过渡期双写：找同家庭的对应自选行（身份四段归一后对齐才算同一只标的）。
+
+    不能直接比 `WatchlistItem.market == market`：规则侧 `market` 是契约市场（`CN_A`），
+    自选行仍存 normalizer 命名空间（`SH`/`SZ`），字面比会永远查不到。
+    """
+    identity = (symbol, market, venue, asset_type)
+    rows = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id, WatchlistItem.symbol == symbol).all()
+    row = next((candidate for candidate in rows if business_key.item_identity(candidate) == identity), None)
+    return int(row.id) if row else None
 
 
 # ── 序列化 ──
@@ -210,7 +209,7 @@ def upsert_alert(
         row.last_triggered_at = None
         row.last_triggered_value = None
     if row.item_id is None:
-        row.item_id = item_id or _watchlist_item_id_for(db, family_id, key[0], key[1], key[2])
+        row.item_id = item_id or _watchlist_item_id_for(db, family_id, key[0], key[1], key[2], key[3])
     db.flush()
     db.refresh(row)
     return alert_to_dict(row, name=NameIndex(db, [row]).display_name(row))
@@ -492,7 +491,7 @@ def create_family_override(
             alert_type=key[4],
             threshold_value=threshold_value,
             is_active=is_active,
-            item_id=_watchlist_item_id_for(db, family_id, key[0], key[1], key[2]),
+            item_id=_watchlist_item_id_for(db, family_id, key[0], key[1], key[2], key[3]),
         )
         db.add(row)
     else:

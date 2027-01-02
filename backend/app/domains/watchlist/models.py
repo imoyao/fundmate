@@ -186,7 +186,9 @@ class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
         comment='兼容列：对应自选行 id（可能为 NULL——规则可只挂在持仓上，或该自选已删）；无 FK、无级联',
     )
     symbol = Column(String(50), nullable=False, default='', comment='业务键：标准化代码')
-    market = Column(String(10), nullable=False, default='', comment='业务键：市场命名空间（无市场实体存空串）')
+    market = Column(
+        String(10), nullable=False, default='', comment='业务键：契约市场（无市场实体存空串；交易所前缀在 symbol）'
+    )
     venue = Column(String(10), nullable=False, default='', comment='业务键：EXCHANGE(场内) / OTC(场外)（无实体存空串）')
     asset_type = Column(
         String(20),
@@ -312,7 +314,9 @@ class WatchlistEventSubscription(Base, PrimaryKeyMixin, TimestampMixin, FamilySc
         default='',
         comment='业务键：标准化代码（经理为 MGR_<mgr_code>）',  # mgr-prefix-allow: 库注释文本，非前缀判据
     )
-    market = Column(String(10), nullable=False, default='', comment='业务键：市场命名空间')
+    market = Column(
+        String(10), nullable=False, default='', comment='业务键：契约市场（CN_A/CN_HK/US/CRYPTO；交易所前缀在 symbol）'
+    )
     venue = Column(String(10), nullable=False, default='', comment='业务键：EXCHANGE / OTC')
     asset_type = Column(
         String(20),
