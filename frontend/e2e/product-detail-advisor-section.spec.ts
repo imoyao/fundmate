@@ -492,16 +492,21 @@ test.describe("§01 概览", () => {
 
     // 身份一行读完「谁在管、什么风险」；主理人缺失则整项跳过。
     // 不含成立日期——它是档案属性（§06 有），概览不重复。
-    await expect(card.locator(".advisor-overview__meta")).toHaveText(
-      "且慢 · 盈米基金 · 中风险 · 基金组合"
-    );
+    // 身份胶囊是一组 <li>（不是一段带「·」的文本）：· 分隔符是视觉分隔，
+    // 文案层会拼成一整串，故按胶囊逐项断言顺序与文本。
+    await expect(card.locator(".overview__meta .overview__chip")).toHaveText([
+      "且慢",
+      "盈米基金",
+      "中风险",
+      "基金组合"
+    ]);
 
     // 净值保留 4 位（与库内 nav 精度一致），日涨跌带方向箭头（颜色不是唯一载体）
-    await expect(card.locator(".navnow__value")).toHaveText("2.4137");
-    await expect(card.locator(".navnow__delta")).toContainText("+0.31%");
-    await expect(card.locator(".navnow__delta")).toContainText("↑");
+    await expect(card.locator(".quote__value")).toHaveText("2.4137");
+    await expect(card.locator(".quote__delta")).toContainText("+0.31%");
+    await expect(card.locator(".quote__delta")).toContainText("↑");
     // 净值日全页只出现一次（此前页头戳 + 净值下方各写一遍）
-    await expect(card.locator(".navnow__date")).toHaveText(
+    await expect(card.locator(".quote__date")).toHaveText(
       "净值日期 2026-10-30"
     );
 
@@ -751,13 +756,12 @@ test.describe("§04 主理人调仓", () => {
     // 首屏 4 组（TL_INITIAL）：再多会把下面的对照挤到两屏外
     await expect(card.locator(".tl__item")).toHaveCount(4);
     const more = card.locator(".link-more--all");
-    await expect(more).toHaveText(/查看更早的调仓（2 次）/);
-    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(more).toHaveText(/查看更早的调仓（还剩 2 次）/);
 
+    // 分批「加载更多」：展开后全量在屏、按钮随之消失（不再支持收起）
     await more.click();
     await expect(card.locator(".tl__item")).toHaveCount(6);
-    await expect(more).toHaveText(/收起更早的调仓/);
-    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(more).toHaveCount(0);
   });
 
   test("空态：说清「为什么没有」，不留白也不误挂声明", async ({

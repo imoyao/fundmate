@@ -503,7 +503,12 @@ test.describe("行业配置与持仓明细区块确实挂载（#2029 卡 C）", 
 
     // 短表格不该出现展开按钮——「展开全部 2 只」这种按钮是纯噪声。
     // PREVIEW_SIZE 若被改成 0 / 1，这里会转红。
-    await expect(section.getByRole("button")).toHaveCount(0);
+    // 只钉「渐进披露按钮」本身：每行 ProductDisplay 自带「复制编码」按钮（#1864），
+    // 按整块 button 计数会让这条断言被无关按钮带红（不是它要防的回归）。
+    await expect(section.locator(".holding-section__more")).toHaveCount(0);
+    await expect(section.getByRole("button", { name: /展开全部/ })).toHaveCount(
+      0
+    );
   });
 });
 

@@ -126,6 +126,9 @@ async function stubIndexApis(
         data: {
           index_code: SYMBOL,
           as_of: "2026-09-30",
+          // 后端 build_index_weights 会回传数据源（csindex/cni）；脚注据此标注来源。
+          // 桩漏掉这个字段会落到「指数官网」兜底文案，不是前端该兜的锅。
+          source: "csindex",
           frequency: "monthly",
           constituent_count: 50,
           total_weight: 100,

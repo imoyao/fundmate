@@ -593,8 +593,9 @@ test.describe("详情页页内导航（#1968）", () => {
     const table = page.locator("#transaction-detail-table");
     await expect(table).toBeVisible({ timeout: 60_000 });
 
-    // compact 列集（顺序即契约）：无产品列/手续费/操作列；
-    // 详情页另经 #extra-columns 注入重放两列（当时成本/收益贡献，#2171 P2）
+    // compact 列集（顺序即契约）：无产品列/手续费；
+    // 详情页另经 #extra-columns 注入重放两列（当时成本/收益贡献，#2171 P2）；
+    // 表尾是行操作列（编辑 / 删除，TransactionTableWithActions 的默认出口，2026-12-24 收敛）
     await expect(table.locator(".el-table__header th")).toHaveText([
       "交易日期",
       "类型",
@@ -603,7 +604,8 @@ test.describe("详情页页内导航（#1968）", () => {
       "金额",
       "账户",
       "当时成本",
-      "收益贡献"
+      "收益贡献",
+      "操作"
     ]);
 
     // 行数与桩一致（证明桩接上；没接上会走 404 错误态，表格根本不渲染）
