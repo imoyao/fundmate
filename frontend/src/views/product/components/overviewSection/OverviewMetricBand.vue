@@ -69,6 +69,8 @@ defineProps<{
 </template>
 
 <style scoped>
+@use "@/style/breakpoints" as bp;
+
 .ov-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
@@ -164,7 +166,7 @@ defineProps<{
   }
 }
 
-@media (width <= 760px) {
+@include bp.below("md") {
   .ov-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 14px;
@@ -180,7 +182,7 @@ defineProps<{
   }
 }
 
-@media (width <= 480px) {
+@include bp.below("sm") {
   .ov-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 14px var(--space-compact);

@@ -76,6 +76,8 @@ const factCount = computed(
 </template>
 
 <style scoped>
+@use "@/style/breakpoints" as bp;
+
 .ov-body {
   padding: 18px var(--space-standard) 16px;
 }
@@ -181,7 +183,7 @@ const factCount = computed(
   background: var(--border-default);
 }
 
-@media (width <= 900px) {
+@include bp.below("lg") {
   .ov-facts,
   .ov-facts--pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -198,7 +200,7 @@ const factCount = computed(
   }
 }
 
-@media (width <= 480px) {
+@include bp.below("sm") {
   .ov-body {
     padding: 14px var(--space-compact) 12px;
   }

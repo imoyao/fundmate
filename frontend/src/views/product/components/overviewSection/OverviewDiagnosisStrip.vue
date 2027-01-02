@@ -39,6 +39,8 @@ function goDiagnosis(): void {
 </template>
 
 <style scoped>
+@use "@/style/breakpoints" as bp;
+
 .ov-diag {
   display: flex;
   gap: 10px;
@@ -101,7 +103,7 @@ function goDiagnosis(): void {
   box-shadow: var(--focus-ring);
 }
 
-@media (width <= 760px) {
+@include bp.below("md") {
   .ov-diag {
     flex-wrap: wrap;
     row-gap: 6px;
@@ -119,7 +121,7 @@ function goDiagnosis(): void {
   }
 }
 
-@media (width <= 480px) {
+@include bp.below("sm") {
   .ov-diag {
     padding: 10px var(--space-compact);
   }

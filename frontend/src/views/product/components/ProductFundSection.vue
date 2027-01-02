@@ -119,11 +119,11 @@ watch(() => props.symbol, load, { immediate: true });
           <h3 class="fee-table__title">
             申购费率 <span class="fee-table__sub">按单笔金额分档</span>
           </h3>
-          <table class="fee-tier" aria-label="申购费率分档表">
+          <table class="detail-table fee-tier" aria-label="申购费率分档表">
             <thead>
               <tr>
                 <th scope="col">单笔金额 M</th>
-                <th scope="col">费率</th>
+                <th scope="col" class="detail-table__num">费率</th>
               </tr>
             </thead>
             <tbody>
@@ -133,7 +133,7 @@ watch(() => props.symbol, load, { immediate: true });
                 :class="{ 'is-first': i === 0 }"
               >
                 <td>{{ tier.condition }}</td>
-                <td>{{ tier.rate }}</td>
+                <td class="detail-table__num">{{ tier.rate }}</td>
               </tr>
             </tbody>
           </table>
@@ -143,11 +143,11 @@ watch(() => props.symbol, load, { immediate: true });
           <h3 class="fee-table__title">
             赎回费率 <span class="fee-table__sub">按持有期限分档</span>
           </h3>
-          <table class="fee-tier" aria-label="赎回费率分档表">
+          <table class="detail-table fee-tier" aria-label="赎回费率分档表">
             <thead>
               <tr>
                 <th scope="col">持有期限 N</th>
-                <th scope="col">费率</th>
+                <th scope="col" class="detail-table__num">费率</th>
               </tr>
             </thead>
             <tbody>
@@ -157,7 +157,7 @@ watch(() => props.symbol, load, { immediate: true });
                 :class="{ 'is-first': i === 0 }"
               >
                 <td>{{ tier.condition }}</td>
-                <td>{{ tier.rate }}</td>
+                <td class="detail-table__num">{{ tier.rate }}</td>
               </tr>
             </tbody>
           </table>
@@ -211,6 +211,8 @@ watch(() => props.symbol, load, { immediate: true });
 </template>
 
 <style scoped>
+@use "@/style/breakpoints" as bp;
+
 .fund-section {
   display: flex;
   flex-direction: column;
@@ -245,34 +247,14 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
 }
 
+/* 表格基线（宽度 / 分隔线 / 单元格间距 / 数字列对齐）来自共享 `_detail-table.scss`，
+   这里只补这张表自己的两点：数字列的等宽字体、首档整行加重。 */
 .fee-tier {
-  width: 100%;
-  font-size: var(--text-label);
   color: var(--text-secondary);
-  border-collapse: collapse;
 }
 
-.fee-tier th,
-.fee-tier td {
-  padding: 7px var(--space-2);
-  text-align: left;
-  border-bottom: 1px solid var(--divider-default);
-}
-
-.fee-tier th {
-  font-weight: 500;
-  color: var(--text-tertiary-ink);
-}
-
-.fee-tier td:last-child,
-.fee-tier th:last-child {
+.fee-tier .detail-table__num {
   font-family: var(--font-number, monospace);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.fee-tier tbody tr:last-child td {
-  border-bottom: none;
 }
 
 /* 首档整行加粗：费率表里最常被引用的一档（申购最低档 / 赎回惩罚档） */
@@ -327,7 +309,7 @@ watch(() => props.symbol, load, { immediate: true });
   background: var(--border-default);
 }
 
-@media (width <= 760px) {
+@include bp.below("md") {
   .fee-tables {
     grid-template-columns: 1fr;
   }
